@@ -38,8 +38,8 @@ class SettingsNavigationTest {
         assertEquals(emptyList<SettingsDestination>(), destinations)
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Help"))
         compose.onNodeWithText("Help").performClick()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Check-up"))
-        compose.onNodeWithText("Check-up").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Help & check-up"))
+        compose.onNodeWithText("Help & check-up").performClick()
         assertEquals(listOf(SettingsDestination.SYSTEM_CHECK), destinations)
         assertEquals("system_check", SettingsDestination.SYSTEM_CHECK.route)
     }

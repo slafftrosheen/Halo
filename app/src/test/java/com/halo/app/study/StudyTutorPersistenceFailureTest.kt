@@ -13,6 +13,8 @@ import com.halo.app.ui.screens.study.StudyLessonStore
 import com.halo.app.ui.screens.study.StudyViewModel
 import com.halo.sdk.runtime.Storage
 import com.halo.sdk.runtime.study.StudyLanguagePreferences
+import com.halo.sdk.runtime.study.TutorStage
+import com.halo.app.ui.screens.study.LearningStage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -122,4 +124,122 @@ class StudyTutorPersistenceFailureTest {
             finally { db.close(); Dispatchers.resetMain() }
         }
     }
+
+    @Test fun submittedAnswerUsesFeedbackEvenWhenLessonIsStillAtAsk(): Unit = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val owner = ViewModelStore()
+        var job: Job? = null
+        try {
+            val repository = StudyRepository(db, db.studyDao())
+            val session = repository.createSession(emptyList(), null, StudyLanguagePreferences(), "Plant growth")
+            val received = kotlinx.coroutines.channels.Channel<TutorTurnRequest>(2)
+            val gateway = object : StudyTutorGateway {
+                override val available = true
+                override suspend fun respond(request: TutorTurnRequest): TutorTurnResponse {
+                    received.send(request)
+                    val text = if (request.learnerAttempt == null) "What is one thing a plant needs?" else "That identifies what a plant needs."
+                    return TutorTurnResponse.Ready(text, request.requestId, emptyList(),
+                        StudyVerdict.UNVERIFIED, "Reflect on what you learned", null, "fixture")
+                }
+            }
+            val vm = StudyViewModel(session.id, StudyUseCases(repository), gateway = gateway,
+                lessons = StudyLessonStore(ReplyDroppingStorage()))
+            owner.put("lesson", vm)
+            job = vm.viewModelScope.coroutineContext.job
+            withTimeout(5000) { vm.uiState.first { !it.loading } }
+            vm.startPractice()
+            val question = withTimeout(5000) { received.receive() }
+            assertNotNull(question.exerciseId)
+            withTimeout(5000) { vm.uiState.first { it.turns.isNotEmpty() && !it.isGenerating } }
+            vm.setDraft("Plants need light.")
+            vm.submitAttempt()
+            val request = withTimeout(5000) { received.receive() }
+            assertEquals(TutorStage.CHECK_ATTEMPT, request.stage)
+            assertEquals("Plants need light.", request.learnerAttempt)
+            assertEquals(question.exerciseId, request.exerciseId)
+            assertTrue(request.recentLesson.any { it.contains("What is one thing a plant needs?") })
+            withTimeout(5000) { vm.uiState.first { !it.isGenerating && it.feedback.isNotEmpty() } }
+            assertEquals("Plants need light.", vm.uiState.value.attempts.single().response)
+            assertEquals(LearningStage.PRACTICE, vm.uiState.value.journey.stage)
+            vm.reflectOnLearning("Plant growth depends on light.")
+            withTimeout(5000) { vm.uiState.first { it.journey.stage == LearningStage.REFLECT } }
+        } finally {
+            owner.clear()
+            try { withTimeout(5000) { job?.join() } }
+            finally { db.close(); Dispatchers.resetMain() }
+        }
+    }
+
+    @Test fun missedAnswerCreatesTargetedFollowUpAndKeepsBothAttempts() =
+        java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main -> runBlocking(main) {
+        Dispatchers.setMain(main)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val owner = ViewModelStore()
+        var job: Job? = null
+        try {
+            val repository = StudyRepository(db, db.studyDao())
+            val session = repository.createSession(emptyList(), null, StudyLanguagePreferences(), "Equivalent fractions")
+            val lessons = StudyLessonStore(ReplyDroppingStorage())
+            val requests = kotlinx.coroutines.channels.Channel<TutorTurnRequest>(5)
+            var followUps = 0
+            val gateway = object : StudyTutorGateway {
+                override val available = true
+                override suspend fun respond(request: TutorTurnRequest): TutorTurnResponse {
+                    requests.send(request)
+                    val raw = when {
+                        request.learnerAttempt == "2/3" -> "Multiply the top and bottom by the same number.\n[[PRACTICE_GAP]]"
+                        request.learnerAttempt != null -> "Yes, you doubled both numbers."
+                        request.exerciseId.orEmpty().contains(":follow-up:") -> {
+                            if (++followUps == 1) return TutorTurnResponse.Failed("Provider unavailable")
+                            "If 1/3 is expanded to sixths, what goes on top?"
+                        }
+                        else -> "What is one half in sixths?"
+                    }
+                    val (text, gap) = studyPracticeFeedback(raw, request)
+                    return TutorTurnResponse.Ready(text, request.requestId, emptyList(),
+                        StudyVerdict.UNVERIFIED, "Try an example", null, "fixture", practiceGap = gap)
+                }
+            }
+            val vm = StudyViewModel(session.id, StudyUseCases(repository), gateway = gateway, lessons = lessons)
+            owner.put("lesson", vm)
+            job = vm.viewModelScope.coroutineContext.job
+            suspend fun ready(predicate: (com.halo.app.ui.screens.study.StudyUiState) -> Boolean) =
+                withTimeout(7000) { vm.uiState.first { !it.loading && !it.isGenerating && predicate(it) } }
+            suspend fun request() = withTimeout(7000) { requests.receive() }
+            ready { true }
+            vm.startPractice()
+            val original = request()
+            ready { it.turns.any { turn -> turn.exerciseId == original.exerciseId } }
+            vm.setDraft("2/3")
+            vm.submitAttempt()
+            assertEquals("2/3", request().learnerAttempt)
+            ready { it.feedback.size == 1 }
+            assertTrue(lessons.load(session.id).last().practiceGap)
+            assertFalse(lessons.load(session.id).last().text.contains("PRACTICE_GAP"))
+            vm.practiceMissedConcept()
+            val failed = request()
+            assertNotEquals(original.exerciseId, failed.exerciseId)
+            assertTrue(failed.recentLesson.any { it.contains("Multiply the top and bottom") })
+            ready { it.waitingForFollowUp && it.notice == "Provider unavailable" }
+            vm.startPractice()
+            assertEquals(failed.exerciseId, request().exerciseId)
+            ready { !it.waitingForFollowUp && it.turns.lastOrNull()?.followUpQuestion == true }
+            vm.setDraft("2")
+            vm.submitAttempt()
+            assertEquals(failed.exerciseId, request().exerciseId)
+            ready { it.feedback.size == 2 }
+            assertEquals(setOf("2/3", "2"), repository.recentAttempts(session.id).map { it.response }.toSet())
+            assertFalse(lessons.load(session.id).last().practiceGap)
+            vm.reflectOnLearning("Scale the numerator and denominator together.")
+            ready { it.journey.stage == LearningStage.REFLECT }
+            assertEquals("Scale the numerator and denominator together.", lessons.loadJourney(session.id)?.reflection)
+        } finally {
+            owner.clear()
+            try { withTimeout(5000) { job?.join() } }
+            finally { db.close(); Dispatchers.resetMain() }
+        }
+    } }
 }

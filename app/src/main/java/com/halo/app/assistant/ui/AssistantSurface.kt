@@ -222,6 +222,7 @@ private fun AssistantReadAnswer(response: PresentedAssistantResponse, busy: Bool
     val graph = com.halo.app.di.ManualDependencyGraph
     val reader = remember { graph.readAloud }
     val state by reader.state.collectAsState()
+    val followWords by reader.followWords.collectAsState()
     var token by remember(response.interactionId) { mutableStateOf<String?>(null) }
     val reading = state?.takeIf { token != null && it.sessionToken == token }
     DisposableEffect(response.interactionId) {
@@ -229,10 +230,10 @@ private fun AssistantReadAnswer(response: PresentedAssistantResponse, busy: Bool
     }
     val color = brandAccent(
         androidx.compose.foundation.isSystemInDarkTheme(), HaloAccent.LILAC).fill.copy(alpha = .35f)
-    val highlighted = remember(response.text, reading, color) {
+    val highlighted = remember(response.text, reading, color, followWords) {
         buildAnnotatedString {
             append(response.text)
-            reading?.range?.let { local ->
+            reading?.range?.takeIf { followWords }?.let { local ->
                 var offset = 0
                 for (index in 0..reading.index) {
                     offset = response.text.indexOf(reading.sections[index], offset)
@@ -245,8 +246,11 @@ private fun AssistantReadAnswer(response: PresentedAssistantResponse, busy: Bool
             }
         }
     }
-    if (showText || reading != null) Text(highlighted,
-        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 23.sp, lineHeight = 30.sp))
+    if ((showText || reading != null) && (followWords || showText && reading?.playing != true && !busy)) {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(highlighted, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 23.sp, lineHeight = 30.sp))
+        }
+    }
     val active = reading?.playing == true || reading?.preparing == true
     TextButton(onClick = {
         if (active) token?.let(reader::stopSession)

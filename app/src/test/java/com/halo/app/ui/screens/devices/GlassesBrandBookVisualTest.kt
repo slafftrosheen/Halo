@@ -41,10 +41,10 @@ class GlassesBrandBookVisualTest {
                 GlassesControlsContent(GenericDeviceUiState("glasses", "My glasses", DeviceKind.HEYCYAN_GLASSES,
                     ready, "Ready", false, if (ready) "72%" else "Unknown", firmware = "Unknown", lastSeen = "Never",
                     wearStateText = "WORN", sessionState = if (ready) SessionState.READY else SessionState.SAVED,
-                    mediaPhotoCount = if (ready) 12 else null, hasLiveGlasses = ready),
+                    mediaCounts = if (ready) com.halo.drivers.heycyan.protocol.MediaCounts(12, 3, 0, 0) else null, hasLiveGlasses = ready),
                     HeyCyanAudioPairingState.NotAssociated, WearableCaptureStatus(),
                     onConnect = {}, onPhoto = {}, onVideo = {}, onAudio = {}, onReviewPhoto = {},
-                    onCopy = {}, onRefresh = {}, onConnectAudio = {}, onAutoConnect = {}, onForget = {})
+                    onRefresh = {}, onConnectAudio = {}, onAutoConnect = {}, onForget = {})
             }
         }
     }

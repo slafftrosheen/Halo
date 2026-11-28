@@ -176,7 +176,7 @@ internal fun EverydayRoutineEditor(initial: RoutineDraft, error: String?, descri
             RoutineReviewFields(proposed, labels)
             if (onTryOnce != null) {
                 Text(uiText("The trial checks your conditions and keeps the result here and in History."))
-                OutlinedButton(enabled = !busy, onClick = { confirmTrial = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Try it")) }
+                OutlinedButton(enabled = !busy, onClick = { confirmTrial = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Try it once")) }
                 if (trial.running) {
                     Text(uiText("Trying it once…"))
                     TextButton(onClick = onStopTrial) { Text(uiText("Stop trial")) }

@@ -120,7 +120,7 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
                 }
             }
             listOf("Battery status" to NativeAction.BATTERY, "Device information" to NativeAction.DEVICE_INFO,
-                "Check for photos" to NativeAction.MEDIA_COUNTS, "Storage status" to NativeAction.STORAGE).filter { it.second in supported }.forEach { (label, action) ->
+                "Refresh media counts" to NativeAction.MEDIA_COUNTS, "Storage status" to NativeAction.STORAGE).filter { it.second in supported }.forEach { (label, action) ->
                 OutlinedButton(onClick = { execute(action) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText(label)) }
             }
             if (snapshot.cameraAvailable != false && NativeAction.PHOTO in supported) {

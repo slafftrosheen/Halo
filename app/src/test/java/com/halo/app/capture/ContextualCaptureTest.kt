@@ -48,6 +48,16 @@ class ContextualCaptureTest {
         Bitmap.createBitmap(16,8,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,output)
         return MediaAssetContent(output.toByteArray(),"image/png")
     }
+    @Test fun attachmentHeaderCheckLeavesFullPreparationForTheTurn() = runBlocking {
+        val preparer = AndroidImageInputPreparer()
+        val content = image()
+        preparer.checkHeader(content)
+        assertNull(preparer.lastSummary)
+        assertTrue(runCatching { preparer.checkHeader(MediaAssetContent(content.bytes, "image/jpeg")) }
+            .exceptionOrNull() is MediaAcquisitionException)
+        preparer.prepare(content)
+        assertNotNull(preparer.lastSummary)
+    }
     private suspend fun fixture(block:suspend (EphemeralMediaAssetStore,CoroutineScope,AppDatabase,Preferences)->Unit) {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
         val db=Room.inMemoryDatabaseBuilder(context,AppDatabase::class.java).allowMainThreadQueries().build()

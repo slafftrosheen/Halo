@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ln13_comes_back">Atkārtošana %1$s</string>
+    <string name="ln13_review_tomorrow">rīt</string>
+    <string name="ln13_review_next_week">nākamnedēļ</string>
+    <string name="ln13_review_next_month">aptuveni pēc mēneša</string>
+    <plurals name="ln13_review_in_days">
+        <item quantity="zero">pēc %1$d dienām</item>
+        <item quantity="one">pēc %1$d dienas</item>
+        <item quantity="other">pēc %1$d dienām</item>
+    </plurals>
+    <string name="beta_room_area">Grīdas platība · %1$s m²</string>
+    <string name="beta_room_crossed">Kontūra pārklājas. Pārbaudiet sienu garumus un pagriezienus, lai aprēķinātu grīdas platību.</string>
+    <string name="beta_wall_total">Kopējais sienu garums · %1$s m</string>
+    <string name="beta_swap_units">Mainīt vienības vietām</string>
+    <string name="beta_glasses_requested">Fotoattēls pieprasīts. Atrodiet to briļļu failos un nokopējiet.</string>
+    <string name="beta_glasses_capture_failed">Brilles nevarēja uzņemt fotoattēlu. Pārbaudiet savienojumu un mēģiniet vēlreiz.</string>
+    <string name="beta_device_permission">Lai pārlūkotu briļļu failus, piešķiriet pieprasīto Wi-Fi atļauju.</string>
+    <string name="beta_device_search">Meklēt failu pēc nosaukuma</string>
+    <string name="beta_device_no_matches">Neviens fails neatbilst meklējumam un filtram.</string>
+    <string name="beta_keep_tape">Saglabāt vēsturi darbvietā</string>
+    <string name="beta_tape_note">Aprēķinu vēsture</string>
+    <plurals name="beta_tape_review">
+        <item quantity="zero">Izveidot piezīmi ar aprēķiniem (%1$d), sākot ar vecāko.</item>
+        <item quantity="one">Izveidot piezīmi ar %1$d aprēķinu.</item>
+        <item quantity="other">Izveidot piezīmi ar %1$d aprēķiniem, sākot ar vecāko.</item>
+    </plurals>
+    <string name="beta_tape_failed">Neizdevās saglabāt aprēķinus. Mēģiniet vēlreiz.</string>
+    <string name="beta_refresh_media_counts">Atjaunināt multivides failu skaitu</string>
+</resources>

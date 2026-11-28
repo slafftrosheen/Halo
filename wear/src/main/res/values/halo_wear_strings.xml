@@ -8,4 +8,5 @@
     <string name="wear_no">No</string>
     <string name="wear_review_on_phone">Review this confirmation on your phone.</string>
     <string name="wear_open_on_phone">Open on phone</string>
+    <string name="wear_waiting_response">Waiting for the phone…</string>
 </resources>

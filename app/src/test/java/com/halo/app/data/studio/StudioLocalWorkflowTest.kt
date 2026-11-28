@@ -85,6 +85,21 @@ class StudioLocalWorkflowTest {
         service.detachInkSelectionOwner("session-owner")
         assertNull(service.selectedInk(initial.id))
     }
+    @Test fun duplicateLayerRetainsGeometryAndStacksTheNewSelectionAboveTheSource() = runTest {
+        val shape = StudioLayer(id = "shape", name = "Badge", kind = StudioLayerKind.RECTANGLE,
+            vector = StudioVectorGeometry.default(StudioShape.STAR).copy(sides = 7))
+        val label = StudioLayer(id = "label", name = "Label", kind = StudioLayerKind.TEXT, text = "Demo", locked = true)
+        val draft = projects.create("Duplicates", StudioDocument(layers = listOf(shape, label)))
+        val receipt = service.edit(draft.id, draft.revision, "duplicate_layer", mapOf("layerId" to shape.id))
+        val document = requireNotNull(projects.get(draft.id)).session.current
+        val copy = document.layers[1]
+        assertEquals(listOf(shape.id, copy.id, label.id), document.layers.map { it.id })
+        assertEquals(shape.copy(id = copy.id, name = "Copy of Badge"), copy)
+        assertEquals(copy.id, document.selectedLayerId)
+        assertTrue(runCatching { service.edit(draft.id, draft.revision, "duplicate_layer", mapOf("layerId" to shape.id)) }.isFailure)
+        assertTrue(runCatching { service.edit(draft.id, receipt.revision, "duplicate_layer", mapOf("layerId" to label.id)) }.isFailure)
+        assertEquals(listOf(shape, label), service.edit(draft.id, receipt.revision, "undo", emptyMap()).session.current.layers)
+    }
     @Test fun localImportEditExportReopenAndCanvasInsertRetainExactSource() = runTest {
         val created = projects.create("Local project")
         val input = files.createManagedFile("original.png", "image/png", png(), created.id, "1", "{}")
@@ -109,6 +124,20 @@ class StudioLocalWorkflowTest {
         val node = service.insertOutput(canvas, output.objectId.value, output.version!!)
         assertEquals(output.objectId.value, canvases.observe(canvas).first()!!.nodes.single { it.id == node }.refObjectId)
         assertTrue(runCatching { service.export(created.id, created.revision, CanvasImageFormat.PNG) }.isFailure)
+    }
+    @Test fun positionLayerAlignsAndNudgesAnExactRevisionWithoutAlteringItsArtwork() = runTest {
+        val shape = StudioLayer(id = "shape", name = "Badge", kind = StudioLayerKind.RECTANGLE,
+            bounds = StudioRect(100, 100, 200, 400), rotation = 32, vector = StudioVectorGeometry.default(StudioShape.STAR))
+        val draft = projects.create("Positioning", StudioDocument(layers = listOf(shape)))
+        val fields = mapOf("layerId" to shape.id, "horizontal" to "CENTER", "vertical" to "BOTTOM", "offsetX" to 10, "offsetY" to -20)
+        val result = service.edit(draft.id, draft.revision, "position_layer", fields)
+        assertEquals(shape.copy(bounds = StudioRect(410, 580, 200, 400)), result.session.current.layers.single())
+        assertEquals(shape.id, result.session.current.selectedLayerId)
+        assertTrue(runCatching { service.edit(draft.id, draft.revision, "position_layer", fields) }.isFailure)
+        assertTrue(runCatching { service.edit(draft.id, result.revision, "position_layer", fields + ("offsetX" to 3000)) }.isFailure)
+        assertEquals(shape, service.edit(draft.id, result.revision, "undo", emptyMap()).session.current.layers.single())
+        val locked = StudioDocument(layers = listOf(shape.copy(locked = true)))
+        assertTrue(runCatching { StudioEditParser.parse(locked, "position_layer", fields) }.isFailure)
     }
     @Test fun selectedPixelEraseIsBoundToTheOpenRevisionAndCanBeUndone() = runTest {
         val layer = StudioLayer(id = "pigment", name = "Pigment", kind = StudioLayerKind.RECTANGLE, color = Color.RED)

@@ -43,8 +43,7 @@ internal fun providerFailure(stage: ProviderTestStage, error: Throwable, host: S
         error is kotlinx.coroutines.TimeoutCancellationException -> ProviderTestOutcome.TIMEOUT
         error is CancellationException -> ProviderTestOutcome.CANCELLED
         http == 401 -> ProviderTestOutcome.AUTH_FAILED
-        http == 402 -> ProviderTestOutcome.PAYMENT_OR_CREDITS
-        http == 403 && failure?.details?.providerCode in setOf("insufficient_quota", "billing_hard_limit_reached") -> ProviderTestOutcome.PAYMENT_OR_CREDITS
+        failure?.requiresBillingAction == true -> ProviderTestOutcome.PAYMENT_OR_CREDITS
         http == 403 -> ProviderTestOutcome.PERMISSION_DENIED
         http == 404 -> if (stage == ProviderTestStage.TEST_GENERATION) ProviderTestOutcome.MODEL_NOT_FOUND else ProviderTestOutcome.BAD_ENDPOINT
         http == 429 -> ProviderTestOutcome.RATE_LIMITED

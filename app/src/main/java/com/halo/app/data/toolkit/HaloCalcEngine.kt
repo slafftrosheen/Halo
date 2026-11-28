@@ -196,7 +196,7 @@ internal object HaloCalcEngine {
     }
 }
 
-internal enum class CalcUnitKind { LENGTH, MASS, TIME, TEMPERATURE, CURRENCY }
+internal enum class CalcUnitKind { LENGTH, AREA, VOLUME, SPEED, MASS, TIME, TEMPERATURE, CURRENCY }
 
 internal enum class CalcUnit(val kind: CalcUnitKind, val symbol: String, private val factor: String = "1") {
     MM(CalcUnitKind.LENGTH, "mm", "0.001"),
@@ -206,6 +206,17 @@ internal enum class CalcUnit(val kind: CalcUnitKind, val symbol: String, private
     IN(CalcUnitKind.LENGTH, "in", "0.0254"),
     FT(CalcUnitKind.LENGTH, "ft", "0.3048"),
     MI(CalcUnitKind.LENGTH, "mi", "1609.344"),
+    M2(CalcUnitKind.AREA, "m²"),
+    CM2(CalcUnitKind.AREA, "cm²", "0.0001"),
+    FT2(CalcUnitKind.AREA, "ft²", "0.09290304"),
+    HA(CalcUnitKind.AREA, "ha", "10000"),
+    L(CalcUnitKind.VOLUME, "L"),
+    ML(CalcUnitKind.VOLUME, "mL", "0.001"),
+    M3(CalcUnitKind.VOLUME, "m³", "1000"),
+    US_GAL(CalcUnitKind.VOLUME, "US gal", "3.785411784"),
+    KM_H(CalcUnitKind.SPEED, "km/h"),
+    M_S(CalcUnitKind.SPEED, "m/s", "3.6"),
+    MPH(CalcUnitKind.SPEED, "mph", "1.609344"),
     G(CalcUnitKind.MASS, "g", "0.001"),
     KG(CalcUnitKind.MASS, "kg"),
     LB(CalcUnitKind.MASS, "lb", "0.45359237"),

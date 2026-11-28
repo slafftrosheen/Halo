@@ -1,5 +1,6 @@
 package com.halo.app.wallpaper
 
+import com.halo.app.ui.theme.HaloLookMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,10 +24,21 @@ class WallpaperSelectionTest {
         WallpaperPeriod.entries.forEach { assertEquals(HaloWallpaper.RAIN_GLASS, changed.wallpaperAt(it)) }
     }
 
-    @Test fun directScheduleEditsUpdateTheSlotEvenWhenTheWallpaperStaysVisible() {
-        val latch = WallpaperPeriodLatch(WallpaperPeriod.MORNING)
-        assertEquals(WallpaperPeriod.MORNING, latch.update(WallpaperPeriod.DAY, visible = true, nowMillis = 100))
-        assertEquals(WallpaperPeriod.DAY, latch.update(WallpaperPeriod.DAY, visible = true, nowMillis = 101,
-            scheduleChanged = true))
+    @Test fun daytimeSlotStartsExactlyAtNoonAndAnAllDayChoiceKeepsTheScheduleForLater() {
+        val scheduled = WallpaperOptions(wallpaper = HaloWallpaper.DRIFT,
+            schedule = WallpaperSchedule(enabled = true, day = HaloWallpaper.EMBER_TERRACE))
+        assertEquals(HaloWallpaper.DRIFT, scheduled.wallpaperAt(wallpaperPeriod(719f / 1440)))
+        assertEquals(HaloWallpaper.EMBER_TERRACE, scheduled.wallpaperAt(wallpaperPeriod(720f / 1440)))
+        val allDay = scheduled.useSceneAllDay(HaloWallpaper.EMBER_TERRACE)
+        WallpaperPeriod.entries.forEach { assertEquals(HaloWallpaper.EMBER_TERRACE, allDay.wallpaperAt(it)) }
+        assertEquals(scheduled.schedule, allDay.schedule.copy(enabled = true))
+    }
+
+    @Test fun liveScenesFollowTheSelectedSpeedAndRespectReducedMotion() {
+        val sky = WallpaperOptions(followSky = true, motion = WallpaperMotion.VIVID)
+        assertEquals(HaloLookMotion.FULL, sky.renderMotion(HaloLookMotion.GENTLE))
+        assertEquals(HaloLookMotion.STILL, sky.renderMotion(HaloLookMotion.STILL))
+        assertEquals(HaloLookMotion.STILL, sky.copy(motion = WallpaperMotion.STILL).renderMotion(HaloLookMotion.FULL))
+        assertEquals(HaloLookMotion.GENTLE, WallpaperOptions().renderMotion(HaloLookMotion.GENTLE))
     }
 }

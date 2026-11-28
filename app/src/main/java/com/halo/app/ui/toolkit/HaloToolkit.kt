@@ -3,22 +3,20 @@ package com.halo.app.ui.toolkit
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +41,15 @@ internal enum class ToolkitGroup(@StringRes val label: Int) {
 }
 
 internal enum class ToolkitShelfRequest { FIND, EDIT }
+
+internal enum class ToolkitWorkspace(val label: String, val summary: String, val glyph: HaloGlyph, vararg val routes: String) {
+    CAPTURE("Capture", "Scan, record, and measure", HaloGlyph.CAMERA, "scan", "record", "album", "measure"),
+    CREATE("Create", "Draw, edit images, and map ideas", HaloGlyph.APPEARANCE, "studio", "canvases"),
+    DOCUMENTS("Documents", "Notes, files, sheets, and calculations", HaloGlyph.FILE, "file_tools", "sheets", "calc"),
+    PLAN("Plan", "Schedule, find places, and focus", HaloGlyph.CALENDAR, "planner", "maps", "focus", "merchant_checkout"),
+    LEARN("Learn", "Study, get photo help, and translate", HaloGlyph.READ_MODE, "study", "study?photoCoach=true", "translate"),
+    MEMORY("Memory", "Find what Halo remembers", HaloGlyph.MEMORY, "notebook/memory");
+}
 
 internal data class ToolkitTool(
     val route: String,
@@ -75,6 +82,7 @@ internal object HaloToolkit {
         ToolkitTool("measure", R.string.halo11_tool_measure, HaloGlyph.CAMERA, ToolkitGroup.CAPTURE, Color(0xFF8CB6EF), true),
         ToolkitTool("translate", R.string.halo11_translate_title, HaloGlyph.LANGUAGE, ToolkitGroup.CAPTURE, Color(0xFF8CB6EF), true),
         ToolkitTool("focus", R.string.halo11_tool_focus, HaloGlyph.PLAY, ToolkitGroup.PLAN, Color(0xFF76C5B3), true),
+        ToolkitTool("merchant_checkout", R.string.halo11_checkout_title, HaloGlyph.ACTION, ToolkitGroup.PLAN),
     )
 
     fun tool(route: String?): ToolkitTool? = tools.firstOrNull { it.route == route }
@@ -82,7 +90,20 @@ internal object HaloToolkit {
         (saved ?: DEFAULT_SHELF).split('|').distinct().mapNotNull(::tool).take(4)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ToolkitActionRow(tool: ToolkitTool, name: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        ToolkitIdentity(tool)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HaloIcon(HaloGlyph.NEXT, null, Modifier.size(16.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloToolkitShelf(
     easy: Boolean, onEdit: (() -> Unit)?, availableRoutes: Set<String> = HaloToolkit.tools.mapTo(hashSetOf()) { it.route },
@@ -93,16 +114,17 @@ internal fun HaloToolkitShelf(
     val scope = rememberCoroutineScope()
     val current = HaloToolkit.pinned(shelf.value)
     val available = HaloToolkit.tools.filter { it.route in availableRoutes }
-    val font = LocalDensity.current.fontScale
-    val columns = if (font >= 1.4f) 1 else if (easy) 2 else 3
+    val columns = if (LocalDensity.current.fontScale >= 1.4f) 1 else 2
     var expected by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<List<ToolkitTool>?>(null) }
-    var search by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf(false) }
+    var selectedWorkspace by rememberSaveable { mutableStateOf<ToolkitWorkspace?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     var opening by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val names = available.associateWith { stringResource(it.title) }
+    val descriptions = available.associateWith { uiText(toolkitTaskDescription(it)) }
     val witnessed = seen.value.orEmpty().split('|').toSet()
 
     fun open(tool: ToolkitTool) {
@@ -140,50 +162,60 @@ internal fun HaloToolkitShelf(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.zone5_choose_tool), style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() }.then(onEdit?.let { Modifier.editZone6PageOnHold(it) } ?: Modifier))
-        Row(Modifier.fillMaxWidth()) {
-            TextButton({ search = true; query = "" }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ search = true; query = "" }, modifier = Modifier.heightIn(min = 48.dp)) {
+                HaloIcon(HaloGlyph.SEARCH, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.toolkit_find_tool))
             }
-            TextButton({ begin() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            TextButton({ begin() }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.toolkit_edit_shelf))
             }
         }
-        val groups = if (easy) listOf(null to current.filter { it in available })
-        else ToolkitGroup.entries.map { group -> group to available.filter { it.group == group } }
-        groups.forEach { (group, tools) ->
-            if (group != null && tools.isNotEmpty()) Text(stringResource(group.label), style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { heading() })
-            if (easy && tools.isEmpty()) Text(stringResource(R.string.toolkit_shelf_empty))
-            tools.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { tool ->
-                        val pinLabel = stringResource(R.string.toolkit_edit_shelf)
-                        val shape = MaterialTheme.shapes.large
-                        Surface(Modifier.weight(1f).heightIn(min = if (easy) 132.dp else 96.dp)
-                            .clip(shape).combinedClickable(enabled = !opening, role = Role.Button, onClick = { open(tool) },
-                                onLongClickLabel = pinLabel, onLongClick = { begin(tool) }),
-                            shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                            Box(Modifier.padding(vertical = 12.dp, horizontal = 6.dp)) {
-                                Column(Modifier.fillMaxWidth().align(Alignment.Center).padding(top = if (tool.introduced && tool.route !in witnessed) 10.dp else 0.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ToolkitIdentity(tool)
-                                    Text(names.getValue(tool), style = MaterialTheme.typography.titleSmall,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                }
-                                if (tool.introduced && tool.route !in witnessed) {
-                                    Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.align(Alignment.TopEnd)) {
-                                        Text(stringResource(R.string.toolkit_new), Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                            style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
+        val pinned = current.filter { it in available }
+        if (pinned.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pinned.forEach { tool ->
+                AssistChip(onClick = { open(tool) }, enabled = !opening, label = { Text(names.getValue(tool)) },
+                    leadingIcon = { HaloIcon(tool.glyph, null, Modifier.size(18.dp)) },
+                    modifier = Modifier.heightIn(min = 48.dp))
+            }
+        }
+        Text(uiText("Workspaces"), style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }.then(onEdit?.let { Modifier.editZone6PageOnHold(it) } ?: Modifier))
+        val workspaces = ToolkitWorkspace.entries.filter { group -> available.any { it.route in group.routes } }
+        workspaces.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { workspace ->
+                    val actions = available.filter { it.route in workspace.routes }
+                    Surface(onClick = { actions.singleOrNull()?.let(::open) ?: run { selectedWorkspace = workspace } },
+                        enabled = !opening, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = if (easy) 116.dp else 104.dp),
+                        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            HaloIcon(workspace.glyph, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(uiText(workspace.label), style = MaterialTheme.typography.titleMedium)
+                            Text(uiText(workspace.summary), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+
+    val orderedActions = (current.filter { it in available } + available).distinct()
+    selectedWorkspace?.let { workspace ->
+        Zone6ButtonSheet(uiText(workspace.label), { selectedWorkspace = null }) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                val hasStudy = orderedActions.any { it.route == "study" }
+                orderedActions.filter { it.route in workspace.routes && !(hasStudy && it.route == "study?photoCoach=true") }.forEach { tool ->
+                    val description = if (tool.route == "study") uiText("Practice, review cards, or get help from a homework photo")
+                        else descriptions.getValue(tool)
+                    ToolkitActionRow(tool, names.getValue(tool), description, !opening) {
+                        selectedWorkspace = null
+                        open(tool)
+                    }
                 }
             }
         }
@@ -193,19 +225,12 @@ internal fun HaloToolkitShelf(
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HaloTextField(query, { query = it.take(80) }, singleLine = true, kind = VoiceFieldKind.SEARCH,
-                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.toolkit_find_tool)) }, readText = null)
-            val matches = available.filter { tool ->
-                val term = query.trim()
-                term.isEmpty() || names.getValue(tool).contains(term, ignoreCase = true) || tool.route.contains(term, ignoreCase = true)
-            }
+                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.toolkit_find_tool)) }, readText = null,
+                clearable = true)
+            val matches = searchToolkit(orderedActions, query, names, descriptions)
             if (matches.isEmpty()) Text(stringResource(R.string.toolkit_empty_search))
             matches.forEach { tool ->
-                TextButton(onClick = { search = false; open(tool) }, enabled = !opening,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    ToolkitIdentity(tool)
-                    Spacer(Modifier.width(8.dp))
-                    Text(names.getValue(tool), modifier = Modifier.weight(1f))
-                }
+                ToolkitActionRow(tool, names.getValue(tool), descriptions.getValue(tool), !opening) { search = false; open(tool) }
             }
         }
     }

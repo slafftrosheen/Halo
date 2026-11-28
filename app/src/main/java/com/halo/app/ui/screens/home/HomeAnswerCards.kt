@@ -49,6 +49,7 @@ internal fun HomeAnswerCards(
     var review by remember(turnId) { mutableStateOf<Pair<AnswerCardDestination, HaloCardData>?>(null) }
     var gateCard by remember(turnId) { mutableStateOf<HaloCardData?>(null) }
     var gateUnavailable by remember(turnId) { mutableStateOf(false) }
+    var showAnswerDetails by remember(turnId) { mutableStateOf(false) }
     var readText by remember(turnId) { mutableStateOf("") }
     var readRequest by remember(turnId) { mutableLongStateOf(0L) }
     val grownUpGate = rememberKidsGrownUpGate(onVerified = {
@@ -66,6 +67,12 @@ internal fun HomeAnswerCards(
         onRead = if (enabled) ({ _, speech -> readText = speech; readRequest = System.nanoTime().coerceAtLeast(1) }) else null,
         onCheck = if (enabled) ({ card -> onCheck("$checkLabel\n\n${card.title}\n${card.speak}") }) else null,
         delayEntry = delayEntry)
+    response.structured?.let { presentation ->
+        TextButton(onClick = { showAnswerDetails = !showAnswerDetails }) {
+            Text(uiText(if (showAnswerDetails) "Hide answer details" else "Show answer details"))
+        }
+        if (showAnswerDetails) com.halo.app.interaction.StructuredPresentationRenderer(presentation)
+    }
     if (readRequest > 0) HaloVoiceTextActions(text = "", onText = {}, allowDictation = false, readText = readText,
         readRequest = readRequest, showReadAction = false,
         readCategory = RemoteDataCategory.CONVERSATION, readSourceIds = setOf(response.conversationId))

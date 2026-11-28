@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ln13_comes_back">Powtórka %1$s</string>
+    <string name="ln13_review_tomorrow">jutro</string>
+    <string name="ln13_review_next_week">w przyszłym tygodniu</string>
+    <string name="ln13_review_next_month">za około miesiąc</string>
+    <plurals name="ln13_review_in_days">
+        <item quantity="one">za %1$d dzień</item>
+        <item quantity="few">za %1$d dni</item>
+        <item quantity="many">za %1$d dni</item>
+        <item quantity="other">za %1$d dnia</item>
+    </plurals>
+    <string name="beta_room_area">Powierzchnia podłogi · %1$s m²</string>
+    <string name="beta_room_crossed">Obrys przecina się ze sobą. Sprawdź długości ścian i kierunki skrętów, aby obliczyć powierzchnię podłogi.</string>
+    <string name="beta_wall_total">Łączna długość ścian · %1$s m</string>
+    <string name="beta_swap_units">Zamień jednostki miejscami</string>
+    <string name="beta_glasses_requested">Wysłano polecenie zrobienia zdjęcia. Znajdź je w plikach na okularach i skopiuj.</string>
+    <string name="beta_glasses_capture_failed">Nie udało się zrobić zdjęcia. Sprawdź połączenie z okularami i spróbuj ponownie.</string>
+    <string name="beta_device_permission">Aby przeglądać pliki na okularach, przyznaj wymagane uprawnienie Wi-Fi.</string>
+    <string name="beta_device_search">Znajdź plik według nazwy</string>
+    <string name="beta_device_no_matches">Żaden plik nie pasuje do zapytania i filtra.</string>
+    <string name="beta_keep_tape">Zapisz historię w przestrzeni roboczej</string>
+    <string name="beta_tape_note">Historia obliczeń</string>
+    <plurals name="beta_tape_review">
+        <item quantity="one">Utwórz notatkę z %1$d obliczeniem.</item>
+        <item quantity="few">Utwórz notatkę z %1$d obliczeniami, zaczynając od najstarszego.</item>
+        <item quantity="many">Utwórz notatkę z wynikami %1$d obliczeń, zaczynając od najstarszego.</item>
+        <item quantity="other">Utwórz notatkę z obliczeniami (%1$d), zaczynając od najstarszego.</item>
+    </plurals>
+    <string name="beta_tape_failed">Nie udało się zapisać obliczeń. Spróbuj ponownie.</string>
+    <string name="beta_refresh_media_counts">Odśwież liczbę plików multimedialnych</string>
+</resources>

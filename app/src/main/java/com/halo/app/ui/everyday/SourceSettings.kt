@@ -40,7 +40,7 @@ internal fun SourceSettings(model: SourcesViewModel, state: SourcesPageState, so
         pendingKidsSave = null
         if (draft != null) model.save(draft, state.draftNew, kidsVerified = true)
     }, onUnavailable = { pendingKidsSave = null; invalid = true })
-    EverydaySheet({ if (!state.busy) discard = true }) {
+    if (!picker) EverydaySheet({ if (!state.busy) discard = true }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(uiText("Source settings"), style = MaterialTheme.typography.headlineSmall)
             state.error?.let { EverydayMessage(it, true) }

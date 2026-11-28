@@ -55,8 +55,7 @@ class ProviderControlSafetyTest {
         override fun remove(key: String) { values.remove(key) }
         override fun clear() { values.clear() }
     }
-    private class FixtureProvider(val storage: Storage) : AiInferenceProvider, CredentialProvider, ProviderConfigurationReporting {
-        override val id = "fixture"
+    private class FixtureProvider(val storage: Storage, override val id: String = "fixture") : AiInferenceProvider, CredentialProvider, ProviderConfigurationReporting {
         override val displayName = "Fixture"
         override val isLocal = false
         override val status = MutableStateFlow(ProviderStatus.READY)
@@ -82,17 +81,18 @@ class ProviderControlSafetyTest {
         }
         override fun stream(request: AiRequest, context: AiContext): Flow<AiStreamEvent> = emptyFlow()
     }
-    private suspend fun fixture(block: suspend (ProviderControlRepository, FixtureProvider, MemoryStorage) -> Unit) {
+    private suspend fun fixture(providerId: String = "fixture", modelId: String = "text", kind: AiModelKind = AiModelKind.CONCRETE,
+        block: suspend (ProviderControlRepository, FixtureProvider, MemoryStorage) -> Unit) {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val store = ViewModelStore()
         try {
             val storage = MemoryStorage().apply { putString("fixture_key", "fixture-old"); putString("fixture_endpoint", "https://fixture.test/v1") }
-            val provider = FixtureProvider(storage)
-            val model = AiModel("text", "Text", provider.id, setOf(AiCapability.TEXT), 1024, false, false)
+            val provider = FixtureProvider(storage, providerId)
+            val model = AiModel(modelId, "Text", provider.id, setOf(AiCapability.TEXT), 1024, false, false)
             val catalogue = object : AiModelCatalogRepository {
                 override val state = MutableStateFlow(AiModelCatalogState(models = listOf(
                     AiModelCatalogEntry(model, AiModelRuntimeMetadata(AiModelRef(provider.id, model.id), AiExecutionLocation.REMOTE,
-                        true, false, false, false), source = ModelCatalogueSource.REMOTE_LIVE))))
+                        true, false, false, false), kind = kind, source = ModelCatalogueSource.REMOTE_LIVE))))
                 override suspend fun refresh() = Unit
             }
             val router = DefaultAiProviderRouter(listOf(provider), storage, defaultInferenceProviderId = provider.id, defaultInferenceModelId = model.id)
@@ -170,6 +170,15 @@ class ProviderControlSafetyTest {
             assertEquals(false, control.rows.value.single().generationEvidence?.sentinelExactness)
             assertEquals(256, provider.lastRequest?.maxOutputTokens)
             assertEquals(ToolUseMode.NONE, provider.lastRequest?.toolUseMode)
+        }
+    }
+
+    @Test fun openRouterFreeAliasCanRunTheAnswerCheck() = runTest {
+        fixture("openrouter", "openrouter/free", AiModelKind.ROUTER) { control, provider, _ ->
+            withContext(Dispatchers.Default) { control.checkGeneration(provider.id, allowBillable = true).join() }
+            assertEquals(GenerationProof.PROVEN, control.rows.value.single().generation)
+            assertEquals("openrouter/free", provider.lastRequest?.modelId)
+            assertEquals(AiReasoningMode.DEFAULT, provider.lastRequest?.reasoningMode)
         }
     }
     @Test fun unreadableCredentialsProduceAnIsolatedProtectedStoreFailure() = runTest {

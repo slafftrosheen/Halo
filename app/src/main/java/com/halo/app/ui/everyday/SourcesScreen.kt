@@ -62,16 +62,19 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     val now by produceState(Instant.now(), lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (isActive) { value = Instant.now(); delay(60_000) } }
     }
+    LaunchedEffect(model, lifecycle, power, kids, state.loading) {
+        if (power && !kids && !state.loading) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) { model.checkForSourceUpdates(); delay(5 * 60_000L) }
+        }
+    }
     fun time(value: Instant) = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale).withZone(ZoneId.systemDefault()).format(value)
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var language by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedOnly by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
-    var addingWidget by rememberSaveable { mutableStateOf(false) }
     var showingKnowledge by rememberSaveable { mutableStateOf(false) }
     var showingMix by rememberSaveable { mutableStateOf(false) }
-    val addWidgetLabel = androidx.compose.ui.res.stringResource(com.halo.app.R.string.alive_widget_title)
     val heading = if (readsOnly) androidx.compose.ui.res.stringResource(com.halo.app.R.string.halo11_home_reads)
         else stringResource(R.string.sp13_sources_title)
     var cityKind by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,8 +83,13 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     var article by remember { mutableStateOf<ArticleReminderReview?>(null) }
     var externalError by remember { mutableStateOf<String?>(null) }
     val current = state.sources.find { it.source.id == sourceId }?.takeIf { canShow && (!kids || SourcesViewModel.childSource(it.source)) }?.let { row ->
-        state.manualReceipt?.takeIf { it.source.id == row.source.id && it.source.version == row.source.version } ?: row
+        state.manualReceipt?.takeIf { row.attempt.state != CollectorAttemptState.FETCHING &&
+            it.source.id == row.source.id && it.source.version == row.source.version }
+            ?.let { row.copy(attempt = it.attempt) } ?: row
     }
+    val refreshing = current?.attempt?.state == CollectorAttemptState.FETCHING
+    val canRefresh = current?.source?.let { it.selected && it.enabled && (!it.external || power) } == true &&
+        !kids && !state.busy && !refreshing
     val readsHome = readsOnly && sourceId == null && canShow && !kids
     val headlines = remember(state.sources, readsHome) {
         if (!readsHome) emptyList() else state.sources.asSequence().filter {
@@ -93,7 +101,7 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
             }?.let { row.source to it }
         }.sortedByDescending { it.second.publishedAt ?: Instant.MIN }.take(6).toList()
     }
-    LaunchedEffect(kids) { if (kids) { adding = false; addingWidget = false; showingKnowledge = false; showingMix = false; cityKind = null; removing = null; clearing = null; article = null } }
+    LaunchedEffect(kids) { if (kids) { adding = false; showingKnowledge = false; showingMix = false; cityKind = null; removing = null; clearing = null; article = null } }
     val savedArticle = (current?.snapshot?.payload as? CollectorPayload.Articles)?.items?.firstOrNull { it.id == itemId }
     val fullArticle by produceState<ArticleContent?>(null, savedArticle?.contentKey) {
         value = savedArticle?.let { withContext(Dispatchers.IO) { Graph.articleContentStore.read(it.contentKey) } }
@@ -104,6 +112,7 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     var workspaceArticle by remember(sourceId, itemId) { mutableStateOf<SavedArticleIdentity?>(null) }
     var sendingArticle by remember(sourceId, itemId) { mutableStateOf(false) }
     var articleHandoffFailed by remember(sourceId, itemId) { mutableStateOf(false) }
+    var articleChatFailed by remember(sourceId, itemId) { mutableStateOf(false) }
     val articleIdentity = current?.let { row ->
         val snapshot = row.snapshot
         if (savedArticle != null && snapshot != null && snapshot.sourceVersion == row.source.version &&
@@ -114,6 +123,20 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
         if (!kids && !sendingArticle) {
             articleHandoffFailed = false
             workspaceArticle = articleIdentity
+        }
+    }
+    fun askArticle() {
+        val identity = articleIdentity ?: return
+        if (kids || sendingArticle) return
+        sendingArticle = true
+        articleChatFailed = false
+        articleScope.launch {
+            try {
+                Graph.homeViewModel.attachSavedArticle(identity, articleDraftPrompt)
+                onWidgetsDestination("halo/ask")
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { articleChatFailed = true }
+            finally { sendingArticle = false }
         }
     }
     fun sendArticle(identity: SavedArticleIdentity, destination: WorkspaceNoteDestination) {
@@ -143,6 +166,7 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
         canonicalToolIds = if (sourceId == null && !kids) listOf("halo_source_query", "halo_source_save",
             "halo_knowledge_catalogue", "halo_knowledge_search", "halo_knowledge_download")
             else listOf("halo_source_query", "halo_source_get", "halo_source_image") +
+                listOfNotNull("halo_source_action".takeUnless { kids }) +
                 listOfNotNull("halo_source_keep_article".takeIf { articleIdentity != null && !kids }),
         statusLabel = current?.snapshot?.retrievedAt?.let { uiText("Retrieved %1\$s", time(it)) }
             ?: uiText(if (power) "Power" else "Local"), guidanceBlocked = state.busy || state.loading || state.draft != null,
@@ -153,24 +177,14 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
             if (sourceId == null) add(ShellPageAction("page.sources.knowledge", stringResource(com.halo.app.R.string.knowledge_title), HaloGlyph.INTEGRATIONS) {
                 showingKnowledge = true
             })
-            if (sourceId == null && !readsOnly) add(ShellPageAction("page.sources.widget", addWidgetLabel, HaloGlyph.TOOL) { addingWidget = true })
             add(ShellPageAction("page.sources.pictures", uiText(if (picturesVisible) "Hide article pictures" else "Show article pictures"), HaloGlyph.SETTINGS) {
                 if (!Graph.kidsPreferences.enabled.value) Graph.articlePictureSettings.setVisible(!Graph.articlePictureSettings.visible.value)
             })
         }
         if (savedArticle != null) {
             add(ShellPageAction("page.sources.read", uiText("Read aloud"), HaloGlyph.SPEAK) { articleReading = true })
-            val snapshot = current?.snapshot
-            val source = current?.source
-            if (!kids && source != null && snapshot != null && source.selected && source.enabled && !source.muted &&
-                snapshot.sourceVersion == source.version
-            ) add(ShellPageAction("page.sources.ask", uiText("Ask halo"), HaloGlyph.HALO) {
-                val target = org.json.JSONObject().put("id", source.id).put("version", source.version)
-                    .put("contentRevision", snapshot.contentRevision).put("articleId", savedArticle.id)
-                val mini = com.halo.app.ui.mini.MiniHaloEntry
-                mini.pendingArticle.value = articleDraftPrompt to com.halo.app.ui.mini.MiniHaloEntry.SavedArticle(savedArticle.title, target.toString())
-                context.startActivity(mini.intent(context, "mini_halo", articleDraftPrompt))
-            })
+            if (!kids && articleIdentity != null)
+                add(ShellPageAction("page.sources.ask", uiText("Ask halo"), HaloGlyph.HALO, !sendingArticle) { askArticle() })
         }
         addAll(listOf(
         ShellPageAction("page.sources.add", uiText("Add feed"), HaloGlyph.INTEGRATIONS, !kids && !state.busy) { adding = true },
@@ -178,8 +192,8 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
         ShellPageAction("page.sources.air", uiText("Add air & pollen city"), HaloGlyph.LOCAL, !kids && !state.busy) { cityKind = CollectorKind.AIR_QUALITY.name },
         ShellPageAction("page.sources.settings", uiText("Source settings"), HaloGlyph.SETTINGS, current != null && !kids && !state.busy) { current?.source?.let { model.edit(it) } },
         ShellPageAction("page.sources.refresh", uiText("Refresh source"), HaloGlyph.ACTIVITY,
-            current?.source?.let { it.selected && it.enabled && (!it.external || power) } == true && !kids && !state.busy) { current?.source?.let(model::refresh) },
-        ShellPageAction("page.sources.stop", uiText("Cancel refresh"), HaloGlyph.STOP, current?.attempt?.state == CollectorAttemptState.FETCHING && !kids) { sourceId?.let(model::cancelRefresh) },
+            canRefresh) { current?.source?.let(model::refresh) },
+        ShellPageAction("page.sources.stop", uiText("Cancel refresh"), HaloGlyph.STOP, refreshing && !kids) { current?.source?.let(model::cancelRefresh) },
     ))
     })
     workspaceArticle?.takeUnless { kids }?.let { identity ->
@@ -197,7 +211,6 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                 }
             }, confirmButton = { TextButton(onClick = { workspaceArticle = null }, enabled = !sendingArticle) { Text(uiText("Cancel")) } })
     }
-    if (addingWidget && canShow && !kids) com.halo.app.nativeactions.EverydayWidgetPicker { addingWidget = false }
     if (articleReading && savedArticle != null) com.halo.app.ui.zone6.Zone6ButtonSheet(
         uiText("Read aloud"), { articleReading = false }) {
         com.halo.app.ui.components.HaloReadAloud((fullArticle?.text ?: savedArticle.text).ifBlank { savedArticle.title })
@@ -241,12 +254,21 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
             if (spokenHeadlines.isNotBlank()) HaloReadAloud(spokenHeadlines,
                 label = stringResource(com.halo.app.R.string.today_read_headlines), category = com.halo.sdk.provider.RemoteDataCategory.TEXT)
             HaloHomeBlockDeck(saved, choices, onOpenReadBlock)
+            if (saved.isEmpty() && !state.loading && !state.loadFailed) {
+                Text(uiText("No headlines saved yet"), style = MaterialTheme.typography.titleLarge)
+                Text(uiText(if (power) "Open a selected feed and refresh it to bring headlines here."
+                    else "Saved headlines are available in Local after a feed refresh in Power."),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
         }
         if (state.loading || state.busy || !canShow) item { com.halo.app.ui.zone6.Zone6DelayedLoading(true) }
         if (current?.attempt?.state == CollectorAttemptState.OFFLINE) item {
             com.halo.app.ui.zone6.Zone6OfflineLine(uiText("No internet · saved information stays available"))
         }
-        state.error?.takeIf { !kids }?.let { item { EverydayMessage(it, true); TextButton(model::retry, enabled = !state.busy) { Text(uiText("Retry")) } } }
+        state.error?.takeIf { !kids }?.let { item {
+            EverydayMessage(it, true)
+            if (state.loadFailed) TextButton(model::retry, enabled = !state.busy) { Text(uiText("Reload sources")) }
+        } }
         state.notice?.takeIf { !kids }?.let { item { EverydayMessage(it) } }
         externalError?.let { item { EverydayMessage(it, true) } }
         if (sourceId != null && current == null && !state.loading && canShow) item { Text(uiText("This source is unavailable or is no longer shared with this experience.")) }
@@ -257,7 +279,7 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                 Text(uiText(sourceCategoryLabel(source.category)) + " · " + source.language)
                 if (!source.selected) Text(uiText("Not selected · this source does not refresh."))
                 else if (!source.enabled) Text(uiText("Refresh disabled · the saved snapshot is kept."))
-                if (source.muted) Text(uiText("Muted in briefs. Selected sources can still refresh."))
+                if (source.muted) Text(uiText("Muted in briefs and automatic refresh."))
                 current.snapshot?.let { snapshot ->
                     Text(uiText(if (snapshot.stale(now, source.external, power)) "Cached · may be out of date" else "Saved snapshot is current"), style = MaterialTheme.typography.titleMedium)
                     Text(uiText("Retrieved %1\$s", time(snapshot.retrievedAt)), style = MaterialTheme.typography.bodySmall)
@@ -266,6 +288,12 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                 SourceStatus(current, stale = current.snapshot?.stale(now, source.external, power) == true)
                 current.attempt.at?.let { Text(uiText("Latest attempt %1\$s", time(it)), style = MaterialTheme.typography.bodySmall) }
                 current.attempt.nextAllowedAt?.takeIf { it > now }?.let { Text(uiText("Next eligible refresh %1\$s", time(it)), style = MaterialTheme.typography.bodySmall) }
+                if (!kids) {
+                    if (refreshing) OutlinedButton(onClick = { model.cancelRefresh(source) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Cancel refresh")) }
+                    else FilledTonalButton(onClick = { model.refresh(source) }, enabled = canRefresh,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Refresh source")) }
+                }
                 source.attributionUrl?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (!kids) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ model.select(source, !source.selected) }, enabled = !state.busy) { Text(uiText(if (source.selected) "Deselect source" else "Select source")) }
@@ -276,8 +304,21 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                     TextButton({ removing = source }, enabled = !state.busy) { Text(uiText("Remove source")) }
                 }
                 if (itemId != null) TextButton({ onSource(source.id, null) }, Modifier.heightIn(min = 56.dp)) { Text(uiText("Back to saved source")) }
-                if (!kids && articleIdentity != null) TextButton(onClick = ::openHandoff, enabled = !sendingArticle,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Send to workspace")) }
+                if (!kids && articleIdentity != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = ::askArticle, enabled = !sendingArticle, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(uiText("Ask halo about this article"))
+                    }
+                    OutlinedButton(onClick = { sendArticle(articleIdentity, WorkspaceNoteDestination.STUDY) },
+                        enabled = !sendingArticle, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(uiText("Study this article"))
+                    }
+                    TextButton(onClick = ::openHandoff, enabled = !sendingArticle,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Send to workspace")) }
+                    if (articleHandoffFailed && workspaceArticle == null) Text(uiText("Couldn’t open the saved article in Study. Try again."),
+                        color = MaterialTheme.colorScheme.error)
+                    if (articleChatFailed) Text(uiText("Couldn’t attach the saved article. Reopen it and try again."),
+                        color = MaterialTheme.colorScheme.error)
+                }
             }
             collectorContent(current, itemId, now, locale, kids, { onSource(source.id, it) }, { external(it) }, { entry ->
                 current.snapshot?.let { article = ArticleReminderReview(source.id, source.version, it.contentRevision, entry) }
@@ -292,8 +333,8 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                     Text(stringResource(R.string.sp13_mix_title))
                 }
                 if (!readsOnly) Text(uiText("On your home screen"), style = MaterialTheme.typography.titleMedium)
-                if (!kids) FilledTonalButton(onClick = { if (readsOnly) adding = true else addingWidget = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (readsOnly) uiText("Add feed") else addWidgetLabel) }
+                if (!kids) FilledTonalButton(onClick = { adding = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Add feed")) }
                 if (!kids) EverydayToggle(uiText("Show article pictures"), picturesVisible, !state.busy) {
                     if (!Graph.kidsPreferences.enabled.value) Graph.articlePictureSettings.setVisible(it)
                 }
@@ -306,7 +347,8 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                 }
 
                 HaloTextField(query, { query = it.take(200) }, VoiceFieldKind.SEARCH,
-                    label = { Text(uiText("Find sources")) }, modifier = Modifier.fillMaxWidth(), singleLine = true, maxChars = 200)
+                    label = { Text(uiText("Find sources")) }, modifier = Modifier.fillMaxWidth(), singleLine = true, maxChars = 200,
+                    clearable = true)
                 FilterChip(selectedOnly, { selectedOnly = !selectedOnly }, modifier = Modifier.heightIn(min = 56.dp), label = { Text(uiText("Selected sources")) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(category == null, { category = null }, modifier = Modifier.heightIn(min = 56.dp), label = { Text(uiText("All categories")) })

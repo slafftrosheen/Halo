@@ -50,15 +50,48 @@ class EverydayToolExecutorTest {
     private var opened: EverydayTarget?=null
     private fun executorFor(records: OrganizerUseCases=useCases,sourceReader: CollectorRepository=sources,
         imageReader: suspend (ArticleImage,String)->JSONObject = {_,_->error("Not configured")},onAdmission: ()->Unit = {},
-        preview: CollectorPreview = CollectorPreview(sources,registry,policy,clock))=EverydayToolExecutor(records,RoomWorldClockRepository(db,clock),OfflineCityCatalogue {error("Not needed")},sourceReader,
+        preview: CollectorPreview = CollectorPreview(sources,registry,policy,clock),
+        phoneCity: suspend () -> OfflineCity? = { null })=EverydayToolExecutor(records,RoomWorldClockRepository(db,clock),
+        OfflineCityCatalogue {
+            sequenceOf(java.io.File("src/main/assets/everyday/everyday-cities.bin"),
+                java.io.File("app/src/main/assets/everyday/everyday-cities.bin")).first { it.isFile }.inputStream()
+        },sourceReader,
         CollectorCoordinator(sources,registry,policy,clock),preview,briefs,briefService,{}, {},
         {id,version -> sources.clearSnapshot(id,version)}, {_,_ -> JSONObject()}, {opened=it;true}, {allowed},{child},
-        {val family=child;onAdmission();{check(allowed && child==family)}},{1000},{"boot"},clock,readState={EverydayDisclosureSnapshot.capture(db)},inspectImage=imageReader)
+        {val family=child;onAdmission();{check(allowed && child==family)}},{1000},{"boot"},clock,readState={EverydayDisclosureSnapshot.capture(db)},inspectImage=imageReader,phoneCity=phoneCity)
     private val executor=executorFor()
     @After fun close() {db.close();app.deleteDatabase(dbName)}
     private suspend fun call(name: String,args: Map<String,Any> = emptyMap(),interaction: String?="synthetic")=
         executor.execute(ToolCall("synthetic",name,args),ToolExecutionContext(interactionId=interaction))
     private fun json(value: ToolExecutionResult)=JSONObject((value as ToolExecutionResult.Success).output)
+    @Test fun todayCitySelectionSavesBundledCityAndGuardsAgainstStaleVersions() = runBlocking {
+        val initial = mapOf("cityId" to "456172", "version" to 0)
+        val saved = json(call("halo_today_weather_city", initial))
+        assertEquals("Riga", saved.getString("city"))
+        assertEquals(1L, sources.state(TODAY_WEATHER_ID)?.source?.version)
+        assertTrue(call("halo_today_weather_city", initial) is ToolExecutionResult.Rejected)
+        val same = json(call("halo_today_weather_city", initial + ("version" to 1)))
+        assertEquals(1L, same.getLong("version"))
+        assertEquals(0, networkCalls)
+    }
+
+    @Test fun phoneCityCanSetWeatherAndAirQualityWithoutPublishingTheFix() = runBlocking {
+        var nearby: OfflineCity? = OfflineCity("456172", "Riga", "LV", 56.95, 24.11, "Europe/Riga", 600000)
+        val typed = executorFor(phoneCity = { nearby })
+        suspend fun execute(name: String, values: Map<String, Any>) =
+            typed.execute(ToolCall("test", name, values), ToolExecutionContext(interactionId = "test"))
+        val weather = mapOf("usePhoneLocation" to true, "version" to 0)
+        assertEquals("Riga", json(execute("halo_today_weather_city", weather)).getString("city"))
+        assertTrue(execute("halo_today_weather_city", weather + ("cityId" to "456172")) is ToolExecutionResult.Rejected)
+        val air = mapOf("source" to mapOf("kind" to "AIR_QUALITY", "usePhoneLocation" to true))
+        val airResult = json(execute("halo_source_save", air))
+        val savedAir = requireNotNull(sources.state(airResult.getString("id")))
+        assertEquals(OpenMeteoAirQuality.endpoint(requireNotNull(nearby).weatherPlace()), savedAir.source.endpoint)
+        nearby = null
+        assertTrue(execute("halo_today_weather_city", weather + ("version" to 1)) is ToolExecutionResult.Rejected)
+        assertEquals(1L, sources.state(TODAY_WEATHER_ID)?.source?.version)
+        assertEquals(0, networkCalls)
+    }
     @Test fun sourceImageUsesExactSavedIdentityAndDoesNotReplayAnUndisclosedInference()=runBlocking {
         val source=sources.save(CollectorSource("qa-images","QA images","QA",CollectorKind.FEED,SourceCategory.CUSTOM,"en",
             "https://example.org/feed",selected=true),null)
@@ -77,6 +110,25 @@ class EverydayToolExecutorTest {
         revoke=true
         val uncertain=reader.execute(ToolCall("revoke","halo_source_image",args)) as ToolExecutionResult.Failed
         assertTrue(uncertain.completionUnknown);assertEquals(2,calls)
+    }
+    @Test fun articleTopicSearchReturnsExactSavedReadIdentityAndExcludesMutedFeeds() = runBlocking {
+        val source = sources.save(CollectorSource("qa-topic", "Science feed", "QA", CollectorKind.FEED, SourceCategory.CUSTOM,
+            "en", "https://example.org/science", selected = true), null)
+        val reservation = (sources.reserve(source.id, source.version, now, true) as CollectorAdmission.Accepted).reservation
+        val article = ArticleFact("orbit-data", "Planet orbits", "An article explaining the Kepler model.",
+            "https://example.org/orbits", "QA", now, "en")
+        assertTrue(sources.finish(reservation, CollectorSnapshot(source.id, source.version,
+            CollectorPayload.Articles(listOf(article)), "qa-revision", now, now, now.plusSeconds(1800)),
+            CollectorAttempt(source.id, now, CollectorAttemptState.CURRENT)))
+        val query = mapOf("articleQuery" to "orbit kepler")
+        val hit = json(call("halo_source_query", query)).getJSONArray("articles").getJSONObject(0)
+        assertEquals(article.id, hit.getString("articleId"))
+        assertEquals("qa-revision", hit.getString("contentRevision"))
+        assertTrue(call("halo_source_get", mapOf("id" to hit.getString("id"), "version" to hit.getLong("version"),
+            "articleId" to hit.getString("articleId"), "contentRevision" to hit.getString("contentRevision"))) is ToolExecutionResult.Success)
+        sources.save(source.copy(muted = true), source.version)
+        assertEquals(0, json(call("halo_source_query", query)).getJSONArray("articles").length())
+        assertEquals(0, networkCalls)
     }
     @Test fun typedCreateMoveCompleteTrashUndoUseTheSameCanonicalRecordAndRejectStaleVersions()=runBlocking {
         val created=json(call("halo_organizer_create",mapOf("record" to mapOf("kind" to "TASK","title" to "Local plan"))))

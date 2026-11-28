@@ -329,6 +329,7 @@ class DefaultAiProviderRouter(
 
         val rejected = mutableListOf<RejectedAiTarget>()
         var resolved: AiExecutionTarget? = null
+        var preferredFailure: AiProviderException? = null
 
         val requestedRole = roleResolver.determineRole(workload)
         val eligibleTargets = mutableListOf<AiExecutionTarget>()
@@ -454,6 +455,7 @@ class DefaultAiProviderRouter(
                 } catch (error: Exception) {
                     rejected += RejectedAiTarget(provider.id, request.modelId ?: selectedModel.takeIf { provider.id == selectedId }, readinessReason ?: rejectionReason(error))
                     if (policy == AiRoutingPolicy.EXPLICIT) throw error
+                    if (provider.id == selectedId) preferredFailure = error as? AiProviderException
                 }
             }
             if (eligibleTargets.isNotEmpty()) {
@@ -461,7 +463,7 @@ class DefaultAiProviderRouter(
                 logRoleTarget(request, workload, resolved, false, counts.total, counts.rejected)
                 return resolved
             }
-            throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "No eligible provider/model target is ready for workload ${workload.kind}")
+            throw preferredFailure ?: AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "No eligible provider/model target is ready for workload ${workload.kind}")
         } finally {
             _lastRoutingDecision.value = AiRoutingDecision(policy, selectedId, selectedModel,
                 resolved?.providerId, resolved?.modelId, rejected.toList())
@@ -623,6 +625,7 @@ class DefaultAiProviderRouter(
     }
 
     private fun fallbackEligible(error: Throwable): Boolean = error is AiProviderException &&
+        !error.requiresBillingAction &&
         error.details.providerCode != "STREAM_FAILED_AFTER_OUTPUT" && error.type in setOf(
         AiErrorType.PROVIDER_UNAVAILABLE, AiErrorType.MODEL_UNAVAILABLE, AiErrorType.MODEL_LOAD_FAILED,
         AiErrorType.MODEL_NOT_READY, AiErrorType.GENERATION_FAILED, AiErrorType.EMPTY_RESPONSE,

@@ -47,8 +47,6 @@ internal fun KidsHomeChoices(
     recentLessonTitle: String? = null,
     projectTitle: String? = null,
     onIdentify: (() -> Unit)? = null,
-    onPlay: (() -> Unit)? = null,
-    playEnabled: Boolean = true,
     age: KidsAgeBand? = null,
     onSelect: (KidsDestination) -> Unit,
 ) {
@@ -72,17 +70,10 @@ internal fun KidsHomeChoices(
             highlighted = recentLessonTitle == null && projectTitle != null) {
             onSelect(KidsDestination.CREATE)
         }
-        if (onIdentify != null || onPlay != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            onIdentify?.let { action ->
-                val label = stringResource(R.string.halo11_kids_identify)
-                val spoken = rememberKidsSpokenChoice(label, onChoose = action)
-                TextButton(spoken.onClick, modifier = Modifier.heightIn(min = target)) { Text(label) }
-            }
-            onPlay?.let { action ->
-                val label = stringResource(R.string.halo11_kids_play)
-                val spoken = rememberKidsSpokenChoice(label, onChoose = action)
-                TextButton(spoken.onClick, enabled = playEnabled, modifier = Modifier.heightIn(min = target)) { Text(label) }
-            }
+        if (onIdentify != null) {
+            val label = stringResource(R.string.halo11_kids_identify)
+            val spoken = rememberKidsSpokenChoice(label, onChoose = onIdentify)
+            TextButton(spoken.onClick, modifier = Modifier.heightIn(min = target)) { Text(label) }
         }
     }
 }

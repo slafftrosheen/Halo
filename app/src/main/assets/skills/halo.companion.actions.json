@@ -1,0 +1,43 @@
+{
+  "id": "halo.companion.actions",
+  "name": "Companion devices and displays",
+  "description": "Review captures, import selected device files, refresh supported glasses, inspect peripherals and present on a selected display.",
+  "schemaVersion": 2,
+  "category": "DEVICE",
+  "risk": "EXTERNAL_SIDE_EFFECT",
+  "requiredPermissions": [],
+  "tools": [
+    "halo_device_files_status",
+    "halo_capture_review_status",
+    "halo_native_device_status",
+    "halo_peripherals",
+    "halo_peripheral_details",
+    "halo_external_displays",
+    "halo_device_files_refresh",
+    "halo_device_files_import",
+    "halo_device_files_cancel",
+    "halo_capture_review_save",
+    "halo_capture_review_discard",
+    "halo_native_device_refresh",
+    "halo_external_display_show",
+    "halo_external_display_page",
+    "halo_external_display_clear"
+  ],
+  "toolDefinitions": [
+    { "toolId": "halo_device_files_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_capture_review_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_native_device_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_peripherals", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_peripheral_details", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_external_displays", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_device_files_refresh", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_device_files_import", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_device_files_cancel", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_capture_review_save", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_capture_review_discard", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_native_device_refresh", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_external_display_show", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_external_display_page", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] },
+    { "toolId": "halo_external_display_clear", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] }
+  ]
+}

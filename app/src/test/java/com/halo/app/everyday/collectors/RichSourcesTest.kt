@@ -42,11 +42,15 @@ class RichSourcesTest {
             val cached = ArticleContent("Full article text.", emptyList(), "PAGE_CAPTURED", article.url!!, now.toString())
             val workspace = ArticleWorkspace(db, repository, { cached }, notebook)
             val identity = SavedArticleIdentity(source.id, source.version, snapshot.contentRevision, article.id)
+            assertEquals(article, workspace.requireCurrent(identity))
+            assertTrue(runCatching { workspace.requireCurrent(identity.copy(articleId = "another-article")) }.exceptionOrNull() is CollectorConflict)
+            assertTrue(runCatching { workspace.requireCurrent(identity.copy(contentRevision = "previous")) }.exceptionOrNull() is CollectorConflict)
             val note = workspace.keep(identity) {}
             assertEquals("Publisher\n$now\n${article.url}\n\nFull article text.", note.body)
             assertEquals(snapshot.contentRevision, db.workspaceContextDao().provenanceFor(note.id)?.revision)
             assertTrue(runCatching { workspace.keep(identity.copy(contentRevision = "previous")) {} }.exceptionOrNull() is CollectorConflict)
             repository.save(source.copy(selected = false), source.version)
+            assertTrue(runCatching { workspace.requireCurrent(identity) }.exceptionOrNull() is CollectorConflict)
             assertTrue(runCatching { workspace.keep(identity) {} }.exceptionOrNull() is CollectorConflict)
         } finally { db.close() }
     }
@@ -172,6 +176,38 @@ class RichSourcesTest {
         assertEquals(2, article.gallery(visible = true, kids = false).size)
         assertEquals("https://example.org/clear.jpg", article.gallery(visible = true, kids = true).single().url)
         assertTrue(article.gallery(visible = false, kids = false).isEmpty())
+    }
+
+    @Test fun aNewFeedExcerptAndAnUnavailablePageKeepTheSavedGalleryForTheSameArticle() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Application>(), AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val repository = RoomCollectorRepository(db)
+            val source = repository.save(CollectorSource("retained-gallery", "Fixture", "Publisher",
+                CollectorKind.FEED, SourceCategory.WORLD, "en", "https://example.org/feed", selected = true), null)
+            val store = ArticleContentStore(temporary.newFolder())
+            val photo = ArticleImage("https://example.org/photo.jpg", assetKey = store.saveImage(byteArrayOf(1, 2, 3)),
+                mimeType = "image/jpeg", fromArticle = true)
+            val url = "https://example.org/story"
+            val content = ArticleContent("Full saved text", listOf(photo), "PAGE_CAPTURED", url, now.toString())
+            val article = ArticleFact("one", "Original heading", "First excerpt", url, "Publisher", now, "en",
+                images = listOf(photo), contentKey = store.save(content), contentStatus = content.status)
+            val initial = (repository.reserve(source.id, source.version, now, true) as CollectorAdmission.Accepted).reservation
+            assertTrue(repository.finish(initial, CollectorSnapshot(source.id, source.version,
+                CollectorPayload.Articles(listOf(article)), "old", now, now, now.plusSeconds(60)),
+                CollectorAttempt(source.id, now, CollectorAttemptState.CURRENT)))
+            val later = now.plusSeconds(7 * 3600)
+            val active = (repository.reserve(source.id, source.version, later, true) as CollectorAdmission.Accepted).reservation
+            val owner = ArticleContentCollector(repository, store, { throw java.io.IOException("Publisher unavailable") },
+                clock = Clock.fixed(later, ZoneOffset.UTC))
+            val fresh = article.copy(title = "Updated heading", text = "New teaser", images = emptyList(),
+                contentKey = null, contentStatus = "FEED_ONLY")
+            val result = owner.enrich(active, CollectorPayload.Articles(listOf(fresh))) as CollectorPayload.Articles
+            assertEquals(listOf(photo), result.items.single().images)
+            assertEquals(content.text, store.read(result.items.single().contentKey)?.text)
+        } finally {
+            db.close()
+        }
     }
     @Test fun enrichmentUsesReservationBudgetKeepsImagesAndRefusesRevokedSource() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Application>(), AppDatabase::class.java).allowMainThreadQueries().build()

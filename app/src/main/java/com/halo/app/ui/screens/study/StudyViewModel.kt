@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,8 @@ data class StudyTurn(
     val sourceVersions: Map<String, String>? = null,
     /** Exact image/page focus; null denotes unknown legacy history. */
     val materialFocus: String? = null,
+    val practiceGap: Boolean = false,
+    val followUpQuestion: Boolean = false,
 )
 
 /**
@@ -151,7 +154,17 @@ data class StudyUiState(
     val stage: TutorStage get() = session?.tutorStage ?: TutorStage.ASK
     val isFinished: Boolean get() = session?.lifecycle == StudySessionLifecycle.COMPLETED
     val canSubmitAttempt: Boolean
-        get() = !isSubmitting && !isGenerating && !loading && !isFinished && draft.isNotBlank()
+        get() = !isSubmitting && !isGenerating && !loading && !isFinished && draft.isNotBlank() && !waitingForFollowUp
+
+    internal val waitingForFollowUp: Boolean
+        get() = session?.currentExerciseId?.let { exercise ->
+            exercise.startsWith("${session.id}:follow-up:") && turns.none { it.exerciseId == exercise && it.followUpQuestion }
+        } ?: false
+
+    internal fun feedbackTurn(attempt: StudyAttempt): StudyTurn? = turns.lastOrNull {
+        it.exerciseId == attempt.exerciseId && it.question == attempt.response.take(2000) && it.stage == TutorStage.CHECK_ATTEMPT &&
+            it.failure == null
+    }
 
     val dueCards: List<StudyPracticeItem>
         get() = dueReviewItems
@@ -492,13 +505,12 @@ class StudyViewModel(
             }
         }
         viewModelScope.launch {
-            study.observeAttempts(sessionId).collect { attempts ->
-                mutableUiState.value = mutableUiState.value.copy(attempts = attempts)
-            }
-        }
-        viewModelScope.launch {
-            study.observeFeedback(sessionId).collect { feedback ->
-                mutableUiState.value = mutableUiState.value.copy(feedback = feedback)
+            combine(study.observeAttempts(sessionId), study.observeFeedback(sessionId)) { attempts, feedback ->
+                // Room invalidates the two queries independently. Show feedback with its saved answer.
+                val attemptIds = attempts.mapTo(hashSetOf()) { it.id }
+                attempts to feedback.filter { it.attemptId in attemptIds }
+            }.collect { (attempts, feedback) ->
+                mutableUiState.update { it.copy(attempts = attempts, feedback = feedback) }
             }
         }
         // Items, history and the retention target are combined so mastery and the drawn decay curve
@@ -757,7 +769,10 @@ class StudyViewModel(
                     persistDraft()
                     // The attempt travels with the request, so a later turn can never be graded
                     // against a submission it does not belong to.
-                    if (ticket == transitionVersion) requestTutorTurn(result.session, attempt = result.attempt)
+                    val priorPrompt = state.turns.lastOrNull { it.failure == null && it.exerciseId == state.session?.currentExerciseId }
+                        .takeIf { state.session?.currentExerciseId == null }
+                    if (ticket == transitionVersion) requestTutorTurn(result.session, attempt = result.attempt,
+                        referenceTurn = priorPrompt, learnerText = result.attempt.response)
                 }
                 is StudyAttemptResult.Rejected ->
                     mutableUiState.value = mutableUiState.value.copy(isSubmitting = false, notice = result.message)
@@ -799,6 +814,77 @@ class StudyViewModel(
         if (state.session == null || state.loading || state.isSubmitting || state.isFinished || state.journey.stage != LearningStage.DISCOVER)
             return@launchLearningTransition
         keepJourney(state.journey.copy(stage = LearningStage.EXPLAIN, probeSkipped = true))
+    }
+
+    fun beginGuidedLesson() = launchLearningTransition {
+        val state = mutableUiState.value
+        val session = state.session ?: return@launchLearningTransition
+        if (state.journey.stage !in setOf(LearningStage.DISCOVER, LearningStage.EXPLAIN)) return@launchLearningTransition
+        val journey = if (state.journey.stage == LearningStage.DISCOVER)
+            state.journey.copy(stage = LearningStage.EXPLAIN, probeSkipped = true) else state.journey
+        if (journey != state.journey && !keepJourney(journey)) return@launchLearningTransition
+        requestTutorTurn(session, null, question = "Start this lesson with one learning goal, one clear explanation and one short worked example " +
+            "at my level. Start from the current material if I attached any. End by telling me what I will practice next. " +
+            "Do not ask what I already know or give away the upcoming practice answer.",
+            learnerText = null, stageOverride = TutorStage.EXPLAIN)
+    }
+
+    fun startPractice() = launchLearningTransition {
+        val state = mutableUiState.value
+        val session = state.session ?: return@launchLearningTransition
+        if (state.isFinished) return@launchLearningTransition
+        if (state.waitingForFollowUp) {
+            val previousAttempt = state.attempts.firstOrNull { "${session.id}:follow-up:${it.id}" == session.currentExerciseId }
+            requestPracticeFollowUp(session, previousAttempt?.let(state::feedbackTurn))
+            return@launchLearningTransition
+        }
+        val previousExplanation = state.turns.lastOrNull { it.failure == null && it.exerciseId == session.currentExerciseId }
+        if (study.ensureExercise(session.id) == null) return@launchLearningTransition
+        val ready = study.getSession(session.id) ?: return@launchLearningTransition
+        if (keepJourney(state.journey.copy(stage = LearningStage.PRACTICE))) {
+            requestTutorTurn(ready, null, question = "Give me one short practice question about the idea we just studied. " +
+                "If the source already has a current exercise, use that exercise. Wait for my answer without revealing it.",
+                referenceTurn = previousExplanation, learnerText = null, stageOverride = TutorStage.EXPLAIN)
+        }
+    }
+
+    fun practiceMissedConcept() = launchLearningTransition {
+        val state = mutableUiState.value
+        val session = state.session ?: return@launchLearningTransition
+        if (state.isFinished || state.journey.stage != LearningStage.PRACTICE || state.draft.isNotBlank())
+            return@launchLearningTransition
+        val attempt = state.attempts.lastOrNull { it.exerciseId == session.currentExerciseId } ?: return@launchLearningTransition
+        val feedback = state.feedbackTurn(attempt)?.takeIf { it.practiceGap } ?: return@launchLearningTransition
+        val next = study.selectExercise(session.id, "${session.id}:follow-up:${attempt.id}") as? StudyTransitionResult.Moved
+            ?: return@launchLearningTransition
+        mutableUiState.value = mutableUiState.value.copy(session = next.session)
+        requestPracticeFollowUp(next.session, feedback)
+    }
+
+    fun returnToPracticeAnswer() = launchLearningTransition {
+        val state = mutableUiState.value
+        val session = state.session ?: return@launchLearningTransition
+        if (!state.waitingForFollowUp || state.draft.isNotBlank()) return@launchLearningTransition
+        val exercise = state.attempts.firstOrNull { "${session.id}:follow-up:${it.id}" == session.currentExerciseId }
+            ?.exerciseId ?: return@launchLearningTransition
+        val restored = study.selectExercise(session.id, exercise) as? StudyTransitionResult.Moved ?: return@launchLearningTransition
+        mutableUiState.value = mutableUiState.value.copy(session = restored.session)
+    }
+
+    private fun requestPracticeFollowUp(session: StudySessionRecord, feedback: StudyTurn?) {
+        requestTutorTurn(session, null, question =
+            "Give one short new question that practices the specific misconception or missing concept in the preceding tutor feedback. " +
+                "Use a simpler example or a different set of values. If that feedback is unavailable, use the lesson goal and current material. " +
+                "Wait for the learner's answer without including it. Do not ask the initial knowledge probe again.",
+            referenceTurn = feedback, learnerText = null, stageOverride = TutorStage.EXPLAIN, isPracticeFollowUp = true)
+    }
+
+    fun retryAttemptFeedback() {
+        val state = mutableUiState.value
+        if (state.loading || state.isGenerating || state.isSubmitting || state.isFinished) return
+        val session = state.session ?: return
+        val attempt = state.attempts.lastOrNull { it.exerciseId == session.currentExerciseId } ?: return
+        requestTutorTurn(session, attempt, learnerText = attempt.response)
     }
 
     /** Save an explicit presentation preference without generating, grading or changing learner level. */
@@ -998,8 +1084,9 @@ class StudyViewModel(
      * the graded submission part of the request, so no shared mutable pointer can drift.
      */
     private fun requestTutorTurn(session: StudySessionRecord, attempt: StudyAttempt?, question: String? = null, compact: Boolean = false, handoff: Boolean = false, extractExercises: Boolean = false, learningTask: LearningTutorTask = LearningTutorTask.NARRATIVE, referenceTurn: StudyTurn? = null,
-        learnerText: String? = question) {
-        val expected = semanticDispatchSession
+        learnerText: String? = question, stageOverride: TutorStage? = null, isPracticeFollowUp: Boolean = false) {
+        // An attempt has already passed the exact-session check inside submitAttempt.
+        val expected = semanticDispatchSession.takeIf { attempt == null }
         if(!handoff) { explanationHandoff=null; handoffTurn=null; sourceReadingFinished=false }
         val gateway = gateway
         if (gateway == null || !gateway.available) {
@@ -1015,7 +1102,11 @@ class StudyViewModel(
         activeRequestId = requestId
         if(handoff) explanationHandoff=requestId
         val exerciseAtRequest = session.currentExerciseId
-        val stage = if(compact) TutorStage.EXPLAIN else session.tutorStage
+        val stage = stageOverride ?: when {
+            attempt != null -> TutorStage.CHECK_ATTEMPT
+            compact || (session.tutorStage == TutorStage.ASK && !question.isNullOrBlank()) -> TutorStage.EXPLAIN
+            else -> session.tutorStage
+        }
         turnJob?.cancel()
         // Claim the turn synchronously: two quick taps must not launch duplicate tutors.
         mutableUiState.value = mutableUiState.value.copy(isGenerating = true, notice = null)
@@ -1123,13 +1214,15 @@ class StudyViewModel(
                         sourceObjectIds = session.sourceObjectIds,
                         sourceVersions = sourceVersions,
                         materialFocus = focusAtRequest,
-                        question = learnerText,
+                        question = learnerText?.take(2000),
                         stage = stage,
                         text = response.text,
                         citations = response.citations,
                         verdict = response.verdict,
                         nextStep = response.nextStep,
                         uncertainty = response.uncertainty,
+                        practiceGap = attempt != null && response.practiceGap,
+                        followUpQuestion = isPracticeFollowUp,
                     )
                     val turns = (mutableUiState.value.turns + turn).takeLast(30)
                     try { lessons?.save(sessionId, turns) }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -27,34 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
-
-@Composable
-internal fun StudioMoveDialog(document: StudioDocument, layer: StudioLayer, ready: Boolean,
-    onApply: (StudioCommand) -> Unit, onDismiss: () -> Unit) {
-    var x by remember(layer) { mutableStateOf((layer.bounds.x * document.width / 1000f).roundToInt().toString()) }
-    var y by remember(layer) { mutableStateOf((layer.bounds.y * document.height / 1000f).roundToInt().toString()) }
-    var snap by remember(layer) { mutableStateOf(false) }
-    val targetX = x.toIntOrNull()?.takeIf { it in -document.width..(document.width * 2) }
-    val targetY = y.toIntOrNull()?.takeIf { it in -document.height..(document.height * 2) }
-    fun snapToEdge(position: Int, size: Int): Int = if (!snap) position else
-        listOf(0, 1000 - size).firstOrNull { kotlin.math.abs(it - position) <= 15 } ?: position
-    StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(uiText("Move layer")) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioNumberField(stringResource(R.string.studio_x), x, { x = it }, "px", ready)
-            StudioNumberField(stringResource(R.string.studio_y), y, { y = it }, "px", ready)
-            FilterChip(snap, { snap = !snap }, label = { Text(uiText("Snap to edges")) }, enabled = ready)
-            if (!ready) Text(stringResource(R.string.zone5_document_changed))
-        }
-    }, confirmButton = {
-        TextButton(onClick = {
-            val bounds = layer.bounds.copy(
-                x = snapToEdge((requireNotNull(targetX) * 1000f / document.width).roundToInt(), layer.bounds.width).coerceIn(-1000, 2000),
-                y = snapToEdge((requireNotNull(targetY) * 1000f / document.height).roundToInt(), layer.bounds.height).coerceIn(-1000, 2000),
-            )
-            onApply(StudioCommand.Replace(layer.copy(bounds = bounds)))
-        }, enabled = ready && targetX != null && targetY != null) { Text(stringResource(R.string.studio_apply)) }
-    }, dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } })
-}
 
 @Composable
 internal fun StudioLightDialog(service: StudioService, document: StudioDocument, layer: StudioLayer, ready: Boolean,

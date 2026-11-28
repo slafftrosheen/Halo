@@ -58,17 +58,17 @@ class KidsHomeChoicesTest {
         assertEquals(1, started)
     }
 
-    @Test fun v13HomeOpensThreeDoorsAndKeepsIdentifyAndPlayAvailable() {
+    @Test fun v13HomeOpensThreeDoorsAndKeepsIdentifyAvailable() {
         val calls = mutableListOf<String>()
         compose.setContent {
             HaloTheme { KidsBrandTheme {
-                KidsHomeChoices(onIdentify = { calls += "identify" }, onPlay = { calls += "play" }, age = KidsAgeBand.PRIMARY) { calls += it.name }
+                KidsHomeChoices(onIdentify = { calls += "identify" }, age = KidsAgeBand.PRIMARY) { calls += it.name }
             } }
         }
-        listOf("Ask Fox", "Learn", "Make", "What is this?", "Play with buddy").forEach {
+        listOf("Ask Fox", "Learn", "Make", "What is this?").forEach {
             compose.onNodeWithText(it).assertIsDisplayed().performClick()
         }
-        assertEquals(listOf("ASK", "LEARN", "CREATE", "identify", "play"), calls)
+        assertEquals(listOf("ASK", "LEARN", "CREATE", "identify"), calls)
     }
 
     @Test fun busyStoryHasNoSubmissionAction() {

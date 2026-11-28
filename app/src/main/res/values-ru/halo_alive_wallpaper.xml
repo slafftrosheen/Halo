@@ -44,7 +44,7 @@
     <string name="wallpaper_motion_still">Почти неподвижно</string>
     <string name="wallpaper_motion_slow">Медленное движение</string>
     <string name="wallpaper_schedule">Менять в течение дня</string>
-    <string name="wallpaper_schedule_explanation">Утро начинается в 6:00, день в 12:00, ночь в 20:00. Halo меняет обои, когда экран не виден.</string>
+    <string name="wallpaper_schedule_explanation">Утро начинается в 6:00, день в 12:00, ночь в 20:00. Если для периода ничего не выбрано, используются основные обои.</string>
     <string name="wallpaper_schedule_default">Основные обои</string>
     <string name="wallpaper_period_choice">%1$s · %2$s</string>
     <string name="wallpaper_photo_privacy">Halo хранит личную копию на этом телефоне. Размытое изображение можно установить как обои Android.</string>

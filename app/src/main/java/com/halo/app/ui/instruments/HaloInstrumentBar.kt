@@ -57,6 +57,7 @@ data class HaloInstrumentAction(
     val selected: Boolean = false,
     val working: Boolean = false,
     val keyboardAction: ((AndroidKeyEvent) -> Unit)? = null,
+    @androidx.annotation.StringRes val paneLabel: Int? = null,
 )
 
 private val lilac = Color(0xFFBDA9F6)
@@ -108,8 +109,10 @@ fun HaloInstrumentBar(
     var chosenLevel by rememberSaveable(tool) {
         mutableStateOf(prefs.getString("$tool.level", null))
     }
-    val loadedFamily by Graph.kidsPreferences.loadedState.collectAsState()
-    val kids by Graph.kidsPreferences.enabled.collectAsState()
+    val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
+    val family = if (inspection) null else Graph.kidsPreferences
+    val loadedFamily = family?.loadedState?.collectAsState()?.value == true
+    val kids = family?.enabled?.collectAsState()?.value == true
     val layoutLocked = com.halo.app.ui.theme.rememberHaloLayoutLocked()
     val configuredLevel = if (kids) InstrumentLevel.EASY else InstrumentLevel.entries.find { it.name == chosenLevel } ?: defaultLevel
     var showAll by rememberSaveable(tool) { mutableStateOf(false) }
@@ -252,12 +255,15 @@ fun HaloInstrumentBar(
     val wide = LocalConfiguration.current.screenWidthDp >= 650
     val selectedShape = RoundedCornerShape(18.dp)
     val adjustedIds = layout.result.applied.map { it.change.blockId }.toSet()
-    val quick = (listOfNotNull(specsById[target]) + shown.filter { it.id in adjustedIds } +
-        listOfNotNull(primaryInstrument) + shown.filter { actions[it.id]?.selected == true } + shown)
-        .distinctBy { it.id }.take(5)
+    val panes = usable.filter { actions[it.id]?.paneLabel != null }
+    val quick = panes.ifEmpty {
+        (listOfNotNull(specsById[target]) + shown.filter { it.id in adjustedIds } +
+            listOfNotNull(primaryInstrument) + shown.filter { actions[it.id]?.selected == true } + shown)
+            .distinctBy { it.id }.take(5)
+    }
     Row(modifier.fillMaxWidth().onPreviewKeyEvent { handleShortcut(it.nativeKeyEvent) }, verticalAlignment = Alignment.CenterVertically) {
         CandidateRow(quick, level, null, actions, toolTint, motion, russian, target,
-            { activate(it) }, { tag = it; toolsOpen = true }, showLabels = level == InstrumentLevel.EASY,
+            { activate(it) }, { tag = it; toolsOpen = true }, showLabels = panes.isNotEmpty() || level == InstrumentLevel.EASY,
             modifier = Modifier.weight(1f))
         TextButton(onClick = { toolsOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Tools")) }
     }
@@ -356,7 +362,7 @@ fun HaloInstrumentBar(
 
         if (tour in 0..4) {
             val copy = tourSentence(tour, primaryInstrument?.let(::instrumentName), russian)
-            InstrumentTourStep(tour, copy, russian, onRead = { readGuidance(tool, copy, russian) }, onSkip = ::finishTour,
+            InstrumentTourStep(tour, copy, russian, onRead = { if (!inspection) readGuidance(tool, copy, russian) }, onSkip = ::finishTour,
                 onNext = {
                     if (tour == 1 && primaryInstrument != null) reveal(primaryInstrument)
                     if (tour == 4) finishTour() else tour++
@@ -395,7 +401,7 @@ fun HaloInstrumentBar(
 
     usable.firstOrNull { it.id == demonstration }?.let { spec ->
         InstrumentDemonstration(spec, toolTint, motion, russian,
-            onRead = { readGuidance(tool, instrumentDescription(spec), russian) },
+            onRead = { if (!inspection) readGuidance(tool, instrumentDescription(spec), russian) },
             onClose = { demonstration = null; help = true },
             onTry = { demonstration = null; reveal(spec) })
     }
@@ -584,7 +590,7 @@ private fun InstrumentControl(
     spec: InstrumentSpec, state: HaloInstrumentAction, tint: Color, motion: HaloLookMotion, russian: Boolean,
     targeted: Boolean, showLabel: Boolean, onActivate: () -> Unit, showTag: () -> Unit,
 ) {
-    val label = if (russian) spec.russianName else spec.name
+    val label = state.paneLabel?.let { stringResource(it) } ?: if (russian) spec.russianName else spec.name
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -601,7 +607,14 @@ private fun InstrumentControl(
         else HaloInstrumentMotion.spec(HaloInstrumentMotion.QUICK, motion), label = "Selected instrument edge")
     val edge = if (motion == HaloLookMotion.STILL) (if (state.selected) 3.dp else 0.dp) else movingEdge
     LaunchedEffect(hovered) { if (hovered) { delay(500); showTag() } }
-    LaunchedEffect(targeted) { if (targeted) bring.bringIntoView() }
+    val configuration = LocalConfiguration.current
+    val selectedPane = showLabel && state.paneLabel != null && state.selected
+    LaunchedEffect(targeted, selectedPane, configuration.fontScale, configuration.screenWidthDp) {
+        if (targeted || selectedPane) {
+            withFrameNanos { }
+            bring.bringIntoView()
+        }
+    }
     Row(Modifier.bringIntoViewRequester(bring).heightIn(min = 48.dp).widthIn(min = 48.dp)
         .clip(shape).background(background)
         .then(if (focused || targeted) Modifier.border(2.dp, lilac, shape) else Modifier)

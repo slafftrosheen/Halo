@@ -25,7 +25,11 @@ import java.net.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class HeyCyanWifiPeer(val address: String, val name: String)
+data class HeyCyanWifiPeer(val address: String, val name: String) {
+    fun advertisesDevice(deviceId: String): Boolean =
+        android.bluetooth.BluetoothAdapter.checkBluetoothAddress(deviceId.uppercase(java.util.Locale.ROOT)) &&
+            name.equals("A2_" + deviceId.replace(":", ""), ignoreCase = true)
+}
 data class HeyCyanWifiPeerSelection(val deviceId: String? = null, val peers: List<HeyCyanWifiPeer> = emptyList())
 class HeyCyanWifiDisabledException : IllegalStateException("Turn on Wi-Fi in Android before copying files from the glasses")
 
@@ -134,7 +138,7 @@ class HeyCyanWifiDirectConnection(
             if (channel === opened && !selection.isCompleted && activeDevice() == owner) {
                 mutableSelection.value = HeyCyanWifiPeerSelection(owner, list.deviceList.map {
                     HeyCyanWifiPeer(it.deviceAddress, it.deviceName.orEmpty().ifBlank { it.deviceAddress })
-                }.distinctBy { it.address }.sortedBy { it.name })
+                }.distinctBy { it.address }.sortedWith(compareByDescending<HeyCyanWifiPeer> { it.advertisesDevice(owner) }.thenBy { it.name }))
                 Log.i("HaloMedia", "P2P discovery peers=${list.deviceList.size}")
             }
         }

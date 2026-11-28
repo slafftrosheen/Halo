@@ -1,6 +1,7 @@
 package com.halo.app.wallpaper
 
 import android.content.Context
+import com.halo.app.ui.theme.HaloLookMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +20,22 @@ internal data class WallpaperOptions(
     val schedule: WallpaperSchedule = WallpaperSchedule(),
     val photo: WallpaperPhoto? = null,
     val followSky: Boolean = false,
+    val motion: WallpaperMotion = WallpaperMotion.MATCH_HALO,
+    val tint: WallpaperTint = WallpaperTint.MATCH_HALO,
 )
+
+internal enum class WallpaperMotion { MATCH_HALO, STILL, GENTLE, VIVID }
+internal enum class WallpaperTint(val rgb: Int?) {
+    MATCH_HALO(null), SEA_GLASS(0xFF39E7BA.toInt()), BLUE_HOUR(0xFF76AAFF.toInt()),
+    ORCHID(0xFFE197FF.toInt()), SUNSET(0xFFFF9976.toInt()), GOLD(0xFFFFD474.toInt()),
+}
+
+internal fun WallpaperOptions.renderMotion(appMotion: HaloLookMotion): HaloLookMotion = when {
+    appMotion == HaloLookMotion.STILL || motion == WallpaperMotion.STILL -> HaloLookMotion.STILL
+    motion == WallpaperMotion.VIVID -> HaloLookMotion.FULL
+    motion == WallpaperMotion.GENTLE -> HaloLookMotion.GENTLE
+    else -> appMotion
+}
 
 internal enum class WallpaperPeriod { MORNING, DAY, NIGHT }
 internal enum class WallpaperBlur { LIGHT, SOFT, STRONG }
@@ -63,19 +79,8 @@ internal fun WallpaperOptions.chooseGalleryScene(style: HaloWallpaper, currentPe
     if (schedule.enabled) copy(schedule = schedule.with(currentPeriod, style), inApp = true, followSky = false)
     else copy(wallpaper = style, inApp = true, followSky = false)
 
-/** Keep the current period while the surface is visible, even across a clock boundary. */
-internal class WallpaperPeriodLatch(initial: WallpaperPeriod) {
-    var period = initial
-        private set
-    private var hiddenSince: Long? = null
-
-    fun update(actual: WallpaperPeriod, visible: Boolean, nowMillis: Long, scheduleChanged: Boolean = false): WallpaperPeriod {
-        val hiddenAt = hiddenSince
-        if (scheduleChanged || hiddenAt != null && nowMillis - hiddenAt >= 2_000) period = actual
-        hiddenSince = if (visible) null else hiddenAt ?: nowMillis
-        return period
-    }
-}
+internal fun WallpaperOptions.useSceneAllDay(scene: HaloWallpaper): WallpaperOptions =
+    copy(wallpaper = scene, schedule = schedule.copy(enabled = false), followSky = false)
 
 internal data class WallpaperChange(val previous: WallpaperOptions, val appliedAt: Long) {
     fun canRestore(now: Long) = now - appliedAt in 0..604_800_000L
@@ -135,11 +140,11 @@ internal class WallpaperPreferences private constructor(private val context: Con
         listOf(option.wallpaper.name, option.inApp, option.reactsToHalo, option.calmerAtNight,
             option.schedule.enabled, option.schedule.morning?.name.orEmpty(), option.schedule.day?.name.orEmpty(),
             option.schedule.night?.name.orEmpty(), option.photo?.id.orEmpty(), option.photo?.blur?.name.orEmpty(),
-            option.photo?.ring?.name.orEmpty(), option.followSky).joinToString("|")
+            option.photo?.ring?.name.orEmpty(), option.followSky, option.motion.name, option.tint.name).joinToString("|")
 
     private fun decode(value: String?): WallpaperOptions? {
         val fields = value?.split('|') ?: return null
-        if (fields.size !in setOf(4, 11, 12)) return null
+        if (fields.size !in setOf(4, 11, 12, 14)) return null
         val wallpaper = HaloWallpaper.entries.firstOrNull { it.name == fields[0] } ?: return null
         fun style(index: Int) = HaloWallpaper.entries.firstOrNull { it.name == fields.getOrNull(index) }
         val schedule = WallpaperSchedule(fields.getOrNull(4) == "true", style(5), style(6), style(7))
@@ -149,7 +154,9 @@ internal class WallpaperPreferences private constructor(private val context: Con
         }
         return WallpaperOptions(wallpaper, fields[1].toBooleanStrictOrNull() ?: return null,
             fields[2].toBooleanStrictOrNull() ?: return null, fields[3].toBooleanStrictOrNull() ?: return null,
-            schedule, photo, fields.getOrNull(11) == "true")
+            schedule, photo, fields.getOrNull(11) == "true",
+            WallpaperMotion.entries.firstOrNull { it.name == fields.getOrNull(12) } ?: WallpaperMotion.MATCH_HALO,
+            WallpaperTint.entries.firstOrNull { it.name == fields.getOrNull(13) } ?: WallpaperTint.MATCH_HALO)
     }
 
     companion object {

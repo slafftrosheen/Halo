@@ -24,7 +24,7 @@ import com.halo.app.ui.glass.components.HaloMarkdownText
 internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActiveSession: Boolean,
     cloudReply: Boolean = false, onCopy: () -> Unit, onSave: () -> Unit, onEdit: (() -> Unit)? = null,
     origin: HomeAnswerOrigin = if (cloudReply) HomeAnswerOrigin.ONLINE else HomeAnswerOrigin.UNKNOWN,
-    answerCards: (@Composable () -> Unit)? = null) {
+    answerCards: (@Composable () -> Unit)? = null, providerName: String? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val displayedText = uiState.nativeReceiptCopy?.let { uiText(it.english) } ?: responseText
     val identityKey = uiState.conversationId to (uiState.presentedIdentity?.turnId ?: uiState.presentedIdentity?.requestId)
@@ -60,7 +60,9 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                HomeAnswerOriginChip(origin)
+                val answer = uiState.presentedIdentity
+                HomeAnswerOriginChip(origin, providerName ?: answer?.providerId, answer?.modelId,
+                    answer?.turnId?.let(uiState.replyActions::get).orEmpty())
 
                 if (canAct) HomeMessageActions(onCopy = onCopy,
                     onShare = { shareReview = true },
@@ -87,7 +89,7 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                 val prose = if (answerCards != null) remember(displayedText) { com.halo.app.ui.cards.cardPlainReply(displayedText) }
                     else displayedText
                 HaloMarkdownText(markdown = if (showFullReply) displayedText else prose, textColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth(), allowWebContent = true)
                 if (prose != displayedText) TextButton(onClick = { showFullReply = !showFullReply }) {
                     Text(androidx.compose.ui.res.stringResource(if (showFullReply) com.halo.app.R.string.halo_chat_show_cards
                         else com.halo.app.R.string.halo_chat_show_full_answer))

@@ -48,6 +48,16 @@ class AdaptivePagesTest {
         assertEquals(AdaptiveLayout(listOf(BRIEF, TASKS, CLOCK, DEVICE), setOf(BRIEF)), edited)
     }
 
+    @Test fun widgetStyleSurvivesSavedPageReadbackAndLayoutEdits() = runBlocking {
+        val original = AdaptiveLayout(listOf(WEATHER, PLANNER, TASKS), style = AdaptiveWidgetStyle.SPOTLIGHT)
+        val page = AdaptivePageStore(context).save(null, "Morning", original) {}
+        val reopened = AdaptivePageStore(context).requirePage(page.ref).layout
+        assertEquals(original, reopened)
+        assertEquals(listOf(listOf(WEATHER), listOf(PLANNER, TASKS)), adaptiveRows(reopened, true))
+        assertEquals(AdaptiveWidgetStyle.SPOTLIGHT, reopened.swap(TASKS, CLOCK).remove(PLANNER).style)
+        assertEquals(AdaptiveWidgetStyle.CARDS, AdaptiveLayout.read(JSONObject().put("slots", "WEATHER")).style)
+    }
+
     @Test fun launcherExportKeepsPageOrderAndReportsUnsupportedBlocks() {
         val plan = AdaptiveWidgetExport.from(AdaptiveLayout(listOf(LIBRARY, REMINDERS, WEATHER, WIND_DOWN, CLOCK, TASKS)))
         assertEquals(listOf(LIBRARY, WIND_DOWN), plan.unsupported)

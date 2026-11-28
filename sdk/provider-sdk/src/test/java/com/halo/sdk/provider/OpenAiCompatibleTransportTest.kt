@@ -15,6 +15,41 @@ import org.junit.Test
  * free-model evidence, auth-failure fallback, and error mapping.
  */
 class OpenAiCompatibleTransportTest {
+    @Test fun `null content keeps tool calls and preserves nested JSON nulls`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":null,"tool_calls":[{"id":"t","function":{"name":"lookup","arguments":"{\"value\":null}"}}]}}]}"""))
+        val reply = transport.generate(AiRequest(text = "lookup"), AiContext.EMPTY, "model", null, null, null, true)
+        assertEquals("", reply.text)
+        assertEquals(org.json.JSONObject.NULL, reply.toolCalls.single().arguments.getValue("value"))
+    }
+
+    @Test fun `typed chat text and refusal parts are read as text`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":[{"type":"text","text":"One "},{"type":"text","text":"two"}]}}]}"""))
+        assertEquals("One two", transport.generate(AiRequest(text = "test"), AiContext.EMPTY, "model", null, null, null, true).text)
+        server.enqueue(MockResponse().setBody("""{"output":[{"type":"message","content":[{"type":"refusal","refusal":"Unable to help."}]}]}"""))
+        val response = transport.withProtocol(AiWireProtocol.OPENAI_RESPONSES)
+            .generate(AiRequest(text = "test"), AiContext.EMPTY, "model", null, null, null, true)
+        assertEquals("Unable to help.", response.text)
+    }
+
+    @Test fun `empty terminal streams fail without a synthetic null token`() = runTest {
+        server.enqueue(MockResponse().setBody("data: {\"choices\":[{\"delta\":{\"content\":null}}]}\n\ndata: [DONE]\n\n"))
+        val events = transport.stream(AiRequest(text = "test"), AiContext.EMPTY, "model", null, null, null, true).toList()
+        assertTrue(events.none { it is AiStreamEvent.Token || it is AiStreamEvent.Completed })
+        assertEquals(AiErrorType.EMPTY_RESPONSE, ((events.last() as AiStreamEvent.Failed).error as AiProviderException).type)
+    }
+
+    @Test fun `stream assembles an id-only first chunk and arguments without indices`() = runTest {
+        val chunks = listOf("""{"id":"call-1"}""", """{"function":{"name":"lookup","arguments":null}}""",
+            """{"function":{"arguments":"{\"value\":null}"}}""")
+        val data = chunks.joinToString("") { "data: {\"choices\":[{\"delta\":{\"tool_calls\":[${it}]}}]}\n\n" }
+        server.enqueue(MockResponse().setBody(data + "data: [DONE]\n\n"))
+        val events = transport.stream(AiRequest(text = "lookup"), AiContext.EMPTY, "model", null, null, null, true).toList()
+        val call = events.filterIsInstance<AiStreamEvent.Completed>().single().response.toolCalls.single()
+        assertEquals("call-1", call.id)
+        assertEquals("lookup", call.functionName)
+        assertEquals(org.json.JSONObject.NULL, call.arguments.getValue("value"))
+    }
+
     @Test fun `chat and responses decode nested tool arguments into runtime values`() = runTest {
         val args = """{"steps":["Create","Read"],"record":{"title":"QA","tags":["one","two"]}}"""
         for (protocol in listOf(AiWireProtocol.OPENAI_CHAT_COMPLETIONS, AiWireProtocol.OPENAI_RESPONSES)) {

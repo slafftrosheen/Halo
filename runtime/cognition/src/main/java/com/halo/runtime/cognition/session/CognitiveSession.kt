@@ -561,7 +561,10 @@ class CognitiveSession(
                         "provider=$failedProviderId model=$failedModelId"
                 )
                 _state.value = CognitiveSessionState.Failed(message, aiEx?.partialText, conversationAtSubmission,
-                    interactionId.value, requestId)
+                    interactionId.value, requestId, needsProviderSetup = aiEx?.let {
+                        it.requiresBillingAction || it.type in setOf(AiErrorType.AUTHENTICATION_FAILED,
+                            AiErrorType.MODEL_NOT_SELECTED, AiErrorType.MODEL_NOT_FOUND, AiErrorType.MODEL_UNAVAILABLE)
+                    } == true)
                 eventBus.publish(CognitiveFailed(
                     requestId = requestId,
                     message = message,
@@ -779,39 +782,39 @@ class CognitiveSession(
 
     private fun mapErrorMessage(e: Exception): String {
         if (e is com.halo.sdk.runtime.multimodal.MediaAcquisitionException) return e.message ?: "Image unavailable. Reattach the original image."
-        if (e is AiProviderException) {
-            if (e.partialText != null) return "Response interrupted. The text below is incomplete; automatic retry was not attempted."
-            if (e.type == AiErrorType.UNSUPPORTED_CAPABILITY && e.message?.startsWith("VISION_") == true)
-                return "The selected vision model cannot analyze this image. Configure vision; your image and question are retained."
-            return when (e.type) {
-                AiErrorType.AUTHENTICATION_FAILED -> "Provider authentication needs attention. Check its credentials."
-                AiErrorType.RATE_LIMITED -> e.details.retryAfterMs?.let { retryAfter ->
-                    val seconds = ((retryAfter + 999L) / 1_000L).coerceAtLeast(1L)
-                    "Provider is rate limited. Try again in about $seconds seconds."
-                } ?: "Provider is rate limited. Retry shortly."
-                AiErrorType.SESSION_CONFLICT -> "The model is currently in use by another session."
-                AiErrorType.MODEL_NOT_SELECTED -> "Select a model for the chosen provider. Download it first when using on-device intelligence."
-                AiErrorType.MODEL_NOT_FOUND -> "The selected model is unavailable for this provider."
-                AiErrorType.LOCAL_MODEL_UNAVAILABLE -> "The selected local model is unavailable."
-                AiErrorType.NETWORK_UNAVAILABLE, AiErrorType.NETWORK_ERROR -> "No network connection, or the provider could not be reached."
-                AiErrorType.PROVIDER_UNAVAILABLE -> "The provider is temporarily unavailable. Your question and context are kept; try again later."
-                AiErrorType.INVALID_REQUEST -> "The provider rejected the request or its parameters. Review the selected model configuration before retrying."
-                AiErrorType.MODEL_LOAD_FAILED, AiErrorType.MODEL_NOT_READY -> "The selected model is not ready. Open model settings to check its files and initialization."
-                AiErrorType.TIMEOUT -> "The AI provider did not respond in time."
-                AiErrorType.GENERATION_FAILED -> "The AI failed to generate a response."
-                AiErrorType.INVALID_RESPONSE -> "The AI provider returned an invalid response."
-                AiErrorType.MODEL_UNAVAILABLE -> "That model is unavailable."
-                AiErrorType.UNSUPPORTED_CAPABILITY -> "That model can’t perform this type of request. For actions, choose a tool-capable model and enable the required capability."
-                else -> "An unexpected intelligence error occurred. Open provider settings for recovery."
-            }
-        }
-        val message = e.message.orEmpty()
-        return when {
-            message.contains("401", ignoreCase = true) -> "Invalid API key."
-            message.contains("403", ignoreCase = true) -> "Access denied."
-            message.contains("429", ignoreCase = true) -> "Provider rate limit exceeded."
-            message.contains("Unable to resolve host", ignoreCase = true) -> "Cannot reach provider."
-            else -> "An unexpected intelligence error occurred."
+        if (e is com.halo.sdk.provider.RemoteDispatchBlocked)
+            return "The current mode profile blocks this cloud request. Review your mode and sharing settings."
+        val providerError = (e as? AiProviderException) ?: (e.cause as? AiProviderException)
+        if (providerError != null) return mapProviderErrorMessage(providerError)
+        return if (e is java.net.UnknownHostException) "Cannot reach provider." else "An unexpected intelligence error occurred."
+    }
+
+    private fun mapProviderErrorMessage(e: AiProviderException): String {
+        if (e.partialText != null) return "Response interrupted. The text below is incomplete; automatic retry was not attempted."
+        if (e.requiresBillingAction) return "This provider requires credits or a billing update. Check the account before trying again."
+        if (e.type == AiErrorType.UNSUPPORTED_CAPABILITY && e.message?.startsWith("VISION_") == true)
+            return "The selected vision model cannot analyze this image. Configure vision; your image and question are retained."
+        return when (e.type) {
+            AiErrorType.AUTHENTICATION_FAILED -> "Provider authentication needs attention. Check its credentials."
+            AiErrorType.RATE_LIMITED -> e.details.retryAfterMs?.let { retryAfter ->
+                val seconds = ((retryAfter + 999L) / 1_000L).coerceAtLeast(1L)
+                "Provider is rate limited. Try again in about $seconds seconds."
+            } ?: "Provider is rate limited. Retry shortly."
+            AiErrorType.SESSION_CONFLICT -> "The model is currently in use by another session."
+            AiErrorType.MODEL_NOT_SELECTED -> "Select a model for the chosen provider. Download it first when using on-device intelligence."
+            AiErrorType.MODEL_NOT_FOUND -> "The selected model is unavailable for this provider."
+            AiErrorType.LOCAL_MODEL_UNAVAILABLE -> "The selected local model is unavailable."
+            AiErrorType.NETWORK_UNAVAILABLE, AiErrorType.NETWORK_ERROR -> "No network connection, or the provider could not be reached."
+            AiErrorType.PROVIDER_UNAVAILABLE -> "The provider is temporarily unavailable. Your question and context are kept; try again later."
+            AiErrorType.INVALID_REQUEST -> "The provider rejected the request or its parameters. Review the selected model configuration before retrying."
+            AiErrorType.MODEL_LOAD_FAILED, AiErrorType.MODEL_NOT_READY -> "The selected model is not ready. Open model settings to check its files and initialization."
+            AiErrorType.TIMEOUT -> "The AI provider did not respond in time."
+            AiErrorType.GENERATION_FAILED -> "The AI failed to generate a response."
+            AiErrorType.INVALID_RESPONSE -> "The AI provider returned an invalid response."
+            AiErrorType.CONTEXT_TOO_LARGE -> "This request is too large for the selected model. Trim the input or choose a model with a larger context window."
+            AiErrorType.MODEL_UNAVAILABLE -> "That model is unavailable."
+            AiErrorType.UNSUPPORTED_CAPABILITY -> "That model can’t perform this type of request. For actions, choose a tool-capable model and enable the required capability."
+            else -> "An unexpected intelligence error occurred. Open provider settings for recovery."
         }
     }
 

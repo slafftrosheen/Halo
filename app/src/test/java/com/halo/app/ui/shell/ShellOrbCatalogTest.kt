@@ -6,8 +6,11 @@ import org.junit.Test
 
 class ShellOrbCatalogTest {
     @Test fun directWorkspaceGroupHasOnlyExistingAdultInstruments() {
-        assertEquals(listOf("studio", "file_tools", "study", "notebook/memory", "canvases"),
-            ShellOrbCatalog.workspaceDestinations(false).map { it.route })
+        val routes = ShellOrbCatalog.workspaceDestinations(false).map { it.route }
+        val usable = ShellOrbCatalog.destinations(false).map { it.route }.toSet()
+        assertEquals(com.halo.app.ui.toolkit.HaloToolkit.tools.map { it.route }.filter { it in usable }, routes)
+        assertTrue(routes.containsAll(listOf("studio", "file_tools", "study", "notebook/memory", "canvases", "calc", "measure")))
+        assertTrue(routes.all { it in HaloScreenCatalog.screens })
         assertTrue(ShellOrbCatalog.workspaceDestinations(true).isEmpty())
     }
 
@@ -30,7 +33,10 @@ class ShellOrbCatalogTest {
         assertTrue(HaloScreenCatalog.screens.containsKey("mini_halo"))
         assertFalse(routes.contains("screen"))
         assertFalse(ShellOrbCatalog.globalDestinations(false).any { it.route == "screen" })
-        assertTrue(ShellOrbCatalog.globalDestinations(false).map { it.route }.containsAll(listOf("screen/organizer", "screen/sources", "screen/clocks", "screen/brief")))
+        val adultPlaces = ShellOrbCatalog.globalDestinations(false).map { it.route }
+        assertTrue(adultPlaces.containsAll(listOf("home", "search", "devices", "settings", "mini_halo")))
+        assertTrue(adultPlaces.all { it in HaloScreenCatalog.screens && !it.contains('{') })
+        assertFalse(ShellOrbCatalog.globalDestinations(true).any { it.route == "mini_halo" })
         assertTrue(routes.all { it in HaloScreenCatalog.screens && !it.contains('{') })
         assertFalse(routes.any { com.halo.app.ui.screens.settings.isDeveloperDestination(it) })
         assertFalse(routes.contains("workspace_handoff"))

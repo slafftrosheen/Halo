@@ -7,11 +7,12 @@ import com.halo.sdk.driver.StillImageSource
 
 class HeyCyanStillImageSource(
     private val capture: HeyCyanThumbnailCapture,
-    private val originDeviceId: String? = null
+    private val originDeviceId: String? = null,
+    private val previewQuality: () -> Int = { 3 },
 ) : StillImageSource {
 
     override suspend fun captureStill(request: StillCaptureRequest): Result<CapturedAsset> = runCatching {
-        val quality = request.quality ?: 3
+        val quality = request.quality ?: previewQuality()
         val thumbnail = capture.capture(quality).getOrThrow()
         
         CapturedAsset(

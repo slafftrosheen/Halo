@@ -1,4 +1,11 @@
 <resources>
+    <string name="a2_preview_level">Bluetooth preview quality · %1$d / 5</string>
+    <string name="a2_original_title">Original glasses photo</string>
+    <string name="a2_original_help">Take a photo on the glasses or choose one already stored. Browse over Wi-Fi, select one photo, then open it for review.</string>
+    <string name="a2_original_review">Review selected original</string>
+    <string name="a2_review_help">Use the original photo for small text and fine detail. A Bluetooth preview is available for a quick look.</string>
+    <string name="a2_quick_preview">Take a Bluetooth preview</string>
+    <string name="a2_peer_match">Name matches your connected glasses</string>
     <string name="a2_wifi_ready">Wi-Fi is ready. Select files to copy now. The connection closes automatically after a minute or when you leave Halo.</string>
     <string name="a2_wifi_disabled">Turn on Wi-Fi to copy files from the glasses, then try again. Internet access is not needed.</string>
     <string name="a2_wifi_settings">Open Wi-Fi settings</string>

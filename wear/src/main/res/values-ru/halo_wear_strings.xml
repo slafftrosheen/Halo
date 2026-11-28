@@ -8,4 +8,5 @@
     <string name="wear_no">Нет</string>
     <string name="wear_review_on_phone">Проверьте этот запрос на телефоне.</string>
     <string name="wear_open_on_phone">Открыть на телефоне</string>
+    <string name="wear_waiting_response">Ожидание ответа телефона…</string>
 </resources>

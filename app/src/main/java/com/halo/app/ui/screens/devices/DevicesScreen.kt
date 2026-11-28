@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 
 import android.content.IntentSender
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.halo.app.ui.screens.discovery.BluetoothPrerequisite
+import com.halo.app.ui.screens.discovery.evaluateBluetoothPrerequisite
 
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -137,7 +140,7 @@ data class GenericDeviceUiState(
     val capabilityLabels: List<String> = emptyList(),
     val activeResourceLabels: List<String> = emptyList(),
     val sessionState: com.halo.sdk.runtime.embodiment.SessionState? = null,
-    val mediaPhotoCount: Int? = null,
+    val mediaCounts: com.halo.drivers.heycyan.protocol.MediaCounts? = null,
     val hasLiveGlasses: Boolean = false,
     val lastSeenElapsedMs: Long? = null,
 )
@@ -284,7 +287,7 @@ class DevicesViewModel(
                         kind = record.descriptor.kind,
                         isConnected = isConnected,
                         sessionState = sessionState,
-                        mediaPhotoCount = driverState.mediaCounts?.photos?.takeIf { liveHeyCyan },
+                        mediaCounts = driverState.mediaCounts?.takeIf { liveHeyCyan },
                         hasLiveGlasses = liveHeyCyan,
                         connectionStateText = stateText,
                         autoConnect = record.autoConnect,
@@ -429,17 +432,23 @@ class DevicesViewModel(
             driver?.deviceState?.value?.connection == HeyCyanConnectionState.READY
     }
 
-    fun syncMedia(deviceId: String) { viewModelScope.launch(Dispatchers.IO) {
-        if (ownsReadyGlasses(deviceId)) captures()?.sync()
-    } }
     fun refreshMedia(deviceId: String) { viewModelScope.launch {
         if (ownsReadyGlasses(deviceId)) heyCyanDriverProvider()?.capabilityController
             ?.execute(com.halo.sdk.runtime.embodiment.heycyan.HeyCyanOperation.GetMediaInventory)
     } }
+    fun refreshGlassesInfo(deviceId: String) { viewModelScope.launch {
+        val driver = heyCyanDriverProvider() ?: return@launch
+        val identity = driver.deviceState.value.transportIdentity ?: return@launch
+        for (read in listOf(com.halo.sdk.runtime.embodiment.heycyan.HeyCyanOperation.GetBattery,
+            com.halo.sdk.runtime.embodiment.heycyan.HeyCyanOperation.GetDeviceInfo)) {
+            if (!ownsReadyGlasses(deviceId) || driver.deviceState.value.transportIdentity !== identity) return@launch
+            driver.capabilityController.execute(read)
+        }
+    } }
     suspend fun capturePhotoForReview(deviceId: String): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         if (!ownsReadyGlasses(deviceId)) return@withContext Result.failure(IllegalStateException("Glasses unavailable"))
         try {
-            captures()?.captureAiThumbnail(quality = thumbnailQuality.value, publishForInference = false, review = true)
+            captures()?.captureAiThumbnail(quality = thumbnailQuality.value, publishForInference = false, review = true, expectedDeviceId = deviceId)
                 ?.map { Unit } ?: Result.failure(IllegalStateException("Capture unavailable"))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (error: Exception) { Result.failure(error) }
@@ -447,7 +456,7 @@ class DevicesViewModel(
     fun takePhoto(deviceId: String) {
         if (!ownsReadyGlasses(deviceId)) return
         captures()?.let { capture -> viewModelScope.launch(Dispatchers.IO) {
-            if (ownsReadyGlasses(deviceId)) capture.capture()
+            if (ownsReadyGlasses(deviceId)) capture.capture(expectedDeviceId = deviceId)
         }; return }
 
         if ((_photoStates.value[deviceId] ?: PhotoActionState.READY) == PhotoActionState.CAPTURING) return
@@ -547,6 +556,12 @@ class DevicesViewModel(
 fun DevicesScreen(viewModel: DevicesViewModel, onTestAudio: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val radioEnabled by com.halo.app.di.ManualDependencyGraph.platformStateMonitor.bluetoothEnabled.collectAsStateWithLifecycle()
+    var bluetoothPrerequisite by remember(context) { mutableStateOf(evaluateBluetoothPrerequisite(context)) }
+    LifecycleResumeEffect(context, radioEnabled) {
+        bluetoothPrerequisite = evaluateBluetoothPrerequisite(context)
+        onPauseOrDispose { }
+    }
     val reconnectStates by viewModel.reconnectState.collectAsStateWithLifecycle()
     val accessories by com.halo.app.di.ManualDependencyGraph.audioAccessoryRegistry.accessories.collectAsStateWithLifecycle()
     val visibleAccessories = accessories.filterNot { com.halo.app.di.ManualDependencyGraph.heyCyanAudioPairingCoordinator.matchesAudioFacet(it) }
@@ -648,6 +663,16 @@ fun DevicesScreen(viewModel: DevicesViewModel, onTestAudio: () -> Unit = {}) {
                     }
                 }
             })
+        }
+        if (bluetoothPrerequisite == BluetoothPrerequisite.BLUETOOTH_OFF) item("bluetooth-off") {
+            com.halo.app.ui.workspace.HaloWorkspaceCard {
+                Text(uiText("Turn on Bluetooth to discover and connect glasses."))
+                androidx.compose.material3.TextButton(onClick = {
+                    pairingUnavailable = runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                    }.isFailure
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.halo_pairing_open_bluetooth)) }
+            }
         }
         item {
             androidx.compose.material3.OutlinedButton({ viewModel.navigateTo("follow_me") },

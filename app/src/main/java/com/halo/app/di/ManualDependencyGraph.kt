@@ -539,6 +539,8 @@ object ManualDependencyGraph {
         )
     }
 
+    internal val studyPublicReading by lazy { com.halo.app.study.StudyPublicReadingSearch(offlineKnowledge, collectorRepository) }
+
     /** Mirrors the stored review intensity so scheduling can read it without suspending. */
     val studyReviewIntensity by lazy {
         com.halo.app.study.StudyReviewIntensityController(
@@ -1333,6 +1335,9 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.HaloScanTranslationTools {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
+                com.halo.app.di.tools.host.ScanPaperTextTools {
+                    foregroundUnlocked() && !isHaloPaused() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
+                },
                 com.halo.app.di.tools.host.FollowMeTools(followMePreferences) {
                     check(foregroundUnlocked() && !isHaloPaused())
                     com.halo.app.ui.toolkit.requireAdultToolkit(applicationContext)
@@ -1364,6 +1369,9 @@ object ManualDependencyGraph {
                     power={privacyModes.mode.value==com.halo.app.ai.PrivacyMode.CLOUD},
                     ready={(applicationContext as com.halo.app.HaloApplication).awaitOrganizerBootstrap();collectorBootstrap.ensureInitialized()},readState=::everydayDisclosureState,
                     articleContent = articleContentStore::read, knowledge = { offlineKnowledge },
+                    phoneCity = {
+                        com.halo.app.everyday.collectors.android.PhoneCity.resolve(applicationContext, offlineCities)
+                    },
                     keepArticle = { identity ->
                         articleWorkspace.keep(identity, com.halo.app.everyday.EverydayWriteAuthority::requireCurrent)
                             .let { note -> workspaceContinuity.describe(note.id) }

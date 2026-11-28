@@ -26,6 +26,12 @@ import java.io.ByteArrayOutputStream
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisionProviderWireTest {
+    private fun assertOriginalDimensions(bytes: ByteArray) {
+        val header = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, header)
+        assertEquals(2400, header.outWidth)
+        assertEquals(1600, header.outHeight)
+    }
     @Test fun preparedImageReachesAllThreeCloudWiresExactlyOnceWithTextAndMime() = runBlocking {
         val bodies = mutableListOf<String>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -38,7 +44,14 @@ class VisionProviderWireTest {
             putString("gemini_api_key", "test"); putString("openai_api_key", "test"); putString("openrouter_api_key", "test")
         }
         val providers = listOf<AiInferenceProvider>(GeminiProvider(storage, client), OpenAiProvider(storage, client), OpenRouterProvider(storage, client))
-        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(2400, 1600, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.WHITE)
+            val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = 14f
+            }
+            android.graphics.Canvas(this).drawText("HALO 42", 1200f, 800f, ink)
+        }
         val bytes = try { ByteArrayOutputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it); it.toByteArray() } } finally { bitmap.recycle() }
         val ref = MediaAssetRef("test", MediaKind.IMAGE, "image/png", bytes.size.toLong(), null, 1, MediaProvenance.GENERATED)
         val resolver = object : MediaAssetResolver {
@@ -64,7 +77,7 @@ class VisionProviderWireTest {
                 val inline = images.single().optJSONObject("inline_data") ?: images.single().getJSONObject("inlineData")
                 val encoded = inline.getString("data")
                 val decoded = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-                assertTrue(decoded.isNotEmpty())
+                assertOriginalDimensions(decoded)
                 assertEquals("image/jpeg", inline.optString("mime_type", inline.optString("mimeType")))
                 assertFalse(json.optJSONObject("systemInstruction")?.toString().orEmpty().contains(encoded))
             } else {
@@ -78,6 +91,7 @@ class VisionProviderWireTest {
                 assertTrue(url.startsWith("data:image/jpeg;base64,"))
                 val decoded = android.util.Base64.decode(url.substringAfter(','), android.util.Base64.DEFAULT)
                 assertEquals(0xff, decoded[0].toInt() and 255) // Actual JPEG bytes, not base64 encoded twice.
+                assertOriginalDimensions(decoded)
                 assertFalse((0 until messages.length()).map { messages.getJSONObject(it) }.filter { it.optString("role") != "user" }.any { it.toString().contains(url) })
             }
         }

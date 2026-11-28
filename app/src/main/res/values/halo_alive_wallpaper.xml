@@ -44,7 +44,7 @@
     <string name="wallpaper_motion_still">Almost still</string>
     <string name="wallpaper_motion_slow">Slow movement</string>
     <string name="wallpaper_schedule">Change through the day</string>
-    <string name="wallpaper_schedule_explanation">Morning starts at 6:00, day at 12:00, and night at 20:00. Halo changes the wallpaper when the screen is out of view.</string>
+    <string name="wallpaper_schedule_explanation">Morning starts at 6:00, day at 12:00, and night at 20:00. An empty slot uses the main wallpaper.</string>
     <string name="wallpaper_schedule_default">Main wallpaper</string>
     <string name="wallpaper_period_choice">%1$s · %2$s</string>
     <string name="wallpaper_photo_privacy">Halo keeps a private copy on this phone. The blurred image can appear on your Android wallpaper.</string>
@@ -68,6 +68,8 @@
     <string name="wallpaper_apply_home_hint">Apply to show this wallpaper on Halo Home.</string>
     <string name="wallpaper_apply_style_hint">Apply to save this style. Turn on Show on Halo Home to use it there.</string>
     <string name="wallpaper_activate_android">Set on Android home screen</string>
+    <string name="wallpaper_spectral_orbit">Spectral Orbit</string>
+    <string name="wallpaper_ember_terrace">Ember Terrace</string>
     <string name="wallpaper_android_hint">Halo saves your design and opens Android. Confirm where to set it in the Android preview.</string>
     <string name="wallpaper_android_error">Android could not open a live wallpaper picker for this device or profile.</string>
     <string name="wallpaper_see_reactions">Preview a reaction</string>

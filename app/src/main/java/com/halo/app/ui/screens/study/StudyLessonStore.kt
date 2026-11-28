@@ -119,6 +119,8 @@ class StudyLessonStore(private val storage: Storage, private val sessionExists: 
                 }, exerciseId = item.optString("exercise").takeIf(String::isNotBlank), sourceObjectIds = item.optJSONArray("origins")?.let { array -> (0 until array.length()).map { array.getString(it) } }, id = item.getString("id"), question = item.optString("question").takeIf { it.isNotBlank() }, stage = TutorStage.valueOf(item.getString("stage")), text = item.getString("text"),
                     nextStep = item.optString("next").takeIf { it.isNotBlank() },
                     uncertainty = item.optString("uncertainty").takeIf { it.isNotBlank() },
+                    practiceGap = item.optBoolean("practiceGap"),
+                    followUpQuestion = item.optBoolean("followUpQuestion"),
                     verdict = StudyVerdict.entries.firstOrNull { it.name == item.optString("verdict") },
                     citations = (0 until citations.length()).map { n ->
                         val cite = citations.getJSONObject(n)
@@ -142,7 +144,8 @@ class StudyLessonStore(private val storage: Storage, private val sessionExists: 
                 .put("excerpt", cite.excerpt.take(400)).put("version", cite.sourceVersion.orEmpty()).put("title", cite.sourceTitle.orEmpty())) }
             array.put(JSONObject().put("exercise", turn.exerciseId.orEmpty()).put("origins", turn.sourceObjectIds?.let { JSONArray(it) } ?: JSONObject.NULL).put("id", turn.id).put("stage", turn.stage.name).put("text", turn.text.take(12000))
                 .put("sourceVersions", turn.sourceVersions?.let { JSONObject(it) } ?: JSONObject.NULL)
-                .put("materialFocus", turn.materialFocus.orEmpty())
+                .put("materialFocus", turn.materialFocus.orEmpty()).put("practiceGap", turn.practiceGap)
+                .put("followUpQuestion", turn.followUpQuestion)
                 .put("next", turn.nextStep.orEmpty().take(1000)).put("uncertainty", turn.uncertainty.orEmpty().take(1000))
                 .put("question", turn.question.orEmpty().take(2000)).put("verdict", turn.verdict?.name.orEmpty()).put("citations", citations))
         }

@@ -71,6 +71,8 @@ internal fun KidsCreateFlow(project: KidsProjectViewModel, onOpenCanvas: ((Strin
             }
             HaloTextField(value = state.idea, onValueChange = project::editIdea, kind = VoiceFieldKind.TEXT,
                 label = { Text(uiText("My idea")) }, enabled = !state.busy, maxChars = 600)
+            if (state.idea.isBlank()) OutlinedButton(onClick = project::suggestStemIdea, enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(uiText("Suggest a STEM idea")) }
             if (state.kind != null) {
                 HaloTextField(value = state.details, onValueChange = project::editDetails, kind = VoiceFieldKind.TEXT,
                     label = { Text(uiText("More about it")) }, enabled = !state.busy, maxChars = 1200)
@@ -82,9 +84,13 @@ internal fun KidsCreateFlow(project: KidsProjectViewModel, onOpenCanvas: ((Strin
             }
         }
         if (state.busy) {
-            Text(uiText(if (state.operation == "SAVING") "Saving…" else "Making a draft…"))
+            Text(uiText(when (state.operation) {
+                "SAVING" -> "Saving…"
+                "SUGGESTING" -> "Thinking of an idea…"
+                else -> "Making a draft…"
+            }))
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.operation == "GENERATING") TextButton(onClick = project::stop,
+            if (state.operation in setOf("GENERATING", "SUGGESTING")) TextButton(onClick = project::stop,
                 modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Stop")) }
         }
         if (state.editing && !shaping) {

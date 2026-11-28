@@ -212,7 +212,9 @@ class NotebookRootReselectionTest {
         compose.onNodeWithText("HaloStudy").performClick()
         compose.onNodeWithText("HaloStudio", ignoreCase = true).performClick()
         compose.onNodeWithText("HaloNotes", ignoreCase = true).performClick()
-        compose.onNodeWithText("HaloMemory").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Memory"))
+        compose.onNodeWithText("Memory").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("HaloCanvas"))
         compose.onNodeWithText("HaloCanvas").performClick()
         compose.waitUntil(5_000) { scheduler.runCurrent(); navigation.any { it is NotebookNavigation.OpenMemoryHub } }
         assertEquals(1, study); assertEquals(1, studio); assertEquals(1, office)

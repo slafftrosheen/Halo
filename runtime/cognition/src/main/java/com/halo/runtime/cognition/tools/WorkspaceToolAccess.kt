@@ -72,7 +72,10 @@ internal fun remoteToolResultCategories(toolName: String): Set<com.halo.sdk.prov
     if(toolName=="halo_screen_card_configuration") add(com.halo.sdk.provider.RemoteDataCategory.LOCATION)
     if(toolName in PersonalConfigurationToolAccess.everyday) {
         // A selected source/brief may contain a manual weather city and scoped local activity/device facts.
-        if(toolName.startsWith("halo_clock_") || toolName.startsWith("halo_source_") || toolName.startsWith("halo_brief_") || toolName.startsWith("halo_widget_") || toolName in setOf("halo_everyday_open", "halo_today_overview", "halo_today_weather_city"))
+        // Keeping an article returns only the new note ID and version.
+        val sourceLocation = toolName in setOf("halo_source_query", "halo_source_get", "halo_source_image",
+            "halo_source_preview", "halo_source_save", "halo_source_action")
+        if(toolName.startsWith("halo_clock_") || sourceLocation || toolName.startsWith("halo_brief_") || toolName.startsWith("halo_widget_") || toolName in setOf("halo_everyday_open", "halo_today_overview", "halo_today_weather_city"))
             add(com.halo.sdk.provider.RemoteDataCategory.LOCATION)
         if(toolName=="halo_day_context" || toolName=="halo_source_get" || toolName=="halo_brief_query" || toolName=="halo_brief_action") {
             add(com.halo.sdk.provider.RemoteDataCategory.RECENT_EVENTS)

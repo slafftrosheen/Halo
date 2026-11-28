@@ -79,7 +79,7 @@ class HaloZone5InteractionTest {
         compose.onNodeWithContentDescription("Send voice").assertIsDisplayed()
         compose.onRoot().captureRoboImage()
         // The visible caption is part of the same pointer/focus target as the ring.
-        val target = compose.onNodeWithTag("zone5-orb-action")
+        val target = compose.onNodeWithContentDescription("Send voice")
         target.performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, height - 6f)) }
         assertEquals(listOf("voice"), invoked)
     }
@@ -116,9 +116,13 @@ class HaloZone5InteractionTest {
 
     @Test fun kidsMenuKeepsTheAllowlistAndIdentifiesTheActiveStudyInstrument() {
         show(route = mutableStateOf("study"), kids = true)
-        compose.onNodeWithText("Menu").performClick()
-        compose.onNode(hasText("HaloStudy") and hasClickAction()).assertIsSelected()
-        compose.onNode(hasText("Settings") and hasClickAction() and hasAnyAncestor(isDialog())).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Talk").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Close").assertIsDisplayed()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.onNodeWithText("Mini halo").assertDoesNotExist()
+        val study = compose.onNode(hasText("HaloStudy") and hasClickAction() and hasAnyAncestor(isDialog()))
+        study.performScrollTo().assertIsSelected().performClick()
+        assertEquals(listOf("study"), invoked)
     }
 
     @Test fun destructiveCommandsRemainInTheFullListWithoutBecomingDefaultSatellites() {
@@ -175,12 +179,23 @@ class HaloZone5InteractionTest {
 
     @Test fun holdAndSwipeOpenTheSameMenuAndNeverStartVoice() {
         show()
-        compose.onNodeWithContentDescription("Talk").performTouchInput { longClick() }
-        compose.onNode(hasText("Settings") and hasClickAction()).assertIsDisplayed()
-        compose.onNodeWithText("Close").performClick()
-        compose.onNodeWithContentDescription("Talk").performTouchInput { swipeUp(durationMillis = 250) }
-        compose.onNode(hasText("Settings") and hasClickAction()).assertIsDisplayed()
+        for (tab in listOf("Home", "Search", "Talk", "Devices", "Settings")) {
+            compose.onNode(hasText(tab) or hasContentDescription(tab)).assertIsDisplayed()
+        }
+        val talk = compose.onNodeWithContentDescription("Talk")
+        talk.performTouchInput { longClick() }
+        compose.onNodeWithText("Find a place").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        talk.performTouchInput { swipeUp(durationMillis = 250) }
+        compose.onNodeWithText("Find a place").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
         assertTrue(invoked.isEmpty())
+        talk.performClick()
+        assertEquals(listOf("voice"), invoked)
+        talk.performTouchInput { longClick() }
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("mini")
+        compose.onNode(hasText("Mini halo") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(listOf("voice", "mini_halo"), invoked)
     }
 
     @Test fun actionListUsesCurrentInstrumentWhileDragCannotExecute() {

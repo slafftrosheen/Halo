@@ -23,6 +23,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import com.halo.app.R
 import com.halo.app.language.uiText
 import com.halo.app.ui.design.HaloShapes
@@ -35,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,14 +55,24 @@ internal fun WallpaperControls() {
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     var androidFailure by remember { mutableStateOf(false) }
+    var androidActive by remember { mutableStateOf(false) }
+    var pickerReturned by remember { mutableStateOf(false) }
     var photoFailure by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val photoStore = remember(context) { WallpaperPhotoStore(context) }
     val layoutLocked = rememberHaloLayoutLocked()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentTime by produceState(haloWallpaperTime(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { value = haloWallpaperTime(); delay(15_000) }
+        }
+    }
+    val currentPeriod = wallpaperPeriod(currentTime)
+    val galleryPeriod = previewTime?.takeIf { previewScheduled && draft.schedule.enabled }
+        ?.let(::wallpaperPeriod) ?: currentPeriod
     fun chooseGalleryStyle(style: HaloWallpaper) {
-        previewTime = null
-        previewScheduled = false
-        draft = draft.chooseGalleryScene(style, wallpaperPeriod(haloWallpaperTime()))
+        if (!draft.schedule.enabled) { previewTime = null; previewScheduled = false }
+        draft = draft.chooseGalleryScene(style, galleryPeriod)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !saving) {
@@ -78,10 +93,28 @@ internal fun WallpaperControls() {
             }
         }
     }
-    val wallName = stringResource(saved.current.wallpaperAt(wallpaperPeriod(haloWallpaperTime())).label)
+    val wallName = stringResource(saved.current.wallpaperAt(currentPeriod).label)
     val photoReady = !draft.usesPhoto() || draft.photo != null
     val dirty = draft != saved.current
     val launcherComponent = remember(context) { ComponentName(context, HaloLiveWallpaperService::class.java) }
+    val manager = remember(context) { WallpaperManager.getInstance(context) }
+    fun checkAndroidWallpaper() {
+        androidActive = runCatching {
+            val wallpaper = manager.wallpaperInfo
+            wallpaper != null && wallpaper.packageName == launcherComponent.packageName &&
+                wallpaper.serviceName == launcherComponent.className
+        }.getOrDefault(false)
+    }
+    val androidPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        pickerReturned = true
+        checkAndroidWallpaper()
+    }
+    DisposableEffect(launcherComponent, lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) checkAndroidWallpaper() }
+        lifecycle.addObserver(observer)
+        checkAndroidWallpaper()
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val visual = rememberVisualPreferences()
     val canApply = !saving && !layoutLocked && photoReady && dirty
     fun persist(change: suspend () -> Unit) {
@@ -96,14 +129,14 @@ internal fun WallpaperControls() {
         }
     }
     fun openAndroidPicker() {
-        val manager = WallpaperManager.getInstance(context)
+        pickerReturned = false
         val allowed = runCatching { manager.isWallpaperSupported && manager.isSetWallpaperAllowed }.getOrDefault(false)
         androidFailure = !allowed || runCatching {
             val preview = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                 .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, launcherComponent)
-            try { context.startActivity(preview) }
+            try { androidPicker.launch(preview) }
             catch (_: android.content.ActivityNotFoundException) {
-                context.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                androidPicker.launch(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
             }
         }.isFailure
     }
@@ -116,15 +149,15 @@ internal fun WallpaperControls() {
         }
         if (editing) {
             val displayTime = previewTime
-            val period = wallpaperPeriod(displayTime ?: haloWallpaperTime())
+            val period = wallpaperPeriod(displayTime ?: currentTime)
             val preview = draft.wallpaperAt(period)
-            val previewClock = rememberWallpaperPreviewClock()
+            val previewClock = rememberWallpaperPreviewClock(options = draft)
             Box(Modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
                 Crossfade(preview, modifier = Modifier.widthIn(max = 176.dp).fillMaxSize().clip(HaloShapes.hero),
                     animationSpec = tween(if (!previewClock.moving) 0 else if (previewScheduled) 2_000 else 190),
                     label = "Wallpaper preview") { style ->
                     HaloWallpaperCanvas(draft.copy(wallpaper = style), Modifier.fillMaxSize(), previewTime,
-                        previewAmbient = previewAmbient)
+                        previewAmbient = previewAmbient, interactivePreview = true)
                 }
                 if (preview == HaloWallpaper.YOUR_PHOTO && draft.photo == null) {
                     Surface(shape = HaloShapes.pill, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
@@ -135,7 +168,9 @@ internal fun WallpaperControls() {
             Text(stringResource(R.string.wallpaper_preview_name, stringResource(preview.label)), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ persist { preferences.apply(saved, draft) } }, enabled = canApply,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.wallpaper_apply)) }
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (androidActive) uiText("Apply on phone") else stringResource(R.string.wallpaper_apply))
+                }
                 TextButton({ draft = saved.current; previewTime = null; previewScheduled = false; previewAmbient = HaloAmbient.IDLE },
                     enabled = !saving && dirty, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Undo")) }
             }
@@ -150,9 +185,22 @@ internal fun WallpaperControls() {
                 if (dirty) preferences.apply(saved, draft)
                 openAndroidPicker()
             } }, enabled = !saving && photoReady && (!dirty || !layoutLocked), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.wallpaper_activate_android))
+                Text(if (androidActive) uiText("Android wallpaper placement") else stringResource(R.string.wallpaper_activate_android))
             }
-            Text(stringResource(R.string.wallpaper_android_hint), style = MaterialTheme.typography.bodySmall)
+            Text(if (androidActive) uiText("On your phone now: %1\$s", wallName)
+                else if (pickerReturned && !androidFailure) uiText("Halo is ready. Confirm Set wallpaper in Android to activate it.")
+                else stringResource(R.string.wallpaper_android_hint),
+                style = MaterialTheme.typography.bodySmall)
+            if (androidActive) {
+                val motionStatus = when {
+                    saved.current.wallpaperAt(currentPeriod).nearStill -> "This scene has minimal movement."
+                    saved.current.renderMotion(visual.motionLevel) == com.halo.app.ui.theme.HaloLookMotion.STILL ->
+                        "Wallpaper motion is set to Still or reduced in Appearance."
+                    !wallpaperMotionAllowed(context) -> "Android is pausing wallpaper motion."
+                    else -> null
+                }
+                motionStatus?.let { Text(uiText(it), style = MaterialTheme.typography.bodySmall) }
+            }
             if (failure) Text(uiText("Could not save your change. Try again."), color = MaterialTheme.colorScheme.error)
             if (androidFailure) Text(stringResource(R.string.wallpaper_android_error), color = MaterialTheme.colorScheme.error)
             if (preview == HaloWallpaper.YOUR_PHOTO && draft.photo == null) {
@@ -160,14 +208,41 @@ internal fun WallpaperControls() {
                     modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.wallpaper_photo_choose)) }
             }
             if (draft.schedule.enabled) Text(stringResource(R.string.wallpaper_gallery_schedule,
-                stringResource(wallpaperPeriod(haloWallpaperTime()).label)), style = MaterialTheme.typography.bodySmall,
+                stringResource(galleryPeriod.label)), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (draft.schedule.enabled || draft.followSky) TextButton(onClick = {
+                draft = draft.useSceneAllDay(preview)
+                previewTime = null
+                previewScheduled = false
+            }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Use this scene all day")) }
             WallpaperCollection.entries.forEach { collection ->
                 WallpaperCollectionRow(collection, draft, preview, !saving, previewTime, previewClock, ::chooseGalleryStyle)
             }
-            if (dirty) Button(onClick = { persist { preferences.apply(saved, draft) } }, enabled = canApply,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.wallpaper_apply))
+            Text(uiText("Wallpaper colour"), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WallpaperTint.entries.forEach { tint ->
+                    FilterChip(draft.tint == tint, { draft = draft.copy(tint = tint) }, enabled = !saving,
+                        label = { Text(uiText(when (tint) {
+                            WallpaperTint.MATCH_HALO -> "Match Halo"
+                            WallpaperTint.SEA_GLASS -> "Sea glass"
+                            WallpaperTint.BLUE_HOUR -> "Blue hour"
+                            WallpaperTint.ORCHID -> "Orchid"
+                            WallpaperTint.SUNSET -> "Sunset"
+                            WallpaperTint.GOLD -> "Gold"
+                        })) })
+                }
+            }
+            Text(uiText("Wallpaper motion"), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WallpaperMotion.entries.forEach { motion ->
+                    FilterChip(draft.motion == motion, { draft = draft.copy(motion = motion) }, enabled = !saving,
+                        label = { Text(uiText(when (motion) {
+                            WallpaperMotion.MATCH_HALO -> "Match Halo"
+                            WallpaperMotion.STILL -> "Still"
+                            WallpaperMotion.GENTLE -> "Gentle"
+                            WallpaperMotion.VIVID -> "Vivid"
+                        })) })
+                }
             }
             Text(stringResource(R.string.alive_wallpaper_see_at), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,6 +347,8 @@ private val HaloWallpaper.label: Int
         HaloWallpaper.YOUR_PHOTO -> R.string.wallpaper_photo
         HaloWallpaper.MEADOW_WIND -> R.string.wallpaper_meadow
         HaloWallpaper.INK_WASH -> R.string.wallpaper_ink
+        HaloWallpaper.SPECTRAL_ORBIT -> R.string.wallpaper_spectral_orbit
+        HaloWallpaper.EMBER_TERRACE -> R.string.wallpaper_ember_terrace
     }
 
 @Composable
@@ -290,7 +367,7 @@ private fun WallpaperCollectionRow(collection: WallpaperCollection, draft: Wallp
                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.width(110.dp).semantics { this.selected = selected }) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HaloWallpaperCanvas(draft.copy(wallpaper = wallpaper, reactsToHalo = false),
+                    HaloWallpaperCanvas(draft.copy(wallpaper = wallpaper, reactsToHalo = false, followSky = false),
                         Modifier.fillMaxWidth().height(120.dp).clip(HaloShapes.control), previewTime, animate = false,
                         sharedPreview = sharedPreviewClock)
                     Text(stringResource(wallpaper.label), style = MaterialTheme.typography.labelLarge)
@@ -372,8 +449,8 @@ private val WallpaperPeriod.previewTime: Float
 
 private val HaloWallpaper.motionLabel: Int
     get() = when (this) {
-        HaloWallpaper.DRIFT, HaloWallpaper.AURORA, HaloWallpaper.CONSTELLATION -> R.string.wallpaper_motion_halo
-        HaloWallpaper.TIDE, HaloWallpaper.DAY_ARC, HaloWallpaper.RIGA_ROOFTOPS -> R.string.wallpaper_motion_day
+        HaloWallpaper.DRIFT, HaloWallpaper.AURORA, HaloWallpaper.CONSTELLATION, HaloWallpaper.SPECTRAL_ORBIT -> R.string.wallpaper_motion_halo
+        HaloWallpaper.TIDE, HaloWallpaper.DAY_ARC, HaloWallpaper.RIGA_ROOFTOPS, HaloWallpaper.EMBER_TERRACE -> R.string.wallpaper_motion_day
         HaloWallpaper.BALTIC_DUNES, HaloWallpaper.MEADOW_WIND -> R.string.wallpaper_motion_wind
         HaloWallpaper.RAIN_GLASS, HaloWallpaper.SEASONS -> R.string.wallpaper_motion_weather
         HaloWallpaper.LUMEN_GARDEN -> R.string.wallpaper_motion_planner

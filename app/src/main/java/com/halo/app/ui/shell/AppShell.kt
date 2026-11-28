@@ -158,6 +158,7 @@ fun AppShell(
     val todayRoute = HaloHomeTab.TODAY.route
     var wasInKidsMode by remember { mutableStateOf(kidsMode) }
     LaunchedEffect(kidsMode) {
+        if (kidsMode) homeViewModel.removeSavedArticle()
         val returningToAdultHome = wasInKidsMode && !kidsMode
         wasInKidsMode = kidsMode
         if (kidsMode || returningToAdultHome) {
@@ -811,6 +812,14 @@ fun AppShell(
                     if (kidsReady && !kidsMode) com.halo.app.ui.screens.home.HaloTodayScreen(::navigateSafely,
                         savedPages = true, onBack = { navController.popBackStack() })
                 }
+                composable("settings/widgets/pages") {
+                    if (kidsReady && !kidsMode) com.halo.app.ui.screens.home.HaloTodayScreen(::navigateSafely,
+                        savedPages = true, onBack = { navController.popBackStack() })
+                }
+                composable("settings/widgets") {
+                    if (kidsReady && !kidsMode) com.halo.app.ui.screens.settings.WidgetSettingsScreen(
+                        onBack = { navController.popBackStack() }, onManage = { navigateSafely("settings/widgets/pages") })
+                }
                 composable(com.halo.app.data.workspace.AdaptivePageEntry.PATTERN) { entry ->
                     if (kidsReady && !kidsMode) {
                         val args = entry.arguments
@@ -862,6 +871,7 @@ fun AppShell(
                 composable("calc") {
                     if (kidsReady && !kidsMode) com.halo.app.ui.toolkit.HaloCalcScreen(
                         onBack = { if (!navController.popBackStack()) navigateSafely("home") },
+                        onOpen = ::navigateSafely,
                         onCoach = { navigateSafely("study?photoCoach=true") })
                 }
                 composable("measure") {
@@ -1672,14 +1682,18 @@ fun AppShell(
                 composable("notebook/conversations") {
                     ConversationsListScreen(
                         conversationStore = ManualDependencyGraph.conversationStore,
-                        onOpenConversation = { navigateSafely("notebook/conversation/$it") },
+                        onOpenConversation = { id, turn ->
+                            val base = "notebook/conversation/${android.net.Uri.encode(id)}"
+                            navigateSafely(turn?.let { "$base?turnId=${android.net.Uri.encode(it)}" } ?: base)
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }
 
                 composable(
-                    "notebook/conversation/{conversationId}",
-                    arguments = listOf(navArgument("conversationId") { type = NavType.StringType })
+                    "notebook/conversation/{conversationId}?turnId={turnId}",
+                    arguments = listOf(navArgument("conversationId") { type = NavType.StringType },
+                        navArgument("turnId") { type = NavType.StringType; nullable = true; defaultValue = null })
                 ) { entry ->
                     val conversationId = entry.arguments?.getString("conversationId")
                     val scope = rememberCoroutineScope()
@@ -1718,6 +1732,7 @@ fun AppShell(
                                     conversationId = conversationId,
                                     savedTitle = conversations.firstOrNull { it.id == conversationId }?.title,
                                     turns = turns,
+                                    matchedTurnId = entry.arguments?.getString("turnId"),
                                     onContinue = {
                                         homeViewModel.openConversation(conversationId) {
                                             if (navController.currentBackStackEntry == entry) navController.navigateToPrimary("home")

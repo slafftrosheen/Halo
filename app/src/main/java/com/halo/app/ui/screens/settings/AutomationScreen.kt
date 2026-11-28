@@ -434,7 +434,7 @@ private fun RunEvidence(run: RoutineRunSummary, onActivity: () -> Unit) {
     DetailField("Delivery", uiText(deliveryResultLabel(run.deliveryOutcome)))
     if (run.coalescedCount > 1) Text(uiText("%1\$d notifications grouped", run.coalescedCount))
     routineRunExplanation(run.state)?.let { DetailField("Details", uiText(it)) }
-    run.reason?.takeIf { it.isNotBlank() }?.let {
+    run.reason?.takeIf { run.state != RoutineRunState.FAILED && it.isNotBlank() }?.let {
         DetailField(if (run.state == RoutineRunState.COMPLETED) "Result" else "Reason", it)
     }
     if (run.agentRunId.isNotBlank()) TextButton(onClick = onActivity) { Text(uiText("Open in Activity")) }

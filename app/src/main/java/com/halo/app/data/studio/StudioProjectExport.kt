@@ -10,6 +10,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.ceil
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class StudioProjectFormat(val extension: String, val mime: String) {
     SVG("svg", "image/svg+xml"), DXF("dxf", "application/dxf"), PDF("pdf", "application/pdf"), HALO("halo", "application/zip")
@@ -152,6 +155,26 @@ internal object StudioProjectExport {
                 coordinate(contour.first().x, contour.first().y)
                 for (index in 0 until contour.lastIndex) segment(contour[index], contour[index + 1])
                 if (vector.closed) { segment(contour.last(), contour.first()); append('Z') }
+            }
+            return true
+        }
+        if (vector?.shape == StudioShape.ARC) {
+            val rx = box.width() / 2
+            val ry = box.height() / 2
+            fun endpoint(angle: Float) {
+                val radians = Math.toRadians((angle % 360).toDouble())
+                append(box.centerX() + rx * cos(radians)).append(' ')
+                    .append(box.centerY() + ry * sin(radians))
+            }
+            val segments = if (abs(vector.sweep) == 360f) 2 else 1
+            val sweep = vector.sweep / segments
+            append('M')
+            endpoint(vector.startAngle)
+            repeat(segments) { index ->
+                append('A').append(rx).append(' ').append(ry).append(" 0 ")
+                    .append(if (abs(sweep) > 180f) 1 else 0).append(' ')
+                    .append(if (sweep > 0f) 1 else 0).append(' ')
+                endpoint(vector.startAngle + sweep * (index + 1))
             }
             return true
         }

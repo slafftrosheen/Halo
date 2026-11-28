@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.audio.HeyCyanAudioPairingState
@@ -31,6 +33,7 @@ import kotlinx.coroutines.launch
 fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pairing by viewModel.audioPairingState.collectAsStateWithLifecycle()
+    val previewQuality by viewModel.thumbnailQuality.collectAsStateWithLifecycle()
     val mediaFlow = remember(viewModel) {
         viewModel.mediaCoordinator()?.state ?: MutableStateFlow(WearableCaptureStatus())
     }
@@ -44,6 +47,8 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
     }
     val scope = rememberCoroutineScope()
     var reviewing by remember(deviceId) { mutableStateOf(false) }
+    var chooseOriginal by rememberSaveable(deviceId) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(chooseOriginal) { chooseOriginal = false }
     var reviewFailed by remember(deviceId) { mutableStateOf(false) }
     var audioChoices by remember(deviceId) { mutableStateOf<List<com.halo.app.audio.BondedAudioChoice>?>(null) }
     val device = state.devices.find { it.id == deviceId }
@@ -56,13 +61,16 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
             scopedMedia.busy -> com.halo.app.R.string.action_wait
             else -> com.halo.app.R.string.action_close_review
         }),
-        actions = listOf(ShellPageAction("glasses.refresh", "Check for photos", HaloGlyph.CAMERA,
+        actions = listOf(ShellPageAction("glasses.refresh", "Refresh media counts", HaloGlyph.CAMERA,
             captureReady && !scopedMedia.busy && !reviewing) { viewModel.refreshMedia(deviceId) }))
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (!shellHosted) HaloWorkspaceHeader(device?.name ?: uiText("My glasses"), onBack = onBack)
-        GlassesControlsContent(device, pairing,
+        if (chooseOriginal) {
+            TextButton(onClick = { chooseOriginal = false }) { Text(uiText("Back")) }
+            DeviceFilesPanel(deviceId, captureReady) { chooseOriginal = false }
+        } else GlassesControlsContent(device, pairing,
             media.takeIf { it.deviceId == deviceId } ?: WearableCaptureStatus(),
             onConnect = {
                 if (device?.sessionState in setOf(SessionState.READY, SessionState.CONNECTED,
@@ -79,7 +87,8 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
                 if (device?.audioState == AudioRecordingState.RECORDING) viewModel.stopAudioRecording(deviceId)
                 else viewModel.startAudioRecording(deviceId)
             },
-            onReviewPhoto = {
+            onReviewPhoto = { chooseOriginal = true },
+            onQuickPreview = {
                 if (!reviewing) {
                     reviewing = true; reviewFailed = false
                     scope.launch {
@@ -88,11 +97,21 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
                     }
                 }
             },
-            onCopy = { viewModel.syncMedia(deviceId) }, onRefresh = { viewModel.refreshMedia(deviceId) },
+            onRefresh = { viewModel.refreshMedia(deviceId) },
+            onRefreshInfo = { viewModel.refreshGlassesInfo(deviceId) },
             onConnectAudio = { audioChoices = viewModel.bondedAudioChoices() },
             onAutoConnect = { viewModel.toggleAutoConnect(deviceId, it) },
             onForget = { viewModel.forgetDevice(deviceId); onBack() },
             reviewing = reviewing, reviewFailed = reviewFailed,
+            previewSettings = {
+                var level by remember(deviceId, previewQuality) { mutableFloatStateOf(previewQuality.toFloat()) }
+                val label = androidx.compose.ui.res.stringResource(com.halo.app.R.string.a2_preview_level, kotlin.math.round(level).toInt())
+                Text(label)
+                Slider(value = level, onValueChange = { level = it }, steps = 4, valueRange = 0f..5f,
+                    onValueChangeFinished = { viewModel.setThumbnailQuality(kotlin.math.round(level).toInt()) },
+                    enabled = captureReady && !reviewing && !scopedMedia.busy,
+                    modifier = Modifier.semantics { contentDescription = label })
+            },
             files = { DeviceFilesPanel(deviceId, captureReady && !reviewing) },
             controls = {
                 if (device?.hasLiveGlasses == true && device.sessionState == SessionState.READY) {
@@ -127,9 +146,12 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
 internal fun GlassesControlsContent(
     device: GenericDeviceUiState?, pairing: HeyCyanAudioPairingState, media: WearableCaptureStatus,
     onConnect: () -> Unit, onPhoto: () -> Unit, onVideo: () -> Unit, onAudio: () -> Unit,
-    onReviewPhoto: () -> Unit, onCopy: () -> Unit, onRefresh: () -> Unit,
+    onReviewPhoto: () -> Unit, onRefresh: () -> Unit,
     onConnectAudio: () -> Unit, onAutoConnect: (Boolean) -> Unit, onForget: () -> Unit,
     reviewing: Boolean = false, reviewFailed: Boolean = false, controls: @Composable () -> Unit = {}, files: @Composable () -> Unit = {},
+    onQuickPreview: (() -> Unit)? = null,
+    onRefreshInfo: (() -> Unit)? = null,
+    previewSettings: @Composable () -> Unit = {},
 ) {
     val ready = device?.sessionState == SessionState.READY && device.hasLiveGlasses
     val connecting = device?.sessionState in setOf(SessionState.CONNECTING, SessionState.CONNECTED,
@@ -154,8 +176,13 @@ internal fun GlassesControlsContent(
                 GlassesFact("Wearing", when (device?.wearStateText) {
                     "WORN" -> "Yes"; "NOT_WORN" -> "No"; else -> "Not checked yet"
                 })
-                device?.mediaPhotoCount?.let { GlassesFact("Photos on glasses", it.toString()) }
+                device?.mediaCounts?.let { counts ->
+                    GlassesFact("Photos", counts.photos.toString())
+                    GlassesFact("Videos", counts.videos.toString())
+                    GlassesFact("Recordings", counts.audio.toString())
+                }
             }
+            if (ready) TextButton(onRefresh, enabled = available) { Text(uiText("Refresh media counts")) }
             if (device?.healthWarning != null) Text(uiText("These glasses need attention. Copy your photos, then reconnect."),
                 color = MaterialTheme.colorScheme.error)
             HaloWorkspaceButton(uiText(if (ready || connecting) "Disconnect" else "Connect"), onConnect,
@@ -182,9 +209,18 @@ internal fun GlassesControlsContent(
                         enabled = ready && (audio || available),
                         actionStyle = if (audio) HaloActionStyle.STOP else HaloActionStyle.SECONDARY)
                 }
-                Text(uiText("Review a fresh photo before choosing what halo may use. Taking it does not send it to an AI service."))
+                if (ready && !media.busy && (media.captureRequested || media.failed)) {
+                    Text(androidx.compose.ui.res.stringResource(if (media.captureRequested)
+                        com.halo.app.R.string.beta_glasses_requested else com.halo.app.R.string.beta_glasses_capture_failed),
+                        color = if (media.captureRequested) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                }
+                Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.a2_review_help))
                 HaloWorkspaceButton(uiText(if (reviewing) "Opening photo…" else "Review a photo with halo"),
                     onReviewPhoto, enabled = available, primary = ready)
+                if (onQuickPreview != null) TextButton(onClick = onQuickPreview, enabled = available) {
+                    Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.a2_quick_preview))
+                }
+                previewSettings()
                 if (reviewFailed) Text(uiText("The photo could not be opened. Check the glasses connection and try again."),
                     color = MaterialTheme.colorScheme.error)
             }
@@ -201,6 +237,15 @@ internal fun GlassesControlsContent(
             }
         }
         HaloWorkspaceSection(uiText("Buttons")) { Column(Modifier.padding(12.dp)) { controls() } }
+        if (ready && onRefreshInfo != null) HaloWorkspaceSection(uiText("Device information")) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassesFact("Firmware", device?.firmware ?: uiText("Unknown"))
+                if (!device?.volumeText.isNullOrBlank() && device?.volumeText != "Unknown") GlassesFact("Volume", device?.volumeText.orEmpty())
+                TextButton(onClick = onRefreshInfo, enabled = available) {
+                    Text(uiText("Refresh"))
+                }
+            }
+        }
         HaloWorkspaceToggleRow(title = uiText("Auto-connect"),
             subtitle = uiText("Reconnect when this saved device becomes available."),
             checked = device?.autoConnect == true, onCheckedChange = onAutoConnect, enabled = device != null)

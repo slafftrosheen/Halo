@@ -452,6 +452,8 @@ fun StudyHomeScreen(
                             "From your Notebook", "Notes, canvases and chats", HaloGlyph.STORAGE,
                             enabled = !busy && selected.size < StudySourceLimits.MAX_SOURCES,
                         ) { picker = true }
+                        StudyReadingOption(model, topic, child = false,
+                            enabled = !busy && selected.size < StudySourceLimits.MAX_SOURCES)
                         StudyMaterialOption(
                             "Add a file", "PDF, document or image", HaloGlyph.FILE,
                             enabled = !busy && selected.size < StudySourceLimits.MAX_SOURCES,
@@ -590,7 +592,7 @@ fun StudyHomeScreen(
             }
             if (setupStep > 0) TextButton(onClick = { setupStep-- }, enabled = !busy) { Text(uiText("Back")) }
             StudyFocusAction(
-                text = if (setupStep < 3) "Continue" else if (busy) "Starting..." else "Start lesson",
+                text = if (busy) "Starting..." else if (setupStep < 3) "Continue setup" else "Start lesson",
                 glyph = HaloGlyph.PLAY,
                 enabled = canContinueSetup,
                 onClick = continueSetup,
@@ -598,6 +600,12 @@ fun StudyHomeScreen(
                 active = canContinueSetup,
                 guide = due.isEmpty() || newLesson,
             )
+            if (setupStep == 0 && topic.isNotBlank() && selected.isEmpty()) {
+                TextButton(onClick = startLesson, enabled = materialReady && !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(uiText("Start with this topic"))
+                }
+            }
             if (setupStep == 1 && topic.isNotBlank() && selected.isEmpty()) {
                 TextButton(
                     onClick = { setupStep = 2 },

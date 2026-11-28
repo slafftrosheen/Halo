@@ -630,7 +630,8 @@ class DefaultContextAssembler(
         if (image.mimeType !in SUPPORTED_IMAGE_MIME_TYPES) {
             return "Unsupported image MIME type: ${image.mimeType}"
         }
-        if (image.sizeBytes > MAX_IMAGE_CONTEXT_BYTES) {
+        val sourceLimit = if (image.mediaRef != null) com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes else MAX_IMAGE_CONTEXT_BYTES
+        if (image.sizeBytes > sourceLimit) {
             return "Image exceeds maximum context size: ${image.sizeBytes} bytes"
         }
 

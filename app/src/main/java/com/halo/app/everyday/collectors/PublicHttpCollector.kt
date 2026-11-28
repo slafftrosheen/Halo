@@ -46,8 +46,9 @@ class PublicHttpCollector(
             .tag(CollectorRequestScope::class.java, CollectorRequestScope(categories))
         val cache = cached?.takeIf { it.sourceId == source.id && it.sourceVersion == source.version &&
             (upgradedWeatherEndpoint == null || it.effectiveUrl == url.toString()) }
-        cache?.etag?.takeIf(::safeValidator)?.let { request.header("If-None-Match", it) }
-        cache?.lastModified?.takeIf(::safeValidator)?.let { request.header("If-Modified-Since", it) }
+        val validators = cache?.takeIf { it.effectiveUrl == null || it.effectiveUrl == url.toString() }
+        validators?.etag?.takeIf(::safeValidator)?.let { request.header("If-None-Match", it) }
+        validators?.lastModified?.takeIf(::safeValidator)?.let { request.header("If-Modified-Since", it) }
         val call = client.newCall(request.build())
         val job = currentCoroutineContext().job
         val lease = policy.acquire(RemoteDispatchRequest(PUBLIC_COLLECTOR_OWNER, RemoteOperation.CONNECTED_SERVICE, categories),

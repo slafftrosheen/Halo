@@ -77,6 +77,10 @@ data class ImageInputLimits(
     val preferredMimeTypes: List<String> = listOf("image/jpeg", "image/png"),
 ) {
     init { require(maxPixels > 0 && maxWidth > 0 && maxHeight > 0 && maxBytes > 0 && maxSourceBytes > 0) }
+    companion object {
+        /** Preserve fine detail for remote vision while retaining the existing encoded request budget. */
+        val detailedRecognition = ImageInputLimits(maxWidth = 3072, maxHeight = 3072, maxPixels = 6_291_456)
+    }
 }
 data class ImagePreparationSummary(
     val sourceRef: MediaAssetRef?, val sourceWidth: Int, val sourceHeight: Int,

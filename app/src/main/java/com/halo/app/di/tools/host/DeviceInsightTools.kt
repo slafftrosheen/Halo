@@ -42,7 +42,7 @@ class DeviceInsightTools(private val context: Context) : ToolExecutor {
         ToolDefinition(
             id = "halo_device_info",
             name = "halo_device_info",
-            description = "Describe the phone Halo is running on: model, Android version, screen, memory and locale. " +
+            description = "Describe the phone Halo is running on: model, Android version, screen, memory, locale and Bluetooth discovery readiness. " +
                 "Use this to explain compatibility or performance questions instead of guessing about the device.",
             parameters = mapOf(
                 "type" to "object",
@@ -117,6 +117,7 @@ class DeviceInsightTools(private val context: Context) : ToolExecutor {
         appendLine("app_heap_max_mb=${Runtime.getRuntime().maxMemory() / MEGABYTE}")
         appendLine("uptime_hours=${TimeUnit.MILLISECONDS.toHours(SystemClock.elapsedRealtime())}")
         appendLine("locale=${Locale.getDefault().toLanguageTag()}")
+        appendLine("bluetooth_discovery=${com.halo.app.ui.screens.discovery.evaluateBluetoothPrerequisite(context).name.lowercase(Locale.ROOT)}")
         appendLine("timezone=${java.util.TimeZone.getDefault().id}")
         append("airplane_mode=${airplaneModeOn() ?: "unknown (restricted to system apps on this Android version)"}")
     }

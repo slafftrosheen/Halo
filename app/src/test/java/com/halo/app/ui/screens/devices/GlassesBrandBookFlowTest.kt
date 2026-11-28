@@ -34,13 +34,14 @@ class GlassesBrandBookFlowTest {
         sessionState = state, hasLiveGlasses = state == SessionState.READY)
 
     private fun show(state: SessionState, busy: Boolean = false, scale: Float = 1f,
-        capture: () -> Unit = {}, photo: () -> Unit = {}, forget: () -> Unit = {}) {
+        capture: () -> Unit = {}, photo: () -> Unit = {}, forget: () -> Unit = {},
+        refresh: () -> Unit = {}, requested: Boolean = false) {
         compose.setContent { HostlessHaloTheme(fontScale = scale) {
             Column(Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
                 GlassesControlsContent(device(state), HeyCyanAudioPairingState.NotAssociated,
-                    WearableCaptureStatus(busy = busy, message = "raw endpoint token"),
+                    WearableCaptureStatus(busy = busy, captureRequested = requested, message = "raw endpoint token"),
                     onConnect = {}, onPhoto = photo, onVideo = {}, onAudio = {},
-                    onReviewPhoto = capture, onCopy = {}, onRefresh = {},
+                    onReviewPhoto = capture, onRefresh = refresh,
                     onConnectAudio = {}, onAutoConnect = {}, onForget = forget)
             }
         } }
@@ -68,6 +69,15 @@ class GlassesBrandBookFlowTest {
         compose.onNodeWithText("Review a photo with halo").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Start video").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Start audio").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Refresh media counts").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun requestedPhotoCanBeCheckedWithoutTakingAnotherPhoto() {
+        var refreshed = 0
+        show(SessionState.READY, photo = { error("Unexpected capture") }, refresh = { refreshed++ }, requested = true)
+        compose.onNodeWithText("Photo requested.", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("Refresh media counts").performScrollTo().performClick()
+        assertEquals(1, refreshed)
     }
 
     @Test fun largeTextForgetRequiresConfirmationAndCancelPreservesDevice() {

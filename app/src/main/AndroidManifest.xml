@@ -114,6 +114,7 @@
         <intent><action android:name="android.intent.action.DISMISS_ALARM" /></intent>
         <intent><action android:name="android.intent.action.SNOOZE_ALARM" /></intent>
         <intent><action android:name="android.intent.action.DISMISS_TIMER" /></intent>
+        <intent><action android:name="android.service.wallpaper.WallpaperService" /></intent>
         <!-- User-reviewed Contacts and Calendar editors; not broad package access. -->
         <intent>
             <action android:name="android.intent.action.INSERT" />

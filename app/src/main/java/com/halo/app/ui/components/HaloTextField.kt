@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ fun HaloTextField(
     onFinalSpeech: ((String) -> Unit)? = null,
     holdToTalk: Boolean = false,
     recognitionLanguage: String? = null,
+    clearable: Boolean = false,
 ) {
     val secret = kind == VoiceFieldKind.SECRET || visualTransformation is PasswordVisualTransformation ||
         keyboardOptions.keyboardType in setOf(androidx.compose.ui.text.input.KeyboardType.Password,
@@ -71,6 +74,11 @@ fun HaloTextField(
                         if (secret) HaloIcon(HaloGlyph.SECURITY, uiText("Hidden"))
                         actions()
                         trailingIcon?.invoke()
+                        if (clearable && !secret && enabled && !readOnly && value.isNotEmpty()) {
+                            IconButton(onClick = { onValueChange("") }) {
+                                Icon(Icons.Default.Close, uiText("Clear search"))
+                            }
+                        }
                     }
                 },
                 supportingText = supportingText, isError = isError, singleLine = singleLine,

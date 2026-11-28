@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
     var presetFontScale by remember { mutableStateOf<Float?>(null) }
     var tintPreview by remember { mutableIntStateOf(0) }
     var tintUnavailable by remember { mutableStateOf(false) }
+    var customColour by remember { mutableStateOf<String?>(null) }
     val changed = draft.changed || lookDraft?.let { it != savedVisual } == true || careReading != null ||
         presetFontScale?.let { it != assistantState.fontScale } == true
     val previewOwner = remember { Any() }
@@ -227,6 +228,25 @@ import kotlinx.coroutines.launch
         if (tintUnavailable) Text(stringResource(R.string.f13_look_no_wallpaper), style = MaterialTheme.typography.bodySmall)
         if (tintPreview > 0 && palette.wallpaperSeed != null) key(tintPreview) {
             Halo13Animation(Halo13Motion.TINT_FROM_WALLPAPER, Modifier.fillMaxWidth().height(80.dp))
+        }
+        TextButton(onClick = {
+            customColour = palette.wallpaperSeed?.let { "%06X".format(java.util.Locale.ROOT, it and 0xFFFFFF) }.orEmpty()
+        }, enabled = !saving) { Text(uiText("Custom colour")) }
+        customColour?.let { value ->
+            val rgb = value.removePrefix("#").takeIf { it.length == 6 && it.all { digit -> digit in "0123456789abcdefABCDEF" } }
+                ?.toIntOrNull(16)
+            AlertDialog(onDismissRequest = { customColour = null }, title = { Text(uiText("Custom colour")) },
+                text = {
+                    OutlinedTextField(value, { customColour = it.take(7) }, singleLine = true,
+                        label = { Text(uiText("Hex colour")) }, placeholder = { Text("#397D8A") })
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        draft = draft.editPalette(dark, palette.copy(wallpaperSeed = requireNotNull(rgb) or 0xFF000000.toInt()))
+                        customColour = null
+                    }, enabled = rgb != null) { Text(uiText("Preview")) }
+                },
+                dismissButton = { TextButton(onClick = { customColour = null }) { Text(uiText("Cancel")) } })
         }
         AppearanceLabel("Mode")
         BoxWithConstraints(Modifier.fillMaxWidth()) {

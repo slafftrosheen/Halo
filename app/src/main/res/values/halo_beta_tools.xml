@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="beta_room_area">Floor area · %1$s m²</string>
+    <string name="beta_room_crossed">The outline overlaps itself. Check the wall lengths and turns to measure the floor area.</string>
+    <string name="beta_wall_total">Total wall length · %1$s m</string>
+    <string name="beta_swap_units">Swap units</string>
+    <string name="beta_glasses_requested">Photo requested. Browse the files on your glasses to find and copy it.</string>
+    <string name="beta_glasses_capture_failed">The glasses could not take the photo. Check the connection and try again.</string>
+    <string name="beta_device_permission">Allow the requested Wi-Fi permission to browse files on these glasses.</string>
+    <string name="beta_device_search">Find a file by name</string>
+    <string name="beta_device_no_matches">No files match this search and filter.</string>
+    <string name="beta_keep_tape">Save history to workspace</string>
+    <string name="beta_tape_note">Calculation history</string>
+    <plurals name="beta_tape_review">
+        <item quantity="one">Create a note with %1$d calculation.</item>
+        <item quantity="other">Create a note with %1$d calculations, oldest first.</item>
+    </plurals>
+    <string name="beta_tape_failed">Could not save the calculations. Please try again.</string>
+    <string name="beta_refresh_media_counts">Refresh media counts</string>
+</resources>

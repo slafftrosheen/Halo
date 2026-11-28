@@ -10,6 +10,50 @@ import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 
+@Composable
+internal fun StudyAttemptProgress(state: StudyUiState, model: StudyViewModel, kids: Boolean = false) {
+    if (state.isFinished) return
+    val ready = !state.isGenerating && !state.isSubmitting && !state.loading
+    val target = if (kids) 56.dp else 48.dp
+    if (state.journey.stage in setOf(LearningStage.EXPLAIN, LearningStage.EXPLORE) ||
+        state.journey.stage == LearningStage.START && state.turns.any { it.failure == null }) {
+        Button(onClick = model::startPractice, enabled = ready, modifier = Modifier.heightIn(min = target)) {
+            Text(uiText("Try a practice question"))
+        }
+    }
+    if (state.journey.stage != LearningStage.PRACTICE) return
+    val exercise = state.session?.currentExerciseId
+    val turn = state.turns.lastOrNull { it.failure == null && it.exerciseId == exercise }
+    val attempt = state.attempts.lastOrNull { it.exerciseId == exercise }
+    if (attempt == null) {
+        if (turn == null || state.waitingForFollowUp) TextButton(onClick = model::startPractice, enabled = ready,
+            modifier = Modifier.heightIn(min = target)) {
+            Text(uiText(if (state.waitingForFollowUp) "Retry follow-up question" else "Ask for a practice question"))
+        }
+        if (state.waitingForFollowUp) TextButton(onClick = model::returnToPracticeAnswer, enabled = ready && state.draft.isBlank(),
+            modifier = Modifier.heightIn(min = target)) {
+            Text(uiText("Back to saved answer"))
+        }
+        return
+    }
+    Text(uiText("Your answer was saved"), style = MaterialTheme.typography.labelLarge)
+    if (turn?.question != attempt.response) Text(attempt.response, style = MaterialTheme.typography.bodyMedium)
+    if (state.feedback.none { it.attemptId == attempt.id }) {
+        TextButton(onClick = model::retryAttemptFeedback, enabled = ready, modifier = Modifier.heightIn(min = target)) {
+            Text(uiText("Check my saved answer"))
+        }
+    }
+    if (state.feedbackTurn(attempt)?.practiceGap == true) {
+        Button(onClick = model::practiceMissedConcept, enabled = ready && state.draft.isBlank(),
+            modifier = Modifier.heightIn(min = target)) {
+            Text(uiText("Practice what I missed"))
+        }
+    }
+    TextButton(onClick = { model.reflectOnLearning(state.journey.reflection) }, enabled = ready, modifier = Modifier.heightIn(min = target)) {
+        Text(uiText("Continue to reflection"))
+    }
+}
+
 /** One state owner and one set of actions, with larger child targets. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,6 +102,9 @@ internal fun LearningJourneyPanel(state: StudyUiState, model: StudyViewModel, ki
         journey.currentBranch?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (journey.stage == LearningStage.DISCOVER && !state.isFinished) {
             Text(uiText("Tell halo what you know, or choose where to begin."))
+            Button(onClick = model::beginGuidedLesson, enabled = ready, modifier = Modifier.heightIn(min = target)) {
+                Text(uiText("Teach me from the beginning"))
+            }
             TextButton(onClick = { model.readLearningPrompt(question) }, enabled = ready,
                 modifier = Modifier.heightIn(min = target)) { Text(uiText("Read to me")) }
             HaloTextField(value = state.draft, onValueChange = model::setDraft,

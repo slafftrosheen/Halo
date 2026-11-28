@@ -4,12 +4,17 @@ import com.halo.app.online.*
 import com.halo.sdk.provider.*
 import com.halo.sdk.runtime.Storage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.math.BigDecimal
 
 class WorkspaceImageUnavailable(message: String) : Exception(message)
@@ -29,17 +34,25 @@ class WorkspaceImageService(private val router: AiProviderRouter, private val st
     suspend fun catalogue(providerId: String? = null): WorkspaceImageCatalogue = withContext(Dispatchers.IO) {
         if (!storage.remoteFeatureEnabled(OnlineFeature.IMAGES)) return@withContext WorkspaceImageCatalogue(emptyList(),
             listOf("This online feature is off in the active mode profile. Review Mode profiles."))
-        val choices = mutableListOf<WorkspaceImageChoice>(); val failures = mutableListOf<String>()
-        for (provider in providers.filter { providerId == null || it.id == providerId }) {
-            try {
-                val models = withTimeout(20_000) { provider.listImageModels() }
-                choices += models.map { WorkspaceImageChoice(provider.id, provider.displayName, it) }
-                if (models.isEmpty()) failures += "${provider.displayName}: configure credentials or refresh model access in Providers."
-            } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) { failures += "${provider.displayName}: model lookup timed out." }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { failures += "${provider.displayName}: models unavailable. Check its setup in Providers." }
+        val slots = Semaphore(3)
+        val results = coroutineScope {
+            providers.filter { providerId == null || it.id == providerId }.map { provider ->
+                async { slots.withPermit { listModels(provider) } }
+            }.awaitAll()
         }
-        WorkspaceImageCatalogue(choices, failures)
+        WorkspaceImageCatalogue(results.flatMap { it.models }, results.flatMap { it.errors })
+    }
+
+    private suspend fun listModels(provider: AiImageProvider): WorkspaceImageCatalogue = try {
+        val models = withTimeout(20_000) { provider.listImageModels() }
+        WorkspaceImageCatalogue(models.map { WorkspaceImageChoice(provider.id, provider.displayName, it) },
+            if (models.isEmpty()) listOf("${provider.displayName} · Check model access in Providers.") else emptyList())
+    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+        WorkspaceImageCatalogue(emptyList(), listOf("${provider.displayName} · Model lookup timed out."))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        WorkspaceImageCatalogue(emptyList(), listOf("${provider.displayName} · Check its setup in Providers."))
     }
     fun select(choice: WorkspaceImageChoice) {
         storage.putString("workspace_image_provider", choice.providerId); storage.putString("workspace_image_model", choice.model.id)

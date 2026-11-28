@@ -1,0 +1,37 @@
+{
+  "id": "halo.workspace.actions",
+  "name": "Workspace actions",
+  "description": "Inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
+  "schemaVersion": 2,
+  "category": "WORKSPACE",
+  "risk": "EXTERNAL_SIDE_EFFECT",
+  "requiredPermissions": [],
+  "tools": [
+    "halo_memory_page_connections",
+    "halo_memory_page_link",
+    "halo_memory_page_tag",
+    "halo_record_status",
+    "halo_scan_translation_status",
+    "halo_translate_text",
+    "halo_record_stop",
+    "halo_scan_keep_translation",
+    "halo_file_export_status",
+    "halo_album_find",
+    "halo_library_update_item_or_suggestion",
+    "halo_file_export_prepare"
+  ],
+  "toolDefinitions": [
+    { "toolId": "halo_memory_page_connections", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_memory_page_link", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_memory_page_tag", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_record_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_scan_translation_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_translate_text", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_record_stop", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_scan_keep_translation", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_file_export_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_album_find", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_library_update_item_or_suggestion", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_file_export_prepare", "risk": "EXTERNAL_SIDE_EFFECT", "requiredPermissions": [] }
+  ]
+}

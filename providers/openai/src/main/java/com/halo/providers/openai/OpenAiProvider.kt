@@ -364,6 +364,7 @@ class OpenAiProvider(
             code == 400 && ContextOverflow.matches(providerCode, message) -> AiErrorType.CONTEXT_TOO_LARGE
             code == 400 -> AiErrorType.INVALID_REQUEST
             code == 401 || code == 403 -> AiErrorType.AUTHENTICATION_FAILED
+            code == 402 -> AiErrorType.PROVIDER_UNAVAILABLE
             code == 404 -> AiErrorType.MODEL_UNAVAILABLE
             code == 408 -> AiErrorType.TIMEOUT
             code == 429 -> AiErrorType.RATE_LIMITED
@@ -377,10 +378,11 @@ class OpenAiProvider(
                 providerCode = safeProviderErrorCode(providerCode),
                 retryAfterMs = if (code == 429) providerRetryAfterMs(retryAfterHeader) else null,
                 httpStatus = code,
-                recoverability = when (type) {
-                    AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
-                    AiErrorType.RATE_LIMITED -> Recoverability.RETRY_AFTER
-                    AiErrorType.PROVIDER_UNAVAILABLE, AiErrorType.TIMEOUT -> Recoverability.RETRY_IMMEDIATELY
+                recoverability = when {
+                    code == 402 || providerCode == "insufficient_quota" || providerCode == "billing_hard_limit_reached" ||
+                        type == AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
+                    type == AiErrorType.RATE_LIMITED -> Recoverability.RETRY_AFTER
+                    type == AiErrorType.PROVIDER_UNAVAILABLE || type == AiErrorType.TIMEOUT -> Recoverability.RETRY_IMMEDIATELY
                     else -> Recoverability.PERMANENT
                 },
             ),

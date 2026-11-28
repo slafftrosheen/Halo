@@ -65,18 +65,21 @@ class HomeResponseProjectionTest {
     }
 
     @Test fun committedCloudProvenanceIsDurableAndNeverUsesSelectedProvider() {
-        val remoteTurn = committed.copy(metadata = committed.metadata + ("providerId" to "openrouter"))
+        val remoteTurn = committed.copy(metadata = committed.metadata +
+            mapOf("providerId" to "openrouter", "modelId" to "chosen-model", "resolvedModelId" to "actual-model"))
         val result = HomeResponseProjector.project("active", CognitiveSessionState.Idle,
             null, listOf(remoteTurn))
         assertEquals("openrouter", result?.providerId)
+        assertEquals("actual-model", result?.modelId)
         assertNull(project(CognitiveSessionState.Idle)?.providerId)
     }
 
     @Test fun uncommittedCompletionUsesActualResponseProvider() {
         val result = HomeResponseProjector.project("new",
-            CognitiveSessionState.Completed(AiResponse(text = "fresh answer", providerId = "provider-actual")),
+            CognitiveSessionState.Completed(AiResponse(text = "fresh answer", providerId = "provider-actual", modelId = "actual")),
             null, emptyList())
         assertEquals("provider-actual", result?.providerId)
+        assertEquals("actual", result?.modelId)
     }
 
     @Test fun processStyleReconstructionDoesNotRequirePublishedEvent() {

@@ -397,7 +397,8 @@ sealed interface CognitiveSessionState {
     data class Streaming(val text: String) : CognitiveSessionState
     data class Completed(val response: AiResponse) : CognitiveSessionState
     data class Failed(val message: String, val partialText: String? = null, val conversationId: String? = null,
-        val interactionId: String? = null, val requestId: String? = null) : CognitiveSessionState
+        val interactionId: String? = null, val requestId: String? = null,
+        val needsProviderSetup: Boolean = false) : CognitiveSessionState
 }
 
 /**

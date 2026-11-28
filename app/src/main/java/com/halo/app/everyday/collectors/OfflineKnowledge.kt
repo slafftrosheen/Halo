@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,6 +84,11 @@ class OfflineKnowledge(
     private val cache = mutableMapOf<String, KnowledgeSnapshot?>()
     private val updates = MutableStateFlow(0L)
     val changes = updates.asStateFlow()
+    private val importedWiki = ImportedWikiIndex(directory)
+    fun hasImportedWiki(): Boolean = importedWiki.isAvailable()
+
+    suspend fun importWikiDump(open: () -> java.io.InputStream, verify: () -> Unit): Int =
+        importedWiki.import(open, verify).also { updates.update { value -> value + 1 } }
 
     suspend fun catalogue(): List<KnowledgePackState> = withContext(Dispatchers.IO) {
         lock.withLock { KnowledgeCatalogue.packs.map { KnowledgePackState(it, snapshot(it)) } }
@@ -139,7 +145,8 @@ class OfflineKnowledge(
             require(query.length <= 160)
             if (terms.isEmpty()) return@withContext emptyList()
             require(revision == null || packId != null)
-            lock.withLock {
+            if (packId == IMPORTED_WIKI_PACK.id) return@withContext importedWiki.search(query, revision)
+            val packs = lock.withLock {
                 val packs = KnowledgeCatalogue.packs.filter { it.searchable && (packId == null || packId == it.id) }
                 require(packId == null || packs.isNotEmpty())
                 packs.asSequence().flatMap { pack ->
@@ -160,6 +167,8 @@ class OfflineKnowledge(
                     }
                 }.sortedByDescending { it.first }.take(12).map { it.second }.toList()
             }
+            if (packId == null) (packs + importedWiki.search(query)).distinctBy { it.entry.url }.take(16)
+            else packs
         }
 
     private fun file(pack: KnowledgePack) = AtomicFile(File(directory, "${pack.id}.json"))

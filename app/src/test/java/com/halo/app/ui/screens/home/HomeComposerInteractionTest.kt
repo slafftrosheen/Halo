@@ -155,7 +155,7 @@ class HomeComposerInteractionTest {
             HaloTheme(darkTheme = false) {
                 Column(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        HomeWelcome(compact = true) { draft.value = it }
+                        HomeWelcome { draft.value = it }
                     }
                     HaloComposer(draft.value, { draft.value = it }, { sends++ }, {}, {},
                         true, true, false, "Talk", false)

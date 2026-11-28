@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -32,6 +33,8 @@ import com.halo.app.nativeactions.AdaptiveWidgetReview
 import com.halo.app.nativeactions.EverydayWidgetPicker
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
+import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.theme.HaloLookMotion
 import com.halo.app.ui.theme.HaloViewMode
 import com.halo.app.ui.theme.rememberVisualPreferences
@@ -80,6 +83,63 @@ private val draftSaver = Saver<AdaptiveDraft, String>(
     }.getOrNull() },
 )
 
+@Composable
+internal fun SavedTodayWidgets(open: (String) -> Unit, feed: @Composable () -> Map<AdaptiveSlot, AdaptiveBlock>) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val store = remember(context) { AdaptivePageStore(context) }
+    var pages by remember { mutableStateOf(emptyList<SavedAdaptivePage>()) }
+    LaunchedEffect(store) {
+        store.changes().collect {
+            pages = withContext(Dispatchers.IO) {
+                runCatching {
+                    val revision = Graph.kidsPreferences.adultActionRevision()
+                    store.pages().also { Graph.kidsPreferences.requireAdultAction(revision) }
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
+    if (pages.isEmpty()) return
+    val blocks = feed()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(uiText("Saved widgets"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        pages.asSequence().filter { it.layout.slots.isNotEmpty() }.take(3).toList().forEach { page ->
+            key(page.ref.id) {
+                val first = page.layout.slots.first()
+                val block = blocks[first]
+                val colors = MaterialTheme.colorScheme
+                val spotlight = page.layout.spotlight(first)
+                ElevatedCard(onClick = {
+                    runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull()?.let { revision ->
+                        open(AdaptivePageEntry(AdaptivePageDestination.OPEN, page.ref, revision).route())
+                    }
+                }, modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = if (spotlight) colors.tertiaryContainer else colors.surfaceContainerLow,
+                        contentColor = if (spotlight) colors.onTertiaryContainer else colors.onSurface)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HaloIcon(first.glyph, null, Modifier.size(24.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(page.title.ifBlank { stringResource(R.string.adaptive_pages_you_made) },
+                                style = MaterialTheme.typography.titleMedium)
+                            block?.takeIf { it.state == AdaptiveBlockState.READY }?.let {
+                                Text(it.value, style = if (spotlight) MaterialTheme.typography.headlineSmall
+                                    else MaterialTheme.typography.bodyLarge, maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            Text(page.layout.slots.joinToString(" · ") { it.localizedLabel(resources) },
+                                style = MaterialTheme.typography.labelMedium, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        HaloIcon(HaloGlyph.NEXT, null, Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AdaptiveTodayPage(
@@ -89,6 +149,7 @@ internal fun AdaptiveTodayPage(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     initialPage: SavedAdaptivePage? = null,
+    readOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val store = remember(context) { AdaptivePageStore(context) }
@@ -116,7 +177,7 @@ internal fun AdaptiveTodayPage(
     }
     var editing by rememberSaveable { mutableStateOf(false) }
     var showLibrary by rememberSaveable { mutableStateOf(showSaved && initialPage == null) }
-    var backToLibrary by rememberSaveable { mutableStateOf(initialPage != null) }
+    var backToLibrary by rememberSaveable { mutableStateOf(initialPage != null && !readOnly) }
     var request by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(emptyList<SavedAdaptivePage>()) }
     var hidden by remember { mutableStateOf(emptySet<AdaptiveSlot>()) }
@@ -284,7 +345,7 @@ internal fun AdaptiveTodayPage(
                 TextButton(onClick = ::back, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(uiText("Back"))
                 }
-                TextButton(onClick = { showLibrary = !showLibrary }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (!readOnly) TextButton(onClick = { showLibrary = !showLibrary }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (showLibrary) stringResource(R.string.adaptive_page_editor) else savedTitle)
                 }
             }
@@ -317,7 +378,7 @@ internal fun AdaptiveTodayPage(
                     }
                 }
             } else {
-                if (layout.slots.isEmpty() || alternates) {
+                if (!readOnly && (layout.slots.isEmpty() || alternates)) {
                     HaloTextField(request, { request = it.take(280); alternates = false }, VoiceFieldKind.TEXT,
                         label = { Text(stringResource(R.string.adaptive_page_request)) }, modifier = Modifier.fillMaxWidth(), maxChars = 280,
                         singleLine = true, enabled = !busy, onFinalSpeech = {
@@ -345,7 +406,7 @@ internal fun AdaptiveTodayPage(
                         Text(stringResource(R.string.adaptive_standard_layout))
                     }
                 }
-                if (layout.slots.isNotEmpty() || draft.undo.isNotEmpty()) {
+                if (!readOnly && (layout.slots.isNotEmpty() || draft.undo.isNotEmpty())) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(onClick = { editing = !editing }, enabled = layout.slots.isNotEmpty() && !busy,
                             modifier = Modifier.heightIn(min = 48.dp)) {
@@ -388,6 +449,19 @@ internal fun AdaptiveTodayPage(
                             modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.adaptive_page_save_copy)) }
                     }
                 }
+                if (editing && layout.slots.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AdaptiveWidgetStyle.entries.forEach { style ->
+                            FilterChip(selected = layout.style == style, enabled = !busy,
+                                onClick = { update(layout.copy(style = style)) },
+                                label = { Text(uiText(when (style) {
+                                    AdaptiveWidgetStyle.CARDS -> "Cards"
+                                    AdaptiveWidgetStyle.COMPACT -> "Compact"
+                                    AdaptiveWidgetStyle.SPOTLIGHT -> "Spotlight"
+                                })) })
+                        }
+                    }
+                }
                 adaptiveRows(layout, wide).forEach { row ->
                     key(row.first()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -402,10 +476,11 @@ internal fun AdaptiveTodayPage(
                                         enter = fadeIn(tween(if (still) 0 else 220))) {
                                         val block = blocks[slot]
                                         if (block != null) AdaptiveBlockCard(
-                                            block, slot in layout.large, explanation == slot.name, editing, busy,
+                                            slot, block, slot in layout.large, layout.style == AdaptiveWidgetStyle.COMPACT,
+                                            layout.spotlight(slot), explanation == slot.name, editing, busy,
                                             canMoveUp = layout.slots.firstOrNull() != slot, canMoveDown = layout.slots.lastOrNull() != slot,
                                             canSwap = blocks.keys.any { it !in layout.slots },
-                                            onEdit = { editing = true },
+                                            onEdit = if (readOnly) null else ({ editing = true }),
                                             onRowOpen = ::openBlock,
                                             onOpen = block.target?.let { target -> { openBlock(target) } },
                                             onWhy = { explanation = slot.name.takeUnless { it == explanation } },
@@ -507,7 +582,7 @@ internal fun adaptiveRows(layout: AdaptiveLayout, wide: Boolean): List<List<Adap
     for (slot in layout.slots) {
         val first = waiting
         when {
-            !wide || slot in layout.large -> {
+            !wide || slot in layout.large || layout.spotlight(slot) -> {
                 if (first != null) add(listOf(first))
                 add(listOf(slot))
                 waiting = null
@@ -522,29 +597,69 @@ internal fun adaptiveRows(layout: AdaptiveLayout, wide: Boolean): List<List<Adap
     waiting?.let { add(listOf(it)) }
 }
 
+private fun AdaptiveLayout.spotlight(slot: AdaptiveSlot) =
+    style == AdaptiveWidgetStyle.SPOTLIGHT && slots.firstOrNull() == slot
+
+private val AdaptiveSlot.glyph: HaloGlyph
+    get() = when (this) {
+        AdaptiveSlot.PLANNER -> HaloGlyph.CALENDAR
+        AdaptiveSlot.WEATHER -> HaloGlyph.CLOUD
+        AdaptiveSlot.STUDY -> HaloGlyph.MEMORY
+        AdaptiveSlot.READS -> HaloGlyph.READ_MODE
+        AdaptiveSlot.LIBRARY -> HaloGlyph.FILE
+        AdaptiveSlot.FOCUS -> HaloGlyph.THINK
+        AdaptiveSlot.WIND_DOWN -> HaloGlyph.PAUSE
+        AdaptiveSlot.TASKS -> HaloGlyph.SUCCESS
+        AdaptiveSlot.REMINDERS -> HaloGlyph.NOTIFICATIONS
+        AdaptiveSlot.ALARMS_TIMERS -> HaloGlyph.WATCH
+        AdaptiveSlot.CLOCK -> HaloGlyph.ACTIVITY
+        AdaptiveSlot.BRIEF -> HaloGlyph.NOTE
+        AdaptiveSlot.DEVICE -> HaloGlyph.BATTERY
+    }
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun AdaptiveBlockCard(block: AdaptiveBlock, large: Boolean, explained: Boolean, editing: Boolean, busy: Boolean,
-    canMoveUp: Boolean, canMoveDown: Boolean, canSwap: Boolean, onEdit: () -> Unit, onOpen: (() -> Unit)?, onWhy: () -> Unit,
+private fun AdaptiveBlockCard(slot: AdaptiveSlot, block: AdaptiveBlock, large: Boolean, compact: Boolean, spotlight: Boolean,
+    explained: Boolean, editing: Boolean, busy: Boolean,
+    canMoveUp: Boolean, canMoveDown: Boolean, canSwap: Boolean, onEdit: (() -> Unit)?, onOpen: (() -> Unit)?, onWhy: () -> Unit,
     onRowOpen: (AdaptiveBlockTarget) -> Unit, onResize: () -> Unit, onMove: (Int) -> Unit, onSwap: () -> Unit, onRemove: () -> Unit, onSuggestLess: () -> Unit) {
     val locale = LocalResources.current.configuration.locales[0]
+    val colors = MaterialTheme.colorScheme
+    val (iconSurface, iconColor) = when (slot) {
+        AdaptiveSlot.PLANNER, AdaptiveSlot.WEATHER, AdaptiveSlot.CLOCK -> colors.primaryContainer to colors.onPrimaryContainer
+        AdaptiveSlot.TASKS, AdaptiveSlot.REMINDERS, AdaptiveSlot.ALARMS_TIMERS, AdaptiveSlot.DEVICE ->
+            colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.tertiaryContainer to colors.onTertiaryContainer
+    }
     val editLabel = stringResource(R.string.adaptive_edit)
     val openLabel = uiText("Open")
     OutlinedCard(Modifier.fillMaxWidth().then(
-        if (!editing && !busy) Modifier.combinedClickable(onClick = onOpen ?: onEdit, onClickLabel = if (onOpen == null) editLabel else openLabel,
-            onLongClick = onEdit, onLongClickLabel = editLabel) else Modifier)) {
+        if (!editing && !busy && (onOpen != null || onEdit != null))
+            Modifier.combinedClickable(onClick = onOpen ?: requireNotNull(onEdit), onClickLabel = if (onOpen == null) editLabel else openLabel,
+                onLongClick = onEdit, onLongClickLabel = editLabel.takeIf { onEdit != null }) else Modifier),
+        colors = CardDefaults.outlinedCardColors(containerColor = if (spotlight) iconSurface else colors.surfaceContainerLow,
+            contentColor = if (spotlight) iconColor else colors.onSurface)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(block.heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = MaterialTheme.shapes.small,
+                    color = if (spotlight) iconColor.copy(alpha = .12f) else iconSurface) {
+                    HaloIcon(slot.glyph, null, Modifier.size(if (spotlight) 40.dp else 30.dp).padding(7.dp), tint = iconColor)
+                }
+                Text(block.heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+            }
             if (block.state == AdaptiveBlockState.LOADING) {
                 Surface(Modifier.fillMaxWidth(.65f).height(18.dp), shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceVariant) {}
                 Text(uiText("Loading"), style = MaterialTheme.typography.bodySmall)
             } else {
-                Text(block.value, style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
-                    color = if (block.state == AdaptiveBlockState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                Text(block.value, style = when {
+                    spotlight -> MaterialTheme.typography.headlineMedium
+                    large -> MaterialTheme.typography.headlineSmall
+                    else -> MaterialTheme.typography.titleMedium
+                }, color = if (block.state == AdaptiveBlockState.ERROR) colors.error else LocalContentColor.current)
                 if (block.source.isNotBlank()) Text(block.source, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                block.rows.take(if (large) 4 else 2).forEach { row ->
+                block.rows.take(when { large || spotlight -> 4; compact -> 1; else -> 2 }).forEach { row ->
                     if (row.target != null && !editing) {
                         TextButton(onClick = { onRowOpen(row.target) }, enabled = !busy,
                             modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {

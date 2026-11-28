@@ -1,5 +1,6 @@
 package com.halo.app.ui.cards
 
+import com.halo.app.ui.glass.components.splitHaloMarkdown
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.runtime.cognition.interaction.PresentationNode
 import com.halo.runtime.cognition.interaction.PresentationStepState
@@ -72,6 +73,7 @@ private fun actionType(heading: String?) = actionHeadings[heading.orEmpty().subs
 
 /** Keep the prose ahead of a recognized quick check while rendering its answer key in the card. */
 internal fun cardPlainReply(text: String): String {
+    if (splitHaloMarkdown(text).any { it.language != null }) return text
     val headings = nextHeading.findAll(text).toList()
     if (headings.isEmpty()) return text
     val remaining = StringBuilder(text.take(headings.first().range.first))
@@ -110,12 +112,13 @@ internal fun homeHaloCards(
     structured: StructuredPresentation?,
     source: HaloCardSource,
 ): List<HaloCardData> {
-    val reply = text.take(12_000).trim()
-    if (reply.isBlank()) return emptyList()
+    val reply = splitHaloMarkdown(text.take(12_000)).filter { it.language == null }
+        .joinToString("\n") { it.text }.trim()
     val title = question?.trim()?.takeIf(String::isNotBlank)?.take(80)
     val uncertainty = uncertaintyWords.find(reply)?.let { "" }
     val projected = structured?.root?.let { presentationCards(it, turnId, title, source, uncertainty) }.orEmpty()
     if (projected.isNotEmpty()) return projected.take(3)
+    if (reply.isBlank()) return emptyList()
     val sections = mutableListOf<Pair<String?, String>>()
     var heading: String? = null
     val lines = mutableListOf<String>()

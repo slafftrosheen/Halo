@@ -12,7 +12,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class AdaptiveLayout(val slots: List<AdaptiveSlot>, val large: Set<AdaptiveSlot> = emptySet()) {
+internal enum class AdaptiveWidgetStyle { CARDS, COMPACT, SPOTLIGHT }
+
+internal data class AdaptiveLayout(
+    val slots: List<AdaptiveSlot>,
+    val large: Set<AdaptiveSlot> = emptySet(),
+    val style: AdaptiveWidgetStyle = AdaptiveWidgetStyle.CARDS,
+) {
     init {
         require(slots.size <= 9 && slots.distinct() == slots)
         require(large.all { it in slots })
@@ -27,20 +33,22 @@ internal data class AdaptiveLayout(val slots: List<AdaptiveSlot>, val large: Set
 
     fun swap(old: AdaptiveSlot, replacement: AdaptiveSlot): AdaptiveLayout {
         if (old !in slots || replacement in slots) return this
-        return AdaptiveLayout(slots.map { if (it == old) replacement else it },
-            if (old in large) large - old + replacement else large)
+        return copy(slots = slots.map { if (it == old) replacement else it },
+            large = if (old in large) large - old + replacement else large)
     }
 
-    fun remove(slot: AdaptiveSlot) = AdaptiveLayout(slots - slot, large - slot)
+    fun remove(slot: AdaptiveSlot) = copy(slots = slots - slot, large = large - slot)
 
     fun json() = JSONObject().put("slots", slots.joinToString(",") { it.name })
-        .put("large", large.joinToString(",") { it.name })
+        .put("large", large.joinToString(",") { it.name }).put("style", style.name)
 
     companion object {
         fun slotList(raw: String) = raw.split(',').mapNotNull { item -> AdaptiveSlot.entries.firstOrNull { it.name == item } }.distinct()
         fun read(value: JSONObject): AdaptiveLayout {
             val slots = slotList(value.getString("slots")).take(9)
-            return AdaptiveLayout(slots, slotList(value.optString("large")).toSet().intersect(slots.toSet()))
+            val style = AdaptiveWidgetStyle.entries.firstOrNull { it.name == value.optString("style") }
+                ?: AdaptiveWidgetStyle.CARDS
+            return AdaptiveLayout(slots, slotList(value.optString("large")).toSet().intersect(slots.toSet()), style)
         }
     }
 }

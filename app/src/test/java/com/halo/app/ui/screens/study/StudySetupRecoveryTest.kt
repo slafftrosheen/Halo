@@ -53,6 +53,22 @@ class StudySetupRecoveryTest {
         ResolvedStudySource.Text(id, revision(), "Fixture material", listOf(StudyPassage("Body", StudySourceLocator.TextRange(0, 4))), 4, SourceCoverage.FULL)
     }
     private fun study(dao: StudyDao = fixture.database.studyDao()) = StudyUseCases(StudyRepository(fixture.database, dao))
+    @Test fun finishedLessonsShowOnlyCompletedChildSessions() = runBlocking(main) {
+        val repository = StudyRepository(fixture.database, fixture.database.studyDao())
+        suspend fun lesson(title: String, level: StudyLearnerLevel): StudySessionRecord =
+            repository.createMaterialSession(emptyList(), StudyLanguagePreferences(), title, level,
+                StudySupportStyle.GUIDED, StudyKnowledgePolicy.SOURCE_PLUS_GENERAL, null, null, null)
+        val younger = lesson("Plants", StudyLearnerLevel.EARLY_PRIMARY)
+        val primary = lesson("Circuits", StudyLearnerLevel.PRIMARY)
+        val adult = lesson("Adult lesson", StudyLearnerLevel.ADULT)
+        lesson("In progress", StudyLearnerLevel.PRIMARY)
+        repository.updateProgress(younger.id, TutorStage.ASK, null, false, StudySessionLifecycle.COMPLETED, 1L)
+        repository.updateProgress(primary.id, TutorStage.ASK, null, false, StudySessionLifecycle.COMPLETED, 1L)
+        repository.updateProgress(adult.id, TutorStage.ASK, null, false, StudySessionLifecycle.COMPLETED, 1L)
+        val home = own(StudyHomeViewModel(study()))
+        val completed = withTimeout(5000) { home.completedChildLessons.first { it.isNotEmpty() } }
+        assertEquals(setOf(younger.id, primary.id), completed.map { it.id }.toSet())
+    }
     @Test fun removedRouteSeedAndManualReplacementSurviveFreshOwnerAndReset() = runBlocking(main) {
         val handle = SavedStateHandle(); val home = own(StudyHomeViewModel(study(), resolver = resolver(), savedState = handle))
         home.selectInitialSource("route-A")

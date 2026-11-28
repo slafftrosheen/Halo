@@ -1,7 +1,10 @@
 package com.halo.app.ui.screens.home
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,9 +18,65 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.language.uiText
 import com.halo.app.ui.fx.HaloRipple
+import com.halo.app.ui.fx.HaloLight
 import com.halo.app.ui.fx.haloAura
+import com.halo.app.ui.fx.haloStateAura
+import com.halo.app.ui.fx.haloAssistantEdge
 import com.halo.app.ui.presence.HaloSignalFace
 import com.halo.app.ui.presence.HaloSignalPresentation
+import com.halo.app.ui.presence.HaloSignalState
+import com.halo.app.ui.presence.haloOrbInputPresentation
+import com.halo.app.ui.state.toSignalPresentation
+import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.theme.haloWorkspaceBackground
+
+@Composable
+internal fun HomeTranscriptFrame(
+    wallpaperVisible: Boolean,
+    shellOwnsOrb: Boolean,
+    light: HaloLight,
+    actingOnPhone: Boolean,
+    needsReview: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxSize().then(if (wallpaperVisible) Modifier else Modifier.background(haloWorkspaceBackground()))
+            .haloStateAura(light, colors.primaryContainer, colors.tertiary, colors.error)
+            .haloAssistantEdge(active = actingOnPhone, attention = needsReview, accent = colors.primaryContainer,
+                apricot = colors.tertiary),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(Modifier.widthIn(max = 760.dp).fillMaxSize().then(if (shellOwnsOrb) Modifier else Modifier.imePadding()),
+            content = content)
+    }
+}
+
+@Composable
+internal fun HomeTranscriptFeed(
+    modifier: Modifier,
+    scroll: ScrollState,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+internal fun homeTranscriptSignal(
+    state: HomeUiState,
+    reducedMotion: Boolean,
+    listeningRequested: Boolean,
+    processing: Boolean,
+    status: String,
+    needsReview: Boolean,
+): HaloSignalPresentation {
+    val signal = haloOrbInputPresentation(state.sessionState.toSignalPresentation(
+        fallback = state.runtimeState, activityLevel = state.orb.inputLevel, reducedMotion = reducedMotion),
+        state.inputStatus.capturing, listeningRequested || state.speechActive, processing)
+    return if (needsReview) signal.copy(label = status, detail = null, state = HaloSignalState.WAITING,
+        glyph = HaloGlyph.APPROVAL, artwork = null, conditionGlyph = HaloGlyph.APPROVAL)
+    else signal.copy(label = status, detail = null, conditionGlyph = null)
+}
 
 @Composable
 internal fun HomeBrandHeader(onUpdates: () -> Unit, surfaceSwitcher: (@Composable () -> Unit)? = null) {

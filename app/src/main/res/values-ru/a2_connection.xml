@@ -1,4 +1,11 @@
 <resources>
+    <string name="a2_preview_level">Качество снимка по Bluetooth · %1$d / 5</string>
+    <string name="a2_original_title">Оригинал снимка с очков</string>
+    <string name="a2_original_help">Сделайте снимок на очках или выберите сохранённый. Откройте файлы через Wi-Fi, выберите один снимок и просмотрите его.</string>
+    <string name="a2_original_review">Открыть выбранный оригинал</string>
+    <string name="a2_review_help">Для мелкого текста и деталей используйте оригинал. Для быстрого просмотра доступен снимок по Bluetooth.</string>
+    <string name="a2_quick_preview">Получить снимок по Bluetooth</string>
+    <string name="a2_peer_match">Название совпадает с подключёнными очками</string>
     <string name="a2_wifi_ready">Wi-Fi готов. Выберите файлы для копирования. Соединение закроется через минуту или при выходе из Halo.</string>
     <string name="a2_wifi_disabled">Включите Wi-Fi для копирования файлов с очков и повторите попытку. Интернет не нужен.</string>
     <string name="a2_wifi_settings">Открыть настройки Wi-Fi</string>

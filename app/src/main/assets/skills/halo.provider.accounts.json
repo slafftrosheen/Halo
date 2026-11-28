@@ -1,0 +1,31 @@
+{
+  "id": "halo.provider.accounts",
+  "name": "Account and speech setup",
+  "description": "Inspect provider account status, open ChatGPT sign-in and review OpenRouter speech and transcription model settings.",
+  "schemaVersion": 2,
+  "category": "WORKSPACE",
+  "risk": "SENSITIVE",
+  "requiredPermissions": [],
+  "tools": [
+    "halo_openrouter_speech_status",
+    "halo_openrouter_transcription_status",
+    "halo_chatgpt_account_status",
+    "halo_openrouter_speech_models",
+    "halo_openrouter_speech_configure",
+    "halo_openrouter_transcription_models",
+    "halo_openrouter_transcription_configure",
+    "halo_chatgpt_account_sign_in",
+    "halo_chatgpt_account_disconnect"
+  ],
+  "toolDefinitions": [
+    { "toolId": "halo_openrouter_speech_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_openrouter_transcription_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_chatgpt_account_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_openrouter_speech_models", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_openrouter_speech_configure", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_openrouter_transcription_models", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_openrouter_transcription_configure", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_chatgpt_account_sign_in", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_chatgpt_account_disconnect", "risk": "SENSITIVE", "requiredPermissions": [] }
+  ]
+}

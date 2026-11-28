@@ -8,6 +8,8 @@ import java.util.UUID
 data class StudioSource(val objectId: String, val version: String)
 enum class StudioLayerKind { IMAGE, INK, TEXT, RECTANGLE, ELLIPSE }
 enum class StudioSymmetryAxis { VERTICAL, HORIZONTAL, RADIAL }
+enum class StudioHorizontalAlignment { LEFT, CENTER, RIGHT }
+enum class StudioVerticalAlignment { TOP, CENTER, BOTTOM }
 
 data class StudioSymmetry(val axis: StudioSymmetryAxis, val repeats: Int = 2) {
     init { require(repeats in 2..12 && (axis == StudioSymmetryAxis.RADIAL || repeats == 2)) }
@@ -95,6 +97,32 @@ sealed interface StudioCommand {
     data class Replace(val layer: StudioLayer) : StudioCommand
     data class Remove(val layerId: String) : StudioCommand
     data class Move(val layerId: String, val index: Int) : StudioCommand
+    data class Duplicate(val layerId: String, val name: String? = null, val resultId: String = UUID.randomUUID().toString()) : StudioCommand
+    data class Position(
+        val layerId: String,
+        val horizontal: StudioHorizontalAlignment? = null,
+        val vertical: StudioVerticalAlignment? = null,
+        val offsetX: Int = 0,
+        val offsetY: Int = 0,
+    ) : StudioCommand {
+        fun boundsFor(bounds: StudioRect): StudioRect {
+            require(horizontal != null || vertical != null || offsetX != 0 || offsetY != 0)
+            require(offsetX in -3000..3000 && offsetY in -3000..3000)
+            val x = when (horizontal) {
+                StudioHorizontalAlignment.LEFT -> 0
+                StudioHorizontalAlignment.CENTER -> (1000 - bounds.width) / 2
+                StudioHorizontalAlignment.RIGHT -> 1000 - bounds.width
+                null -> bounds.x
+            }
+            val y = when (vertical) {
+                StudioVerticalAlignment.TOP -> 0
+                StudioVerticalAlignment.CENTER -> (1000 - bounds.height) / 2
+                StudioVerticalAlignment.BOTTOM -> 1000 - bounds.height
+                null -> bounds.y
+            }
+            return bounds.copy(x = x + offsetX, y = y + offsetY).also(StudioRect::requireValid)
+        }
+    }
     data class Select(val layerId: String?) : StudioCommand
     data class Transform(val recipe: CanvasImageRecipe) : StudioCommand
     data class Resize(val width: Int, val height: Int) : StudioCommand
@@ -132,6 +160,18 @@ fun StudioDocument.apply(command: StudioCommand): StudioDocument {
             val layer = editable(command.layerId)
             require(command.index in layers.indices)
             copy(layers = layers.toMutableList().apply { remove(layer); add(command.index, layer) })
+        }
+        is StudioCommand.Duplicate -> {
+            val source = editable(command.layerId)
+            require(layers.size < StudioDocument.MAX_LAYERS && layers.none { it.id == command.resultId })
+            val duplicate = source.copy(id = command.resultId, name = command.name ?: "Copy of ${source.name}".take(120))
+            copy(layers = layers.toMutableList().apply { add(layers.indexOf(source) + 1, duplicate) },
+                selectedLayerId = duplicate.id)
+        }
+        is StudioCommand.Position -> {
+            val layer = editable(command.layerId)
+            val positioned = layer.copy(bounds = command.boundsFor(layer.bounds))
+            copy(layers = layers.map { if (it.id == layer.id) positioned else it }, selectedLayerId = layer.id)
         }
         is StudioCommand.Select -> copy(selectedLayerId = command.layerId)
         is StudioCommand.Transform -> copy(recipe = command.recipe)

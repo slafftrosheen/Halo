@@ -135,9 +135,16 @@ fun HaloTheme(
             outlineVariant = colors.onSurface.copy(alpha = .38f),
         ) else colors
     }
+    val baseTypography = haloTypographyForLanguage(language)
+    val typography = if (visual.viewMode == HaloViewMode.COMPACT) baseTypography.copy(
+        titleLarge = baseTypography.titleLarge.copy(lineHeight = baseTypography.titleLarge.lineHeight * .92f),
+        titleMedium = baseTypography.titleMedium.copy(lineHeight = baseTypography.titleMedium.lineHeight * .94f),
+        bodyLarge = baseTypography.bodyLarge.copy(lineHeight = baseTypography.bodyLarge.lineHeight * .94f),
+        bodyMedium = baseTypography.bodyMedium.copy(lineHeight = baseTypography.bodyMedium.lineHeight * .94f),
+    ) else baseTypography
     MaterialTheme(
         colorScheme = scheme,
-        typography = haloTypographyForLanguage(language),
+        typography = typography,
         shapes = HaloShapes,
         content = {
             val density = androidx.compose.ui.platform.LocalDensity.current

@@ -12,6 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
@@ -77,13 +80,18 @@ fun WorkspaceImageDialog(studio: WorkspaceImageStudio, saveLabel: String? = null
                     }
                     Text(uiText("Tap the image to look closer. Save keeps a new copy in this workspace."), style = MaterialTheme.typography.bodySmall)
                 }
-                state.error?.let { Text(uiText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                state.onlineError?.let { Text(onlineProblemText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                val issue = state.onlineError?.let { onlineProblemText(it) } ?: state.error?.takeUnless { state.referenceUnavailable }?.let { uiText(it) }
+                issue?.let {
+                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 if (state.onlineError == com.halo.app.online.OnlineProblem.CREDIT_LIMIT && state.selected?.providerId == "openrouter")
                     TextButton(onClick = { uri.openUri("https://openrouter.ai/settings/credits") }) { Text(uiText("Check provider credits")) }
                 if (!state.loading && (state.choices.isEmpty() || state.catalogueWarning || state.onlineError in setOf(com.halo.app.online.OnlineProblem.AUTHENTICATION, com.halo.app.online.OnlineProblem.KEY_REQUIRED))) TextButton(onClick = {
                     studio.cancel(); onDismiss()
-                    com.halo.app.di.ManualDependencyGraph.requestedHaloScreen.value = "settings/intelligence/providers"
+                    com.halo.app.di.ManualDependencyGraph.requestedHaloScreen.value = state.selected?.providerId?.let {
+                        "settings/intelligence/providers/${android.net.Uri.encode(it)}"
+                    } ?: "settings/intelligence/providers"
                 }) { Text(uiText("Provider setup")) }
                 TextButton(onClick = studio::refresh, enabled = !state.loading && !state.busy && !state.saving) { Text(uiText("Refresh image models")) }
                 Text(uiText("Uses the provider credentials in Settings. Your prompt and any reference image are sent to that provider."), style = MaterialTheme.typography.bodySmall)
@@ -98,7 +106,8 @@ fun WorkspaceImageDialog(studio: WorkspaceImageStudio, saveLabel: String? = null
     if (menu) AlertDialog(onDismissRequest = { menu = false }, title = { Text(uiText("Choose an image model")) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HaloTextField(search, { search = it }, label = { Text(uiText("Search image models")) }, modifier = Modifier.fillMaxWidth(), kind = VoiceFieldKind.SEARCH)
-            val matches = state.choices.filter { "${it.providerName} ${it.model.displayName}".contains(search, true) }
+            val query = search.trim()
+            val matches = state.choices.filter { "${it.providerName} ${it.model.displayName} ${it.model.id}".contains(query, true) }
             if (matches.isEmpty()) Text(uiText("No matching models"))
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 items(matches, key = { "${it.providerId}/${it.model.id}" }) { choice ->

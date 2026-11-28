@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -88,7 +89,11 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var points by remember { mutableStateOf(emptyList<MeasurementPoint>()) }
     var reference by rememberSaveable { mutableStateOf("") }
-    var walls by remember { mutableStateOf(emptyList<RoomWall>()) }
+    val wallSaver = remember { Saver<List<RoomWall>, DoubleArray>(
+        save = { walls -> walls.map { if (it.left) -it.metres else it.metres }.toDoubleArray() },
+        restore = { lengths -> lengths.map { RoomWall(kotlin.math.abs(it), it < 0) } },
+    ) }
+    var walls by rememberSaveable(stateSaver = wallSaver) { mutableStateOf(emptyList<RoomWall>()) }
     var tilt by remember { mutableStateOf<PhoneTilt?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableIntStateOf(0) }
@@ -104,10 +109,16 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
     val tiltReading = tilt
     val tiltLabel = tiltReading?.let { stringResource(R.string.halo11_tool_measure_level_axes,
         measurementNumber(it.side, locale), measurementNumber(it.forward, locale)) }
-    val closure = outline.last().let { hypot(it.x, it.y) }
-    val roomLabel = if (walls.isEmpty()) null else if (closure < .005)
-        stringResource(R.string.halo11_tool_measure_room_closed)
-    else stringResource(R.string.halo11_tool_measure_room_open, measurementNumber(closure, locale))
+    val measurements = remember(outline) { HaloMeasurement.roomMeasurements(outline) }
+    val roomLabel = if (walls.isEmpty()) null else {
+        val status = when {
+            measurements.area != null -> stringResource(R.string.beta_room_area, measurementNumber(measurements.area, locale))
+            measurements.gap == 0.0 -> stringResource(R.string.beta_room_crossed)
+            else -> stringResource(R.string.halo11_tool_measure_room_open, if (measurements.gap < .01)
+                "< " + measurementNumber(.01, locale) else measurementNumber(measurements.gap, locale))
+        }
+        status + "\n" + stringResource(R.string.beta_wall_total, measurementNumber(measurements.wallLength, locale))
+    }
     val summary = when (mode) { MeasurePane.RULER -> estimateLabel; MeasurePane.ROOM -> roomLabel; MeasurePane.LEVEL -> tiltLabel }
     val title = stringResource(R.string.halo11_tool_measure_title)
     val detailLabel = stringResource(mode.label)
@@ -117,9 +128,9 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
         stringResource(R.string.halo11_tool_measure_wall_list, it.joinToString(" · ") { wall -> measurementNumber(wall.metres, locale) })
     }
 
-    LaunchedEffect(adult, paused.paused) {
+    LaunchedEffect(loaded, adult, paused.paused) {
         if (paused.paused) camera = false
-        if (!adult) { camera = false; photo = null; points = emptyList(); walls = emptyList(); tilt = null }
+        if (loaded && !adult) { camera = false; photo = null; points = emptyList(); walls = emptyList(); tilt = null }
     }
 
     fun newPhoto(bitmap: Bitmap) {
@@ -241,19 +252,12 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
             if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
         }
         if (adult) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MeasurePane.entries.forEach { pane ->
-                    FilterChip(mode == pane, { change(pane) }, enabled = !busy, label = { Text(stringResource(pane.label)) })
-                }
-                TextButton(::keep, enabled = summary != null && !busy && !paused.paused) {
-                    Text(stringResource(R.string.halo11_tool_keep))
-                }
-            }
+            fun paneAction(pane: MeasurePane) = HaloInstrumentAction({ change(pane) }, !busy, mode == pane, paneLabel = pane.label)
             HaloInstrumentBar("measure", mapOf(
-                "measure.ruler" to HaloInstrumentAction({ change(MeasurePane.RULER) }, !busy, mode == MeasurePane.RULER),
-                "measure.level" to HaloInstrumentAction({ change(MeasurePane.LEVEL) }, !busy, mode == MeasurePane.LEVEL),
-                "measure.room" to HaloInstrumentAction({ change(MeasurePane.ROOM) }, !busy, mode == MeasurePane.ROOM),
-                "measure.keep" to HaloInstrumentAction(::keep, !busy && summary != null && !paused.paused),
+                "measure.ruler" to paneAction(MeasurePane.RULER),
+                "measure.level" to paneAction(MeasurePane.LEVEL),
+                "measure.room" to paneAction(MeasurePane.ROOM),
+                "measure.keep" to HaloInstrumentAction(::keep, !busy && summary != null && !paused.paused, paneLabel = R.string.halo11_tool_keep),
             ), primary = "measure.ruler")
         }
     }
@@ -437,7 +441,12 @@ private fun measurementReceipt(instrument: String, summary: String, image: Bitma
                                outline: List<MeasurementPoint>): Bitmap {
     val wide = image?.width?.coerceAtLeast(700) ?: 950
     val pictureHeight = image?.height ?: if (outline.isEmpty()) 0 else 500
-    val footer = Bitmap.createBitmap(wide, pictureHeight + 132, Bitmap.Config.ARGB_8888)
+    val textPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(33, 28, 47)
+        textSize = 25f
+    }
+    val layout = android.text.StaticLayout.Builder.obtain(summary, 0, summary.length, textPaint, wide - 52).build()
+    val footer = Bitmap.createBitmap(wide, pictureHeight + 92 + layout.height, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(footer)
     canvas.drawColor(android.graphics.Color.rgb(247, 244, 251))
     val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(33, 28, 47) }
@@ -460,10 +469,8 @@ private fun measurementReceipt(instrument: String, summary: String, image: Bitma
     pen.color = android.graphics.Color.rgb(33, 28, 47)
     pen.textSize = 29f
     canvas.drawText(instrument, 26f, pictureHeight + 46f, pen)
-    pen.textSize = 25f
-    val inches = pen.measureText(summary)
-    if (inches > wide - 52) pen.textSize *= (wide - 52) / inches
-    canvas.drawText(summary, 26f, pictureHeight + 92f, pen)
+    canvas.translate(26f, pictureHeight + 64f)
+    layout.draw(canvas)
     return footer
 }
 

@@ -223,6 +223,8 @@ class OpenAiCompatibleTransport(
             throw AiProviderException(AiErrorType.NETWORK_UNAVAILABLE, "Remote provider host unavailable", e)
         } catch (e: AiProviderException) {
             throw e
+        } catch (_: org.json.JSONException) {
+            throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Remote provider returned a malformed answer")
         } catch (e: Exception) {
             throw AiProviderException(AiErrorType.NETWORK_ERROR, "Remote provider request failed", e)
         }
@@ -279,6 +281,8 @@ class OpenAiCompatibleTransport(
             emit(AiStreamEvent.Failed(AiProviderException(AiErrorType.TIMEOUT, "Remote stream timed out (model=$model)", e)))
         } catch (e: UnknownHostException) {
             emit(AiStreamEvent.Failed(AiProviderException(AiErrorType.NETWORK_UNAVAILABLE, "Remote stream: host unavailable", e)))
+        } catch (_: org.json.JSONException) {
+            emit(AiStreamEvent.Failed(AiProviderException(AiErrorType.INVALID_RESPONSE, "Remote stream returned a malformed answer")))
         } catch (e: Exception) {
             emit(AiStreamEvent.Failed(AiProviderException(AiErrorType.NETWORK_ERROR, "Remote stream failed", e)))
         }
@@ -400,14 +404,17 @@ class OpenAiCompatibleTransport(
                         val content = item.optJSONArray("content") ?: JSONArray()
                         for (part in 0 until content.length()) {
                             val value = content.optJSONObject(part) ?: continue
-                            if (value.optString("type") == "output_text") text.append(value.optString("text"))
+                            when (value.optString("type")) {
+                                "output_text" -> text.append(value.opt("text") as? String ?: "")
+                                "refusal" -> text.append(value.opt("refusal") as? String ?: "")
+                            }
                         }
                     }
                     "output_text" -> text.append(item.optString("text"))
                     "function_call" -> {
                         val callId = item.optString("call_id").takeIf { it.isNotBlank() }
                             ?: throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Responses function call has no call id")
-                        toolCalls += ToolCall(callId, item.getString("name"), JSONObject(item.getString("arguments")).toMap())
+                        toolCalls += ToolCall(callId, item.getString("name"), ToolArgumentJson.decode(item.getString("arguments")))
                     }
                     "text" -> {
                         val textObj = item.optJSONObject("text")
@@ -428,12 +435,12 @@ class OpenAiCompatibleTransport(
                         toolCalls += ToolCall(
                             callId,
                             toolCall.optString("tool_name"),
-                            toolCall.optJSONObject("input")?.toMap() ?: emptyMap(),
+                            ToolArgumentJson.decode(toolCall.optJSONObject("input")),
                         )
                     }
                 }
             }
-            if (text.isEmpty() && toolCalls.isEmpty()) throw AiProviderException(AiErrorType.EMPTY_RESPONSE, "Remote provider returned an empty response")
+            if (text.isBlank() && toolCalls.isEmpty()) throw AiProviderException(AiErrorType.EMPTY_RESPONSE, "Remote provider returned an empty response")
             AiResponse(
                 text = text.toString(),
                 toolCalls = toolCalls,
@@ -449,11 +456,12 @@ class OpenAiCompatibleTransport(
             val first = choices.getJSONObject(0)
             val message = first.optJSONObject("message") ?: JSONObject()
             val toolCalls = parseToolCalls(message.optJSONArray("tool_calls"))
-            if (message.optString("content").isNullOrBlank() && toolCalls.isEmpty()) {
+            val reply = chatText(message)
+            if (reply.isBlank() && toolCalls.isEmpty()) {
                 throw AiProviderException(AiErrorType.EMPTY_RESPONSE, "Remote provider returned an empty response")
             }
             AiResponse(
-                text = message.optString("content"),
+                text = reply,
                 toolCalls = toolCalls,
                 finishReason = first.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" },
                 providerId = json.optString("providerId", model),
@@ -464,7 +472,22 @@ class OpenAiCompatibleTransport(
         }
     }
 
-    private fun JSONObject.toMap(): Map<String, Any> = ToolArgumentJson.decode(this)
+    private fun chatText(message: JSONObject): String {
+        val content = when (val value = message.opt("content")) {
+            is String -> value
+            is JSONArray -> buildString {
+                for (i in 0 until value.length()) {
+                    val part = value.optJSONObject(i) ?: continue
+                    when (part.optString("type")) {
+                        "text" -> append(part.opt("text") as? String ?: "")
+                        "refusal" -> append(part.opt("refusal") as? String ?: "")
+                    }
+                }
+            }
+            else -> ""
+        }
+        return content.ifEmpty { message.opt("refusal") as? String ?: "" }
+    }
 
     private fun parseToolCalls(calls: JSONArray?): List<ToolCall> = buildList {
         if (calls == null) return@buildList
@@ -499,7 +522,7 @@ class OpenAiCompatibleTransport(
                 event.optJSONObject("error")?.let { throw streamError(it) }
                 when (event.optString("type")) {
                     "error" -> throw streamError(event)
-                    "response.output_text.delta" -> {
+                    "response.output_text.delta", "response.refusal.delta" -> {
                         val delta = event.optString("delta")
                         if (delta.isNotEmpty()) { text.append(delta); emitEvent(AiStreamEvent.Token(delta)) }
                         continue
@@ -541,17 +564,20 @@ class OpenAiCompatibleTransport(
                     val choice = choices.getJSONObject(0)
                     choice.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }?.let { finish = it }
                     val delta = choice.optJSONObject("delta") ?: return@let
-                    delta.optString("content")?.takeIf { it.isNotEmpty() }?.let { text.append(it); emitEvent(AiStreamEvent.Token(it)) }
+                    chatText(delta).takeIf { it.isNotEmpty() }?.let { text.append(it); emitEvent(AiStreamEvent.Token(it)) }
                     delta.optJSONArray("tool_calls")?.let { calls ->
                         for (i in 0 until calls.length()) {
                             val tc = calls.getJSONObject(i)
-                            val fn = tc.optJSONObject("function") ?: continue
-                            val index = tc.optInt("index", tools.size)
+                            val fn = tc.optJSONObject("function")
+                            val index = tc.optInt("index", i)
                             val assembled = tools.getOrPut(index) { StreamingToolCall() }
-                            tc.optString("id").takeIf { it.isNotBlank() }?.let { assembled.id = it }
-                            fn.optString("name").takeIf { it.isNotBlank() }?.let { assembled.name = it }
-                            fn.optString("arguments")?.let { assembled.arguments.append(it) }
-                            emitEvent(AiStreamEvent.ToolCallDelta(index, fn.optString("name"), fn.optString("arguments"), tc.optString("id").takeIf { it.isNotBlank() }))
+                            val id = (tc.opt("id") as? String)?.takeIf { it.isNotBlank() }
+                            val name = (fn?.opt("name") as? String)?.takeIf { it.isNotBlank() }
+                            val arguments = fn?.opt("arguments") as? String
+                            if (id != null) assembled.id = id
+                            if (name != null) assembled.name = name
+                            if (arguments != null) assembled.arguments.append(arguments)
+                            emitEvent(AiStreamEvent.ToolCallDelta(index, name, arguments, id))
                         }
                     }
                 }
@@ -568,6 +594,7 @@ class OpenAiCompatibleTransport(
                 ?: throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Remote tool call $index has no name")
             ToolCall(callId, name, parseArguments(call.arguments.toString()))
         }
+        if (text.isBlank() && toolCalls.isEmpty()) throw AiProviderException(AiErrorType.EMPTY_RESPONSE, "Remote stream contained no answer")
         return AiResponse(
             text = text.toString(),
             toolCalls = toolCalls,
@@ -612,6 +639,7 @@ class OpenAiCompatibleTransport(
             400 -> if (ContextOverflow.matches(providerCode, detail)) AiErrorType.CONTEXT_TOO_LARGE else AiErrorType.INVALID_REQUEST
             401, 403 -> AiErrorType.AUTHENTICATION_FAILED
             402 -> AiErrorType.PROVIDER_UNAVAILABLE
+            404 -> AiErrorType.MODEL_UNAVAILABLE
             408 -> AiErrorType.TIMEOUT
             409 -> AiErrorType.PROVIDER_UNAVAILABLE
             429 -> AiErrorType.RATE_LIMITED
@@ -625,7 +653,7 @@ class OpenAiCompatibleTransport(
                 retryAfterMs = retryAfterMs,
                 providerCode = safeProviderErrorCode(providerCode),
                 httpStatus = code,
-                recoverability = when (type) {
+                recoverability = if (code == 402) Recoverability.USER_ACTION_REQUIRED else when (type) {
                     AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
                     AiErrorType.RATE_LIMITED -> retryAfterMs?.let { Recoverability.RETRY_AFTER } ?: Recoverability.UNKNOWN
                     AiErrorType.PROVIDER_UNAVAILABLE, AiErrorType.TIMEOUT -> Recoverability.RETRY_IMMEDIATELY
@@ -643,6 +671,7 @@ class OpenAiCompatibleTransport(
         val type = when {
             ContextOverflow.matches(providerCode, message) -> AiErrorType.CONTEXT_TOO_LARGE
             numericCode == 401 || numericCode == 403 -> AiErrorType.AUTHENTICATION_FAILED
+            numericCode == 404 -> AiErrorType.MODEL_UNAVAILABLE
             numericCode == 408 -> AiErrorType.TIMEOUT
             numericCode == 429 -> AiErrorType.RATE_LIMITED
             numericCode in setOf(402, 409, 500, 502, 503, 504) -> AiErrorType.PROVIDER_UNAVAILABLE
@@ -655,7 +684,7 @@ class OpenAiCompatibleTransport(
             details = AiFailureDetails(
                 providerCode = safeProviderErrorCode(providerCode),
                 httpStatus = numericCode,
-                recoverability = when (type) {
+                recoverability = if (numericCode == 402) Recoverability.USER_ACTION_REQUIRED else when (type) {
                     AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
                     AiErrorType.RATE_LIMITED -> Recoverability.UNKNOWN
                     AiErrorType.INVALID_REQUEST, AiErrorType.CONTEXT_TOO_LARGE -> Recoverability.PERMANENT
@@ -716,11 +745,7 @@ class OpenAiCompatibleTransport(
         }.sortedWith(compareBy<AiModel> { it.displayName.lowercase() })
     }
 
-    private fun parseArguments(json: String): Map<String, Any> = try {
-        org.json.JSONObject(json).toMap()
-    } catch (e: Exception) {
-        throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Remote provider returned invalid tool arguments", e)
-    }
+    private fun parseArguments(json: String): Map<String, Any> = ToolArgumentJson.decode(json)
 
     private fun org.json.JSONObject.optLong(key: String, defaultValue: Long?): Long? {
         return try {

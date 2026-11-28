@@ -819,6 +819,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
             if (state.journey.stage == LearningStage.DISCOVER) {
                 LearningJourneyPanel(state, viewModel, nextAction = nextAction)
             } else {
+                StudyAttemptProgress(state, viewModel)
                 if (presentation.size == StudyPresentationSize.FULL || currentTurn == null) {
                     StageControls(state, viewModel)
                 }

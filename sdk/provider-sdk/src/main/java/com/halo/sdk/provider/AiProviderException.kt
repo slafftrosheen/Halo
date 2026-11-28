@@ -67,6 +67,10 @@ class AiProviderException(
     cause: Throwable? = null,
     val partialText: String? = null
 ) : RuntimeException(message, cause) {
+    val requiresBillingAction: Boolean
+        get() = details.httpStatus == 402 || details.providerCode.equals("insufficient_quota", ignoreCase = true) ||
+            details.providerCode.equals("billing_hard_limit_reached", ignoreCase = true)
+
     constructor(
         type: AiErrorType,
         message: String,

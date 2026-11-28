@@ -24,7 +24,7 @@ internal suspend fun wallpaperLookSeed(context: Context): Int? = withContext(Dis
     val photo = if (style == HaloWallpaper.YOUR_PHOTO) WallpaperPhotoStore(context).render(options.photo) else null
     val sample = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
     try {
-        HaloWallpaperPainter().paint(Canvas(sample), style, 0f, time, 0xff0cf2ba.toInt(), HaloAmbient.IDLE,
+        HaloWallpaperPainter().paint(Canvas(sample), style, 0f, time, options.tint.rgb ?: 0xff0cf2ba.toInt(), HaloAmbient.IDLE,
             1f, ripples = false, dim = 0f, photo = photo, ring = options.photo?.ring ?: WallpaperRing.CENTER,
             sky = if (options.followSky) WallpaperEnvironment().skyState() else null)
         val pixels = IntArray(64 * 64)

@@ -272,13 +272,14 @@ class AudioPipeline(
             buffer.duration() > 0L
         ) {
             _state.value = SpeechState.Recognizing
+            val captureId = inputTurn?.captureId ?: activeSpeechTransactionId
 
             // Snapshot and hand the utterance to recognition before notifying
             // the capture owner that physical microphone input can be released.
             finishCaptureBuffered()
 
             scope.launch {
-                eventBus.publish(SpeechEnded())
+                eventBus.publish(SpeechEnded(captureId = captureId))
             }
         }
     }
@@ -475,12 +476,6 @@ class AudioPipeline(
                         text = text, reason = SpeechRejectionReason.EMPTY.name,
                         captureId = transactionId, quality = resultQuality, metrics = result.metrics, input = turn
                     ))
-                    eventBus.publish(
-                        RecognitionFailed(
-                            id = transactionId,
-                            reason = "No speech recognized"
-                        )
-                    )
                     return@withContext
                 }
 

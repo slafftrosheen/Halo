@@ -278,12 +278,16 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
         fun currentCheck() = (revisions[providerId] ?: 0L) == revision && selectedModelId(providerId) == selectedModel
         generationModels.remove(providerId); generation[providerId] = GenerationProof.CHECKING; reload()
         try {
+            val freeRouter = providerId == "openrouter" && selectedModel == com.halo.providers.openrouter.OpenRouterProvider.FREE_ROUTER_ID
             val model = catalogue.state.value.models.firstOrNull {
                 it.model.providerId == providerId && it.model.id == selectedModel &&
-                    it.kind == AiModelKind.CONCRETE && AiCapability.TEXT in it.model.inputCapabilities
-            } ?: throw AiProviderException(AiErrorType.MODEL_NOT_SELECTED, "Choose a concrete text model first")
+                    AiCapability.TEXT in it.model.inputCapabilities && (it.kind == AiModelKind.CONCRETE || freeRouter)
+            } ?: throw AiProviderException(AiErrorType.MODEL_NOT_SELECTED, "Choose a text model first")
+            // The free router picks the upstream model at dispatch. Use its reasoning defaults.
             val response = withTimeout(30_000) { provider.generate(AiRequest(text = "Reply exactly HALO", modelId = model.model.id,
-                maxOutputTokens = 256, temperatureOverride = 0.0, toolUseMode = ToolUseMode.NONE, reasoningMode = AiReasoningMode.DISABLED, publishStreamingTokens = false), AiContext.EMPTY) }
+                maxOutputTokens = 256, temperatureOverride = 0.0, toolUseMode = ToolUseMode.NONE,
+                reasoningMode = if (freeRouter) AiReasoningMode.DEFAULT else AiReasoningMode.DISABLED,
+                publishStreamingTokens = false), AiContext.EMPTY) }
             val evidence = generationEvidence(response)
             if (currentCheck()) proofs[providerId] = evidence
             if (!evidence.proven) throw AiProviderException(if (evidence.protocolSuccess) AiErrorType.EMPTY_RESPONSE else AiErrorType.INVALID_RESPONSE,
@@ -296,7 +300,12 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
             }
             throw cancelled
         } catch (error: Exception) {
-            if (currentCheck()) { diagnostics[providerId] = providerFailure(ProviderTestStage.TEST_GENERATION, error, endpointHost(providerId)); generation[providerId] = GenerationProof.FAILED; errors[providerId] = "Generation check failed; verify authentication and model access" }
+            if (currentCheck()) {
+                val diagnostic = providerFailure(ProviderTestStage.TEST_GENERATION, error, endpointHost(providerId))
+                diagnostics[providerId] = diagnostic
+                generation[providerId] = GenerationProof.FAILED
+                errors[providerId] = diagnostic.summary()
+            }
         } finally { if (!currentCheck() && generation[providerId] == GenerationProof.CHECKING) generation.remove(providerId); probing.remove(providerId); reload() }
     }
     fun useDefault(providerId: String): Boolean {

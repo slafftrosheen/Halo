@@ -60,8 +60,8 @@ android {
     applicationId = "com.aistudio.braintool.xkqzps"
     minSdk = 26
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.0-RC1"
+    versionCode = 3
+    versionName = "1.0-beta.1"
 
     buildConfigField("String", "GIT_COMMIT", "\"${getGitCommitHash()}\"")
     buildConfigField("Boolean", "GIT_DIRTY", getGitDirty().toString())
@@ -344,7 +344,7 @@ tasks.register<Copy>("copyApkToReleases") {
     from(layout.buildDirectory.dir("outputs/apk/debug"))
     into(rootProject.layout.projectDirectory.dir("releases"))
     include("app-debug.apk")
-    rename("app-debug.apk", "halo-alpha-debug.apk")
+    rename("app-debug.apk", "halo-beta-phone.apk")
 }
 
 afterEvaluate {

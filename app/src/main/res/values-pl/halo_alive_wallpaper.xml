@@ -44,7 +44,7 @@
     <string name="wallpaper_motion_still">Prawie nieruchoma</string>
     <string name="wallpaper_motion_slow">Powolny ruch</string>
     <string name="wallpaper_schedule">Zmieniaj w ciągu dnia</string>
-    <string name="wallpaper_schedule_explanation">Poranek zaczyna się o 6:00, dzień o 12:00, noc o 20:00. Halo zmienia tapetę, gdy ekran jest poza zasięgiem wzroku.</string>
+    <string name="wallpaper_schedule_explanation">Poranek zaczyna się o 6:00, dzień o 12:00, a noc o 20:00. Jeśli nie wybierzesz tapety dla danej pory, pojawi się tapeta główna.</string>
     <string name="wallpaper_schedule_default">Tapeta główna</string>
     <string name="wallpaper_period_choice">%1$s · %2$s</string>
     <string name="wallpaper_photo_privacy">Halo przechowuje prywatną kopię na tym telefonie. Rozmyty obraz może być tapetą Androida.</string>

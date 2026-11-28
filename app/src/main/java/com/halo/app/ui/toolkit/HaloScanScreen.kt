@@ -50,6 +50,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.room.withTransaction
 import com.halo.app.R
 import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.di.tools.host.ScanPaperTextTools
 import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
@@ -125,6 +126,7 @@ fun HaloScanScreen(
     var chooseImport by rememberSaveable { mutableStateOf(false) }
     var pdfWasLimited by remember { mutableStateOf(false) }
     var showFoundText by rememberSaveable { mutableStateOf(false) }
+    var paperText by remember { mutableStateOf<Pair<ScanPaperTextDraft, ScanPaperText>?>(null) }
     var paperPages by remember { mutableStateOf(emptyList<Bitmap>()) }
     var currentPaperPage by remember { mutableIntStateOf(0) }
     var paperSource by remember { mutableStateOf<Bitmap?>(null) }
@@ -148,12 +150,35 @@ fun HaloScanScreen(
     val reminderCandidates = remember(lines, kidsMode) { if (kidsMode) emptyList() else scanReminderTimes(lines) }
     var handoff by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf<String?>(null) }
+    var visionAnswer by remember { mutableStateOf<ScanVisionAnswer?>(null) }
+    var visionIssue by remember { mutableStateOf<ScanVisionIssue?>(null) }
     var savedId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var translationError by remember { mutableStateOf(false) }
     val pdfTitle = stringResource(R.string.toolkit_translated_scan_title)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val paperHeadings = paperPages.indices.map { uiText("Page %d", it + 1) }
+    val unreadablePaperPage = uiText("[No readable text on this page]")
+    val paperProgress = paperPages.indices.map { uiText("Reading page %d of %d on this phone", it + 1, paperPages.size) }
+    val paperTextDraft = remember(paperPages, mode, kidsMode, magnifier, paperHeadings, unreadablePaperPage) {
+        if (!kidsMode && !magnifier && mode == HaloScanMode.DOCUMENT && paperPages.size > 1) {
+            runCatching { requireAdultToolkit(context) }.getOrNull()?.let { authority ->
+                ScanPaperTextDraft(paperPages, validate = {
+                    requireAdultToolkit(context, authority)
+                    check(!Graph.isHaloPaused())
+                }, heading = { paperHeadings[it - 1] }, unreadable = unreadablePaperPage)
+            }
+        } else null
+    }
+    LaunchedEffect(paperTextDraft, lifecycle) {
+        paperText = null
+        val draft = paperTextDraft ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ScanPaperTextSessions.enter(draft)
+            try { awaitCancellation() } finally { ScanPaperTextSessions.leave(draft) }
+        }
+    }
     val translationDraft = remember(frame, translated, from, to, mode, kidsMode, pdfTitle) {
         val snapshot = frame
         if (!kidsMode && mode == HaloScanMode.TRANSLATE && snapshot != null && translated.any { it.text.isNotBlank() }) {
@@ -199,6 +224,8 @@ fun HaloScanScreen(
     }
 
     fun reset() {
+        showFoundText = false
+        paperText = null
         readerToken?.let(reader::stopSession)
         readerToken = null
         readDocument = ""
@@ -207,6 +234,8 @@ fun HaloScanScreen(
         lines = emptyList()
         translated = emptyList()
         label = null
+        visionAnswer = null
+        visionIssue = null
         savedId = null
         error = null
         translationError = false
@@ -214,20 +243,44 @@ fun HaloScanScreen(
         pdfWasLimited = false
     }
 
-    var usedVision by remember { mutableStateOf(false) }
-
     suspend fun readAdultFrame(bitmap: Bitmap, identify: Boolean) {
-        val result = if (identify) scanWithVision(bitmap,
-            "Identify the main object or scene in one short plain-language sentence. Say when uncertain.", 140)
-        else readScanWithVision(bitmap)
+        val result = if (identify) scanVisionAnswer(bitmap,
+            "Start with the most likely subject. Explain what is visible and which visual details support the identification. " +
+                "Call out uncertainty, visible text, or plausible alternatives when they matter. Use short paragraphs and omit empty sections.", 850)
+        else scanVisionAnswer(bitmap,
+            "Transcribe the visible text exactly in reading order and original language. Preserve paragraphs, numbers, and tables. " +
+                "Use [illegible] for unclear words. Return the transcription only.")
         if (frame !== bitmap) return
-        usedVision = result != null
-        if (identify) label = result ?: labelFrame(bitmap)
-        else lines = result?.let(::scanModelParagraphs) ?: scanFrameText(bitmap)
+        val answer = (result as? ScanVisionResult.Ready)?.answer
+        visionAnswer = answer
+        visionIssue = (result as? ScanVisionResult.Unavailable)?.issue
+        if (identify) label = answer?.text ?: labelFrame(bitmap)
+        else lines = answer?.text?.let(::scanModelParagraphs) ?: scanFrameText(bitmap)
+    }
+
+    fun reviewScanInChat() {
+        val snapshot = frame ?: return
+        if (kidsMode || busy != null) return
+        busy = "Preparing image for Chat"
+        error = null
+        scope.launch {
+            try {
+                val authority = requireAdultToolkit(context)
+                val image = encodeScanImage(snapshot)
+                try {
+                    requireAdultToolkit(context, authority)
+                    if (frame === snapshot) Graph.contextualCapture.receive(
+                        com.halo.sdk.runtime.multimodal.MediaAssetContent(image, "image/jpeg"),
+                        com.halo.app.capture.CaptureSource.IMPORTED_IMAGE, "Scanned image", trigger = "halo_scan")
+                } finally { image.fill(0) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = "Could not prepare the image. Finish or discard any open capture and try again." }
+            finally { busy = null }
+        }
     }
 
     fun translate(download: Boolean) {
-        if (busy != null || lines.isEmpty()) return
+        if (busy != null || (frame == null && lines.isEmpty())) return
         val original = lines
         val snapshot = frame
         val (source, target) = from to to
@@ -237,18 +290,34 @@ fun HaloScanScreen(
             try {
                 val fromLanguage = scanLanguages.find { it.code == source }?.name ?: source
                 val toLanguage = scanLanguages.find { it.code == target }?.name ?: target
-                val modelText = if (download || snapshot == null || source == target) null else scanWithVision(snapshot,
-                    "Read and translate the visible text from $fromLanguage to $toLanguage. Preserve paragraphs, numbers, names, " +
-                        "and meaning. Mark illegible parts. Return the translation only.")
-                if (modelText != null) {
-                    usedVision = true
+                val prepared = prepareScanTranslation(original, requestVision = !download && snapshot != null && source != target,
+                    vision = {
+                        scanVisionAnswer(requireNotNull(snapshot),
+                            "Read and translate the visible text from $fromLanguage to $toLanguage. Preserve paragraphs, numbers, names, " +
+                                "and meaning. Mark illegible parts. Return the translation only.")
+                    }, readLocally = { snapshot?.let { scanFrameText(it) }.orEmpty() })
+                if (frame !== snapshot || from != source || to != target) return@launch
+                val result = prepared.vision
+                val modelAnswer = (result as? ScanVisionResult.Ready)?.answer
+                visionIssue = (result as? ScanVisionResult.Unavailable)?.issue
+                if (modelAnswer != null) {
+                    visionAnswer = modelAnswer
                     needsModel = false
-                    translated = scanModelParagraphs(modelText)
+                    translated = scanModelParagraphs(modelAnswer.text)
                     return@launch
                 }
-                usedVision = false
+                visionAnswer = null
+                lines = prepared.originalLines
+                if (prepared.originalLines.isEmpty()) {
+                    needsModel = false
+                    error = "No text found. Try more light or move a little closer."
+                    return@launch
+                }
                 needsModel = !download && !scanTranslationReady(source, target) && source != target
-                if (!needsModel) translated = translateScanLines(original, source, target, download)
+                if (!needsModel) {
+                    val value = translateScanLines(prepared.originalLines, source, target, download)
+                    if (frame === snapshot && from == source && to == target) translated = value
+                }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
                 error = if (download) "Language pack unavailable. Connect to Wi-Fi and try again." else "Could not translate the text. Try again."
@@ -284,6 +353,7 @@ fun HaloScanScreen(
             paperSource = snapshot
             return
         }
+        if (mode == HaloScanMode.TRANSLATE && Graph.powerModeEnabled()) return
         busy = if (mode == HaloScanMode.IDENTIFY) "Looking closely" else "Hold still — reading"
         scope.launch {
             try {
@@ -291,7 +361,8 @@ fun HaloScanScreen(
                     if (kidsMode) label = safeChildLabel(childSource?.identify(snapshot)) else readAdultFrame(snapshot, identify = true)
                     if (label == null) error = "I’m not sure. Try getting a little closer."
                 } else {
-                    readAdultFrame(snapshot, identify = false)
+                    if (mode == HaloScanMode.TRANSLATE) lines = scanFrameText(snapshot)
+                    else readAdultFrame(snapshot, identify = false)
                     if (lines.isEmpty()) error = "No text found. Try more light or move a little closer."
                 }
             } catch (cancel: CancellationException) { throw cancel }
@@ -315,12 +386,14 @@ fun HaloScanScreen(
     }
 
     fun updatePhoto(bitmap: Bitmap, keepSource: Boolean = false) {
+        showFoundText = false
         if (!keepSource) paperSource = bitmap
         frame = bitmap
         if (mode == HaloScanMode.DOCUMENT && currentPaperPage in paperPages.indices) {
             paperPages = paperPages.toMutableList().apply { set(currentPaperPage, bitmap) }
         }
         lines = emptyList(); translated = emptyList(); savedId = null; label = null
+        visionAnswer = null; visionIssue = null
     }
 
     fun rotatePaper() {
@@ -332,10 +405,13 @@ fun HaloScanScreen(
 
     fun switchPaper(index: Int) {
         val bitmap = paperPages.getOrNull(index) ?: return
+        showFoundText = false
+        paperText = null
         currentPaperPage = index
         frame = bitmap
         paperSource = bitmap
         lines = emptyList(); translated = emptyList()
+        visionAnswer = null; visionIssue = null
     }
 
     fun prepareForm() {
@@ -385,8 +461,10 @@ fun HaloScanScreen(
                 paperPages = paperPages + imported
                 currentPaperPage = paperPages.lastIndex
             }
-            if (mode != HaloScanMode.DOCUMENT && !magnifier) {
-                readAdultFrame(imported, identify = mode == HaloScanMode.IDENTIFY)
+            if (mode != HaloScanMode.DOCUMENT && !magnifier &&
+                !(mode == HaloScanMode.TRANSLATE && Graph.powerModeEnabled())) {
+                if (mode == HaloScanMode.TRANSLATE) lines = scanFrameText(imported)
+                else readAdultFrame(imported, identify = mode == HaloScanMode.IDENTIFY)
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = "Could not open this photo." }
@@ -428,12 +506,12 @@ fun HaloScanScreen(
     val title = uiText(if (magnifier) "Magnifier" else if (kidsMode) "What’s this?" else "HaloScan")
     val sourceLabel = when {
         kidsMode && childSource?.usesCloud == true -> "Grown-up approved online source"
-        usedVision && frame != null -> "Configured vision model"
+        visionAnswer != null -> listOfNotNull(visionAnswer?.providerId, visionAnswer?.modelId).joinToString(" · ")
         !kidsMode && Graph.powerModeEnabled() && frame == null -> "Vision may use Power"
         else -> "On this phone"
     }
     val canUseCamera = !kidsMode || childSource != null
-    val scanText = lines.groupBy(HaloScanLine::paragraph).values.joinToString("\n\n") { paragraph -> paragraph.joinToString(" ") { it.text } }
+    val scanText = remember(lines) { lines.toScanTranscription() }
     val pageKind = remember(lines) { ScanNext.kind(lines.joinToString("\n") { it.text }) }
     val nativeChildLabel = if (kidsMode && label != null) uiText(label.orEmpty()) else null
     val childSentence = if (nativeChildLabel != null) uiText(kidsObjectClue(label.orEmpty())) else null
@@ -450,7 +528,6 @@ fun HaloScanScreen(
         mode == HaloScanMode.IDENTIFY && frame != null -> "Look again"
         mode == HaloScanMode.IDENTIFY -> "What’s this?"
         mode == HaloScanMode.TRANSLATE && frame == null -> "Capture text"
-        mode == HaloScanMode.TRANSLATE && lines.isEmpty() -> "Try again"
         mode == HaloScanMode.TRANSLATE && needsModel -> "Download language pack"
         mode == HaloScanMode.TRANSLATE -> "Translate"
         frame == null && magnifier -> "Freeze"
@@ -478,8 +555,7 @@ fun HaloScanScreen(
             mode == HaloScanMode.IDENTIFY && frame != null -> reset()
             translationReceipt?.objectId != null -> onOpen("notebook/file/${android.net.Uri.encode(translationReceipt.objectId)}")
             translationDraft != null -> keepTranslation()
-            mode == HaloScanMode.TRANSLATE && lines.isNotEmpty() -> translate(needsModel)
-            mode == HaloScanMode.TRANSLATE && frame != null -> reset()
+            mode == HaloScanMode.TRANSLATE && (frame != null || lines.isNotEmpty()) -> translate(needsModel)
             scanText.isNotEmpty() && ownedReader != null && ownedReader.notice == null -> reader.toggle()
             scanText.isNotEmpty() -> read(scanText)
             magnifier && frame == null -> frame = preview?.scanBitmap()
@@ -492,9 +568,11 @@ fun HaloScanScreen(
         if (!kidsMode) add(ShellPageAction("page.$route.appearance", uiText("Customize"), HaloGlyph.SETTINGS, scanEnabled) { showOptions = true })
     }
     BindShellPageActions(ShellPageOwner(route, statusLabel = uiText(sourceLabel), guidanceBlocked = !scanEnabled,
-        sourceIdentity = translationReceipt?.sessionToken, canonicalSourceVersion = translationReceipt?.sourceVersion?.toString(),
+        sourceIdentity = translationReceipt?.sessionToken ?: paperTextDraft?.token,
+        canonicalSourceVersion = (translationReceipt?.sourceVersion ?: paperTextDraft?.revision)?.toString(),
         canonicalToolIds = if (!kidsMode && mode == HaloScanMode.TRANSLATE)
-            listOf("halo_scan_translation_status", "halo_scan_keep_translation") else emptyList()), pageActions)
+            listOf("halo_scan_translation_status", "halo_scan_keep_translation") else if (paperTextDraft != null)
+            listOf(ScanPaperTextTools.STATUS, ScanPaperTextTools.READ) else emptyList()), pageActions)
 
     Column(Modifier.fillMaxSize()) {
         ToolZoneHeader(title, onBack, onTitleLongClick = if (kidsMode) null else ({ showOptions = true })) {
@@ -516,18 +594,21 @@ fun HaloScanScreen(
                     "scan.read_it_to_me" to com.halo.app.ui.instruments.HaloInstrumentAction({
                         if (ownedReader?.notice == null && ownedReader != null) reader.toggle() else read(scanText)
                     }, scanText.isNotBlank(), working = ownedReader?.preparing == true),
-                    "scan.found_text" to com.halo.app.ui.instruments.HaloInstrumentAction({ showFoundText = true }, scanText.isNotBlank()),
+                    "scan.found_text" to com.halo.app.ui.instruments.HaloInstrumentAction({ showFoundText = true },
+                        scanText.isNotBlank() || (paperTextDraft != null && paperText?.first === paperTextDraft)),
                     "scan.fill_a_form" to com.halo.app.ui.instruments.HaloInstrumentAction(::prepareForm,
                         scanEnabled && frame != null, working = busy == "Finding form fields on this phone"),
                     "scan.sign" to com.halo.app.ui.instruments.HaloInstrumentAction({ signTools = true }, scanEnabled && frame != null),
                     "scan.translate" to com.halo.app.ui.instruments.HaloInstrumentAction({
                         mode = HaloScanMode.TRANSLATE
-                        if (lines.isNotEmpty()) translate(false)
+                        if (frame != null || lines.isNotEmpty()) translate(false)
                     }, scanEnabled, selected = mode == HaloScanMode.TRANSLATE),
                     "scan.magnifier" to com.halo.app.ui.instruments.HaloInstrumentAction({ onOpen("magnifier") }, scanEnabled),
                     "scan.save_pdf" to com.halo.app.ui.instruments.HaloInstrumentAction(::keepPaper,
                         frame != null && scanEnabled && savedId == null, working = busy == "Keeping the paper"),
                 ), primary = "scan.capture")
+                if (frame != null) OutlinedButton(onClick = ::reviewScanInChat, enabled = scanEnabled,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Ask about this image")) }
                 if (!magnifier && frame != null && busy == null && (lines.isNotEmpty() || mode == HaloScanMode.IDENTIFY)) {
                     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                     val options = ScanNext.offers(pageKind, kids = false, approvedKidsSource = false)
@@ -555,26 +636,7 @@ fun HaloScanScreen(
                                     when (option) {
                                         ScanAction.READ_IT_TO_ME -> read(scanText)
                                         ScanAction.TRANSLATE -> { mode = HaloScanMode.TRANSLATE; translate(false) }
-                                        ScanAction.SAVE_NOTE -> {
-                                            val authority = runCatching { requireAdultToolkit(context) }.getOrNull()
-                                            if (authority != null) {
-                                                val reviewed = scanText.take(16_000)
-                                                busy = "Keeping the paper"
-                                                error = null
-                                                scope.launch {
-                                                    try {
-                                                        val note = Graph.appDatabase.withTransaction {
-                                                            requireAdultToolkit(context, authority)
-                                                            Graph.notebookRepository.createNote(reviewed, com.halo.app.data.notebook.WorkspaceSource.DEVICE_CAPTURE)
-                                                                .also { requireAdultToolkit(context, authority) }
-                                                        }
-                                                        onOpen("notebook/note/${android.net.Uri.encode(note.id)}")
-                                                    } catch (cancelled: CancellationException) { throw cancelled }
-                                                    catch (_: Exception) { error = "Could not keep the paper. Try again." }
-                                                    finally { busy = null }
-                                                }
-                                            }
-                                        }
+                                        ScanAction.SAVE_NOTE -> showFoundText = true
                                         ScanAction.SAVE_PDF, ScanAction.SAVE_TO_INBOX -> keepPaper()
                                         ScanAction.COPY_TEXT -> clipboard.setText(androidx.compose.ui.text.AnnotatedString(scanText))
                                         ScanAction.FILL_FORM -> prepareForm()
@@ -592,6 +654,32 @@ fun HaloScanScreen(
                     }
                 }
                 if (pdfWasLimited) Text(stringResource(R.string.halo_scan_pdf_limit), style = MaterialTheme.typography.bodySmall)
+                if (paperTextDraft != null && frame != null) {
+                    val hasPaperText = paperText?.first === paperTextDraft
+                    OutlinedButton(enabled = scanEnabled, onClick = {
+                        if (hasPaperText) {
+                            showFoundText = true
+                            return@OutlinedButton
+                        }
+                        busy = paperProgress.first()
+                        error = null
+                        scope.launch {
+                            try {
+                                val result = paperTextDraft.read { number ->
+                                    busy = paperProgress[number - 1]
+                                }
+                                if (result.text.isBlank()) error = "No readable text was found in these pages."
+                                else {
+                                    paperText = paperTextDraft to result
+                                    showFoundText = true
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { error = "Could not read these pages. Try again." }
+                            finally { busy = null }
+                        }
+                    }) { Text(uiText(if (hasPaperText) "Review text from all %d pages" else
+                        "Read all %d pages on this phone", paperTextDraft.pages.size)) }
+                }
                 if (mode == HaloScanMode.DOCUMENT && frame != null && scanEnabled) TextButton(onClick = {
                     val snapshot = frame ?: return@TextButton
                     busy = "Reading this page"
@@ -601,16 +689,53 @@ fun HaloScanScreen(
                             val authority = requireAdultToolkit(context)
                             readAdultFrame(snapshot, identify = false)
                             requireAdultToolkit(context, authority)
-                            if (frame === snapshot && lines.isNotEmpty()) showFoundText = true
+                            if (frame === snapshot && lines.isNotEmpty()) {
+                                paperText = null
+                                showFoundText = true
+                            }
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { error = "Could not read this page." }
                         finally { busy = null }
                     }
                 }) { Text(stringResource(R.string.halo_scan_read_page)) }
-                if (showFoundText) AlertDialog(onDismissRequest = { showFoundText = false },
-                    title = { Text(uiText("Found text")) },
-                    text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(scanText, Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) } },
-                    confirmButton = { TextButton(onClick = { showFoundText = false }) { Text(uiText("Done")) } })
+                val reviewedFrame = frame
+                val wholePaper = paperText?.takeIf { it.first === paperTextDraft }
+                val reviewText = wholePaper?.second?.text ?: scanText
+                val reviewEdits = remember(reviewedFrame, reviewText, wholePaper?.first?.token) {
+                    val suggested = wholePaper?.second?.suggestedTitle?.takeIf { it.isNotBlank() } ?: scanNoteTitle(reviewText)
+                    ScanReviewEdits(reviewText, suggested.orEmpty())
+                }
+                if (showFoundText && reviewedFrame != null && reviewText.isNotBlank()) key(reviewedFrame, reviewText, wholePaper?.first?.token) {
+                    ScanTextReviewDialog(reviewText, paper = wholePaper?.second, edits = reviewEdits,
+                        saving = busy != null, saveError = error == SCAN_NOTE_SAVE_ERROR,
+                        onDismiss = { showFoundText = false; error = null }, onSave = { reviewed, title ->
+                            if (busy == null) {
+                                busy = "Keeping the paper"
+                                error = null
+                                scope.launch {
+                                    try {
+                                        val authority = requireAdultToolkit(context)
+                                        val note = Graph.appDatabase.withTransaction {
+                                            requireAdultToolkit(context, authority)
+                                            check(frame === reviewedFrame)
+                                            if (wholePaper != null) check(ScanPaperTextSessions.current === wholePaper.first)
+                                            Graph.notebookRepository.createNote(reviewed, com.halo.app.data.notebook.WorkspaceSource.DEVICE_CAPTURE, title)
+                                                .also {
+                                                    requireAdultToolkit(context, authority)
+                                                    check(frame === reviewedFrame)
+                                                    if (wholePaper != null) check(ScanPaperTextSessions.current === wholePaper.first)
+                                                }
+                                        }
+                                        showFoundText = false
+                                        paperText = null
+                                        onOpen("notebook/note/${android.net.Uri.encode(note.id)}")
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { error = SCAN_NOTE_SAVE_ERROR }
+                                    finally { busy = null }
+                                }
+                            }
+                        })
+                }
             }
             if (!kidsMode && !magnifier) {
                 if (easy) {
@@ -681,7 +806,13 @@ fun HaloScanScreen(
                         ScanLanguageMenu(uiText("From"), from, scanEnabled) { from = it; translated = emptyList(); translationError = false; needsModel = false }
                         ScanLanguageMenu(uiText("To"), to, scanEnabled) { to = it; translated = emptyList(); translationError = false; needsModel = false }
                     }
-                    if (needsModel) Text(uiText("A language pack needs Wi-Fi. Your photo and text stay on this phone."))
+                    if (needsModel) {
+                        Text(uiText("A language pack needs Wi-Fi. Your photo and text stay on this phone."))
+                        if (visionIssue != null && Graph.powerModeEnabled()) {
+                            TextButton(onClick = { translate(false) }, enabled = scanEnabled,
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Try Power again")) }
+                        }
+                    }
                     if (translated.isNotEmpty()) Text(uiText("Tap a label to hear it."), style = MaterialTheme.typography.bodyMedium)
                     if (!kidsMode && translatedParagraphs.isNotBlank()) {
                         HaloReviewedDeviceText(translatedParagraphs, to, enabled = scanEnabled) {
@@ -689,7 +820,13 @@ fun HaloScanScreen(
                         }
                     }
                 }
-                if (label != null) Surface(shape = RoundedCornerShape(24.dp), color = scanWarm, contentColor = Color(0xFF392C20)) {
+                if (!kidsMode && mode == HaloScanMode.IDENTIFY && visionAnswer != null && label != null) {
+                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            com.halo.app.ui.glass.components.HaloMarkdownText(label.orEmpty(), Modifier.fillMaxWidth().padding(16.dp))
+                        }
+                    }
+                } else if (label != null) Surface(shape = RoundedCornerShape(24.dp), color = scanWarm, contentColor = Color(0xFF392C20)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                         val headline = if (kidsMode) "${kidsObjectIcon(label.orEmpty())}  $childTitle" else uiText("This looks like %s.", label.orEmpty())
                         Text(headline, fontSize = 26.sp, lineHeight = 32.sp)
@@ -703,8 +840,18 @@ fun HaloScanScreen(
                 if (savedId != null) Text(uiText("Paper kept in your Inbox."), style = MaterialTheme.typography.titleMedium)
                 if (translationReceipt?.phase == ScanTranslationPhase.KEPT) Text(stringResource(R.string.toolkit_translation_kept),
                     style = MaterialTheme.typography.titleMedium)
-                if (canUseCamera) Text(uiText(if (label != null && kidsMode && childSource?.usesCloud == true) "Used online" else sourceLabel),
+                if (canUseCamera) Text(if (visionAnswer != null) sourceLabel else
+                    uiText(if (label != null && kidsMode && childSource?.usesCloud == true) "Used online" else sourceLabel),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!kidsMode) visionIssue?.let { issue ->
+                    Text(uiText(issue.message), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    issue.settingsRoute?.let { settings ->
+                        TextButton(onClick = { onOpen(settings) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(uiText("Open AI settings"))
+                        }
+                    }
+                }
                 val status = when {
                     translationError -> stringResource(R.string.toolkit_translation_error)
                     keepingTranslation -> stringResource(R.string.toolkit_keeping_translation)

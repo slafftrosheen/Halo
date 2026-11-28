@@ -43,7 +43,7 @@ class HaloReadAloudController(
     private val rate = MutableStateFlow(storage.getString("read_aloud_speed")?.toDoubleOrNull()
         ?.takeIf { it in listOf(.75, 1.0, 1.25, 1.5) } ?: 1.0)
     val speedPreference = rate.asStateFlow()
-    private val follow = MutableStateFlow(storage.getBoolean("read_aloud_follow_words", true))
+    private val follow = MutableStateFlow(storage.getBoolean("read_aloud_follow_words", false))
     val followWords = follow.asStateFlow()
     private val autoRead = MutableStateFlow(storage.getBoolean("read_aloud_auto_answers", false))
     val autoReadAnswers = autoRead.asStateFlow()

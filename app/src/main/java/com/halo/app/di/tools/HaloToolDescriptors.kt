@@ -765,6 +765,8 @@ object HaloToolDescriptors {
     fun assistant(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
         in com.halo.app.di.tools.host.HaloScanTranslationTools.NAMES ->
             com.halo.app.di.tools.host.HaloScanTranslationTools.descriptor(definition)
+        in com.halo.app.di.tools.host.ScanPaperTextTools.NAMES ->
+            com.halo.app.di.tools.host.ScanPaperTextTools.descriptor(definition)
         in com.halo.app.di.tools.host.HaloRecordControls.NAMES -> descriptor(definition.name, definition, ToolCategory.HOST_CONTROL,
             if (definition.name == com.halo.app.di.tools.host.HaloRecordControls.STATUS) readOnly(definition.name)
             else reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("record", "microphone", "stop"))

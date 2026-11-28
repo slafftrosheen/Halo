@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="beta_room_area">Площадь пола · %1$s м²</string>
+    <string name="beta_room_crossed">Контур пересекает сам себя. Проверьте длины стен и повороты, чтобы рассчитать площадь пола.</string>
+    <string name="beta_wall_total">Общая длина стен · %1$s м</string>
+    <string name="beta_swap_units">Поменять единицы местами</string>
+    <string name="beta_glasses_requested">Запрос на съёмку отправлен. Найдите снимок в файлах на очках и скопируйте его.</string>
+    <string name="beta_glasses_capture_failed">Не удалось сделать снимок. Проверьте подключение очков и повторите попытку.</string>
+    <string name="beta_device_permission">Чтобы просматривать файлы на очках, предоставьте запрошенное разрешение Wi-Fi.</string>
+    <string name="beta_device_search">Найти файл по имени</string>
+    <string name="beta_device_no_matches">По этому запросу и фильтру файлов нет.</string>
+    <string name="beta_keep_tape">Сохранить историю в рабочей области</string>
+    <string name="beta_tape_note">История вычислений</string>
+    <plurals name="beta_tape_review">
+        <item quantity="one">Создать заметку с результатом %1$d вычисления.</item>
+        <item quantity="few">Создать заметку с результатами %1$d вычислений, начиная с первого.</item>
+        <item quantity="many">Создать заметку с результатами %1$d вычислений, начиная с первого.</item>
+        <item quantity="other">Создать заметку со всеми вычислениями (%1$d), начиная с первого.</item>
+    </plurals>
+    <string name="beta_tape_failed">Не удалось сохранить вычисления. Попробуйте ещё раз.</string>
+    <string name="beta_refresh_media_counts">Обновить количество медиафайлов</string>
+</resources>

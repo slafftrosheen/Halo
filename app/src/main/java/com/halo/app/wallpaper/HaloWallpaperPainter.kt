@@ -17,12 +17,14 @@ internal enum class HaloWallpaper(val collection: WallpaperCollection, val nearS
     NIGHT_TRAIN(WallpaperCollection.LIVELY), SEASONS(WallpaperCollection.WORLD),
     RIGA_ROOFTOPS(WallpaperCollection.WORLD), DEEP_SEA(WallpaperCollection.LIVELY),
     PAPER_CUT(WallpaperCollection.CALM, true), YOUR_PHOTO(WallpaperCollection.CALM, true),
-    MEADOW_WIND(WallpaperCollection.WORLD), INK_WASH(WallpaperCollection.CALM, true);
+    MEADOW_WIND(WallpaperCollection.WORLD), INK_WASH(WallpaperCollection.CALM, true),
+    SPECTRAL_ORBIT(WallpaperCollection.LIVELY), EMBER_TERRACE(WallpaperCollection.WORLD);
 
     val usesEnvironment: Boolean
         get() = this in setOf(RAIN_GLASS, LUMEN_GARDEN, SEASONS, MEADOW_WIND, BALTIC_DUNES)
 }
 internal enum class HaloAmbient { IDLE, LISTENING, WORKING, NEEDS_YOU }
+internal data class WallpaperTouch(val x: Float, val y: Float, val startedAt: Float)
 
 /**
  * Painters. Coordinates are in a 390-wide reference space (same as the boards/film source alive.js → paintWP);
@@ -40,6 +42,7 @@ internal class HaloWallpaperPainter {
         ring: WallpaperRing = WallpaperRing.CENTER,
         ambientTime: Float = t,
         sky: SkyState? = null,
+        touch: WallpaperTouch? = null,
     ) {
         if (width <= 0f || height <= 0f) return
         val scale = width / 390f
@@ -54,7 +57,18 @@ internal class HaloWallpaperPainter {
             HaloWallpaper.DAY_ARC -> if (sky == null) dayArc(c, h, t, tod, accent) else followSky(c, h, t, sky)
             HaloWallpaper.CONSTELLATION -> constellation(c, h, t, SIGNAL_MINT, st == HaloAmbient.WORKING)
             HaloWallpaper.PAPER -> paper(c, h, t)
+            HaloWallpaper.SPECTRAL_ORBIT -> spectralOrbit(c, h, t, accent)
+            HaloWallpaper.EMBER_TERRACE -> emberTerrace(c, h, t, tod, accent)
             else -> toolkit.paint(c, w, h, t, tod, accent, st, environment, photo, ring)
+        }
+        if (ripples && touch != null) {
+            val age = (t - touch.startedAt) / 1.4f
+            if (age in 0f..<1f) {
+                val x = touch.x.coerceIn(0f, 1f) * 390f
+                val y = touch.y.coerceIn(0f, 1f) * h
+                glow(c, x, y, 40f + age * 110f, accent, .22f * (1f - age))
+                ring(c, x, y, 8f + age * 135f, accent, .6f * (1f - age), 2.5f)
+            }
         }
         when (st) {
             HaloAmbient.LISTENING -> {
@@ -71,6 +85,64 @@ internal class HaloWallpaperPainter {
         }
         if (dim > 0) c.drawColor(Color.argb((dim * 255).toInt(), 0, 0, 10))
         c.restoreToCount(savePoint)
+    }
+
+    private fun spectralOrbit(c: Canvas, h: Float, t: Float, accent: Int) {
+        c.drawColor(0xFF070B23.toInt())
+        val cy = h * .43f
+        glow(c, 195f, cy, 228f, accent, .32f)
+        for (index in 0 until 5) {
+            val angle = -26f + index * 13f + sin(t * .25f + index) * 11f
+            val wide = 100f + index * 18f
+            val tall = 28f + index * 7f
+            val hue = mix(accent, 0xFFCD9FFF.toInt(), index / 5f)
+            c.save()
+            c.translate(195f, cy)
+            c.rotate(angle)
+            stroke.color = withA(hue, .25f)
+            stroke.strokeWidth = 1.8f
+            c.drawOval(-wide, -tall, wide, tall, stroke)
+            val phase = t * (.8f - index * .08f) + index * 1.4f
+            val x = wide * cos(phase)
+            val y = tall * sin(phase)
+            glow(c, x, y, 22f, hue, .65f)
+            p.color = withA(Color.WHITE, .9f)
+            c.drawCircle(x, y, 3f, p)
+            c.restore()
+        }
+    }
+
+    private fun emberTerrace(c: Canvas, h: Float, t: Float, time: Float, accent: Int) {
+        val day = (.5f - .5f * cos(time * 2f * PI.toFloat())).coerceIn(0f, 1f)
+        val top = mix(0xFF140D27.toInt(), 0xFF45254A.toInt(), day)
+        val horizon = mix(0xFF48304E.toInt(), accent, .2f + day * .38f)
+        p.shader = LinearGradient(0f, 0f, 0f, h * .78f, top, horizon, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 390f, h, p)
+        p.shader = null
+        val sunX = 195f + sin(t * .11f) * 20f
+        glow(c, sunX, h * .37f, 112f, accent, .51f)
+        p.color = mix(accent, Color.WHITE, .26f)
+        c.drawCircle(sunX, h * .37f, 43f, p)
+        for (layer in 0 until 4) {
+            val ground = h * (.56f + layer * .105f)
+            val path = Path().apply {
+                moveTo(0f, h)
+                for (x in 0..400 step 10) {
+                    val ridge = sin(x * (.014f + .002f * layer) + layer + t * .11f) * (24f + 7f * layer)
+                    lineTo(x.toFloat(), ground + ridge)
+                }
+                lineTo(400f, h)
+                close()
+            }
+            p.color = mix(horizon, top, .45f + layer * .16f)
+            c.drawPath(path, p)
+        }
+        for (index in 0 until 16) {
+            val x = (rnd(index + 71) * 390f + t * (7f + index % 3)) % 390f
+            val y = h * (.49f + .42f * rnd(index + 190)) + 13f * sin(t * .8f + index)
+            p.color = withA(accent, .37f + .25f * sin(t * 1.8f + index))
+            c.drawCircle(x, y, 1.2f + rnd(index + 37) * 1.4f, p)
+        }
     }
 
     private fun glow(c: Canvas, x: Float, y: Float, r: Float, col: Int, a: Float) {

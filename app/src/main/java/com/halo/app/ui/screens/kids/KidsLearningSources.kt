@@ -18,7 +18,7 @@ import com.halo.app.ui.workspace.WorkspaceObjectPicker
 
 /** General learning material remains under the existing authority. Homework photos go straight to the local coach. */
 @Composable
-internal fun KidsLearningSources(model: StudyHomeViewModel, openHomework: (() -> Unit)? = null) {
+internal fun KidsLearningSources(model: StudyHomeViewModel, topic: String, openHomework: (() -> Unit)? = null) {
     val selected by model.selectedIds.collectAsStateWithLifecycle()
     val candidates by model.candidates.collectAsStateWithLifecycle()
     val previews by model.previews.collectAsStateWithLifecycle()
@@ -48,6 +48,8 @@ internal fun KidsLearningSources(model: StudyHomeViewModel, openHomework: (() ->
         Text(uiText("Material"), style = MaterialTheme.typography.titleMedium)
         Text(uiText("Choose material, check what it says, then tell halo which exercise to work on."),
             style = MaterialTheme.typography.bodyMedium)
+        com.halo.app.ui.screens.study.StudyReadingOption(model, topic, child = true,
+            enabled = !busy && selected.size < com.halo.app.study.StudySourceLimits.MAX_SOURCES)
         if (openHomework != null) OutlinedButton(onClick = openHomework, enabled = !busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Text(stringResource(R.string.halo11_coach_homework))

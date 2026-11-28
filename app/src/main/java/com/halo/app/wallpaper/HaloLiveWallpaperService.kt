@@ -2,6 +2,7 @@ package com.halo.app.wallpaper
 
 import android.app.KeyguardManager
 import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,12 +11,11 @@ import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
@@ -81,6 +81,7 @@ class HaloLiveWallpaperService : WallpaperService() {
         private var surfaceReady = false
         private var interactiveMotion = false
         private var motion = HaloLookMotion.STILL
+        private var renderMotion = HaloLookMotion.STILL
         private var ambient = HaloAmbient.IDLE
         private var accent = 0xFF0CF2BA.toInt()
         private var time = 0f
@@ -88,8 +89,6 @@ class HaloLiveWallpaperService : WallpaperService() {
         private var lastFrame = 0L
         private var elapsed = 0f
         private var listeningSince = 0f
-        private val periodLatch = WallpaperPeriodLatch(wallpaperPeriod(haloWallpaperTime()))
-        private var appliedSchedule: WallpaperSchedule? = null
         private val photoStore by lazy { WallpaperPhotoStore(applicationContext) }
         private var wall = HaloWallpaper.DRIFT
         private var photoStyle: WallpaperPhoto? = null
@@ -103,7 +102,7 @@ class HaloLiveWallpaperService : WallpaperService() {
         private var runtimeAmbient = HaloAmbient.IDLE
         private var runtimeAmbientRead: Job? = null
         private var useRuntimeAmbient = false
-        private var offsetX = 0
+        private var touch: WallpaperTouch? = null
         private var colorStamp: ColorStamp? = null
 
         private val changes = object : BroadcastReceiver() {
@@ -115,7 +114,6 @@ class HaloLiveWallpaperService : WallpaperService() {
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
-            setOffsetNotificationsEnabled(true)
             ContextCompat.registerReceiver(this@HaloLiveWallpaperService, changes, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -148,7 +146,7 @@ class HaloLiveWallpaperService : WallpaperService() {
                             AppearanceMode.SYSTEM -> systemDark
                         }
                         val palette = if (dark) palettes.dark else palettes.light
-                        accent = com.halo.app.ui.theme.brandAccent(dark, palette.accent).fill.toArgb()
+                        accent = com.halo.app.ui.theme.haloColorScheme(dark, palette).primary.toArgb()
                         redraw()
                     }
             }
@@ -172,10 +170,12 @@ class HaloLiveWallpaperService : WallpaperService() {
             super.onSurfaceDestroyed(holder)
         }
 
-        override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xOffsetStep: Float, yOffsetStep: Float,
-            xPixelOffset: Int, yPixelOffset: Int) {
-            offsetX = -xPixelOffset
-            redraw()
+        override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: Bundle?, resultRequested: Boolean): Bundle? {
+            val frame = surfaceHolder.surfaceFrame
+            if (action == WallpaperManager.COMMAND_TAP && interactiveMotion && frame.width() > 0 && frame.height() > 0) {
+                touch = WallpaperTouch(x.toFloat() / frame.width(), y.toFloat() / frame.height(), elapsed)
+            }
+            return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
         override fun onDestroy() {
@@ -193,10 +193,8 @@ class HaloLiveWallpaperService : WallpaperService() {
             val watching = visible && surfaceReady && power?.isInteractive == true
             time = haloWallpaperTime()
             val option = choices.state.value.current
-            val period = periodLatch.update(wallpaperPeriod(time), watching && !isPreview,
-                SystemClock.elapsedRealtime(), scheduleChanged = appliedSchedule != option.schedule)
-            appliedSchedule = option.schedule
-            wall = if (isPreview) option.wallpaperAt(wallpaperPeriod(time)) else option.wallpaperAt(period)
+            renderMotion = option.renderMotion(motion)
+            wall = option.wallpaperAt(wallpaperPeriod(time))
             val reactive = watching && option.reactsToHalo
             if (reactive != useRuntimeAmbient) {
                 useRuntimeAmbient = reactive
@@ -247,19 +245,20 @@ class HaloLiveWallpaperService : WallpaperService() {
             } else photoStyle = selectedPhoto
             if (!watching) {
                 sky = null
+                touch = null
                 return
             }
             if (!option.followSky) sky = null
-            else if (sky == null || skyEnvironment != environment || motion == HaloLookMotion.FULL || isPreview) {
+            else if (sky == null || skyEnvironment != environment || renderMotion != HaloLookMotion.STILL || isPreview) {
                 skyEnvironment = environment
                 sky = environment.skyState()
             }
-            interactiveMotion = !wall.nearStill && motion != HaloLookMotion.STILL && !Graph.haloPause.isPaused() &&
-                (!option.followSky || motion == HaloLookMotion.FULL) && wallpaperMotionAllowed(this@HaloLiveWallpaperService)
+            interactiveMotion = !wall.nearStill && renderMotion != HaloLookMotion.STILL && !Graph.haloPause.isPaused() &&
+                wallpaperMotionAllowed(this@HaloLiveWallpaperService)
             val lockScreen = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
             night = option.calmerAtNight && !isPreview &&
                 (lockScreen || wallpaperQuietTime(time))
-            val colors = ColorStamp(wall, accent, wallpaperPeriod(time), environment.season, photo)
+            val colors = ColorStamp(wall, option.tint.rgb ?: accent, wallpaperPeriod(time), environment.season, photo)
             if (colorStamp != colors && Build.VERSION.SDK_INT >= 27) {
                 colorStamp = colors
                 notifyColorsChanged()
@@ -273,7 +272,7 @@ class HaloLiveWallpaperService : WallpaperService() {
             if (!visible || !surfaceReady || !interactiveMotion) return
             if (frameTimeNanos - lastFrame >= WALLPAPER_FRAME_NS) {
                 if (lastFrame != 0L) elapsed += (frameTimeNanos - lastFrame).toFloat().coerceAtMost(150_000_000f) / 1e9f *
-                    wallpaperMotionSpeed(motion, night)
+                    wallpaperMotionSpeed(renderMotion, night)
                 lastFrame = frameTimeNanos
                 draw()
             }
@@ -291,20 +290,16 @@ class HaloLiveWallpaperService : WallpaperService() {
                 val strength = if (interactiveMotion) ((elapsed - listeningSince) / .6f).coerceIn(0f, 1f) else 1f
                 val state = if (option.reactsToHalo && !Graph.haloPause.isPaused() && !Graph.kidsPreferences.enabled.value)
                     runtimeAmbient.takeUnless { it == HaloAmbient.IDLE } ?: ambient else HaloAmbient.IDLE
-                val displayWidth = resources.displayMetrics.widthPixels
-                val viewportWidth = if (isPreview || displayWidth <= 0) canvas.width else minOf(displayWidth, canvas.width)
-                val viewportLeft = offsetX.coerceIn(0, (canvas.width - viewportWidth).coerceAtLeast(0))
-                canvas.drawColor(Color.BLACK)
-                canvas.save()
-                canvas.translate(viewportLeft.toFloat(), 0f)
-                painter.paint(canvas, wall, animationTime, time, accent, state, strength,
+                painter.paint(canvas, wall, animationTime, time, option.tint.rgb ?: accent, state, strength,
                     ripples = interactiveMotion, dim = if (night) .25f else 0f,
-                    width = viewportWidth.toFloat(), height = canvas.height.toFloat(),
+                    width = canvas.width.toFloat(), height = canvas.height.toFloat(),
                     environment = environment, photo = photo, ring = photoStyle?.ring ?: WallpaperRing.CENTER,
-                    ambientTime = (elapsed - listeningSince).coerceAtLeast(0f), sky = sky)
-                canvas.restore()
+                    ambientTime = (elapsed - listeningSince).coerceAtLeast(0f), sky = sky,
+                    touch = touch.takeIf { interactiveMotion })
             } finally {
-                surfaceHolder.unlockCanvasAndPost(canvas)
+                try { surfaceHolder.unlockCanvasAndPost(canvas) } catch (_: IllegalStateException) {
+                    // The launcher can replace the surface between drawing and posting.
+                }
             }
         }
 
@@ -312,8 +307,9 @@ class HaloLiveWallpaperService : WallpaperService() {
         override fun onComputeColors(): WallpaperColors {
             val bitmap = Bitmap.createBitmap(96, 160, Bitmap.Config.ARGB_8888)
             return try {
-                painter.paint(Canvas(bitmap), wall, 0f, time, accent, HaloAmbient.IDLE, 1f, false, 0f,
-                    environment = environment, photo = photo, ring = photoStyle?.ring ?: WallpaperRing.CENTER)
+                painter.paint(Canvas(bitmap), wall, 0f, time, choices.state.value.current.tint.rgb ?: accent,
+                    HaloAmbient.IDLE, 1f, false, 0f,
+                    environment = environment, photo = photo, ring = photoStyle?.ring ?: WallpaperRing.CENTER, sky = sky)
                 WallpaperColors.fromBitmap(bitmap)
             } finally { bitmap.recycle() }
         }

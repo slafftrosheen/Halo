@@ -50,6 +50,7 @@ class EverydayToolExecutor(
         { date, lessons -> require(lessons.isEmpty()); StudyExamSchedule(date, emptyList()) to emptyList() },
     private val knowledge: () -> OfflineKnowledge = { error("Offline knowledge is unavailable") },
     private val keepArticle: (suspend (SavedArticleIdentity) -> com.halo.app.data.workspace.WorkspaceContinuityItem)? = null,
+    private val phoneCity: suspend () -> OfflineCity? = { null },
 ) : ToolExecutor {
     override fun definitions() = EverydayToolContracts.definitions.filter { it.name != "halo_source_keep_article" || keepArticle != null }
     override suspend fun execute(toolCall: ToolCall)=execute(toolCall,ToolExecutionContext())
@@ -102,6 +103,9 @@ class EverydayToolExecutor(
         sources.states().map {it.source.id to it.source.version}.sortedBy {it.first},
         organizer.repository.records(true).map {it.id to it.version}.sortedBy {it.first})
 
+    private suspend fun requirePhoneCity(): OfflineCity =
+        phoneCity() ?: throw CollectorConflict("Phone location unavailable")
+
     private suspend fun record(id: String,child: Boolean): OrganizerRecord {
         val value=requireNotNull(organizer.repository.get(id))
         if(child) require(value.deletedAt==null && id in briefs.settings().childRecordIds)
@@ -120,7 +124,9 @@ class EverydayToolExecutor(
             "halo_library_receipt_totals" -> receiptTotals(a.string("merchant"), a.string("month"))
             "halo_today_overview" -> todayOverview(a.optionalString("reportAt")?.let(Instant::parse))
             "halo_today_weather_city" -> {
-                val city = requireNotNull(cities.get(a.string("cityId"))) { "Offline city unavailable" }
+                val usePhone = a["usePhoneLocation"] == true
+                require(usePhone != ("cityId" in a))
+                val city = if (usePhone) requirePhoneCity() else requireNotNull(cities.get(a.string("cityId")))
                 val saved = setTodayWeatherCity(sources, city, version())
                 JSONObject().put("id", saved.id).put("city", city.name).put("version", saved.version)
             }
@@ -271,9 +277,33 @@ class EverydayToolExecutor(
                         (a["language"] == null || source.language == a["language"]) &&
                         (source.title.contains(query, ignoreCase = true) || source.publisher.contains(query, ignoreCase = true))
                 }.sortedWith(compareBy<CollectorState> { !it.source.selected }.thenBy { it.source.title }.thenBy { it.source.id })
-                val page = matches.drop(offset).take(50)
-                JSONObject().put("sources", JSONArray(page.map(::sourceSummary)))
-                    .put("nextOffset", (offset + page.size).takeIf { it < matches.size } ?: JSONObject.NULL)
+                val terms = a.optionalString("articleQuery").orEmpty().split(Regex("\\s+")).filter(String::isNotBlank).distinct()
+                if (terms.isNotEmpty()) {
+                    val articles = matches.asSequence().flatMap { row ->
+                        val source = row.source
+                        val snapshot = row.snapshot?.takeIf {
+                            source.selected && source.enabled && !source.muted && it.sourceVersion == source.version
+                        }
+                        (snapshot?.payload as? CollectorPayload.Articles)?.items.orEmpty().asSequence()
+                            .filter { article -> terms.all { term ->
+                                article.title.contains(term, ignoreCase = true) || article.text.contains(term, ignoreCase = true)
+                            } }.map { Triple(source, requireNotNull(snapshot), it) }
+                    }.sortedWith(compareByDescending<Triple<CollectorSource, CollectorSnapshot, ArticleFact>> { hit ->
+                        terms.count { hit.third.title.contains(it, ignoreCase = true) }
+                    }.thenByDescending { it.third.publishedAt ?: Instant.MIN }).toList()
+                    val page = articles.drop(offset).take(14)
+                    JSONObject().put("untrustedContent", true).put("articles", JSONArray(page.map { (source, snapshot, article) ->
+                        JSONObject().put("id", source.id).put("version", source.version)
+                            .put("contentRevision", snapshot.contentRevision).put("articleId", article.id)
+                            .put("title", article.title.take(240)).put("publisher", article.publisher.take(120))
+                            .put("url", article.url).put("publishedAt", article.publishedAt?.toString() ?: JSONObject.NULL)
+                            .put("retrievedAt", snapshot.retrievedAt.toString()).put("stale", clock.instant() >= snapshot.expiresAt)
+                    })).put("nextOffset", (offset + page.size).takeIf { it < articles.size } ?: JSONObject.NULL)
+                } else {
+                    val page = matches.drop(offset).take(50)
+                    JSONObject().put("sources", JSONArray(page.map(::sourceSummary)))
+                        .put("nextOffset", (offset + page.size).takeIf { it < matches.size } ?: JSONObject.NULL)
+                }
             }
             "halo_knowledge_catalogue" -> JSONObject().put("packs", JSONArray(knowledge().catalogue().map {
                 val pack = it.pack
@@ -342,15 +372,24 @@ class EverydayToolExecutor(
                 val old=a.optionalString("id")?.let {source(it,version(),false).source}
                 val kind=p.optionalString("kind")?.let(CollectorKind::valueOf) ?: requireNotNull(old).kind
                 require(kind.usesCityCoordinates || kind in setOf(CollectorKind.FEED,CollectorKind.ALERTS,CollectorKind.PUBLIC_CALENDAR) || old!=null && "kind" !in p)
-                val place=p.optionalMap("place")?.let {WeatherPlace(it.string("name"),(it["latitude"] as Number).toDouble(),(it["longitude"] as Number).toDouble(),it.string("zoneId"))} ?: old?.place
+                val phone = if (p["usePhoneLocation"] == true) {
+                    require(kind.usesCityCoordinates && "place" !in p)
+                    requirePhoneCity()
+                } else null
+                val place = phone?.weatherPlace() ?: p.optionalMap("place")?.let {
+                    WeatherPlace(it.string("name"), (it["latitude"] as Number).toDouble(),
+                        (it["longitude"] as Number).toDouble(), it.string("zoneId"))
+                } ?: old?.place
                 val endpoint = when (kind) {
                     CollectorKind.WEATHER -> OpenMeteoParser.endpoint(requireNotNull(place))
                     CollectorKind.AIR_QUALITY -> OpenMeteoAirQuality.endpoint(requireNotNull(place))
                     else -> p.optionalString("endpoint") ?: old?.endpoint
                 }
                 endpoint?.let(CollectorUrlPolicy::validate)
-                val next=CollectorSource(old?.id ?: "custom:${UUID.randomUUID()}",p.optionalString("title") ?: requireNotNull(old).title,
-                    p.optionalString("publisher") ?: old?.publisher ?: "User-selected source",kind,p.optionalString("category")?.let(SourceCategory::valueOf) ?: old?.category ?: SourceCategory.CUSTOM,
+                val next=CollectorSource(old?.id ?: "custom:${UUID.randomUUID()}",p.optionalString("title") ?:
+                    if (phone != null && (old == null || old.title == old.place?.name)) phone.name else requireNotNull(old).title,
+                    p.optionalString("publisher") ?: old?.publisher ?: if (kind.usesCityCoordinates) "Open-Meteo" else "User-selected source",
+                    kind,p.optionalString("category")?.let(SourceCategory::valueOf) ?: old?.category ?: SourceCategory.CUSTOM,
                     p.optionalString("language") ?: old?.language ?: "en",endpoint,
                     if (kind == CollectorKind.AIR_QUALITY) OpenMeteoAirQuality.ATTRIBUTION_URL else old?.attributionUrl,
                     p["selected"] as? Boolean ?: old?.selected ?: false,

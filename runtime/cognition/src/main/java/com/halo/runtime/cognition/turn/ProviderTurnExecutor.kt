@@ -418,7 +418,7 @@ class DefaultProviderTurnExecutor(
     }
 
     private fun fallbackEligible(error: Throwable): Boolean =
-        error is AiProviderException && error.type in setOf(
+        error is AiProviderException && !error.requiresBillingAction && error.type in setOf(
             AiErrorType.PROVIDER_UNAVAILABLE,
             AiErrorType.MODEL_UNAVAILABLE,
             AiErrorType.MODEL_LOAD_FAILED,

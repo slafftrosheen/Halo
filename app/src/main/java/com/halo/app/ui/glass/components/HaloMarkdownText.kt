@@ -1,58 +1,57 @@
 package com.halo.app.ui.glass.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.viewinterop.AndroidView
+import com.halo.app.language.uiText
+import kotlinx.coroutines.launch
 
 @Composable
 fun HaloMarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
-    textColor: Color = MaterialTheme.colorScheme.onSurface
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    allowWebContent: Boolean = false,
 ) {
     if (markdown.isBlank()) return
 
-    val lines = androidx.compose.runtime.remember(markdown) { markdown.lines() }
+    val blocks = remember(markdown) { splitHaloMarkdown(markdown) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        var inCodeBlock = false
-        val codeBuffer = StringBuilder()
-
-        for (line in lines) {
+        for (block in blocks) {
+            if (block.language != null) {
+                CodeBlock(block.text, block.language, allowWebContent)
+                continue
+            }
+            val line = block.text
             val trimmed = line.trim()
-
-            if (trimmed.startsWith("```")) {
-                if (inCodeBlock) {
-                    CodeBlock(code = codeBuffer.toString().trimEnd())
-                    codeBuffer.clear()
-                    inCodeBlock = false
-                } else {
-                    inCodeBlock = true
-                }
-                continue
-            }
-
-            if (inCodeBlock) {
-                codeBuffer.append(line).append("\n")
-                continue
-            }
 
             when {
                 trimmed.startsWith("# ") -> {
                     Text(
-                        text = formattedText(trimmed.removePrefix("# ")),
+                        text = formattedText(trimmed.removePrefix("# "), allowWebContent),
                         style = MaterialTheme.typography.titleLarge,
                         color = textColor,
                         modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
@@ -60,7 +59,7 @@ fun HaloMarkdownText(
                 }
                 trimmed.startsWith("## ") -> {
                     Text(
-                        text = formattedText(trimmed.removePrefix("## ")),
+                        text = formattedText(trimmed.removePrefix("## "), allowWebContent),
                         style = MaterialTheme.typography.titleMedium,
                         color = textColor,
                         modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
@@ -68,7 +67,7 @@ fun HaloMarkdownText(
                 }
                 trimmed.startsWith("### ") -> {
                     Text(
-                        text = formattedText(trimmed.removePrefix("### ")),
+                        text = formattedText(trimmed.removePrefix("### "), allowWebContent),
                         style = MaterialTheme.typography.labelLarge,
                         color = textColor,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
@@ -82,7 +81,7 @@ fun HaloMarkdownText(
                     ) {
                         Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = formattedText(content),
+                            text = formattedText(content, allowWebContent),
                             style = MaterialTheme.typography.bodyLarge,
                             color = textColor
                         )
@@ -98,7 +97,7 @@ fun HaloMarkdownText(
                     ) {
                         Text(num, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = formattedText(content),
+                            text = formattedText(content, allowWebContent),
                             style = MaterialTheme.typography.bodyLarge,
                             color = textColor
                         )
@@ -109,7 +108,7 @@ fun HaloMarkdownText(
                 }
                 else -> {
                     Text(
-                        text = formattedText(line),
+                        text = formattedText(line, allowWebContent),
                         style = MaterialTheme.typography.bodyLarge,
                         color = textColor
                     )
@@ -117,49 +116,123 @@ fun HaloMarkdownText(
             }
         }
 
-        if (inCodeBlock && codeBuffer.isNotEmpty()) {
-            CodeBlock(code = codeBuffer.toString().trimEnd())
-        }
     }
 }
 
+internal data class HaloMarkdownBlock(val text: String, val language: String? = null)
+
+internal fun splitHaloMarkdown(markdown: String): List<HaloMarkdownBlock> = buildList {
+    var delimiter = ""
+    var language = ""
+    val code = mutableListOf<String>()
+    val fence = Regex("^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+    markdown.lineSequence().forEach { line ->
+        val marker = fence.matchEntire(line)
+        val run = marker?.groupValues?.get(1)
+        val info = marker?.groupValues?.get(2)?.trim().orEmpty()
+        when {
+            delimiter.isEmpty() && run != null -> {
+                delimiter = run
+                language = info.substringBefore(' ').take(30)
+            }
+            delimiter.isEmpty() -> add(HaloMarkdownBlock(line))
+            run != null && run.first() == delimiter.first() && run.length >= delimiter.length && info.isEmpty() -> {
+                add(HaloMarkdownBlock(code.joinToString("\n"), language))
+                code.clear()
+                delimiter = ""
+            }
+            else -> code += line
+        }
+    }
+    if (delimiter.isNotEmpty()) add(HaloMarkdownBlock(code.joinToString("\n"), language))
+}
+
 @Composable
-private fun CodeBlock(code: String) {
-    Box(
+private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var showPreview by remember(code) { mutableStateOf(false) }
+    val canPreview = allowWebContent && language.lowercase() in setOf("html", "svg") && code.length in 1..65_536
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .padding(12.dp)
     ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(language.ifBlank { uiText("Code") }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            if (canPreview) TextButton(onClick = { showPreview = true }) { Text(uiText("Preview")) }
+            TextButton(onClick = {
+                scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("Code", code))) }
+            }) { Text(uiText("Copy")) }
+        }
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
             text = code,
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+            softWrap = false,
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurface
         )
     }
+    if (showPreview) AlertDialog(onDismissRequest = { showPreview = false }, title = { Text(uiText("Web preview")) },
+        text = {
+            AndroidView(factory = { context ->
+                android.webkit.WebView(context).apply {
+                    settings.javaScriptEnabled = false
+                    settings.domStorageEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.blockNetworkLoads = true
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
+                    }
+                    loadDataWithBaseURL(null, """
+                        <!doctype html><meta name="viewport" content="width=device-width">
+                        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+                    """.trimIndent() + code, "text/html", "UTF-8", null)
+                }
+            }, modifier = Modifier.fillMaxWidth().height(360.dp), onRelease = { it.destroy() })
+        }, confirmButton = { TextButton(onClick = { showPreview = false }) { Text(uiText("Close")) } })
 }
 
 @Composable
-private fun formattedText(text: String): AnnotatedString {
+private fun formattedText(text: String, allowWebContent: Boolean): AnnotatedString {
     val codeBackground = MaterialTheme.colorScheme.surfaceContainer
     val codeColor = MaterialTheme.colorScheme.primary
-    return androidx.compose.runtime.remember(text, codeBackground, codeColor) {
-        parseFormattedText(text, codeBackground, codeColor)
+    return remember(text, codeBackground, codeColor, allowWebContent) {
+        parseFormattedText(text, codeBackground, codeColor, allowWebContent)
     }
 }
 
-private fun parseFormattedText(text: String, codeBackground: Color, codeColor: Color): AnnotatedString {
+private val markdownWebLink = Regex("\\[([^\\]\\r\\n]+)]\\((https?://[^)\\s]+)\\)", RegexOption.IGNORE_CASE)
+
+private fun parseFormattedText(text: String, codeBackground: Color, codeColor: Color, allowWebContent: Boolean): AnnotatedString {
     return buildAnnotatedString {
         var i = 0
         val len = text.length
 
         while (i < len) {
+            if (allowWebContent && text[i] == '[') {
+                val match = markdownWebLink.matchAt(text, i)
+                if (match != null) {
+                    val (label, address) = match.destructured
+                    val uri = runCatching { java.net.URI(address) }.getOrNull()
+                    if (uri?.host != null && uri.userInfo == null) {
+                        val start = length
+                        append(label)
+                        addLink(LinkAnnotation.Url(address, TextLinkStyles(style = SpanStyle(color = codeColor,
+                            textDecoration = TextDecoration.Underline))), start, length)
+                        i = match.range.last + 1
+                        continue
+                    }
+                }
+            }
             if (i + 1 < len && text[i] == '*' && text[i + 1] == '*') {
                 val end = text.indexOf("**", i + 2)
                 if (end != -1) {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(parseFormattedText(text.substring(i + 2, end), codeBackground, codeColor))
+                        append(parseFormattedText(text.substring(i + 2, end), codeBackground, codeColor, allowWebContent))
                     }
                     i = end + 2
                     continue

@@ -44,9 +44,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
     private var browseExpiry: Job? = null
     fun selectWifiPeer(deviceId: String, address: String) = wifi.selectPeer(deviceId, address)
     private val thumbnailQuality: Int
-        get() = context.getSharedPreferences("heycyan_settings", Context.MODE_PRIVATE)
-            .getInt("ai_thumbnail_quality", 3)
-            .coerceIn(0, 5)
+        get() = com.halo.app.di.ManualDependencyGraph.devicesViewModel.thumbnailQuality.value
 
     fun start() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -62,20 +60,29 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
 
     }
 
-    suspend fun captureAiThumbnail(quality: Int = thumbnailQuality, publishForInference: Boolean = false, review: Boolean = true): Result<HeyCyanCapturedThumbnail> {
+    suspend fun captureAiThumbnail(quality: Int = thumbnailQuality, publishForInference: Boolean = false,
+        review: Boolean = true, expectedDeviceId: String? = null): Result<HeyCyanCapturedThumbnail> {
         if(review && !publishForInference && com.halo.app.di.ManualDependencyGraph.contextualCapture.state.value != null)
             return Result.failure(IllegalStateException("Finish the current capture before requesting another"))
         if (publishForInference) preloadLocalModel()
         val device = driver.activeDeviceId
             ?: return Result.failure(IllegalStateException("No connected HeyCyan device"))
+        if (expectedDeviceId != null && !expectedDeviceId.equals(device, ignoreCase = true))
+            return Result.failure(IllegalStateException("The selected glasses are no longer connected"))
+        val identity = driver.deviceState.value.transportIdentity
+            ?: return Result.failure(IllegalStateException("The glasses connection is not ready"))
         if (review && !publishForInference &&
             (!com.halo.app.di.ManualDependencyGraph.contextualCapture.canReceiveWearableReview(device) || driver.activeDeviceId != device)) {
             return Result.failure(IllegalStateException("Glasses capture is not available in this session"))
         }
         val operationId = UUID.randomUUID().toString()
         events.publish(ActionReceipt(operationId = operationId, category = "Vision", title = "AI thumbnail", stage = "Requested", detail = "Capturing a fresh glasses thumbnail", sourceDeviceId = device))
-        val result = driver.thumbnailCaptureCoordinator.capture(quality)
-        val delivered = deliverHeyCyanThumbnail(result) { thumbnail -> if (publishForInference) publishThumbnail(operationId, device, thumbnail)
+        val result = if (driver.activeDeviceId == device && driver.deviceState.value.transportIdentity === identity)
+            driver.thumbnailCaptureCoordinator.capture(quality)
+        else Result.failure(IllegalStateException("The glasses connection changed"))
+        val delivered = deliverHeyCyanThumbnail(result) { thumbnail ->
+            check(driver.activeDeviceId == device && driver.deviceState.value.transportIdentity === identity) { "The glasses connection changed" }
+            if (publishForInference) publishThumbnail(operationId, device, thumbnail)
             else if(review) com.halo.app.di.ManualDependencyGraph.contextualCapture.receive(
                 com.halo.sdk.runtime.multimodal.MediaAssetContent(thumbnail.bytes, "image/jpeg"), CaptureSource.MANAGED_WEARABLE_CAMERA,
                 "Wearable camera", operationId, device, CaptureQuality.AI_THUMBNAIL, captureTimestampMs=thumbnail.photoReadyAtMs, trigger=if(thumbnail.commandAtMs == null) "HARDWARE_TRIGGER" else "SOFTWARE_REQUEST") }
@@ -89,15 +96,19 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
         if (!hardwareThumbnailMutex.tryLock()) return
         try {
         val device = driver.activeDeviceId ?: return
+        val identity = driver.deviceState.value.transportIdentity ?: return
         val review = com.halo.app.di.ManualDependencyGraph.contextualCapture
         if (!review.canReceiveWearableReview(device) || driver.activeDeviceId != device) return
         val operationId = UUID.randomUUID().toString()
         events.publish(ActionReceipt(operationId = operationId, category = "Vision", title = "AI thumbnail", stage = "DeviceReady", detail = "Glasses reported a fresh image", sourceDeviceId = device))
         val firstAttempt = driver.thumbnailCaptureCoordinator.receivePhotoReadyThumbnail(quality = thumbnailQuality)
-        val result = if (firstAttempt.isFailure && driver.activeDeviceId == device && review.canReceiveWearableReview(device)) {
+        val result = if (firstAttempt.isFailure && driver.activeDeviceId == device &&
+            driver.deviceState.value.transportIdentity === identity && review.canReceiveWearableReview(device)) {
             driver.thumbnailCaptureCoordinator.receivePhotoReadyThumbnail(quality = thumbnailQuality)
         } else firstAttempt
-        deliverHeyCyanThumbnail(result) { thumbnail -> review.receive(
+        deliverHeyCyanThumbnail(result) { thumbnail ->
+            check(driver.activeDeviceId == device && driver.deviceState.value.transportIdentity === identity) { "The glasses connection changed" }
+            review.receive(
                 com.halo.sdk.runtime.multimodal.MediaAssetContent(thumbnail.bytes, "image/jpeg"), CaptureSource.MANAGED_WEARABLE_CAMERA,
                 "Wearable camera", operationId, device, CaptureQuality.AI_THUMBNAIL, captureTimestampMs=thumbnail.photoReadyAtMs, trigger=if(thumbnail.commandAtMs == null) "HARDWARE_TRIGGER" else "SOFTWARE_REQUEST") }
             .onFailure { error ->
@@ -142,18 +153,21 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
         )
         events.publish(ActionReceipt(operationId = operationId, category = "Vision", title = "AI thumbnail", stage = "Completed", detail = "Fresh image is ready for inference", sourceDeviceId = deviceId))
     }
-    suspend fun capture(requestPhoto: Boolean = true) {
+    suspend fun capture(requestPhoto: Boolean = true, expectedDeviceId: String? = null) {
         if (!mutex.tryLock()) return
         val id = UUID.randomUUID().toString()
         val device = driver.activeDeviceId
         try {
+            if (expectedDeviceId != null && !expectedDeviceId.equals(device, ignoreCase = true)) return
             requireNotNull(device) { "No connected HeyCyan device" }
             _state.value = (_state.value.takeIf { it.deviceId == device } ?: WearableCaptureStatus()).copy(
                 busy = true, message = "Requested · waiting for media", deviceId = device, failed = false,
-                waitingForConnection = false, itemIndex = null, itemTotal = null, captureRequested = true)
+                waitingForConnection = false, itemIndex = null, itemTotal = null, captureRequested = false)
             events.publish(ActionReceipt(operationId = id, category = "Vision", title = "Wearable capture", stage = "Requested", detail = "Waiting for actual media", sourceDeviceId = device))
             if (requestPhoto) {
+                check(driver.activeDeviceId == device)
                 driver.capabilityController.execute(HeyCyanOperation.TakePhoto).getOrThrow()
+                _state.value = _state.value.copy(captureRequested = true)
                 events.publish(ActionReceipt(operationId = id, category = "Vision", title = "Wearable capture", stage = "Dispatched", detail = "Photo command sent; image receipt pending", sourceDeviceId = device))
             }
             driver.capabilityController.execute(HeyCyanOperation.GetMediaInventory).getOrThrow()
@@ -174,6 +188,30 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
 
     /** Compatibility action: first lists files; deliberate selections are imported by the file panel. */
     suspend fun sync() { driver.activeDeviceId?.let { files.refresh(it) } }
+
+    suspend fun reviewOriginalPhoto(device: String, version: String, token: String) {
+        val controller = com.halo.app.di.ManualDependencyGraph.contextualCapture
+        val identity = requireNotNull(driver.deviceState.value.transportIdentity)
+        fun current() = canManageFiles() && driver.activeDeviceId == device &&
+            driver.deviceState.value.transportIdentity === identity
+        check(current() && controller.state.value == null)
+        files.reviewPhoto(device, version, token, ::current) { entry, download ->
+            val content = withContext(Dispatchers.IO) {
+                val file = File(download.localPath)
+                check(file.length() == download.bytes)
+                val bytes = file.readBytes()
+                val header = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, header)
+                require(header.outMimeType in setOf("image/jpeg", "image/png", "image/webp") &&
+                    header.outWidth > 0 && header.outHeight > 0) { "This original image format cannot be reviewed" }
+                com.halo.sdk.runtime.multimodal.MediaAssetContent(bytes, header.outMimeType)
+            }
+            check(current())
+            controller.receive(content, CaptureSource.MANAGED_WEARABLE_CAMERA, "Wearable camera",
+                deviceId = device, quality = CaptureQuality.ORIGINAL, captureTimestampMs = entry.createdAt,
+                trigger = "SELECTED_DEVICE_FILE", wearableProvenance = com.halo.sdk.runtime.multimodal.MediaProvenance.HEYCYAN_CAMERA)
+        }
+    }
 
     private suspend fun <T> withFileSession(device: String, allowed: () -> Boolean,
         block: suspend (com.halo.sdk.runtime.wearables.media.DeviceMediaSession) -> T): T {

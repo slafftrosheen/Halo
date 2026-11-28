@@ -14,7 +14,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -88,8 +87,8 @@ import kotlinx.coroutines.launch
     val retainedWorksheet = remember(schedule) { com.halo.app.ui.screens.study.CoachWorksheetProgress() }
     var pendingHomeworkPhoto by remember { mutableStateOf<String?>(null) }
     var adventureRequested by remember { mutableStateOf(false) }
+    var adventureRequestedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var bookOpen by rememberSaveable { mutableStateOf(false) }
-    var playOpen by rememberSaveable { mutableStateOf(false) }
     fun homeworkAllowed(): Boolean {
         val revision = homeworkRevision ?: return false
         return family.enabled.value && !ManualDependencyGraph.isHaloPaused() &&
@@ -99,9 +98,8 @@ import kotlinx.coroutines.launch
     LaunchedEffect(homeworkTime, pause.paused) {
         if (!homeworkTime || pause.paused) { homeworkRevision = null; pendingHomeworkPhoto = null }
         if (!homeworkTime || pause.paused) retainedWorksheet.replace(emptyList())
-        if (homeworkTime || pause.paused) { adventureRequested = false; playOpen = false }
+        if (homeworkTime || pause.paused) { adventureRequested = false; adventureRequestedDay = null }
     }
-    if (playOpen && !homeworkTime && !pause.paused) KidsBuddyPlay(family.cards) { playOpen = false }
     val appMode by ManualDependencyGraph.privacyModes.mode.collectAsStateWithLifecycle()
     var showHandDemo by remember { mutableStateOf(false) }
     if (showHandDemo && appearance.handDemos) {
@@ -123,6 +121,7 @@ import kotlinx.coroutines.launch
     var topic by rememberSaveable { mutableStateOf("") }
     var destination by rememberSaveable { mutableStateOf(KidsDestination.HOME) }
     var activeLesson by rememberSaveable { mutableStateOf<String?>(null) }
+    var finishedLessonsOpen by rememberSaveable { mutableStateOf(false) }
     var allowStartedLesson by remember { mutableStateOf(false) }
     var startTutor by remember { mutableStateOf(false) }
     var optionsOpen by remember { mutableStateOf(false) }
@@ -136,6 +135,14 @@ import kotlinx.coroutines.launch
     val busy by starter.busy.collectAsStateWithLifecycle()
     val notice by starter.notice.collectAsStateWithLifecycle()
     val sessions by starter.sessions.collectAsStateWithLifecycle()
+    val finishedLessons by starter.completedChildLessons.collectAsStateWithLifecycle()
+    val studyReads by starter.reads.collectAsStateWithLifecycle()
+    val selectedMaterial by starter.selectedIds.collectAsStateWithLifecycle()
+    fun startLearning(value: String) {
+        if (busy || pause.paused || (value.isBlank() && selectedMaterial.isEmpty())) return
+        allowStartedLesson = true
+        starter.startChildLesson(value)
+    }
     LaunchedEffect(starter) { starter.navigation.collectLatest {
         if (allowStartedLesson) { activeLesson = it; destination = KidsDestination.LEARN; startTutor = true }
         allowStartedLesson = false
@@ -180,7 +187,6 @@ import kotlinx.coroutines.launch
         voiceRequest = 0
         homeworkRevision = null
         pendingHomeworkPhoto = null
-        playOpen = false
         allowStartedLesson = false
         startTutor = false
         starter.cancelStart()
@@ -210,6 +216,7 @@ import kotlinx.coroutines.launch
                 }
                 if (requestedEntry == "adventure" && !homeworkTime) {
                     stopActions()
+                    adventureRequestedDay = null
                     adventureRequested = true
                 }
             }
@@ -245,7 +252,23 @@ import kotlinx.coroutines.launch
         Column(Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
             .navigationBarsPadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.halo11_coach_my_book), style = MaterialTheme.typography.headlineSmall)
-            KidsDynamicCards(family.cards, onlyBook = true)
+            KidsBook(family.cards, finishedLessons, canResume = !homeworkTime && !pause.paused,
+                onResume = { day ->
+                    bookOpen = false
+                    destination = KidsDestination.HOME
+                    adventureRequestedDay = day.toString()
+                    adventureRequested = true
+                    scope.launch { listState.scrollToItem(0) }
+                },
+                onLesson = { id ->
+                    bookOpen = false
+                    activeLesson = id
+                    startTutor = false
+                    destination = KidsDestination.LEARN
+                })
+            if ("completed-child-lessons" in studyReads.failed) TextButton(onClick = starter::retryReads) {
+                Text(uiText("Retry loading finished Study lessons"))
+            }
             TextButton({ bookOpen = false }) { Text(uiText("Close")) }
         }
     }
@@ -340,7 +363,14 @@ import kotlinx.coroutines.launch
                 maxChars = when (voiceTarget) { "TOPIC" -> 300; "IDEA" -> 600; else -> 12000 },
                 dictationRequest = voiceRequest, onRequestConsumed = { voiceRequest = 0 })
             voiceNotice?.let { Text(uiText(it)) }
-            KidsPrimaryButton(onClick = { voiceSheet = false; voiceRequest = 0 }, modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Done")) }
+            if (voiceTarget == "TOPIC") KidsPrimaryButton(onClick = {
+                voiceSheet = false
+                voiceRequest = 0
+                startLearning(value)
+            }, enabled = !busy && (value.isNotBlank() || selectedMaterial.isNotEmpty()),
+                modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Start lesson")) }
+            else KidsPrimaryButton(onClick = { voiceSheet = false; voiceRequest = 0 },
+                modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Done")) }
         }
     }
     if (voiceSheet && !hosted) ModalBottomSheet(onDismissRequest = { voiceSheet = false; voiceRequest = 0 }) { voiceEditor() }
@@ -399,7 +429,7 @@ import kotlinx.coroutines.launch
         saving = projectState.operation == "SAVING",
         busy = fieldActivity.isNotEmpty() || learningState?.reader?.speaking == true ||
             learningState?.isGenerating == true || projectState.busy || busy || homeworkRevision != null ||
-            bookOpen || playOpen || voiceSheet || helpSheet || colours || optionsOpen || skyPicker,
+            bookOpen || voiceSheet || helpSheet || colours || optionsOpen || skyPicker,
         onType = { openVoice(false) }, onHelp = { voiceNotice = null; helpSheet = true },
         onStop = stopActions, onGrownUp = openOptions)
     val lightState = when {
@@ -435,7 +465,7 @@ import kotlinx.coroutines.launch
                 Text(uiText("Could not save your change. Try again."), color = MaterialTheme.colorScheme.error)
             }
             if (destination == KidsDestination.HOME) item(key = "kids-daily-activity") {
-                if (hosted) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(uiText("Hi there!"), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
                     TextButton(onClick = { bookOpen = true }, modifier = Modifier.heightIn(min = 56.dp)) {
                         Text(stringResource(R.string.halo11_coach_adventure_book))
@@ -444,10 +474,9 @@ import kotlinx.coroutines.launch
                 KidsFocusTimer(pause.paused)
                 if (homeworkTime) KidsPrimaryButton(openHomework, Modifier.fillMaxWidth(), enabled = !pause.paused) {
                     Text(stringResource(R.string.halo11_coach_homework))
-                } else if (schedule != null && !pause.paused) KidsAdventureHome(family.cards, appearance.readAloud, appearance.still,
-                    welcomeAvailable = fieldActivity.isEmpty() && !voiceSheet && !helpSheet && !colours &&
-                        !optionsOpen && !skyPicker && !bookOpen && !playOpen, requested = adventureRequested,
-                    onRequestHandled = { adventureRequested = false }, onBook = { bookOpen = true })
+                } else if (schedule != null && !pause.paused) KidsAdventureHome(family.cards,
+                    requested = adventureRequested, requestedDay = adventureRequestedDay,
+                    onRequestHandled = { adventureRequested = false; adventureRequestedDay = null }, onBook = { bookOpen = true })
             }
             if (destination == KidsDestination.HOME) item(key = "choices") {
                 val recent = sessions.filter {
@@ -458,8 +487,6 @@ import kotlinx.coroutines.launch
                     recentLessonTitle = recent?.let { it.goal?.takeIf(String::isNotBlank) ?: uiText("My lesson") },
                     projectTitle = if (hasProject) projectState.idea.ifBlank { uiText("My project") } else null,
                     onIdentify = onOpenTool?.let { open -> { stopActions(); open("kids_scan") } },
-                    onPlay = { stopActions(); playOpen = true },
-                    playEnabled = !homeworkTime && !pause.paused,
                     age = cardsShelf?.age ?: KidsAgeBand.PRIMARY,
                 ) { selected ->
                     if (selected == KidsDestination.ASK) {
@@ -496,25 +523,43 @@ import kotlinx.coroutines.launch
                     }
                 }
             }
-            if (destination == KidsDestination.HOME) item(key = "kids-dynamic-cards") {
-                KidsDynamicCards(family.cards)
-            }
             if (destination == KidsDestination.LEARN) item(key = "learn") {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (lesson == null) {
-                        KidsLearningStart(topic, { topic = it }, busy, {
-                            allowStartedLesson = true
-                            starter.startChildLesson(topic)
-                        })
+                        if (finishedLessons.isNotEmpty() || "completed-child-lessons" in studyReads.failed) {
+                            OutlinedButton(onClick = { finishedLessonsOpen = !finishedLessonsOpen },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                Text(uiText(if (finishedLessonsOpen) "Hide finished lessons" else "Finished lessons"))
+                            }
+                            if (finishedLessonsOpen) {
+                                finishedLessons.forEach { session ->
+                                    TextButton(onClick = { activeLesson = session.id },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                        Text(session.goal?.takeIf(String::isNotBlank) ?: uiText("My lesson"))
+                                    }
+                                }
+                                if ("completed-child-lessons" in studyReads.failed) TextButton(onClick = starter::retryReads) {
+                                    Text(uiText("Try loading finished lessons again"))
+                                }
+                            }
+                        }
+                        KidsLearningStart(topic, { topic = it }, busy, { startLearning(topic) },
+                            hasMaterial = selectedMaterial.isNotEmpty())
                         TextButton(onClick = { sourcesExpanded = !sourcesExpanded }, modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Material")) }
-                        if (sourcesExpanded) KidsLearningSources(starter, openHomework.takeIf { homeworkTime })
+                        if (sourcesExpanded) KidsLearningSources(starter, topic, openHomework.takeIf { homeworkTime })
                         sessions.filter { it.learnerLevel in setOf(StudyLearnerLevel.PRIMARY, StudyLearnerLevel.EARLY_PRIMARY) }.take(2).forEach { session ->
                             OutlinedButton(onClick = { activeLesson = session.id }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(session.goal ?: uiText("Continue learning")) }
                         }
                     } else {
                         KidsLesson(lesson, startTutor, blocking = voiceSheet || helpSheet || colours || optionsOpen,
                             readAloud = appearance.readAloud, pictures = appearance.preReader) { startTutor = false }
-                        TextButton(onClick = { activeLesson = null }) { Text(uiText("Choose another topic")) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { activeLesson = null; finishedLessonsOpen = false },
+                                modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Choose another topic")) }
+                            if (finishedLessons.isNotEmpty()) TextButton(
+                                onClick = { activeLesson = null; finishedLessonsOpen = true },
+                                modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Finished lessons")) }
+                        }
                     }
                     notice?.let { Text(uiText(it), color = MaterialTheme.colorScheme.error) }
                 }
@@ -630,24 +675,14 @@ import kotlinx.coroutines.launch
     return openOptions
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun KidsLearningStart(topic: String, onTopic: (String) -> Unit, busy: Boolean, onStart: () -> Unit) {
+@Composable internal fun KidsLearningStart(topic: String, onTopic: (String) -> Unit, busy: Boolean, onStart: () -> Unit,
+    hasMaterial: Boolean = false) {
     Text(uiText("What would you like to learn?"), style = MaterialTheme.typography.titleLarge)
-    if (topic.isBlank()) {
-        listOf("Volcanoes", "Space and planets", "How plants grow").forEach { label ->
-            val localized = uiText(label)
-            KidsChoice(label, com.halo.app.R.drawable.halo_ic_study, enabled = !busy) { onTopic(localized) }
-        }
-        Text(uiText("Or say anything you wonder about"), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    } else {
-        Text(topic, style = MaterialTheme.typography.bodyLarge)
-        KidsPrimaryButton(onClick = onStart, enabled = !busy,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(uiText(if (busy) "Starting lesson…" else "Let's begin"))
-        }
-        TextButton(onClick = { onTopic("") }, enabled = !busy,
-            modifier = Modifier.heightIn(min = 56.dp)) { Text(uiText("Choose another topic")) }
+    HaloTextField(value = topic, onValueChange = { onTopic(it.take(400)) }, kind = VoiceFieldKind.SHORT,
+        label = { Text(uiText("Topic or question")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy, maxChars = 400)
+    KidsPrimaryButton(onClick = onStart, enabled = !busy && (topic.isNotBlank() || hasMaterial),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Text(uiText(if (busy) "Starting lesson…" else "Start lesson"))
     }
 }
 
@@ -672,7 +707,7 @@ internal fun kidsLessonCanFinish(
         val turn = state.turns.lastOrNull { it.exerciseId == state.session?.currentExerciseId }
         if (!state.loading && !state.isGenerating && turn != null && turn.failure == null && turn.id != spokenTurn) {
             spokenTurn = turn.id
-            if (readAloud && !blocking && accessibility?.isTouchExplorationEnabled != true &&
+            if (!state.isFinished && readAloud && !blocking && accessibility?.isTouchExplorationEnabled != true &&
                 com.halo.app.ui.components.VoiceFieldCancellation.activeFields.value.isEmpty())
                 model.readTurnAloud(turn)
         }
@@ -682,16 +717,32 @@ internal fun kidsLessonCanFinish(
     var moreLearning by rememberSaveable(state.session?.id) { mutableStateOf(false) }
     com.halo.app.ui.screens.study.StudyJourneyProgress(state.journey.stage, kids = true,
         helpActive = moreLearning, finished = state.isFinished)
+    if (state.isFinished) {
+        KidsCard {
+            Text(uiText("Lesson completed"), style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary)
+            state.session?.goal?.takeIf(String::isNotBlank)?.let { goal ->
+                Text(goal, style = MaterialTheme.typography.titleMedium)
+            }
+            state.journey.reflection.takeIf(String::isNotBlank)?.let { reflection ->
+                Text(uiText("What I learned"), style = MaterialTheme.typography.labelLarge)
+                Text(reflection)
+            }
+            state.attempts.lastOrNull()?.let { attempt ->
+                Text(uiText("My practice answer"), style = MaterialTheme.typography.labelLarge)
+                Text(attempt.response)
+                state.turns.lastOrNull { it.exerciseId == attempt.exerciseId && it.question == attempt.response &&
+                    it.failure == null }?.let { Text(it.text) }
+            }
+        }
+        return
+    }
     if (state.journey.stage == com.halo.app.ui.screens.study.LearningStage.DISCOVER) {
         com.halo.app.ui.screens.study.LearningJourneyPanel(state, model, kids = true, nextAction = nextAction,
             autoReadPrompt = readAloud && !blocking)
         return
     }
     com.halo.app.ui.screens.study.StudyExplanationOptions(state, model, kids = true)
-    if (state.isFinished) {
-        Text(uiText("Lesson completed"), style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary)
-    }
     val focusTurn = state.turns.lastOrNull { it.exerciseId == state.session?.currentExerciseId }
     focusTurn?.let { turn ->
         KidsCard {
@@ -743,22 +794,26 @@ internal fun kidsLessonCanFinish(
         }
     if (state.isGenerating || state.isSubmitting) LinearProgressIndicator(Modifier.fillMaxWidth())
     val ready = !state.isFinished && !state.isGenerating && !state.isSubmitting
+    val practicing = state.journey.stage == com.halo.app.ui.screens.study.LearningStage.PRACTICE
+    com.halo.app.ui.screens.study.StudyAttemptProgress(state, model, kids = true)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         maxItemsInEachRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 1 else 2) {
         OutlinedButton(onClick = { focusTurn?.takeIf { it.failure == null }?.let(model::readTurnAloud) },
             enabled = ready && state.narrationAvailable && focusTurn != null && focusTurn.failure == null,
             modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(uiText("Say it again")) }
-        KidsPrimaryButton(onClick = { if (state.turns.isEmpty()) model.askTutor() else model.advance() },
+        if (focusTurn == null && !practicing && state.journey.stage != com.halo.app.ui.screens.study.LearningStage.REFLECT) KidsPrimaryButton(onClick = {
+            if (state.journey.stage == com.halo.app.ui.screens.study.LearningStage.EXPLAIN) model.beginGuidedLesson() else model.askTutor()
+        },
             enabled = ready, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-            Text(uiText(if (state.turns.isEmpty()) "Let's begin" else "Next step"))
+            Text(uiText("Let’s begin"))
         }
     }
     var thinkingOpen by rememberSaveable(state.session?.id) { mutableStateOf(false) }
     TextButton(onClick = { thinkingOpen = !thinkingOpen }, modifier = Modifier.heightIn(min = 56.dp)) {
         Text(uiText("My thinking"))
     }
-    if (thinkingOpen || state.draft.isNotBlank()) {
+    if (practicing || thinkingOpen || state.draft.isNotBlank()) {
         HaloTextField(value = state.draft, onValueChange = model::setDraft, kind = VoiceFieldKind.TEXT,
             label = { Text(uiText("My thinking")) }, modifier = Modifier.fillMaxWidth(),
             minLines = 2, maxLines = 5, enabled = ready,

@@ -44,7 +44,7 @@
     <string name="wallpaper_motion_still">Gandrīz nekustīga</string>
     <string name="wallpaper_motion_slow">Lēna kustība</string>
     <string name="wallpaper_schedule">Mainīt dienas gaitā</string>
-    <string name="wallpaper_schedule_explanation">Rīts sākas plkst. 6.00, diena plkst. 12.00 un nakts plkst. 20.00. Halo nomaina tapeti, kad ekrāns nav redzams.</string>
+    <string name="wallpaper_schedule_explanation">Rīts sākas plkst. 6.00, diena plkst. 12.00 un nakts plkst. 20.00. Ja posmam nav izvēlēta tapete, tiek rādīta galvenā tapete.</string>
     <string name="wallpaper_schedule_default">Pamattapete</string>
     <string name="wallpaper_period_choice">%1$s · %2$s</string>
     <string name="wallpaper_photo_privacy">Halo glabā privātu kopiju šajā tālrunī. Izpludināto attēlu var izmantot kā Android tapeti.</string>

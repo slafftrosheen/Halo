@@ -28,7 +28,7 @@ class SettingsPageActionsTest {
             }
         } }
         compose.onNodeWithText("Settings").assertIsDisplayed()
-        compose.onNodeWithText("Appearance").performClick()
+        compose.onNodeWithText("Make it yours").performClick()
         compose.runOnIdle { assertTrue(holder.value!!.invoke("page.settings.back")) }
         compose.onNodeWithText("Settings").assertIsDisplayed()
     }

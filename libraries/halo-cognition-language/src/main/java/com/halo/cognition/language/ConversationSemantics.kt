@@ -23,6 +23,8 @@ object ConversationSemantics {
             "(?:(?:saved|selected|followed|news)\\s+){0,2}(?:sources|feeds|articles)\\b|" +
             "(?:find|search for|look for)\\s+[^\\r\\n]{1,160}\\s+(?:in|within)\\s+my\\s+(?:saved\\s+|selected\\s+)?(?:sources|feeds|articles)\\b|" +
             "(?:what(?:['’]s| is) new in|what (?:do|did))\\s+my\\s+(?:(?:saved|selected|news)\\s+){0,2}(?:sources|feeds)\\b|" +
+            "(?!(?:how (?:do|can|should) i|explain how to)\\b)(?:what|which|how|tell me|give me|find|read|look up|explain|summari[sz]e|teach me|make a lesson)\\b[^\\r\\n]{0,180}?" +
+            "\\b(?:from|in|using|based on|according to) (?:my (?:saved |selected |followed )?(?:sources|feeds|articles)|(?:my |the )?halo sources|(?:the )?sources (?:tab|page|workspace))\\b|" +
             "(?:прочитай|найди|поищи|обобщи|суммируй|сравни|покажи)\\s+(?:мои|в моих|сохранённые|сохраненные|выбранные)\\s+(?:источники|источниках|статьи)\\b|" +
             "(?:izlasi|meklē|apkopo|salīdzini)\\s+(?:manus|manos|saglabātos|atlasītos)\\s+(?:avotus|avotos|rakstus)\\b|" +
             "(?:przeczytaj|przeszukaj|podsumuj|porównaj)\\s+(?:moje|zapisane|wybrane)\\s+(?:źródła|artykuły)\\b)",

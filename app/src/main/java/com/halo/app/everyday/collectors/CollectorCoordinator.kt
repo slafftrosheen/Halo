@@ -137,7 +137,7 @@ class CollectorCoordinator(
     suspend fun refreshDue(maximum: Int = 10, external: Boolean? = null) {
         require(maximum in 1..100)
         val now = clock.instant()
-        val due = repository.states().filter { it.source.selected && it.source.enabled && (external == null || it.source.external == external) &&
+        val due = repository.states().filter { it.source.selected && it.source.enabled && !it.source.muted && (external == null || it.source.external == external) &&
             (it.attempt.nextAllowedAt == null || it.attempt.nextAllowedAt <= now) }
             .sortedWith(compareBy<CollectorState> { it.source.external }.thenBy { it.attempt.at ?: Instant.MIN }.thenBy { it.source.id })
             .take(CollectorRefreshPolicy.MAX_SOURCE_COUNT)

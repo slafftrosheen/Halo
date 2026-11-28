@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 
 enum class SettingsDestination(val route: String) {
     NOTIFICATIONS("notification_settings"), INTELLIGENCE("ai_settings"), VOICE("voice_settings"), DEVICES("devices"),
-    MEMORY("memory_learning"), AUTOMATION("automation"), INTEGRATIONS("integrations"),
+    MEMORY("memory_learning"), AUTOMATION("automation"), INTEGRATIONS("integrations"), WIDGETS("settings/widgets"),
+    SOURCES(com.halo.app.ui.everyday.EverydayRoutes.SOURCES),
     SKILLS("skills"), PERMISSIONS("permissions"), PRIVACY("settings/intelligence/context"), STORAGE("storage_backup"),
     RUNTIME("runtime_status"), SYSTEM_CHECK("system_check"),
     DEVELOPER_CHECK("developer_check"), PHONE_SANDBOX("phone_control_sandbox"), AUTOMATION_SANDBOX("automation_sandbox"),

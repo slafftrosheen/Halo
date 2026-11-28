@@ -78,7 +78,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -133,6 +133,15 @@ private val primaryFilters = listOf(
 )
 private val secondaryFilters = NotebookFilter.entries.filterNot {
     it in primaryFilters || it == NotebookFilter.GLASSES_PHOTOS
+}
+
+@Composable
+private fun LibraryDestination(label: String, glyph: HaloGlyph, route: String, enabled: Boolean, open: (String) -> Unit) {
+    FilledTonalButton(onClick = { open(route) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+        HaloIcon(glyph, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label)
+    }
 }
 
 @Composable
@@ -422,19 +431,14 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
         modifier = Modifier
             .fillMaxSize()
             .then(workspaceBackdrop)
-            .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!zoneTabs) item(key = "workspace-heading") { WorkspaceHeadingAndTabs(true, selectView, editPage) }
         if (!shellHosted) item(key = "standalone-actions") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 libraryActions.forEach { action -> TextButton(onClick = action.onInvoke, enabled = action.enabled) { Text(uiText(action.title)) } }
-            }
-        }
-        if (showLibrary && onOpenEveryday != null) item(key = "pages-made") {
-            TextButton(onClick = { onOpenEveryday("home/pages") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(androidx.compose.ui.res.stringResource(R.string.adaptive_pages_you_made))
             }
         }
         if (showLibrary) item(key = "library-controls") {
@@ -452,6 +456,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
                     placeholder = { Text(stringResource(R.string.halo11_library_find), maxLines = 1,
                         overflow = TextOverflow.Ellipsis) },
                     inputContentDescription = uiText("Search your workspace"),
+                    clearable = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = colors.surfaceContainerLow,
                         unfocusedContainerColor = colors.surfaceContainerLow,
@@ -475,15 +480,13 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
             }
         }
 
-        if (libraryOverview && state.isLoaded) {
-            if (onOpenEveryday != null) item("library-private") {
-                OutlinedButton(onClick = { onOpenEveryday("vault") }, enabled = !mutating,
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    HaloIcon(HaloGlyph.SECURITY, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.halo11_library_private_papers))
-                }
+        if (showLibrary && onOpenEveryday != null && libraryOverview && state.isLoaded) item("library-destinations") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LibraryDestination(stringResource(R.string.halo11_library_private_papers), HaloGlyph.SECURITY,
+                    "vault", !mutating, onOpenEveryday)
             }
+        }
+        if (libraryOverview && state.isLoaded) {
             state.collectionSuggestion?.let { suggestion -> item("library-collection-suggestion") {
                 LibraryCollectionSuggestionCard(suggestion, !mutating,
                     onAdd = { viewModel.addLibrarySuggestion(suggestion) },

@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -64,10 +67,12 @@ import com.halo.app.data.workspace.WorkspaceQuery
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.everyday.briefing.DayReportSettings
 import com.halo.app.everyday.briefing.TodayNewsReport
+import com.halo.app.everyday.briefing.TODAY_WEATHER_ID
 import com.halo.app.everyday.briefing.todayWeather
 import com.halo.app.everyday.briefing.upcomingPlannerEvents
 import com.halo.app.everyday.collectors.ArticleImage
 import com.halo.app.everyday.collectors.CollectorKind
+import com.halo.app.everyday.collectors.CollectorAttemptState
 import com.halo.app.everyday.collectors.CollectorPayload
 import com.halo.app.everyday.organizer.OrganizerOccurrence
 import com.halo.app.everyday.organizer.PlannerCalendarPreferences
@@ -107,6 +112,7 @@ internal data class HaloHomeBlock(
     val departure: HaloBlockDeparture? = null,
     val explanation: String? = null,
     val pictures: List<ArticleImage> = emptyList(),
+    val metric: String? = null,
 )
 
 internal data class HaloBlockDeparture(val label: String, val route: String)
@@ -158,7 +164,7 @@ internal fun rememberHaloBlockChoices(page: String): HaloBlockChoices {
 
 @Composable
 internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false, onBack: () -> Unit = {},
-    initialPage: SavedAdaptivePage? = null) {
+    initialPage: SavedAdaptivePage? = null, readOnlyWidget: Boolean = false) {
     val context = LocalContext.current
     val choices = rememberHaloBlockChoices("today")
     val pinned = choices.pinned
@@ -176,9 +182,7 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
         },
     )
     val weatherSettingsState by weatherSettings.state.collectAsStateWithLifecycle()
-    var chooseCity by rememberSaveable { mutableStateOf(false) }
-    var addWidget by rememberSaveable { mutableStateOf(false) }
-    var adaptivePage by rememberSaveable { mutableStateOf(savedPages) }
+    var weatherPickerVersion by rememberSaveable { mutableStateOf<Long?>(null) }
     val plannerFlow = remember { Graph.organizerRepository.observe() }
     val records by plannerFlow.collectAsStateWithLifecycle(emptyList())
     val calendarChanges by PlannerCalendarPreferences.observeChanges.collectAsStateWithLifecycle()
@@ -247,6 +251,21 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
     val planner = stringResource(R.string.today_block_planner)
     val recent = recentLibraryBlock("library")
     val weatherSource = todayWeather(activeSources)
+    val privacyMode by Graph.privacyModes.mode.collectAsStateWithLifecycle()
+    val weatherVersion = weatherSource?.source?.version
+    val weatherId = weatherSource?.source?.id
+    LaunchedEffect(weatherId, weatherVersion, privacyMode, lifecycle) {
+        if (weatherId == null || !Graph.powerModeEnabled()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                Graph.collectorCoordinator.refreshDetailed(weatherId, expectedVersion = weatherVersion)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The source can change during admission, or Power can be revoked.
+            }
+        }
+    }
     val study = if (dueCount > 0) HaloHomeBlock("study", R.string.today_block_study,
         stringResource(R.string.today_block_due, dueCount), stringResource(R.string.halo11_home_library),
         R.string.today_block_why_study, "study") else null
@@ -260,29 +279,28 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
     val permittedPhoneEvents = phoneEvents.takeIf {
         calendarGranted && PhoneCalendarAgenda.permitted(context)
     }.orEmpty()
-    if (adaptivePage) {
+    val local = listOfNotNull(
+        study?.let { AdaptiveSlot.STUDY to it },
+        recent?.let { AdaptiveSlot.LIBRARY to it },
+        focus?.let { AdaptiveSlot.FOCUS to it },
+        windDown?.let { AdaptiveSlot.WIND_DOWN to it },
+    ).toMap()
+    if (savedPages) {
         var refresh by remember { mutableIntStateOf(0) }
-        val local = listOfNotNull(
-            study?.let { AdaptiveSlot.STUDY to it },
-            recent?.let { AdaptiveSlot.LIBRARY to it },
-            focus?.let { AdaptiveSlot.FOCUS to it },
-            windDown?.let { AdaptiveSlot.WIND_DOWN to it },
-        ).toMap()
         val blocks = adaptiveTodayFeed(refresh, now, upcoming, permittedPhoneEvents, local,
             weatherSource?.source?.id)
-        AdaptiveTodayPage(blocks, open, savedPages,
-            onBack = { if (savedPages) onBack() else adaptivePage = false },
-            onRefresh = { refresh++ }, initialPage = initialPage)
+        AdaptiveTodayPage(blocks, open, showSaved = !readOnlyWidget,
+            onBack = onBack, onRefresh = { refresh++ }, initialPage = initialPage, readOnly = readOnlyWidget)
         return
     }
     val article = activeSources.asSequence().filter { it.source.kind == CollectorKind.FEED }.flatMap { state ->
         val snapshot = state.snapshot?.takeIf { it.sourceVersion == state.source.version }
         (snapshot?.payload as? CollectorPayload.Articles)?.items.orEmpty().asSequence().map { state.source to it }
     }.maxByOrNull { it.second.publishedAt ?: Instant.MIN }
-    val weather = weatherSource?.let { state ->
-        state.snapshot?.takeIf { it.sourceVersion == state.source.version && it.expiresAt.isAfter(now) }
-            ?.payload as? CollectorPayload.Weather
+    val weatherSnapshot = weatherSource?.let { state ->
+        state.snapshot?.takeIf { it.sourceVersion == state.source.version }
     }
+    val weather = weatherSnapshot?.payload as? CollectorPayload.Weather
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val available = buildList {
         upcoming.forEachIndexed { index, event ->
@@ -320,15 +338,22 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
             }
         }
         weatherSource?.let { state ->
-            val rain = weather?.fact?.days?.firstOrNull { it.date == day }?.precipitationProbability
+            val weatherDay = state.source.place?.let { now.atZone(ZoneId.of(it.zoneId)).toLocalDate() } ?: today
+            val rain = weather?.fact?.days?.firstOrNull { it.date == weatherDay }?.precipitationProbability
             val temp = weather?.fact?.temperatureC
+            val cached = weatherSnapshot?.stale(now, external = true, power = Graph.powerModeEnabled()) == true
             val supporting = when {
+                cached -> uiText("Cached · may be out of date")
                 rain != null -> stringResource(if (rain >= 60) R.string.today_block_umbrella else R.string.today_block_rain, rain)
-                temp != null -> stringResource(R.string.today_weather_temperature, kotlin.math.round(temp).toInt())
-                else -> stringResource(R.string.today_weather_waiting)
+                state.attempt.state == CollectorAttemptState.FETCHING -> uiText("Updating forecast…")
+                !Graph.powerModeEnabled() -> uiText("Forecast refresh is available in Power")
+                state.attempt.state == CollectorAttemptState.NEVER -> stringResource(R.string.today_weather_waiting)
+                else -> uiText("Open weather for refresh status")
             }
             add(HaloHomeBlock("weather", R.string.today_block_weather, state.source.place?.name ?: state.source.title,
-                state.source.publisher, R.string.today_block_why_weather, EverydayRoutes.source(state.source.id), supporting = supporting))
+                state.source.publisher, R.string.today_block_why_weather, EverydayRoutes.source(state.source.id),
+                supporting = supporting.takeUnless { !cached && rain == null && temp != null },
+                metric = temp?.let { stringResource(R.string.today_weather_temperature, kotlin.math.round(it).toInt()) }))
         }
         if (!evening || "study" in pinned) study?.let(::add)
         article?.let { (source, item) ->
@@ -343,7 +368,10 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
     val familyLoaded by Graph.kidsPreferences.loadedState.collectAsStateWithLifecycle()
     val child by Graph.kidsPreferences.enabled.collectAsStateWithLifecycle()
     val surfaceLocked = com.halo.app.ui.theme.rememberHaloLayoutLocked()
-    HaloTodayContent(hour, available, choices, open, chooseWeatherCity = { chooseCity = true },
+    HaloTodayContent(hour, available, choices, open,
+        chooseWeatherCity = if (!weatherSettingsState.loading && !weatherSettingsState.kids) ({
+            weatherPickerVersion = weatherSettingsState.sources.find { it.source.id == TODAY_WEATHER_ID }?.source?.version ?: 0
+        }) else null,
         layoutLocked = surfaceLocked || child || !familyLoaded,
         news = cachedNews.filter { it.isVisible(feeds, language.tag, now) },
         newsPictures = picturesVisible,
@@ -353,7 +381,9 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
         newsEnabled = activeSources.any { it.source.kind == CollectorKind.FEED },
         phoneEvents = permittedPhoneEvents,
         connectCalendar = if (!calendarGranted) ({ calendarRationale = true }) else null,
-        onAddWidget = { addWidget = true }, onMakePage = { adaptivePage = true },
+        savedWidgets = { com.halo.app.ui.adaptive.SavedTodayWidgets(open) {
+            adaptiveTodayFeed(0, now, upcoming, permittedPhoneEvents, local, weatherId)
+        } },
         welcomeSuggestion = {
             when {
                 welcomeSuggestion != null -> com.halo.app.ui.onboarding.v13.Halo13FirstTry(
@@ -373,22 +403,23 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
             requestCalendar.launch(android.Manifest.permission.READ_CALENDAR)
         }, onDismiss = { calendarRationale = false },
     )
-    if (addWidget) com.halo.app.nativeactions.EverydayWidgetPicker(
-        initialKind = com.halo.app.everyday.presentation.EverydayCardKind.TODAY) { addWidget = false }
-    if (chooseCity && !weatherSettingsState.kids) {
-        OfflineCityPicker(weatherSettingsState.busy, error = weatherSettingsState.error, onDismiss = { chooseCity = false }, weather = true) { city ->
-            weatherSettings.setTodayWeatherCity(city) { chooseCity = false }
+    weatherPickerVersion?.takeUnless { weatherSettingsState.kids }?.let { version ->
+        OfflineCityPicker(weatherSettingsState.busy, error = weatherSettingsState.error,
+            onDismiss = { weatherPickerVersion = null }, weather = true) { city ->
+            weatherSettings.setTodayWeatherCity(city, version) { weatherPickerVersion = null }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloTodayContent(hour: Int, available: List<HaloHomeBlock>, choices: HaloBlockChoices, open: (String) -> Unit,
     chooseWeatherCity: (() -> Unit)? = null, news: List<TodayNewsReport> = emptyList(), newsEnabled: Boolean = false,
     newsPictures: Boolean = true, liveArticles: Set<Pair<String, String>> = emptySet(),
     phoneEvents: List<PhoneCalendarEvent> = emptyList(), connectCalendar: (() -> Unit)? = null,
-    onAddWidget: (() -> Unit)? = null, onMakePage: (() -> Unit)? = null, layoutLocked: Boolean = true,
-    welcomeSuggestion: (@Composable () -> Unit)? = null) {
+    layoutLocked: Boolean = true,
+    welcomeSuggestion: (@Composable () -> Unit)? = null,
+    savedWidgets: (@Composable () -> Unit)? = null) {
     val evening = hour >= 18
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -418,8 +449,8 @@ internal fun HaloTodayContent(hour: Int, available: List<HaloHomeBlock>, choices
     var cannotOpenCalendar by remember { mutableStateOf(false) }
     var addPlan by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             val greeting = when {
@@ -429,36 +460,39 @@ internal fun HaloTodayContent(hour: Int, available: List<HaloHomeBlock>, choices
             }
             Text(stringResource(greeting), style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.today_local_sources), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(calendarDate.format(java.time.LocalDate.now()), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary)
         }
         welcomeSuggestion?.invoke()
-        onMakePage?.let { make ->
-            TextButton(make, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.adaptive_made_for_you))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                FilledTonalButton(onClick = { addPlan = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    HaloIcon(HaloGlyph.CALENDAR, null, Modifier.size(18.dp).padding(end = 2.dp))
+                    Text(stringResource(R.string.halo_today_add_plan))
+                }
+                DropdownMenu(addPlan, onDismissRequest = { addPlan = false }) {
+                    val actions = listOf(
+                        com.halo.app.everyday.organizer.OrganizerKind.EVENT to "Add event",
+                        com.halo.app.everyday.organizer.OrganizerKind.TASK to "Add task",
+                        com.halo.app.everyday.organizer.OrganizerKind.REMINDER to "Add reminder",
+                        com.halo.app.everyday.organizer.OrganizerKind.ALARM to "Set alarm",
+                        com.halo.app.everyday.organizer.OrganizerKind.TIMER to "Start timer",
+                    )
+                    actions.forEach { (kind, label) -> DropdownMenuItem(text = { Text(uiText(label)) }, onClick = {
+                        addPlan = false
+                        open("${EverydayRoutes.ORGANIZER}?createKind=${kind.name}")
+                    }) }
+                }
             }
-        }
-        chooseWeatherCity?.let { choose ->
-            TextButton(choose, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(if (available.any { it.id == "weather" }) R.string.today_weather_change_city else R.string.today_weather_choose_city))
+            TextButton(onClick = { open(EverydayRoutes.BRIEF) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                HaloIcon(HaloGlyph.READ_MODE, null, Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                Text(uiText("Day brief"))
             }
-        }
-        Box {
-            TextButton(onClick = { addPlan = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.halo_today_add_plan))
-            }
-            DropdownMenu(addPlan, onDismissRequest = { addPlan = false }) {
-                val actions = listOf(
-                    com.halo.app.everyday.organizer.OrganizerKind.EVENT to "Add event",
-                    com.halo.app.everyday.organizer.OrganizerKind.TASK to "Add task",
-                    com.halo.app.everyday.organizer.OrganizerKind.REMINDER to "Add reminder",
-                    com.halo.app.everyday.organizer.OrganizerKind.ALARM to "Set alarm",
-                    com.halo.app.everyday.organizer.OrganizerKind.TIMER to "Start timer",
-                )
-                actions.forEach { (kind, label) -> DropdownMenuItem(text = { Text(uiText(label)) }, onClick = {
-                    addPlan = false
-                    open("${EverydayRoutes.ORGANIZER}?createKind=${kind.name}")
-                }) }
+            chooseWeatherCity?.let { choose ->
+                TextButton(choose, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(if (available.any { it.id == "weather" }) R.string.today_weather_change_city else R.string.today_weather_choose_city))
+                }
             }
         }
         if (allBlocks.none { it.id !in choices.hidden }) {
@@ -483,13 +517,11 @@ internal fun HaloTodayContent(hour: Int, available: List<HaloHomeBlock>, choices
                 check(PhoneCalendarAgenda.permitted(context))
                 context.startActivity(PhoneCalendarAgenda.intent(phoneEvent))
             }.isFailure
-        }, showSourceSummary = false, paged = true, priority = priority)
+        }, showSourceSummary = false, paged = true, priority = priority, featured = "weather")
         if (cannotOpenCalendar) Text(stringResource(R.string.today_calendar_unavailable), style = MaterialTheme.typography.bodySmall)
         connectCalendar?.let { connect -> TextButton(connect) { Text(stringResource(R.string.today_connect_calendar)) } }
+        savedWidgets?.invoke()
         if (newsEnabled || news.isNotEmpty()) TodayNewsCard(news, newsPictures, liveArticles, open)
-        onAddWidget?.let { add -> TextButton(add, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.halo_today_add_widget))
-        } }
     }
 }
 
@@ -528,6 +560,9 @@ private fun TodayNewsCard(reports: List<TodayNewsReport>, pictures: Boolean,
             Text(stringResource(R.string.today_news_title), style = MaterialTheme.typography.titleLarge)
             if (reports.isEmpty()) {
                 Text(stringResource(R.string.today_news_waiting), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { open(EverydayRoutes.SOURCES) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(uiText("Manage sources"))
+                }
             } else HomeCardsPager(reports.map { it.generatedAt.toString() }, autoAdvance = false) { index ->
                 val report = reports[index]
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -572,6 +607,7 @@ internal fun HaloHomeBlockDeck(
     showSourceSummary: Boolean = true,
     paged: Boolean = false,
     priority: List<String> = emptyList(),
+    featured: String? = null,
 ) {
     var order by remember { mutableStateOf(emptyList<String>()) }
     var fresh by remember { mutableStateOf(emptySet<String>()) }
@@ -607,17 +643,19 @@ internal fun HaloHomeBlockDeck(
                     )
                 }
             }
-            if (paged && displayOrder.size > 1) {
+            displayOrder.firstOrNull { it == featured }?.let { card(it) }
+            val deckOrder = displayOrder.filterNot { it == featured }
+            if (paged && deckOrder.size > 1) {
                 val motion = com.halo.app.ui.theme.rememberVisualPreferences().motionLevel
                 val context = LocalContext.current
                 val canAutoAdvance = motion != com.halo.app.ui.theme.HaloLookMotion.STILL &&
                     android.animation.ValueAnimator.areAnimatorsEnabled() &&
                     context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled != true
-                HomeCardsPager(displayOrder, autoAdvance = choices.autoAdvance && canAutoAdvance) { card(displayOrder[it]) }
+                HomeCardsPager(deckOrder, autoAdvance = choices.autoAdvance && canAutoAdvance) { card(deckOrder[it]) }
                 if (canAutoAdvance) TextButton(onClick = choices::toggleAutoAdvance) {
                     Text(uiText(if (choices.autoAdvance) "Pause automatic paging" else "Start automatic paging"))
                 }
-            } else displayOrder.forEach { card(it) }
+            } else deckOrder.forEach { card(it) }
         }
     }
     requestedWhy?.let(visible::get)?.let { block ->
@@ -656,10 +694,26 @@ private fun HaloHomeBlockCard(
         block.id == "weather" -> HaloGlyph.CLOUD
         block.id == "study" -> HaloGlyph.MEMORY
         block.id == "winddown" -> HaloGlyph.WATCH
+        block.id == "focus" -> HaloGlyph.SUCCESS
+        block.id == "library" || block.id == "continue" -> HaloGlyph.FILE
         else -> HaloGlyph.NOTE
     }
+    val container = when (glyph) {
+        HaloGlyph.CLOUD, HaloGlyph.CALENDAR -> colors.primaryContainer
+        HaloGlyph.MEMORY, HaloGlyph.SUCCESS -> colors.tertiaryContainer
+        HaloGlyph.FILE, HaloGlyph.WATCH -> colors.secondaryContainer
+        else -> colors.surfaceContainerHigh
+    }
+    val tone = when (glyph) {
+        HaloGlyph.CLOUD, HaloGlyph.CALENDAR -> colors.onPrimaryContainer
+        HaloGlyph.MEMORY, HaloGlyph.SUCCESS -> colors.onTertiaryContainer
+        HaloGlyph.FILE, HaloGlyph.WATCH -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)) {
+        color = if (block.id == "weather") container else colors.surfaceContainerLow,
+        contentColor = if (block.id == "weather") tone else colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column {
             Box {
                 Column(Modifier.fillMaxWidth()
@@ -668,8 +722,12 @@ private fun HaloHomeBlockCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.heightIn(min = 30.dp).padding(end = 38.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        HaloIcon(glyph, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
-                        Text(stringResource(block.heading).uppercase(LocalConfiguration.current.locales[0]),
+                        Surface(shape = MaterialTheme.shapes.small,
+                            color = if (block.id == "weather") tone.copy(alpha = .12f) else container,
+                            contentColor = tone) {
+                            HaloIcon(glyph, null, Modifier.size(36.dp).padding(8.dp), tint = tone)
+                        }
+                        Text(stringResource(block.heading),
                             Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -680,6 +738,9 @@ private fun HaloHomeBlockCard(
                         }
                     }
                     block.pictures.firstOrNull()?.let { ArticleHeadlinePicture(it) }
+                    block.metric?.let {
+                        Text(it, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(block.title, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     block.supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }

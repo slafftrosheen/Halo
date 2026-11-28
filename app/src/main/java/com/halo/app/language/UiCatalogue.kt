@@ -3528,6 +3528,7 @@ private fun uiCataloguePart11(): Map<String, Int> = mapOf(
     "Copying…" to R.string.ui_d250fad8b1a2,
     "Copy photos" to R.string.ui_1c81ab5e609a,
     "Check for photos" to R.string.ui_00ceb670b81d,
+    "Refresh media counts" to R.string.beta_refresh_media_counts,
     "Sound" to R.string.ui_46124e023603,
     "Glasses audio connected" to R.string.ui_0c19e6eefbfc,
     "Sound is not connected for these glasses." to R.string.ui_842d18dd2677,

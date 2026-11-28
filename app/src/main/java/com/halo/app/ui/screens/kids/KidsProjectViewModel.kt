@@ -288,6 +288,44 @@ class KidsProjectViewModel : ViewModel() {
             }
         }
     }
+
+    fun suggestStemIdea() {
+        val original = state.value
+        if (original.loading || original.busy || original.idea.isNotBlank() || Graph.isHaloPaused()) return
+        val revision = runCatching { Graph.kidsPreferences.presentationRevision() }.getOrNull() ?: return
+        val id = UUID.randomUUID().toString()
+        request = id
+        editSave?.cancel()
+        mutable.value = original.copy(busy = true, operation = "SUGGESTING", notice = null)
+        generation = viewModelScope.launch {
+            try {
+                Graph.kidsPreferences.cards.load()
+                val shelf = requireNotNull(Graph.kidsPreferences.cards.state.value)
+                val mission = generateKidsStemMission(shelf, preferred = null)
+                ensureActive()
+                if (request != id) return@launch
+                Graph.kidsPreferences.requirePresentation(revision)
+                check(Graph.kidsPreferences.enabled.value && !Graph.isHaloPaused() &&
+                    mission.activity.topic in Graph.kidsPreferences.cards.state.value?.topics.orEmpty())
+                val title = mission.title
+                val idea = when (original.kind) {
+                    "Story" -> "Write a story about someone solving the $title challenge."
+                    "Character" -> "Invent a character who loves the $title challenge."
+                    else -> "Build a paper model for the $title challenge."
+                }
+                val next = original.copy(idea = idea, kind = original.kind ?: "Project", updatedAt = System.currentTimeMillis(),
+                    notice = "Idea ready. Make it your own.")
+                persist(next)
+                if (request == id) mutable.value = next
+            } catch (_: TimeoutCancellationException) {
+                if (request == id) mutable.value = original.copy(notice = "Halo took too long to suggest an idea. Try again or add your own.")
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (request == id) mutable.value = original.copy(notice = "Halo couldn’t suggest an idea with the available model. You can add your own.")
+            }
+        }
+    }
+
     fun stop() {
         request = null; generation?.cancel(); generation = null
         mutable.value = state.value.copy(busy = saving, operation = if (saving) "SAVING" else null, notice = if (saving) "Finishing the local save." else "Stopped. Your previous draft is kept.")

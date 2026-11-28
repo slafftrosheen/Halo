@@ -1,10 +1,15 @@
 package com.halo.app.ui.screens.home
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -12,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.language.uiText
 import com.halo.sdk.provider.AiExecutionLocation
 
 internal enum class HomeAnswerOrigin(val label: Int, val explanation: Int, val icon: HaloGlyph) {
@@ -29,13 +35,34 @@ internal fun homeAnswerOrigin(location: AiExecutionLocation?, walkedNativePath: 
 }
 
 @Composable
-internal fun HomeAnswerOriginChip(origin: HomeAnswerOrigin) {
-    var showing by remember(origin) { mutableStateOf(false) }
-    AssistChip({ showing = true }, label = { Text(stringResource(origin.label)) },
-        modifier = Modifier.heightIn(min = 48.dp), leadingIcon = { HaloIcon(origin.icon, null, Modifier) })
+internal fun HomeAnswerOriginChip(origin: HomeAnswerOrigin, providerName: String? = null, modelId: String? = null,
+    actions: List<HomeReplyAction> = emptyList()) {
+    val localFact = origin == HomeAnswerOrigin.UNKNOWN && providerName == "local" && modelId == "fact-resolver"
+    val replyOrigin = if (localFact) HomeAnswerOrigin.PHONE else origin
+    var showing by remember(replyOrigin) { mutableStateOf(false) }
+    AssistChip({ showing = true }, label = {
+        val label = stringResource(replyOrigin.label)
+        Text(if (actions.isEmpty()) label else uiText("%s · Actions", label))
+    },
+        modifier = Modifier.heightIn(min = 48.dp), leadingIcon = { HaloIcon(replyOrigin.icon, null, Modifier) })
     if (showing) AlertDialog(onDismissRequest = { showing = false },
-        title = { Text(stringResource(origin.label)) },
-        text = { Text(stringResource(origin.explanation)) },
+        title = { Text(stringResource(replyOrigin.label)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val provider = if (localFact) uiText("Halo local facts") else safeReplyIdentity(providerName)
+                val source = listOfNotNull(provider, safeReplyIdentity(modelId)).distinct().joinToString(" · ")
+                if (source.isNotBlank()) Text(source, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(replyOrigin.explanation))
+                if (actions.isNotEmpty()) Text(uiText("Actions for this reply"), style = MaterialTheme.typography.titleSmall)
+                actions.forEach { action ->
+                    val name = safeReplyIdentity(action.toolId)?.let { id ->
+                        homeFxTool(id)?.let(::homeFxToolLabel)
+                            ?: id.removePrefix("halo_").replace('_', ' ').replaceFirstChar(Char::uppercaseChar)
+                    } ?: uiText("Action")
+                    Text("$name · ${uiText(action.status.label)}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
         confirmButton = { TextButton({ showing = false }) { Text(stringResource(android.R.string.ok)) } })
 }
 

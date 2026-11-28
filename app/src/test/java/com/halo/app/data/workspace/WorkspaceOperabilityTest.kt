@@ -99,7 +99,12 @@ class WorkspaceOperabilityTest {
             assertTrue(registry.descriptors().any { it.name == "halo_canvas_add_text" && "canvas" in it.keywords })
             val studioGet = requireNotNull(registry.descriptor("halo_studio_get"))
             val studioEdit = requireNotNull(registry.descriptor("halo_studio_edit"))
-            assertTrue((studioGet.definition.parameters["properties"] as Map<*, *>).containsKey("vectorLayerId"))
+            val queryFields = studioGet.definition.parameters["properties"] as Map<*, *>
+            assertTrue(queryFields.keys.containsAll(setOf("vectorLayerId", "includeBrushes")))
+            val editProperties = studioEdit.definition.parameters["properties"] as Map<*, *>
+            val commandFields = (editProperties["fields"] as Map<*, *>)["properties"] as Map<*, *>
+            val vectorFields = (commandFields["vector"] as Map<*, *>)["properties"] as Map<*, *>
+            assertTrue(vectorFields.keys.containsAll(setOf("corners", "sides", "innerRadius", "sweep", "stroke", "dash")))
             assertEquals(setOf("revision"), studioEdit.operability!!.sourceVersionArguments)
             assertEquals(ReplaySafety.NEVER_REPLAY, studioEdit.security.replaySafety)
             assertTrue(studioEdit.definition.description.contains("combine_shapes"))

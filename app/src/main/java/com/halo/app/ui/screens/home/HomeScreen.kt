@@ -10,13 +10,10 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import com.halo.app.ui.presence.haloSharedOrbModifier
 import com.halo.app.ui.fx.haloAura
 import com.halo.app.ui.fx.HaloRipple
-import com.halo.app.ui.fx.haloStateAura
 import com.halo.app.ui.fx.HaloLight
-import com.halo.app.ui.fx.haloAssistantEdge
 import com.halo.app.ui.fx.haloEdgeGlow
 
 import com.halo.app.language.uiText
-import com.halo.app.ui.presence.HaloSignalState
 import com.halo.app.ui.components.HaloActionButton
 import com.halo.app.ui.components.HaloActionStyle
 import com.halo.app.ui.design.HaloFocusAction
@@ -78,7 +75,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.halo.app.ui.glass.material.HaloRuntimeState
 import com.halo.app.ui.presence.HaloSignalFace
-import com.halo.app.ui.state.toSignalPresentation
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -125,6 +121,7 @@ fun HomeScreen(
     val captureMessage by viewModel.captureMessage.collectAsStateWithLifecycle()
     val nextActions by viewModel.nextActions.collectAsStateWithLifecycle()
     val contextChips by viewModel.contextChips.collectAsStateWithLifecycle()
+    val savedArticle by viewModel.savedArticle.collectAsStateWithLifecycle()
     val composerFocus by viewModel.composerFocus.collectAsStateWithLifecycle()
     val inkSelectionAskPromptRequest by viewModel.inkSelectionAskPromptRequest.collectAsStateWithLifecycle()
     val inkSelectionAskPrompt = uiText("Use the saved source reference and selected crop when attached to explain this region. If my question refers to another region or is ambiguous, ask me which one before answering. If the selection itself is unclear, ask me to describe it.")
@@ -233,9 +230,21 @@ fun HomeScreen(
     val draftKey = uiState.conversationId.orEmpty()
     val textInput = drafts[draftKey]?.text.orEmpty()
     var pendingHistoryDraft by remember(draftKey) { mutableStateOf<String?>(null) }
+    var pendingSpeechDraft by remember(draftKey) { mutableStateOf<SpeechRejectionNotice?>(null) }
     fun updateDraft(value: String) { viewModel.updateComposerDraft(draftKey, value) }
     fun prepareEarlierQuestion(value: String) {
         if (textInput.isBlank() || textInput == value) updateDraft(value) else pendingHistoryDraft = value
+    }
+    fun editRecognizedDraft(notice: SpeechRejectionNotice) {
+        val transcript = notice.transcript ?: return
+        val current = viewModel.composerDrafts.value[draftKey]?.text.orEmpty()
+        if (current.isNotBlank() && current != transcript) {
+            pendingSpeechDraft = notice
+        } else {
+            updateDraft(transcript)
+            viewModel.dismissSpeechNotice(notice)
+            composerFocusRequester.requestFocus()
+        }
     }
     var visibleTurnCount by rememberSaveable(draftKey) { mutableIntStateOf(20) }
 
@@ -253,6 +262,18 @@ fun HomeScreen(
         text={Text(uiText("The earlier question will be copied into the message box for editing. Nothing is sent yet; saved messages stay unchanged."))},
         confirmButton={TextButton({updateDraft(previousQuestion);pendingHistoryDraft=null}) {Text(uiText("Use earlier question"))}},
         dismissButton={TextButton({pendingHistoryDraft=null}) {Text(uiText("Keep my draft"))}}) }
+    pendingSpeechDraft?.let { notice ->
+        HomeSpeechDraftDialog(onDismiss = { pendingSpeechDraft = null }, onUse = { append ->
+            if (uiState.rejectionNotice == notice) {
+                val current = viewModel.composerDrafts.value[draftKey]?.text.orEmpty()
+                val transcript = notice.transcript.orEmpty()
+                updateDraft(if (append && current.isNotBlank() && current != transcript) "$current\n\n$transcript" else transcript)
+                viewModel.dismissSpeechNotice(notice)
+                composerFocusRequester.requestFocus()
+            }
+            pendingSpeechDraft = null
+        })
+    }
     LaunchedEffect(draftKey) {
         viewModel.loadComposerDraft(draftKey)
     }
@@ -454,7 +475,8 @@ fun HomeScreen(
     if (showHistory) HomeConversationHistory(savedConversations, uiState.conversationId,
         onSelect = { showHistory = false; viewModel.openConversation(it) },
         onNew = { showHistory = false; viewModel.newConversation() }, onDismiss = { showHistory = false },
-        onMakePrivate = offerPrivateChat?.takeUnless { changingConversation })
+        onMakePrivate = offerPrivateChat?.takeUnless { changingConversation },
+        onSearchSaved = onOpenZone6HomeDestination?.let { open -> { showHistory = false; open("notebook/conversations") } })
     webSearchDraft?.let { query ->
         com.halo.app.ui.online.GroundedWebSearchDialog(query, onOpenWorkspace = onOpenZone6HomeDestination) {
             webSearchDraft = null
@@ -644,10 +666,29 @@ fun HomeScreen(
         // H03: selected sources remain visible without opening the attachment sheet.
         // A single horizontally scrollable row avoids clipping the pinned composer
         // at 200% font scale, and a tap opens source actions/privacy.
-        if (contextChips.isNotEmpty()) Row(
+        val attachedArticle = savedArticle?.takeIf { it.conversationId == uiState.conversationId }
+        if (contextChips.isNotEmpty() || attachedArticle != null) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (attachedArticle != null) androidx.compose.material3.InputChip(
+                selected = true,
+                onClick = {
+                    onOpenZone6HomeDestination?.invoke(com.halo.app.ui.everyday.EverydayRoutes.source(
+                        attachedArticle.identity.sourceId, attachedArticle.identity.articleId))
+                },
+                modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp),
+                trailingIcon = {
+                    IconButton(onClick = viewModel::removeSavedArticle, modifier = Modifier.size(48.dp)) {
+                        Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_close),
+                            androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_remove_attachment, attachedArticle.title),
+                            Modifier.size(18.dp))
+                    }
+                },
+                label = {
+                    Text(attachedArticle.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            )
             contextChips.forEach { chip ->
                 androidx.compose.material3.InputChip(
                     selected = true,
@@ -791,14 +832,7 @@ fun HomeScreen(
             confirmButton = { TextButton(onClick = { modeMenuExpanded = false }) { Text(uiText("Close")) } })
     }
     val wallpaperVisible = shellOwnsOrb && com.halo.app.wallpaper.hasHaloHomeWallpaper()
-    Box(Modifier.fillMaxSize().then(if (wallpaperVisible) Modifier
-        else Modifier.background(com.halo.app.ui.theme.haloWorkspaceBackground()))
-        .haloStateAura(light, MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.error)
-        .haloAssistantEdge(active = actingOnPhone && !lightStopped, attention = presentation.needsReview,
-            accent = MaterialTheme.colorScheme.primaryContainer, apricot = MaterialTheme.colorScheme.tertiary),
-        contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 760.dp).fillMaxSize().then(if (shellOwnsOrb) Modifier else Modifier.imePadding())) {
+    HomeTranscriptFrame(wallpaperVisible, shellOwnsOrb, light, actingOnPhone && !lightStopped, presentation.needsReview) {
         val showStarts = shellOwnsOrb && !keyboardVisible && currentTurns.isEmpty() &&
             pendingQuestion == null && responseText.isBlank() && !isActiveSession &&
             !isListening && !isSpeechProcessing && onOpenZone6HomeDestination != null
@@ -848,9 +882,7 @@ fun HomeScreen(
                 chatActionsEnabled = !changingConversation, clearEnabled = canClearChat)
 
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(feedScroll)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        HomeTranscriptFeed(Modifier.weight(1f), feedScroll) {
             if (showStarts) {
                 HomeStartButtons(homeStartLayout, enabled = { start ->
                     when (start) {
@@ -874,23 +906,24 @@ fun HomeScreen(
                     if (turn.userText.isNotBlank()) HomeTranscriptMessage("${turn.id}:user", turn.userText, user = true,
                         onEdit = if (canEditMessage) ({ prepareEarlierQuestion(turn.userText) }) else null)
                     if (homeShowsHistoricalReply(turn, liveReplyIdentity)) {
+                        val storedProvider = providerRows.firstOrNull { it.descriptor.providerId == turn.metadata["providerId"] }?.descriptor
                         val storedResponse = remember(turn) { PresentedAssistantResponse(
                             turn.conversationId, turn.id, turn.metadata["interactionId"], turn.metadata["requestId"],
                             turn.assistantText, ResponsePresentationSource.COMMITTED_CONVERSATION,
                             providerId = turn.metadata["providerId"],
+                            modelId = homeReplyModel(turn.metadata),
                             structured = com.halo.runtime.cognition.interaction.PresentationMetadata.decode(turn.metadata)) }
                         HomeTranscriptMessage(
                         "${turn.id}:assistant", turn.assistantText, user = false,
                         onSave = if (canEditMessage) ({ viewModel.saveResponse(storedResponse) }) else null,
                         onEdit = if (canEditMessage && turn.userText.isNotBlank()) ({ prepareEarlierQuestion(turn.userText) }) else null,
                         canRead = canEditMessage,
-                        origin = homeAnswerOrigin(providerRows.firstOrNull {
-                            it.descriptor.providerId == turn.metadata["providerId"]
-                        }?.descriptor?.location),
+                        origin = homeAnswerOrigin(storedProvider?.location, walkedNativePath = storedResponse.providerId == "native"),
+                        providerName = storedProvider?.displayName ?: storedResponse.providerId,
+                        modelId = storedResponse.modelId,
+                        actions = uiState.replyActions[turn.id].orEmpty(),
                         answerCards = {
-                            HomeAnswerCards(storedResponse, turn.userText, providerRows.firstOrNull {
-                                it.descriptor.providerId == storedResponse.providerId
-                            }?.descriptor?.displayName ?: storedResponse.providerId, viewModel,
+                            HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId, viewModel,
                                 canEditMessage, ::prepareEarlierQuestion)
                         })
                     }
@@ -898,16 +931,8 @@ fun HomeScreen(
             }
             pendingQuestion?.let { HomeTranscriptMessage("${submission.interactionId}:pending", it, user = true) }
             if (!shellOwnsOrb) HomePresenceHeader(
-                signal = com.halo.app.ui.presence.haloOrbInputPresentation(uiState.sessionState.toSignalPresentation(
-                    fallback = uiState.runtimeState, activityLevel = uiState.orb.inputLevel,
-                    reducedMotion = reducedMotion), uiState.inputStatus.capturing, listeningRequested || uiState.speechActive,
-                    isSpeechProcessing).let { signal ->
-                    signal.copy(label = uiText(presentation.status), detail = null,
-                        state = if (presentation.needsReview) HaloSignalState.WAITING else signal.state,
-                        glyph = if (presentation.needsReview) HaloGlyph.APPROVAL else signal.glyph,
-                        artwork = if (presentation.needsReview) null else signal.artwork,
-                        conditionGlyph = if (presentation.needsReview) HaloGlyph.APPROVAL else null)
-                },
+                signal = homeTranscriptSignal(uiState, reducedMotion, listeningRequested, isSpeechProcessing,
+                    uiText(presentation.status), presentation.needsReview),
                 title = uiText(presentation.status),
                 supporting = if (providerNeedsAttention || connectionNeedsAttention)
                     uiText("Choose how halo answers") else null,
@@ -984,27 +1009,25 @@ fun HomeScreen(
             HomeAutoReadAnswers(uiState, responseText, isActiveSession, submission)
             if (responseText.isNotBlank() && !priorSavedReply) {
                 val identity = uiState.presentedIdentity
+                val answerProvider = providerRows.firstOrNull { it.descriptor.providerId == identity?.providerId }?.descriptor
                 val originalQuestion = currentTurns.firstOrNull { it.id == identity?.turnId }?.userText
                 val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null && uiState.nativeReceiptCopy == null) {
                     {
-                        HomeAnswerCards(identity, originalQuestion, providerRows.firstOrNull {
-                            it.descriptor.providerId == identity.providerId
-                        }?.descriptor?.displayName ?: identity.providerId, viewModel, canEditMessage,
+                        HomeAnswerCards(identity, originalQuestion, answerProvider?.displayName ?: identity.providerId, viewModel, canEditMessage,
                             ::prepareEarlierQuestion, delayEntry = true)
                     }
                 } else null
                 HomeResponseCard(uiState, responseText, isActiveSession,
-                    origin = homeAnswerOrigin(providerRows.firstOrNull {
-                        it.descriptor.providerId == uiState.presentedIdentity?.providerId
-                    }?.descriptor?.location, walkedNativePath = uiState.nativeReceiptCopy != null),
+                    origin = homeAnswerOrigin(answerProvider?.location, walkedNativePath = identity?.providerId == "native"),
+                    providerName = answerProvider?.displayName,
                     onCopy = { uiState.presentedIdentity?.takeIf { it.turnId != null }?.let { clipboard.setText(AnnotatedString(it.text)) } },
                     onSave = { uiState.presentedIdentity?.let(viewModel::saveResponse) },
                     onEdit = if (canEditMessage) originalQuestion?.takeIf(String::isNotBlank)
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
                     answerCards = answerCards)
             } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
-                !submission.needsRecovery && textInput.isBlank() && !(shellOwnsOrb && onOpenZone6HomeDestination != null)) {
-                HomeWelcome(compact = true, onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })
+                !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && !keyboardVisible) {
+                HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })
             }
             uiState.rejectionNotice?.let { notice ->
                 val speechFailure = homeSpeechFailurePresentation(notice)
@@ -1018,6 +1041,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(
                               uiText(speechFailure?.title ?: when {
+                                  notice.transcriptReview -> "Check what Halo heard"
                                   stoppedByUser -> "Listening stopped"
                                   notice.outputFailure -> "Couldn’t play the reply"
                                   else -> "Couldn’t use that voice input"
@@ -1026,17 +1050,19 @@ fun HomeScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                              uiText(speechFailure?.body ?: notice.reasonText),
+                              uiText(speechFailure?.body ?: if (notice.transcriptReview)
+                                  "Edit the words before sending, or try saying them again." else notice.reasonText),
                             style = MaterialTheme.typography.bodyMedium
                           )
                           notice.transcript?.let { transcript ->
                               Text(transcript, style = MaterialTheme.typography.bodyMedium)
                               TextButton(enabled = notice.conversationId == null || notice.conversationId == uiState.conversationId,
-                                  onClick = { updateDraft(transcript); viewModel.dismissSpeechNotice() }) { Text(uiText("Edit as text")) }
+                                  onClick = { editRecognizedDraft(notice) }) { Text(uiText("Edit as text")) }
                           }
                           androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                               if (speechFailure?.offerTyping == true) TextButton(onClick = { composerFocusRequester.requestFocus() }) { Text(uiText("Type instead")) }
-                              else if (!notice.outputFailure) TextButton(onClick = { togglePresence() }) { Text(uiText("Try again")) }
+                              else if (!notice.outputFailure && !(voiceModeActive && voiceModeListeningPaused))
+                                  TextButton(onClick = { togglePresence() }) { Text(uiText("Try again")) }
                               TextButton(onClick = { viewModel.navigateToVoice() }) { Text(uiText("Speech settings")) }
                               TextButton(onClick = { viewModel.dismissSpeechNotice() }) { Text(uiText("Dismiss")) }
                           }
@@ -1050,8 +1076,13 @@ fun HomeScreen(
                 if (it in setOf("Microphone permission denied.", "Camera permission was not granted", "Open Android settings to allow camera access."))
                     com.halo.app.ui.components.AndroidPermissionHelp()
             }
-            if (uiState.sessionState is CognitiveSessionState.Failed)
+            val failedSession = uiState.sessionState as? CognitiveSessionState.Failed
+            if (failedSession != null) {
                 com.halo.app.ui.components.CloudModeResolution(required = false)
+                if (failedSession.needsProviderSetup) {
+                    TextButton(onClick = viewModel::navigateToProviders) { Text(uiText("Provider setup")) }
+                }
+            }
             val captureRecovery by com.halo.app.di.ManualDependencyGraph.contextualCapture.notice.collectAsStateWithLifecycle()
             captureRecovery?.let {
                 Text(uiText(it), style = MaterialTheme.typography.bodyMedium)
@@ -1064,25 +1095,6 @@ fun HomeScreen(
             if (responseText.isNotBlank() && contextualCapture?.selectedAction == com.halo.app.capture.CaptureAction.EXTRACT)
                 Text(uiText("Model-extracted draft · Verify visible text and uncertain values before using them"), style = MaterialTheme.typography.bodyMedium)
             ContinuityControls(viewModel, isActiveSession || isSpeaking, onOpenCapture)
-            if (voiceModeActive) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                Text(uiText(if (voiceModeListeningPaused) "Voice Mode is on. Listening is paused."
-                    else "Voice Mode is on. Halo listens again after a spoken reply."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isSpeaking || speechOutputPaused) {
-                        TextButton(onClick = if (speechOutputPaused) viewModel::resumeVoiceModeReply else viewModel::pauseVoiceModeReply,
-                            modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(uiText(if (speechOutputPaused) "Resume reply" else "Pause reply"))
-                        }
-                    }
-                    TextButton(onClick = viewModel::toggleVoiceModeListening, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(uiText(if (voiceModeListeningPaused) "Resume listening" else "Pause listening"))
-                    }
-                    TextButton(onClick = viewModel::stopVoiceMode, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(uiText("End Voice Mode"))
-                    }
-                }
-            }
             if (showTaskDetails && !showActivePlan) uiState.longTaskProgress?.let {
                 HomeTaskProgress(it)
             }
@@ -1104,6 +1116,21 @@ fun HomeScreen(
                 Text(if (unseenReply) uiText("New reply ↓") else androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_return_to_current))
             }
         }
+        if (voiceModeActive && !keyboardVisible) HomeVoiceSessionBar(
+            viewModel = viewModel,
+            conversationId = uiState.conversationId,
+            listening = uiState.inputStatus.capturing,
+            starting = listeningRequested,
+            recognizing = isSpeechProcessing,
+            replying = isSpeaking,
+            replyPaused = speechOutputPaused,
+            listeningPaused = voiceModeListeningPaused,
+            working = isActiveSession,
+            reviewPending = presentation.needsReview,
+            transcriptNeedsReview = uiState.rejectionNotice?.transcriptReview == true,
+            inputNeedsRetry = uiState.rejectionNotice?.let { !it.outputFailure } == true,
+            route = uiState.orb.source,
+        )
         if (shellOwnsOrb) Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1113,11 +1140,12 @@ fun HomeScreen(
                 HomeComposerNotice(homeComposerNotice(
                     providerNeedsAttention || connectionNeedsAttention, submission, draftKey,
                     active = isListening || isSpeechProcessing || isSpeaking || isActiveSession || presentation.needsReview,
+                    connection = chatProvider?.connection,
                 ))
                 if (providerNeedsAttention || connectionNeedsAttention) TextButton(
                     onClick = { chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() },
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(uiText("Set up answers")) }
+                ) { Text(uiText(if (connectionNeedsAttention) "Open provider settings" else "Set up answers")) }
             }
             ComposerDraftNotice(viewModel, draftKey)
         } else homeComposer()
@@ -1171,6 +1199,5 @@ fun HomeScreen(
                         onAudio = { showContext = false; showInboxCapture = true },
                         onSelection = { showContext = false; showSelectionHelp = true }, importingFile = importingSource)
         }
-    }
     }
 }

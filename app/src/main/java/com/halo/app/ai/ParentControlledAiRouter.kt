@@ -103,7 +103,31 @@ class ParentControlledAiRouter internal constructor(
     override suspend fun resolveExecutionTarget(request: AiRequest, workload: AiWorkloadSpec): AiExecutionTarget {
         pause?.requireActive()
         val revision = profiles?.revision
-        return resolveWithGuidance { guarded(delegate.resolveExecutionTarget(request, constrained(workload)), workload, revision) }
+        val effective = constrained(workload)
+        return resolveWithGuidance { guarded(resolveConfiguredTarget(request, effective), effective, revision) }
+    }
+
+    private suspend fun resolveConfiguredTarget(request: AiRequest, workload: AiWorkloadSpec): AiExecutionTarget {
+        val profile = profiles?.takeIf { it.mode.value == PrivacyMode.CLOUD }?.profile(PrivacyMode.CLOUD)
+        if (profile == null || !workload.allowRemote || workload.pinnedTarget != null)
+            return delegate.resolveExecutionTarget(request, workload)
+        val role = AiRoleRequirements.role(workload)
+        val binding = delegate.roleBinding(role)
+        if (role !in setOf(AiModelRole.VISION, AiModelRole.AGENTIC) ||
+            binding.selection !in setOf(AiRoleSelection.AUTOMATIC, AiRoleSelection.INHERIT_DEFAULT))
+            return delegate.resolveExecutionTarget(request, workload)
+        val providerId = profile.providerId ?: throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "Choose a provider in the Power profile.")
+        // This selection is a routing alias. The engine already enforces the free-model boundary.
+        if (providerId == "openrouter" && profile.modelId in setOf(null, "free", "openrouter/free"))
+            return delegate.resolveExecutionTarget(request, workload)
+        val modelId = profile.modelId ?: throw AiProviderException(AiErrorType.MODEL_NOT_SELECTED, "Choose a model in the Power profile.")
+        return try {
+            delegate.resolvePinnedExecutionTarget(request, workload, providerId, modelId)
+        } catch (failure: AiProviderException) {
+            if (!workload.allowFallback) throw failure
+            delegate.resolveFallbackExecutionTarget(request, workload.copy(allowRemote = false), providerId)
+                ?.takeIf { it.model.executionLocation == AiExecutionLocation.ON_DEVICE } ?: throw failure
+        }
     }
     override suspend fun resolveFallbackExecutionTarget(request: AiRequest, workload: AiWorkloadSpec, failedProviderId: String): AiExecutionTarget? {
         pause?.requireActive()

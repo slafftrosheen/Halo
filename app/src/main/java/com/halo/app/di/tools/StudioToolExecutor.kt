@@ -2,6 +2,7 @@ package com.halo.app.di.tools
 
 import com.halo.app.data.studio.*
 import com.halo.app.data.workspace.CanvasImageFormat
+import com.halo.app.data.workspace.InkBrushPresets
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.ToolCall
 import com.halo.sdk.provider.ToolDefinition
@@ -49,13 +50,25 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
         "wetMix" to mapOf("type" to "boolean"),
     )
     private val fraction = mapOf("type" to "number", "minimum" to 0, "maximum" to 1)
+    private val angle = mapOf("type" to "number", "minimum" to -360, "maximum" to 360)
     private val vector = schema(mapOf(
         "kind" to mapOf("type" to "string", "enum" to StudioShape.entries.map { it.name }),
         "closed" to mapOf("type" to "boolean"),
+        "corners" to mapOf("type" to "array", "minItems" to 4, "maxItems" to 4,
+            "items" to mapOf("type" to "number", "minimum" to 0, "maximum" to .5)),
+        "sides" to mapOf("type" to "integer", "minimum" to 3, "maximum" to 60),
+        "innerRadius" to mapOf("type" to "number", "minimum" to .05, "maximum" to 1),
+        "startAngle" to angle, "sweep" to angle,
+        "stroke" to mapOf("type" to "number", "minimum" to .001, "maximum" to .5),
+        "dash" to mapOf("type" to "boolean"),
         "nodes" to mapOf("type" to "array", "minItems" to 2, "maxItems" to 128, "items" to schema(
             listOf("x", "y", "inX", "inY", "outX", "outY").associateWith { fraction }, listOf("x", "y"))),
     ), listOf("kind"))
     private val fields = schema(changes + mapOf(
+        "horizontal" to mapOf("type" to "string", "enum" to StudioHorizontalAlignment.entries.map { it.name }),
+        "vertical" to mapOf("type" to "string", "enum" to StudioVerticalAlignment.entries.map { it.name }),
+        "offsetX" to mapOf("type" to "integer", "minimum" to -3000, "maximum" to 3000),
+        "offsetY" to mapOf("type" to "integer", "minimum" to -3000, "maximum" to 3000),
         "otherLayerId" to id,
         "shapeOperation" to mapOf("type" to "string", "enum" to StudioShapeOperation.entries.map { it.name }),
         "keepSources" to mapOf("type" to "boolean"),
@@ -90,14 +103,15 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
             mapOf("title" to text, "handoffId" to id, "sourceId" to id, "sourceVersion" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 200), "width" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 4096),
                 "height" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 4096),
                 "preset" to mapOf("type" to "string", "enum" to StudioPreset.entries.map { it.name })), listOf("title")),
-        definition("halo_studio_get", "Read Studio layer IDs and the current project revision. Pass vectorLayerId to read one editable path, with optional zero-based contour and nodeOffset. Path nodes and handles use 0 to 1 coordinates within that layer.", mapOf(
+        definition("halo_studio_get", "Read Studio layer IDs and the current project revision. Pass vectorLayerId to read one editable path, with optional zero-based contour and nodeOffset. Path nodes and handles use 0 to 1 coordinates within that layer. Set includeBrushes=true with the project summary to discover available local preset IDs and versions for styled Ink.", mapOf(
             "projectId" to id, "vectorLayerId" to id,
+            "includeBrushes" to mapOf("type" to "boolean"),
             "contour" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOURS - 1),
             "nodeOffset" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOUR_NODES - 1),
         ), listOf("projectId")),
-        definition("halo_studio_edit", "Edit a local draft using its exact observed revision. Bounds/mask/crop use thousandths. Add requires name; add_text also text; add_ink/set_ink use bounded portable Ink encoding. update_layer uses layerId and changes; transforms are global. Local pixel tools require the project open in Studio. select_pixels takes shape and explicit points in thousandths (two corners, lasso vertices, or a wand seed; subject can infer a foreground without points). Smudge takes an explicit points path. Ask for a gesture or explicit coordinates when needed. Copy and erase act on the current pixel selection. Use combine_shapes with layerId as the target, otherLayerId, and WELD, TRIM, or INTERSECT as shapeOperation. TRIM removes the second shape from the target. Sources are kept hidden by default. For path edits use zero-based contour and node indexes and explicit 0 to 1 coordinates. Read vectorLayerId first. Stale revisions are rejected.",
+        definition("halo_studio_edit", "Edit a local draft using its exact observed revision. Bounds/mask/crop use thousandths. Add requires name; add_text also text; add_ink/set_ink use bounded portable Ink encoding. add_shape/edit_shape accept vector kind and geometry: corners starting at top left clockwise, sides, innerRadius, startAngle, nonzero signed sweep, stroke, dash, closed and path nodes. A same-kind edit preserves omitted geometry. Use duplicate_layer with layerId and optional name to make an editable copy directly above the unlocked source. Use position_layer with layerId and horizontal and/or vertical alignment of its unrotated frame to the artboard. Optional signed offsetX and offsetY in artboard thousandths apply after alignment, or nudge without alignment. The receipt gives the selected layer ID. update_layer uses layerId and changes; transforms are global. Local pixel tools require the project open in Studio. select_pixels takes shape and explicit points in thousandths (two corners, lasso vertices, or a wand seed; subject can infer a foreground without points). Smudge takes an explicit points path. Ask for a gesture or explicit coordinates when needed. Copy and erase act on the current pixel selection. Use combine_shapes with layerId as the target, otherLayerId, and WELD, TRIM, or INTERSECT as shapeOperation. TRIM removes the second shape from the target. Sources are kept hidden by default. For path edits use zero-based contour and node indexes and explicit 0 to 1 coordinates. Read vectorLayerId first. Stale revisions are rejected.",
             mapOf("projectId" to id, "revision" to revision, "operation" to mapOf("type" to "string", "enum" to listOf(
-                "add_text", "add_rectangle", "add_ellipse", "add_ink", "set_ink", "update_layer", "delete_layer", "move_layer", "select_layer",
+                "add_text", "add_rectangle", "add_ellipse", "add_ink", "set_ink", "update_layer", "delete_layer", "duplicate_layer", "move_layer", "position_layer", "select_layer",
                 "transform", "resize", "background", "undo", "redo", "restore_version", "import_image", "delete_selected_ink",
                 "select_pixels", "clear_pixel_selection", "copy_selected_pixels", "erase_selected_pixels", "smudge_pixels",
                 "add_shape", "edit_shape", "set_resolution", "combine_shapes", "move_path_node",
@@ -187,11 +201,16 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     return success(JSONObject().put("canvasId", canvas).put("outputId", output).put("nodeId", node).put("inserted", true))
                 }
                 "halo_studio_get" -> {
-                    exact(setOf("projectId"), setOf("vectorLayerId", "contour", "nodeOffset"))
+                    exact(setOf("projectId"), setOf("vectorLayerId", "contour", "nodeOffset", "includeBrushes"))
+                    val includeBrushes = if ("includeBrushes" in args) args["includeBrushes"] as? Boolean
+                        ?: throw IllegalArgumentException("Expected includeBrushes flag") else false
                     val project = requireNotNull(studio.projects.get(objectId("projectId")))
-                    if ("vectorLayerId" in args) return success(pathPage(project, objectId("vectorLayerId"),
-                        index("contour", StudioVectorGeometry.MAX_CONTOURS - 1),
-                        index("nodeOffset", StudioVectorGeometry.MAX_CONTOUR_NODES - 1)))
+                    if ("vectorLayerId" in args) {
+                        require(!includeBrushes)
+                        return success(pathPage(project, objectId("vectorLayerId"),
+                            index("contour", StudioVectorGeometry.MAX_CONTOURS - 1),
+                            index("nodeOffset", StudioVectorGeometry.MAX_CONTOUR_NODES - 1)))
+                    }
                     require("contour" !in args && "nodeOffset" !in args)
                     val result = summary(project)
                     result.put("layers", JSONArray().apply { project.session.current.layers.forEach { layer ->
@@ -199,11 +218,24 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                             .put("visible", layer.visible).put("locked", layer.locked).put("opacity", layer.opacity)
                             .put("rotation", layer.rotation).put("canCombineShape", layer.canCombineShape())
                             .put("vectorShape", layer.vector?.shape?.name ?: JSONObject.NULL)
+                            .put("vectorGeometry", layer.vector?.let { shape -> JSONObject()
+                                .put("kind", shape.shape.name).put("corners", JSONArray(shape.corners))
+                                .put("sides", shape.sides).put("innerRadius", shape.innerRadius.toDouble())
+                                .put("startAngle", shape.startAngle.toDouble()).put("sweep", shape.sweep.toDouble())
+                                .put("stroke", shape.stroke.toDouble()).put("dash", shape.dash).put("closed", shape.closed)
+                            } ?: JSONObject.NULL)
                             .put("bounds", JSONObject().put("x", layer.bounds.x).put("y", layer.bounds.y).put("width", layer.bounds.width).put("height", layer.bounds.height))
                             .put("text", layer.text.take(120)).put("textTruncated", layer.text.length > 120)
                             .put("sourceId", layer.source?.objectId ?: JSONObject.NULL).put("sourceVersion", layer.source?.version ?: JSONObject.NULL))
                     } })
                     result.put("versions", JSONArray(studio.projects.versions(project.id).map { it.revision }))
+                    if (includeBrushes) result.put("brushes", JSONArray().apply {
+                        InkBrushPresets.drawingBrushes().forEach { preset ->
+                            put(JSONObject().put("id", preset.id).put("version", preset.version)
+                                .put("name", preset.name).put("family", preset.family)
+                                .put("opacity", preset.opacity).put("blend", preset.blend.name))
+                        }
+                    })
                     result.put("pixelSelectionActive", studio.currentPixelSelection(project.id, project.revision) != null)
                     studio.selectedInk(project.id)?.takeIf { it.projectRevision == project.revision }?.let { selected -> result.put("inkSelection", JSONObject()
                         .put("layerId", selected.layerId).put("projectRevision", selected.projectRevision)

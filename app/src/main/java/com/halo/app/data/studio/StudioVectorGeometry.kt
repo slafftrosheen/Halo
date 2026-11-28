@@ -3,6 +3,7 @@ package com.halo.app.data.studio
 import android.graphics.Path
 import android.graphics.RectF
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -56,7 +57,13 @@ data class StudioVectorGeometry(
                 val radii = corners.flatMap { listOf(it * scale, it * scale) }.toFloatArray()
                 addRoundRect(box, radii, Path.Direction.CW)
             }
-            StudioShape.ARC -> arcTo(box, startAngle, sweep, true)
+            StudioShape.ARC -> {
+                if (abs(sweep) == 360f) {
+                    val half = sweep / 2
+                    arcTo(box, startAngle, half, true)
+                    arcTo(box, startAngle + half, half, false)
+                } else arcTo(box, startAngle, sweep, true)
+            }
             StudioShape.ELLIPSE -> addOval(box, Path.Direction.CW)
             StudioShape.POLYGON, StudioShape.STAR -> {
                 val count = if (shape == StudioShape.STAR) sides * 2 else sides

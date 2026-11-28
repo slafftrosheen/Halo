@@ -351,7 +351,7 @@ class GeminiProvider(
                 toolCalls += ToolCall(
                     id = callId,
                     functionName = call.getString("name"),
-                    arguments = (call.optJSONObject("args") ?: JSONObject()).toMap(),
+                    arguments = com.halo.sdk.provider.ToolArgumentJson.decode(call.optJSONObject("args")),
                     providerMetadata = buildMap {
                         part.optString("thoughtSignature").takeIf { it.isNotBlank() }?.let { put("gemini.thoughtSignature", it) }
                         if (wireId == null) put("gemini.idAbsent", "true")
@@ -374,7 +374,6 @@ class GeminiProvider(
         )
     }
 
-    private fun JSONObject.toMap(): Map<String, Any> = com.halo.sdk.provider.ToolArgumentJson.decode(this)
 
     private suspend fun <T> execute(request: Request, imageRequest: Boolean = false, read: (String) -> T): T {
         try {

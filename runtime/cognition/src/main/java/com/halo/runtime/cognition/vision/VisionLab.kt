@@ -26,6 +26,7 @@ class VisionLab(private val media: MediaAssetResolver, private val preparer: Ima
         prompt: String, probe: Boolean = false, expectedProbeTokens: List<String> = emptyList()): List<VisionLabRow> {
         require(candidates.size in 1..8 && prompt.isNotBlank() && prompt.length <= 1000)
         var prepared: PreparedImageInput? = null
+        var preparedLimits: ImageInputLimits? = null
         var preparationMs = 0L
         val rows = mutableListOf<VisionLabRow>()
         for (candidate in candidates) {
@@ -50,12 +51,14 @@ class VisionLab(private val media: MediaAssetResolver, private val preparer: Ima
                     AiWorkloadSpec(kind = AiWorkloadKind.VISUAL_UNDERSTANDING))
                 require(policy.includeImages && (local || policy.allowCloudImages) &&
                     (local || ref.provenance != MediaProvenance.SCREEN_CAPTURE || policy.allowCloudScreenContext) && objectPolicy.permits(ref, local)) { "Image sharing blocked by privacy policy" }
-                if (prepared == null) {
+                val limits = if (local) ImageInputLimits() else ImageInputLimits.detailedRecognition
+                if (prepared == null || preparedLimits != limits) {
                     stage = VisionStage.ACQUIRE
                     val source = media.open(ref)
                     stage = VisionStage.PREPARE
                     val prepareStarted = clock()
-                    prepared = preparer.prepare(source, ref)
+                    prepared = preparer.prepare(source, ref, limits)
+                    preparedLimits = limits
                     preparationMs = clock() - prepareStarted
                 }
                 val input = requireNotNull(prepared)

@@ -13,6 +13,7 @@ import com.halo.app.data.workspace.AdaptiveLayout
 import com.halo.app.data.workspace.AdaptivePageChanged
 import com.halo.app.data.workspace.AdaptivePageRef
 import com.halo.app.data.workspace.AdaptivePageStore
+import com.halo.app.data.workspace.AdaptiveWidgetStyle
 import com.halo.app.data.workspace.AdaptivePlanner
 import com.halo.app.data.workspace.AdaptiveSlot
 import com.halo.app.data.workspace.SavedAdaptivePage
@@ -141,12 +142,15 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     }
                 }
                 "halo_page_save" -> {
-                    require(input.keys.all { it in setOf("title", "sections", "large", "pageId", "revision") })
+                    require(input.keys.all { it in setOf("title", "sections", "large", "style", "pageId", "revision") })
                     val previous = if ("pageId" in input || "revision" in input) input.pageRef() else null
                     val slots = input.slots("sections")
                     val large = if ("large" in input) input.slots("large") else emptyList()
-                    val page = AdaptivePageStore(Graph.applicationContext).save(previous, input.text("title").trim(),
-                        AdaptiveLayout(slots, large.toSet()), ::verifyPageAccess)
+                    val store = AdaptivePageStore(Graph.applicationContext)
+                    val style = input["style"]?.let { AdaptiveWidgetStyle.valueOf(input.text("style")) }
+                        ?: previous?.let { store.requirePage(it).layout.style } ?: AdaptiveWidgetStyle.CARDS
+                    val page = store.save(previous, input.text("title").trim(),
+                        AdaptiveLayout(slots, large.toSet(), style), ::verifyPageAccess)
                     pageJson(page)
                 }
                 "halo_page_remove" -> {
@@ -192,8 +196,10 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                         RoomWall((map["metres"] as? Number)?.toDouble() ?: throw IllegalArgumentException("Wall length required"),
                             turn == "LEFT")
                     })
+                    val measurements = HaloMeasurement.roomMeasurements(room)
                     JSONObject().put("points", JSONArray(room.map { JSONObject().put("x", it.x).put("y", it.y) }))
-                        .put("units", "m")
+                        .put("units", "m").put("wallLengthMetres", measurements.wallLength)
+                        .put("gapMetres", measurements.gap).apply { measurements.area?.let { put("areaSquareMetres", it) } }
                 }
                 "halo_maps_distance" -> JSONObject().put("km", HaloMapsStore.straightLineKm(
                     HaloMapsStore.coordinate(input.text("from")), HaloMapsStore.coordinate(input.text("to")),
@@ -255,6 +261,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
         .put("revision", page.ref.revision).put("title", page.title)
         .put("sections", JSONArray(page.layout.slots.map { it.name }))
         .put("large", JSONArray(page.layout.slots.filter { it in page.layout.large }.map { it.name }))
+        .put("style", page.layout.style.name)
 
     private fun Map<String, Any?>.pageRef(): AdaptivePageRef {
         val number = requireNotNull(this["revision"] as? Number)
@@ -310,9 +317,10 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                 pageIdentity, "pageId", "revision"),
             definition("halo_page_open_routine_review", "Open a review for turning a saved Today page into a scheduled routine. Use the listed pageId and revision. The person must review and save the action, time, and delivery settings.",
                 pageIdentity, "pageId", "revision"),
-            definition("halo_page_save", "Save an explicitly reviewed Today layout. To change a saved page, provide its current pageId and revision together. Large sections must also appear in sections. Always requests confirmation.",
+            definition("halo_page_save", "Create and save a custom Today widget from chat as a declarative live layout. Choose an ordered set of native data sections, large sections and a style: CARDS, COMPACT, or SPOTLIGHT (emphasizes the first section). Read back from Saved widgets on Today or halo_page_list. To edit, provide the current pageId and revision. Always requests confirmation. For Android placement use halo_page_open_widget_review after saving.",
                 pageIdentity + mapOf("title" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 80),
-                    "sections" to (sectionList + ("minItems" to 1)), "large" to sectionList), "title", "sections"),
+                    "sections" to (sectionList + ("minItems" to 1)), "large" to sectionList,
+                    "style" to mapOf("type" to "string", "enum" to AdaptiveWidgetStyle.entries.map { it.name })), "title", "sections"),
             definition("halo_page_remove", "Remove one saved Today page at the exact listed revision. Always requests confirmation.",
                 pageIdentity, "pageId", "revision"),
             definition("halo_calc_evaluate", "Evaluate an arithmetic expression or a supported phrase such as 15% of 84. Scientific angles are radians.",
@@ -325,7 +333,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
             definition("halo_measure_estimate", "Estimate length from a known reference and two pixel lengths on a shared plane. Use actual marked image distances, never guess from the image.",
                 mapOf("reference_cm" to number, "reference_px" to number, "measured_px" to number),
                 "reference_cm", "reference_px", "measured_px"),
-            definition("halo_measure_outline", "Construct a right-angle outline from a reviewed sequence of measured walls. Each wall turns using the specified direction.",
+            definition("halo_measure_outline", "Sketch a right-angle room from measured walls in metres. Returns total wall length, closing gap and floor area for a simple closed outline. The turn follows each wall.",
                 mapOf("walls" to mapOf("type" to "array", "maxItems" to 120, "items" to mapOf(
                     "type" to "object", "properties" to mapOf("metres" to number, "turn" to mapOf("type" to "string", "enum" to listOf("LEFT", "RIGHT"))),
                     "required" to listOf("metres", "turn"), "additionalProperties" to false))), "walls"),
@@ -367,18 +375,19 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     "canCreateWidget" to "boolean", "availableSections" to "array", "omittedBlocks" to "array", "configuration" to "object") +
                     if (widgetReview) mapOf("reviewRequested" to "boolean") else emptyMap()
                 "halo_page_open_saved" -> mapOf("pageId" to "string", "revision" to "integer", "title" to "string",
-                    "sections" to "array", "large" to "array", "openRequested" to "boolean")
+                    "sections" to "array", "large" to "array", "style" to "string", "openRequested" to "boolean")
                 "halo_page_routine_preview", "halo_page_open_routine_review" -> mapOf("pageId" to "string", "revision" to "integer",
                     "canCreateRoutine" to "boolean", "omittedBlocks" to "array", "actions" to "array") +
                     if (routineReview) mapOf("reviewRequested" to "boolean") else emptyMap()
-                "halo_page_save" -> mapOf("pageId" to "string", "revision" to "integer", "title" to "string", "sections" to "array", "large" to "array")
+                "halo_page_save" -> mapOf("pageId" to "string", "revision" to "integer", "title" to "string",
+                    "sections" to "array", "large" to "array", "style" to "string")
                 "halo_page_remove" -> mapOf("pageId" to "string", "removed" to "boolean")
                 "halo_calc_evaluate" -> mapOf("expression" to "string", "value" to "string")
                 "halo_calc_convert" -> mapOf("value" to "string", "unit" to "string", "manualRate" to "boolean",
                     "referenceDate" to "string", "referenceSource" to "string")
                 "halo_calc_graph" -> mapOf("points" to "array")
                 "halo_measure_estimate" -> mapOf("centimetres" to "number", "estimated" to "boolean")
-                "halo_measure_outline" -> mapOf("points" to "array", "units" to "string")
+                "halo_measure_outline" -> mapOf("points" to "array", "units" to "string", "wallLengthMetres" to "number", "gapMetres" to "number", "areaSquareMetres" to "number")
                 "halo_maps_distance" -> mapOf("km" to "number", "basis" to "string")
                 "halo_maps_saved_places" -> mapOf("items" to "array")
                 "halo_maps_keep_place" -> mapOf("id" to "string", "version" to "string", "title" to "string", "latitude" to "number", "longitude" to "number")
@@ -404,7 +413,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                 },
                 keywords = when (owner) {
                     "AdaptivePlanner" -> setOf("make a page", "made for you", "page layout", "собери страницу")
-                    "AdaptivePageStore" -> setOf("saved page", "today page", "page layout")
+                    "AdaptivePageStore" -> setOf("saved page", "today page", "page layout", "custom widget", "create widget", "save widget")
                     "AdaptiveWidgetExport" -> setOf("page widget", "today widget", "launcher layout")
                     "AdaptiveRoutineExport" -> setOf("page routine", "schedule Today page", "расписание страницы")
                     "HaloCalcEngine" -> setOf("calc", "calculator", "graph", "convert", "вычислить", "калькулятор")
@@ -442,6 +451,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                         "required" to when (id) {
                             "halo_maps_leave_by" -> listOf("found")
                             "halo_calc_convert" -> listOf("value", "unit", "manualRate")
+                            "halo_measure_outline" -> listOf("points", "units", "wallLengthMetres", "gapMetres")
                             else -> shape.keys.toList()
                         }, "additionalProperties" to false),
                     sourceVersionArguments = when {
@@ -456,7 +466,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     },
                     limitations = when (owner) {
                         "AdaptivePlanner" -> setOf("The planning result contains section identifiers. Today resolves the current collector data separately.")
-                        "AdaptivePageStore" -> setOf("Adult on-device use. Stored pages contain layout identifiers and a user-supplied title only.")
+                        "AdaptivePageStore" -> setOf("Adult on-device use. Stored widgets contain layout identifiers, style and a title.")
                         "AdaptiveWidgetExport" -> setOf("The configuration contains section choices only. Android requires personal confirmation for widget placement.")
                         "AdaptiveRoutineExport" -> setOf("Read-only local summaries. Schedule and delivery require review and save in Halo.")
                         "HaloCalcEngine" -> setOf("Currency conversion uses a saved dated ECB reference rate or a rate supplied by the person. This tool does not fetch rates.")

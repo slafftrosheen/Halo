@@ -610,6 +610,7 @@ class HaloSpeechOutputCoordinator(
                         transactionId = event.transactionId,
                         target = playbackTarget,
                         reason = if (e.message == "ROUTE_LOST") "ROUTE_LOST" else "TTS_FAILED",
+                        message = reason ?: if (e.message == "ROUTE_LOST") "The audio device disconnected." else "Check your audio device and try again.",
                         interactionId = event.interactionId,
                     )
                 )

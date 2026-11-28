@@ -19,6 +19,11 @@ data class DeviceMediaState(val deviceId: String? = null, val sourceVersion: Str
     val saved: List<DeviceMediaSavedFile> = emptyList(), val failures: Int = 0,
     val failedFiles: List<DeviceMediaEntry> = emptyList()) {
     val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "DOWNLOADING", "SAVING", "CANCELLING")
+    fun matchingFiles(kind: String = "ALL", query: String = ""): List<DeviceMediaSelection> {
+        val term = query.trim()
+        if (kind == "ALL" && term.isEmpty()) return files
+        return files.filter { (kind == "ALL" || it.file.kind == kind) && it.file.name.contains(term, ignoreCase = true) }
+    }
 }
 interface DeviceMediaSession {
     val files: List<DeviceMediaEntry>
@@ -64,14 +69,25 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
         finally { synchronized(guard) { activeJob = null }; workflow.unlock() }
     }
     suspend fun importSelected(deviceId: String, sourceVersion: String, tokens: Set<String>,
-        allowed: () -> Boolean = { true }): DeviceMediaState {
+        allowed: () -> Boolean = { true }): DeviceMediaState =
+        transferSelected(deviceId, sourceVersion, tokens, allowed, null)
+
+    /** The photo remains temporary. The receiver must consume it before the transport releases its staging file. */
+    suspend fun reviewPhoto(deviceId: String, sourceVersion: String, token: String, allowed: () -> Boolean,
+        receive: suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit): DeviceMediaState =
+        transferSelected(deviceId, sourceVersion, setOf(token), allowed, receive)
+
+    private suspend fun transferSelected(deviceId: String, sourceVersion: String, tokens: Set<String>,
+        allowed: () -> Boolean, review: (suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit)?): DeviceMediaState {
         require(tokens.size in 1..MAX_SELECTION); access(allowed)
         check(workflow.tryLock()) { "A device file operation is already running" }
         try {
             val before = state.value
             check(before.deviceId == deviceId && before.sourceVersion == sourceVersion && !before.busy) { "Refresh the selected device files" }
             val selected = tokens.map { token -> before.files.singleOrNull { it.token == token }?.file ?: error("Stale device file selection") }
-            check(selected.all { it.size == null || it.size in 1..MAX_FILE_BYTES }) { "Device file exceeds size limit" }
+            val limit = if (review == null) MAX_FILE_BYTES else com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes.toLong()
+            if (review != null) require(selected.single().kind == "PHOTO") { "Choose an original photo" }
+            check(selected.all { it.size == null || it.size in 1..limit }) { "Device file exceeds size limit" }
             start(deviceId, "CONNECTING", selected.size, retainFiles = true)
             transport.withSession(deviceId, { canAccess() && allowed() }) { session ->
                 val current = validate(session.files).associateBy { it.id }
@@ -82,24 +98,31 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                     try {
                         val downloaded = session.download(file) { received, total ->
                             access(allowed)
-                            check(received in 0..MAX_FILE_BYTES && (total == null || total in 1..MAX_FILE_BYTES))
+                            check(received in 0..limit && (total == null || total in 1..limit))
                             update { it.copy(bytesReceived = received, totalBytes = total) }
                         }
-                        require(downloaded.bytes in 1..MAX_FILE_BYTES && downloaded.sha256.matches(Regex("[a-f0-9]{64}")))
+                        require(downloaded.bytes in 1..limit && downloaded.sha256.matches(Regex("[a-f0-9]{64}")))
                         currentCoroutineContext().ensureActive(); access(allowed)
-                        update { it.copy(phase = "SAVING") }
-                        val saved = importer.save(deviceId, file, downloaded) { canAccess() && allowed() }
-                        // A committed Library object must remain visible even if cancellation won the race afterwards.
-                        update { it.copy(saved = it.saved + saved) }
+                        if (review != null) review(file, downloaded)
+                        else {
+                            update { it.copy(phase = "SAVING") }
+                            val saved = importer.save(deviceId, file, downloaded) { canAccess() && allowed() }
+                            update { it.copy(saved = it.saved + saved) }
+                        }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
+                        if (review != null) throw error
                         access(allowed)
                         update { it.copy(failures = it.failures + 1, failedFiles = it.failedFiles + file) }
                     }
                 }
             }
             currentCoroutineContext().ensureActive(); access(allowed)
-            update { it.copy(phase = if (it.failures == 0) "COMPLETED" else "PARTIAL") }
+            update { it.copy(phase = when {
+                review != null -> "REVIEWED"
+                it.failures == 0 -> "COMPLETED"
+                else -> "PARTIAL"
+            }) }
             return state.value
         } catch (cancelled: CancellationException) { update { it.copy(phase = "CANCELLED") }; throw cancelled }
         catch (error: Exception) {

@@ -166,7 +166,7 @@ class NotebookLibrarySearchOrderTest {
             .assertTextContains(QUERY)
         compose.runOnIdle { model.toggleSelection(resultIds.getValue(NOTE_TITLE)) }
         compose.onNodeWithText("Tools").assertIsDisplayed()
-        listOf("HaloStudy", "HaloMemory", "HaloStudio", "HaloNotes", "HaloCanvas").forEach {
+        listOf("HaloStudy", "Memory", "HaloStudio", "HaloNotes", "HaloCanvas").forEach {
             compose.onNodeWithText(it, ignoreCase = true).assertDoesNotExist()
         }
         resultIds.keys.forEach { title ->
@@ -190,8 +190,8 @@ class NotebookLibrarySearchOrderTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("HaloStudy"))
         compose.onNodeWithText("HaloStudy").performClick()
         assertEquals(1, studyOpens)
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("HaloMemory"))
-        compose.onNodeWithText("HaloMemory").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Memory"))
+        compose.onNodeWithText("Memory").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { scheduler.runCurrent(); navigation.size == 1 }
         assertEquals(NotebookNavigation.OpenMemoryHub(), navigation.single())
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Library"))

@@ -204,6 +204,8 @@ class StudyUseCases(
     val narrationEvents: Flow<NarrationEvent> get() = narration?.events ?: emptyFlow()
 
     fun observeActiveSessions(): Flow<List<StudySessionRecord>> = repository.observeActiveSessions()
+
+    internal fun observeCompletedChildLessons(): Flow<List<StudySessionRecord>> = repository.observeCompletedChildLessons()
     internal fun observeCourseSessions(): Flow<List<StudySessionRecord>> = repository.observeCourseSessions()
 
     fun observeSessionsForSource(objectId: String): Flow<List<StudySessionRecord>> =

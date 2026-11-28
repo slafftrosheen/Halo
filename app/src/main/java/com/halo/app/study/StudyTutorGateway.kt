@@ -22,6 +22,19 @@ import kotlinx.coroutines.ensureActive
 
 enum class LearningTutorTask { NARRATIVE, BRANCHES, EXPLAIN_BACK, CARD_COMPARE }
 
+private const val PRACTICE_GAP_MARKER = "[[PRACTICE_GAP]]"
+
+private fun TutorTurnRequest.acceptsPracticeFeedback() = stage == TutorStage.CHECK_ATTEMPT &&
+    !learnerAttempt.isNullOrBlank() && learningTask == LearningTutorTask.NARRATIVE && !createCards && !extractExercises
+
+internal fun studyPracticeFeedback(raw: String, request: TutorTurnRequest): Pair<String, Boolean> {
+    val text = raw.trim()
+    if (!request.acceptsPracticeFeedback()) return text to false
+    val lines = text.lines()
+    val feedback = lines.filterNot { it.trim() == PRACTICE_GAP_MARKER }.joinToString("\n").trim()
+    return feedback to (feedback.isNotEmpty() && lines.lastOrNull()?.trim() == PRACTICE_GAP_MARKER)
+}
+
 data class TutorTurnRequest(
     val session: StudySessionRecord,
     val stage: TutorStage,
@@ -70,6 +83,7 @@ sealed interface TutorTurnResponse {
         val uncertainty: String?,
         val modelId: String?,
         val executionLabel: String? = null,
+        val practiceGap: Boolean = false,
     ) : TutorTurnResponse
 
     /** No provider can serve this turn; Study must say so instead of inventing a lesson. */
@@ -125,7 +139,7 @@ class AiRouterTutorGateway(
             }.map { it.objectId }.toSet()
             val allowedHistory = request.recentLesson.mapIndexedNotNull { index, text ->
                 val origins = request.recentLessonOrigins.getOrNull(index) ?: return@mapIndexedNotNull null
-                if (origins.isEmpty()) return@mapIndexedNotNull null
+                if (origins.isEmpty() && request.session.sourceObjectIds.isNotEmpty()) return@mapIndexedNotNull null
                 if (origins.any { it !in suppliedSourceIds }) {
                     return TutorTurnResponse.Unavailable(
                         "A previous lesson used material outside the currently available sources. Review the Study material before continuing."
@@ -175,7 +189,8 @@ class AiRouterTutorGateway(
             val aiRequest = AiRequest(text = effectivePrompt, image = image?.content?.bytes,
                 mimeTypes = image?.let { listOf(it.content.mimeType) }.orEmpty(),
                 maxOutputTokens = if (request.createCards || request.extractExercises || request.learningTask != LearningTutorTask.NARRATIVE) 1800 else 600,
-                reasoningMode = AiReasoningMode.DISABLED, toolUseMode = ToolUseMode.NONE,
+                reasoningMode = if (selectedTarget.providerId == "openrouter" && selectedTarget.modelId == "openrouter/free")
+                    AiReasoningMode.DEFAULT else AiReasoningMode.DISABLED, toolUseMode = ToolUseMode.NONE,
                 interactionId = request.requestId)
             if (supplied.any { !permitsText(it.objectId, true) } || historyOrigins.any { !permitsText(it, true) } || (visual != null && !permitsVisual(visual.objectId, true)))
                 return TutorTurnResponse.Unavailable("Material access changed. Review its Workspace permissions.")
@@ -199,7 +214,7 @@ class AiRouterTutorGateway(
                 return TutorTurnResponse.Unavailable("Study execution location could not be verified as on-device; no lesson was accepted.")
             }
             if (result.toolCalls.isNotEmpty()) return TutorTurnResponse.Failed("Study does not execute tools")
-            val text = result.text.trim()
+            val (text, practiceGap) = studyPracticeFeedback(result.text, request)
             if (text.isEmpty()) {
                 TutorTurnResponse.Failed("Halo returned an empty response")
             } else {
@@ -213,6 +228,7 @@ class AiRouterTutorGateway(
                         "Some source markers were invalid; Halo has not verified this explanation"
                     else "Halo has not verified this explanation against a trusted answer key",
                     modelId = result.resolvedModelId ?: result.modelId,
+                    practiceGap = practiceGap,
                     executionLabel = when(actualLocation) {
                         com.halo.sdk.provider.AiExecutionLocation.ON_DEVICE -> "AI on this phone"
                         null -> "AI execution location unavailable"
@@ -257,7 +273,7 @@ class AiRouterTutorGateway(
         TutorStage.HINT -> "Try the next step, then submit your attempt"
         TutorStage.EXPLAIN -> "Restate the idea in your own words"
         TutorStage.ANALOGY -> "Try the same reasoning on your own example"
-        TutorStage.CHECK_ATTEMPT -> "Correct the step that needs work and submit again"
+        TutorStage.CHECK_ATTEMPT -> "Try the suggested improvement, or continue to reflection"
         TutorStage.PARTIAL_SOLUTION -> "Finish the remaining step yourself"
         TutorStage.SOLUTION -> "Redo the exercise without looking at the solution"
     }
@@ -273,7 +289,7 @@ class AiRouterTutorGateway(
             TutorStage.HINT -> "Give one hint only. Do not reveal the answer or the full method."
             TutorStage.EXPLAIN -> "Explain the key idea in a few sentences."
             TutorStage.ANALOGY -> "Offer a different analogy or representation."
-            TutorStage.CHECK_ATTEMPT -> "Check the learner's attempt. Name the one step that needs work and invite self-correction. Do not give the final answer."
+            TutorStage.CHECK_ATTEMPT -> "Respond directly to the learner's submitted answer. Refer to one specific part they got right or explained clearly. If a correction is needed, identify the first gap and give one useful cue. If the answer appears sound, say why and offer one optional extension. Do not repeat the question, repeat the initial knowledge probe, or demand another answer. Do not reveal new parts of an unfinished homework solution or claim a verified grade."
             TutorStage.PARTIAL_SOLUTION -> "Work through the next step only, then stop."
             TutorStage.SOLUTION -> "Give the complete worked solution, labelled as the solution."
         }
@@ -382,6 +398,8 @@ class AiRouterTutorGateway(
                 appendLine(it.take(2_000))
                 appendLine("</learner_attempt>")
             }
+            if (request.acceptsPracticeFeedback()) appendLine(
+                "If this answer has a specific misconception or missing concept the learner could practice, explain that gap in your feedback and put [[PRACTICE_GAP]] alone on the final line. Do not use the marker for optional extensions or wording differences. This is a coaching suggestion, not a grade.")
             if (request.learningTask == LearningTutorTask.BRANCHES) appendLine("For this turn, suggest two or three short connected topics to explore next, respecting the source-only policy when selected. Return only strict JSON: {\"branches\":[\"topic title\",\"topic title\"]}. Titles <=120 characters, in the explanation language. No assessment or mastery claims.")
             else if (request.learningTask == LearningTutorTask.EXPLAIN_BACK) appendLine("For this turn, offer tentative explain-back feedback, not a grade. Use the learner question as their own explanation. Return only strict JSON: {\"observations\":[{\"quote\":\"exact quote from learner question\",\"suggestion\":\"one gentle observation or question\"}],\"questions\":[\"one useful follow-up question\"]}. At most 3 observations and 3 questions. Quotes must match the learner's exact words. Compare only with the supplied lesson and sources; label uncertainty. Never assign correctness, scores or mastery. Do not reveal a full solution.")
             else if (request.learningTask == LearningTutorTask.CARD_COMPARE) appendLine("For this turn compare the meaning of the learner attempt with the supplied stored card. Do not demand identical wording. Return only strict JSON: {\"comparison\":\"a short tentative explanation of shared ideas and one missing or uncertain idea\",\"quote\":\"exact quote from learner attempt\"}. The stored card is a reference, not a verified answer key. Do not assign a score, correctness verdict or mastery. Preserve uncertainty; invite the learner to rate themselves.")

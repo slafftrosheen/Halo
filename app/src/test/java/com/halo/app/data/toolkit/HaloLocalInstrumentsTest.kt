@@ -12,6 +12,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HaloLocalInstrumentsTest {
+    @Test fun everyLocalInstrumentHasABuiltInSkillOwner() {
+        val skill = com.halo.runtime.cognition.skills.DefaultSkillRegistry.defaultBuiltInSkills()
+            .single { it.id.value == "halo.instruments" }
+        val instruments = HaloLocalInstrumentTools().definitions().map { it.name }.toSet() +
+            com.halo.app.di.tools.host.ScanPaperTextTools.NAMES
+        assertEquals(instruments, skill.tools)
+        assertEquals(com.halo.sdk.runtime.skills.SkillRisk.DESTRUCTIVE,
+            skill.toolDefinitions.single { it.toolId == "halo_page_remove" }.risk)
+    }
     @Test
     fun calculatorUsesRightAssociativePowersAndTracesActualSteps() {
         val calculation = HaloCalcEngine.calculate("-2^2 + 2^3^2")
@@ -31,6 +40,28 @@ class HaloLocalInstrumentsTest {
         assertEquals("32", HaloCalcEngine.display(HaloCalcEngine.convert("0", CalcUnit.C, CalcUnit.F)))
         assertThrows(IllegalArgumentException::class.java) { HaloCalcEngine.convert("20", CalcUnit.EUR, CalcUnit.GBP) }
         assertEquals("16", HaloCalcEngine.display(HaloCalcEngine.convert("20", CalcUnit.EUR, CalcUnit.GBP, "0,8")))
+    }
+
+    @Test
+    fun roomAreaIsOnlyReportedForSimpleClosedOutlines() {
+        fun measure(vararg walls: Double) = HaloMeasurement.roomMeasurements(HaloMeasurement.roomPoints(
+            walls.map { RoomWall(kotlin.math.abs(it), it < 0) }))
+        val rectangle = measure(3.0, 4.0, 3.0, 4.0)
+        assertEquals(12.0, requireNotNull(rectangle.area), 1e-8)
+        assertEquals(14.0, rectangle.wallLength, 1e-8)
+        val open = measure(3.0, 4.0)
+        assertEquals(5.0, open.gap, 1e-8)
+        assertNull(open.area)
+        assertNull(measure(2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0).area)
+        assertEquals(8.0, requireNotNull(measure(3.0, 2.0, -1.0, 1.0, 2.0, 3.0).area), 1e-8)
+    }
+
+    @Test
+    fun convertersShareExactAreaVolumeAndSpeedDefinitions() {
+        assertEquals("10000", HaloCalcEngine.display(HaloCalcEngine.convert("1", CalcUnit.M2, CalcUnit.CM2)))
+        assertEquals("3.785411784", HaloCalcEngine.display(HaloCalcEngine.convert("1", CalcUnit.US_GAL, CalcUnit.L)))
+        assertEquals("10", HaloCalcEngine.display(HaloCalcEngine.convert("36", CalcUnit.KM_H, CalcUnit.M_S)))
+        assertThrows(IllegalArgumentException::class.java) { HaloCalcEngine.convert("2", CalcUnit.M2, CalcUnit.M3) }
     }
 
     @Test

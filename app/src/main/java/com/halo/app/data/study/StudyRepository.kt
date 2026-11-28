@@ -31,6 +31,9 @@ class StudyRepository(
 
     fun observeActiveSessions(): Flow<List<StudySessionRecord>> =
         dao.observeActiveSessions().map { rows -> rows.map(StudySessionEntity::toRecord) }
+
+    internal fun observeCompletedChildLessons(): Flow<List<StudySessionRecord>> =
+        dao.observeCompletedChildLessons().map { rows -> rows.map(StudySessionEntity::toRecord) }
     internal fun observeCourseSessions(): Flow<List<StudySessionRecord>> =
         dao.observeCourseSessions().map { rows -> rows.map(StudySessionEntity::toRecord) }
 

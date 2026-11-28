@@ -18,14 +18,16 @@ class LocalInputPreparationTest {
         override val displayName: String = "Fake Provider",
         override val isLocal: Boolean = true,
         val shouldFail: Boolean = false,
-        val responseText: String = "Paris."
+        val responseText: String = "Paris.",
+        val supportsSourceTools: Boolean = false,
     ) : AiInferenceProvider {
         val capturedContexts = mutableListOf<AiContext>()
         val capturedRequests = mutableListOf<AiRequest>()
 
         override val status: StateFlow<ProviderStatus> = MutableStateFlow(ProviderStatus.READY)
         override suspend fun getStatus() = status.value
-        override suspend fun getCapabilities() = setOf(AiCapability.TEXT, AiCapability.STREAMING)
+        override suspend fun getCapabilities() = setOf(AiCapability.TEXT, AiCapability.STREAMING) +
+            setOf(AiCapability.TOOLS).filter { supportsSourceTools }
 
         override suspend fun generate(request: AiRequest, context: AiContext): AiResponse {
             capturedRequests.add(request)
@@ -133,6 +135,25 @@ class LocalInputPreparationTest {
         assertEquals(128, spoken.providerRequest.maxOutputTokens)
         assertEquals(512, budgets.last())
         assertEquals(1, voiceHints)
+    }
+
+    @Test fun savedArticleFollowUpKeepsTheLiteralQuestionAndSeparatesToolArguments() = runTest {
+        val assembler = object : ContextAssembler {
+            override suspend fun assemble(policy: AiContextPolicy, capabilities: Set<AiCapability>) = ContextAssemblyResult(AiContext())
+        }
+        val preparer = DefaultCognitiveTurnPreparer(DefaultAiWorkloadPlanner(),
+            FakeRouter(RecordingProvider(supportsSourceTools = true), location = AiExecutionLocation.REMOTE), null, assembler, null)
+        val reference = """{"id":"science","version":2,"contentRevision":"rev-1","articleId":"article-8"}"""
+        val question = "What is the main assumption in that article?"
+        val turn = CognitiveTurnRequest(InteractionId("article-follow-up"), "chat", AiRequest(text = question, toolUseMode = ToolUseMode.REQUIRED),
+            AiContextPolicy.CONSERVATIVE.copy(includeAvailableTools = true), ResponseDelivery.VISUAL_ONLY, null,
+            mapOf("agenticHint" to "SAVED_ARTICLE", "savedArticleArguments" to reference))
+        val prepared = preparer.prepare(turn)
+        assertEquals(question, prepared.turn.request.text)
+        assertEquals(question, prepared.providerRequest.text)
+        assertTrue(prepared.context.conversation.any { it.role == Role.SYSTEM && it.content.contains(reference) })
+        val failure = runCatching { preparer.prepare(turn.copy(metadata = mapOf("agenticHint" to "SAVED_ARTICLE"))) }.exceptionOrNull()
+        assertTrue(failure is AiProviderException)
     }
     @Test fun voiceFastProfileAndCorrelationFollowResolvedModelB() = runTest {
         val lookedUp = mutableListOf<String>()

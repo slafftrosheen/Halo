@@ -845,7 +845,7 @@ class OpenRouterProvider(
             details = AiFailureDetails(
                 providerCode = safeProviderErrorCode(providerCode),
                 httpStatus = numericCode,
-                recoverability = when (type) {
+                recoverability = if (numericCode == 402) Recoverability.USER_ACTION_REQUIRED else when (type) {
                     AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
                     AiErrorType.RATE_LIMITED -> Recoverability.UNKNOWN
                     AiErrorType.INVALID_REQUEST, AiErrorType.CONTEXT_TOO_LARGE, AiErrorType.MODEL_UNAVAILABLE -> Recoverability.PERMANENT

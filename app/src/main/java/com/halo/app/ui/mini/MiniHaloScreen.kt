@@ -48,14 +48,12 @@ fun MiniHaloScreen(home: HomeViewModel, onMicrophone: () -> Unit, onOpen: (Strin
     val kids by family.enabled.collectAsStateWithLifecycle()
     val familyReady by family.loadedState.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
-    var article by remember { mutableStateOf<MiniHaloEntry.SavedArticle?>(null) }
+    val savedArticle by home.savedArticle.collectAsStateWithLifecycle()
+    val article = savedArticle?.takeIf { familyReady && !kids && it.conversationId == ui.conversationId }
     val incoming by MiniHaloEntry.pendingDraft.collectAsStateWithLifecycle()
     LaunchedEffect(incoming) {
         incoming?.let {
             draft = it
-            val pending = MiniHaloEntry.pendingArticle.value
-            article = pending?.second?.takeIf { _ -> pending.first == it }
-            if (pending != null) MiniHaloEntry.pendingArticle.compareAndSet(pending, null)
             MiniHaloEntry.pendingDraft.compareAndSet(it, null)
         }
     }
@@ -92,18 +90,15 @@ fun MiniHaloScreen(home: HomeViewModel, onMicrophone: () -> Unit, onOpen: (Strin
             !ui.speechReady -> onOpen("voice_settings")
             else -> home.startListening()
         } },
-        onSend = {
-            val attached = article
-            if (attached == null || kids) home.submitText(draft) else home.askSavedArticle(draft, attached.arguments)
-        }, onStop = home::stopOrbInteraction,
+        onSend = { home.submitText(draft) }, onStop = home::stopOrbInteraction,
         onOpen = { screen ->
             if (screen == "home" && draft.isNotBlank()) home.captureQuestionDraft.value = draft
             onOpen(screen)
         }, onClose = { home.cancelVoiceInput(); onClose() }, sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedVisibilityScope,
         allowSharedOrb = allowSharedOrb,
-        attachedTitle = article?.title?.takeUnless { kids },
-        onRemoveAttachment = { article = null },
+        attachedTitle = article?.title,
+        onRemoveAttachment = home::removeSavedArticle,
         taskProgress = ui.longTaskProgress.takeIf { active && familyReady && !kids },
         customize = if (kids) null else ({ MiniAppearanceEntry(iconOnly = true, enabled = !active) }),
         orbControl = { size -> com.halo.app.ui.presence.HomeOrbControl(home, onMicrophone,

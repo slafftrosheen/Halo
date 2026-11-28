@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.halo.app.capture.LocalCaptureStore
 import com.halo.app.ai.readRuntimeAiContextPolicy
 import com.halo.app.di.ManualDependencyGraph
+import com.halo.app.everyday.collectors.SavedArticleIdentity
 import com.halo.app.ui.glass.material.HaloRuntimeState
 import com.halo.app.ui.state.presenceFromSpeech
 import com.halo.cognition.language.InteractionId
@@ -48,10 +49,18 @@ data class SpeechRejectionNotice(
     val timestamp: Long = System.currentTimeMillis(),
     val transcript: String? = null,
     val conversationId: String? = null,
-    val outputFailure: Boolean = false
+    val outputFailure: Boolean = false,
+    val transcriptReview: Boolean = false,
 )
 
 private data class VoiceModeReplyCapture(val transactionId: String, val interactionId: String)
+private data class VoiceModeReplay(val transactionId: String, val conversationId: String, val ticket: Long)
+internal data class HomeSavedArticle(
+    val identity: SavedArticleIdentity,
+    val title: String,
+    val conversationId: String,
+    val familyRevision: Long,
+)
 
 data class HomeUiState(
     val contextualText: String = "Ready when you are",
@@ -89,6 +98,7 @@ data class HomeUiState(
     val researchResult: Boolean = false,
     /** Journal-backed receipt belonging to the current conversation, if any. */
     val toolReceipt: HomeToolResultReceipt? = null,
+    val replyActions: Map<String, List<HomeReplyAction>> = emptyMap(),
 )
 
 class HomeUiMapper : RuntimeUiMapper<HomeUiState> {
@@ -389,6 +399,7 @@ class HomeViewModel(
     private var voiceModeCaptureId: String? = null
     private var voiceModeBargeInInteractionId: String? = null
     private var voiceModeReplyCapture: VoiceModeReplyCapture? = null
+    private var voiceModeReplay: VoiceModeReplay? = null
     private val voiceResponseCaptures = LinkedHashMap<String, String>()
     private val _publishedResponse = MutableStateFlow<PresentedAssistantResponse?>(null)
     private val _sessionPresentationEnabled = MutableStateFlow(true)
@@ -528,6 +539,7 @@ class HomeViewModel(
                 toolReceipt = homeLatestToolReceipt(
                     runs, activeConversationId, continuity.value.runId?.value,
                 ),
+                replyActions = homeReplyActions(turns, runs, activeConversationId),
             )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), HomeUiState())
 
@@ -579,6 +591,18 @@ class HomeViewModel(
                         }
                     }
                     is TtsStarted -> armVoiceModeReplyCapture(event)
+                    is CognitiveFailed -> {
+                        // A failed voice turn may never issue TTS. Keep the session recoverable
+                        // and require a fresh tap before taking any more audio from the user.
+                        synchronized(voiceModeLock) {
+                            val captureId = event.interactionId
+                            if (_voiceModeActive.value && captureId != null && captureId == voiceModeCaptureId &&
+                                voiceModeConversationId == conversations?.activeConversationId()) {
+                                _voiceModeListeningPaused.value = true
+                                _listeningRequested.value = false
+                            }
+                        }
+                    }
                     is SpeechInterruptionAccepted -> synchronized(voiceModeLock) {
                         val reply = voiceModeReplyCapture
                         if (reply?.transactionId == event.outputTransactionId && voiceModeCaptureId == event.captureId) {
@@ -587,6 +611,7 @@ class HomeViewModel(
                         }
                     }
                     is TtsCompleted -> {
+                        resumeVoiceModeAfterReplay(event.transactionId)
                         val (captureId, interruptedByUser) = event.interactionId?.let { interactionId -> synchronized(voiceModeLock) {
                             if (voiceModeReplyCapture?.transactionId == event.transactionId) voiceModeReplyCapture = null
                             val capture = voiceResponseCaptures.remove(interactionId)
@@ -607,6 +632,7 @@ class HomeViewModel(
                             is TtsFailed -> event.transactionId
                             else -> null
                         }
+                        clearVoiceModeReplay(transactionId)
                         val (captureId, interruptedByUser, replyCaptureCancelled) = interactionId?.let { id -> synchronized(voiceModeLock) {
                             val capture = voiceResponseCaptures.remove(id)
                             val interrupted = voiceModeBargeInInteractionId == id
@@ -658,11 +684,15 @@ class HomeViewModel(
                     resumeVoiceModeAfterReply(requireNotNull(capture))
                     return@collect
                 }
-                capture?.let(::endVoiceModeForCapture)
+                val needsReview = rejected.reason == "TRANSCRIPT_REVIEW" && rejected.text.isNotBlank()
+                if (capture != null && !pauseVoiceModeForInputRecovery(capture)) {
+                    endVoiceModeForCapture(capture)
+                }
                 val friendlyReason = when (rejected.reason) {
                     "REPETITIVE_HALLUCINATION" -> "repetitive recognition"
                     "INSUFFICIENT_VOICED_AUDIO" -> "audio was too quiet or short"
                     "NO_SPEECH" -> "no speech detected"
+                    "EMPTY" -> "The recognizer returned no words. Try speaking again."
                     "LOW_RECOGNIZER_CONFIDENCE" -> "low recognition confidence"
                     "PUNCTUATION_ONLY" -> "punctuation only"
                     "LANGUAGE_MISMATCH" -> "language mismatch"
@@ -672,7 +702,8 @@ class HomeViewModel(
                     else -> rejected.reason.lowercase().replace('_', ' ')
                 }
                 _speechRejectionNotice.value = SpeechRejectionNotice(friendlyReason,
-                    transcript = rejected.text.takeIf { it.isNotBlank() }, conversationId = rejected.input?.conversationId)
+                    transcript = rejected.text.takeIf { it.isNotBlank() }, conversationId = rejected.input?.conversationId,
+                    transcriptReview = needsReview)
             }
         }
         viewModelScope.launch {
@@ -680,7 +711,7 @@ class HomeViewModel(
                 if (failed.id == intentionallyCancelledVoiceCapture) return@collect
                 if (speechInput.value.turn?.captureId?.let { it != failed.id } == true) return@collect
                 _listeningRequested.value = false
-                endVoiceModeForCapture(failed.id)
+                if (!pauseVoiceModeForInputRecovery(failed.id)) endVoiceModeForCapture(failed.id)
                 if (_speechRejectionNotice.value?.transcript == null) {
                     _speechRejectionNotice.value = SpeechRejectionNotice(failed.reason, conversationId = speechInput.value.turn?.conversationId)
                 }
@@ -689,7 +720,11 @@ class HomeViewModel(
         viewModelScope.launch {
             eventBus.observe(TtsFailed::class.java).collect { failed ->
                 if (failed.interactionId == null) return@collect // Settings tests own their own result.
-                _speechRejectionNotice.value = SpeechRejectionNotice("Speech output failed: ${failed.message}. Your conversation reply is kept.",
+                val reason = failed.message.takeUnless { it == failed.reason } ?: when (failed.reason) {
+                    "ROUTE_LOST" -> "The audio device disconnected."
+                    else -> "Check your audio device and try again."
+                }
+                _speechRejectionNotice.value = SpeechRejectionNotice("$reason Your reply is still in the conversation.",
                     conversationId = continuity.value.conversationId, outputFailure = true)
             }
         }
@@ -759,6 +794,30 @@ class HomeViewModel(
 
     val contextChips get() = ManualDependencyGraph.interactionContext.chips
     val contextNotice get() = ManualDependencyGraph.interactionContext.message
+    private val selectedSavedArticle = MutableStateFlow<HomeSavedArticle?>(null)
+    internal val savedArticle = selectedSavedArticle.asStateFlow()
+
+    internal suspend fun attachSavedArticle(identity: SavedArticleIdentity, prompt: String) {
+        val store = requireNotNull(conversations)
+        conversationNavigationMutex.withLock {
+            check(!_conversationChanging.value && !textSubmission.value.busy && !ManualDependencyGraph.isHaloPaused())
+            store.awaitReady()
+            val conversation = requireNotNull(store.activeConversationId())
+            check(store.isConversationAvailable(conversation))
+            val family = ManualDependencyGraph.kidsPreferences
+            val revision = family.adultActionRevision()
+            val article = ManualDependencyGraph.articleWorkspace.requireCurrent(identity)
+            composerDraftStore?.load(conversation)
+            family.requireAdultAction(revision)
+            check(store.activeConversationId() == conversation && !_conversationChanging.value && !textSubmission.value.busy)
+            ManualDependencyGraph.interactionContext.clearConversation(conversation)
+            ManualDependencyGraph.visualAttachments.remove()
+            selectedSavedArticle.value = HomeSavedArticle(identity, article.title, conversation, revision)
+            if (composerDraftStore?.current(conversation)?.text.isNullOrBlank()) updateComposerDraft(conversation, prompt)
+        }
+    }
+
+    internal fun removeSavedArticle() { selectedSavedArticle.value = null }
     val saveReview = MutableStateFlow<com.halo.app.context.ContextResultSaveReview?>(null)
     val composerFocus = MutableStateFlow(0)
     val inkSelectionAskPromptRequest = MutableStateFlow(0L)
@@ -796,6 +855,7 @@ class HomeViewModel(
                 check(conversationAtTap != null && conversationAtTap == conversations?.activeConversationId() && !_conversationChanging.value)
                 ManualDependencyGraph.interactionContext.selectWorkspace(id)
                 ManualDependencyGraph.visualAttachments.remove()
+                removeSavedArticle()
             } }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { captureMessage.value = error.message ?: "Source unavailable" }
@@ -835,6 +895,7 @@ class HomeViewModel(
                     check(conversationAtTap != null && conversationAtTap == conversations?.activeConversationId() && !_conversationChanging.value)
                     ManualDependencyGraph.interactionContext.selectWorkspace(source.objectId)
                     ManualDependencyGraph.visualAttachments.remove()
+                    removeSavedArticle()
                     _importedSource.compareAndSet(source, null)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -883,16 +944,14 @@ class HomeViewModel(
         submitTextInternal(literal, exact, active)
     }
     fun submitText(text: String) = submitTextInternal(text)
-    internal fun askSavedArticle(question: String, arguments: String) = submitTextInternal(question, articleArguments = arguments)
-
-    private fun submitTextInternal(text: String, exactDraft: ComposerDraftIdentity? = null, exactConversation: String? = null,
-        articleArguments: String? = null) {
+    private fun submitTextInternal(text: String, exactDraft: ComposerDraftIdentity? = null, exactConversation: String? = null) {
         if (ManualDependencyGraph.isHaloPaused()) { captureMessage.value = "Halo is paused"; return }
         if (_conversationChanging.value) return
         val normalized = text.trim()
         val interactionId = UUID.randomUUID().toString()
         val conversationAtTap = conversations?.activeConversationId()
         if (exactConversation != null && exactConversation != conversationAtTap) return
+        val attachedArticle = selectedSavedArticle.value?.takeIf { it.conversationId == conversationAtTap }
         val identity = exactDraft ?: composerDraftStore?.current(conversationAtTap.orEmpty())?.takeIf { it.text.trim() == normalized }
             ?.let { ComposerDraftIdentity(conversationAtTap.orEmpty(), it.revision, it.text) }
         identity?.let {
@@ -913,26 +972,6 @@ class HomeViewModel(
                     ?: error("Conversation is not ready. Try again.")
                 check(conversations?.isConversationAvailable(conversationAtSend) == true) { "Conversation unavailable" }
                 textSubmissions.resolveConversation(interactionId, conversationAtSend)
-                if (articleArguments != null) {
-                    ManualDependencyGraph.kidsPreferences.adultActionRevision()
-                    val request = AiRequest(
-                        text = "Read the exact saved article with halo_source_get. Use these tool arguments: $articleArguments\n" +
-                            "Follow nextTextOffset using the same contentRevision. If the saved article is unavailable, report that.\n" +
-                            "User question: $normalized",
-                        toolUseMode = ToolUseMode.REQUIRED,
-                        priority = com.halo.sdk.provider.InferencePriority.INTERACTIVE,
-                    )
-                    cognitiveSession.submit(request, responseDelivery = ResponseDelivery.VISUAL_ONLY,
-                        metadata = mapOf("inputModality" to "TEXT", "input" to "keyboard", "mode" to selectedMode.value.name,
-                            "interactionId" to interactionId, "conversationId" to conversationAtSend,
-                            "executionRoute" to "AGENTIC", "requiresTools" to "true", "preferredRole" to "AGENTIC",
-                            "agenticHint" to "SAVED_ARTICLE"))
-                    return@runCatching
-                }
-                val imageArg = ManualDependencyGraph.interactionContext.owner.current(conversationAtSend.orEmpty())
-                    .any { it.category == com.halo.runtime.cognition.context.ContextCategory.VISUAL }
-
-                // The explicit image stays selected for follow-up until Remove/Clear/expiry.
                 viewModelScope.launch {
                     // Admission only, not an inference deadline. An owned runtime turn is never killed here.
                     delay(15_000)
@@ -947,6 +986,34 @@ class HomeViewModel(
                         }
                     }
                 }
+                if (attachedArticle != null) {
+                    check(selectedSavedArticle.value == attachedArticle && conversationAtSend == attachedArticle.conversationId)
+                    ManualDependencyGraph.kidsPreferences.requireAdultAction(attachedArticle.familyRevision)
+                    try {
+                        ManualDependencyGraph.articleWorkspace.requireCurrent(attachedArticle.identity)
+                    } catch (_: com.halo.app.everyday.collectors.CollectorConflict) {
+                        textSubmissions.fail(interactionId, "The saved article changed. Reopen it in Sources or remove it from this chat.")
+                        return@runCatching
+                    }
+                    check(selectedSavedArticle.value == attachedArticle && conversations?.activeConversationId() == conversationAtSend)
+                    ManualDependencyGraph.kidsPreferences.requireAdultAction(attachedArticle.familyRevision)
+                    val article = attachedArticle.identity
+                    val arguments = org.json.JSONObject().put("id", article.sourceId).put("version", article.sourceVersion)
+                        .put("contentRevision", article.contentRevision).put("articleId", article.articleId).toString()
+                    val request = AiRequest(
+                        text = normalized,
+                        toolUseMode = ToolUseMode.REQUIRED,
+                        priority = com.halo.sdk.provider.InferencePriority.INTERACTIVE,
+                    )
+                    cognitiveSession.submit(request, responseDelivery = ResponseDelivery.VISUAL_ONLY,
+                        metadata = mapOf("inputModality" to "TEXT", "input" to "keyboard", "mode" to selectedMode.value.name,
+                            "interactionId" to interactionId, "conversationId" to conversationAtSend,
+                            "executionRoute" to "AGENTIC", "requiresTools" to "true", "preferredRole" to "AGENTIC",
+                            "agenticHint" to "SAVED_ARTICLE", "savedArticleArguments" to arguments))
+                    return@runCatching
+                }
+                val imageArg = ManualDependencyGraph.interactionContext.owner.current(conversationAtSend.orEmpty())
+                    .any { it.category == com.halo.runtime.cognition.context.ContextCategory.VISUAL }
 
                 if (!imageArg) {
                     eventBus.publish(
@@ -1202,6 +1269,7 @@ class HomeViewModel(
                     _sessionPresentationEnabled.value = false
                     cancelVisibleSubmission(stopActiveText = true)
                     previous?.let { ManualDependencyGraph.interactionContext.clearConversation(it) }
+                    removeSavedArticle()
                     ManualDependencyGraph.visualAttachments.remove()
                     conversations?.newConversation()
                     _publishedResponse.value = null
@@ -1236,6 +1304,7 @@ class HomeViewModel(
                     _sessionPresentationEnabled.value = false
                     cancelVisibleSubmission(stopActiveText = true)
                     previous?.let { ManualDependencyGraph.interactionContext.clearConversation(it) }
+                    removeSavedArticle()
                     ManualDependencyGraph.visualAttachments.remove()
                     check(store.activateExistingConversation(id)) { "Conversation unavailable" }
                     _publishedResponse.value = null
@@ -1287,6 +1356,7 @@ class HomeViewModel(
                     saveReview.value = null
                     textSubmissions.reset()
                     ManualDependencyGraph.interactionContext.clearConversation(expectedConversationId)
+                    removeSavedArticle()
                     ManualDependencyGraph.visualAttachments.remove()
                     ManualDependencyGraph.interactionContext.refresh()
                 }
@@ -1435,6 +1505,19 @@ class HomeViewModel(
         }
     }
 
+    fun finishVoiceModeInput() {
+        val capture = synchronized(voiceModeLock) {
+            voiceModeCaptureId?.takeIf { _voiceModeActive.value && !_voiceModeListeningPaused.value &&
+                voiceModeConversationId == conversations?.activeConversationId() }
+        } ?: return
+        val ticket = voiceInputCommands.current()
+        viewModelScope.launch {
+            voiceInputCommands.runIfCurrent(ticket) {
+                ManualDependencyGraph.audioPerceptionEngine.finishBufferedInput(capture)
+            }
+        }
+    }
+
     /** Starts a user-visible foreground session; every later capture is tied to a completed reply. */
     fun requestVoiceModeStart() {
         if (ManualDependencyGraph.isHaloPaused()) return
@@ -1533,7 +1616,12 @@ class HomeViewModel(
             }, onDenied = ::rejectQueuedVoiceStart) {
                 runCatching {
                     if (shouldPause) cancelVoiceModeCapture()
-                    else commandBus.dispatch(StartListeningWithActivation(SpeechActivationKind.EXPLICIT_USER, conversation))
+                    else {
+                        val notice = _speechRejectionNotice.value?.takeIf { !it.outputFailure &&
+                            (it.conversationId == null || it.conversationId == conversation) }
+                        commandBus.dispatch(StartListeningWithActivation(SpeechActivationKind.EXPLICIT_USER, conversation))
+                        if (notice != null) _speechRejectionNotice.compareAndSet(notice, null)
+                    }
                 }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     if (!voiceInputCommands.isCurrent(ticket)) return@onFailure
@@ -1550,13 +1638,6 @@ class HomeViewModel(
         val source = lastVoiceResponseRequest ?: return
         val conversation = conversations?.activeConversationId() ?: return
         if (_lastVoiceResponseConversation.value != conversation || source.text.isBlank()) return
-        val (pauseCapture, ticket) = synchronized(voiceModeLock) {
-            val ticket = voiceInputCommands.supersede()
-            if (_voiceModeActive.value && !_voiceModeListeningPaused.value) {
-                _voiceModeListeningPaused.value = true
-                true to ticket
-            } else false to ticket
-        }
         val replay = source.copy(
             id = UUID.randomUUID().toString(),
             timestamp = System.currentTimeMillis(),
@@ -1564,11 +1645,25 @@ class HomeViewModel(
             sourceCaptureId = null,
             interactionId = UUID.randomUUID().toString(),
         )
+        val (pauseCapture, ticket) = synchronized(voiceModeLock) {
+            if (voiceModeReplay?.let { voiceInputCommands.isCurrent(it.ticket) } == true) return
+            val ticket = voiceInputCommands.supersede()
+            if (_voiceModeActive.value && !_voiceModeListeningPaused.value) {
+                _voiceModeListeningPaused.value = true
+                voiceModeReplay = VoiceModeReplay(replay.transactionId, conversation, ticket)
+                true to ticket
+            } else false to ticket
+        }
         viewModelScope.launch {
             voiceInputCommands.runIfCurrent(ticket, allowed = {
                 !_conversationChanging.value && conversations?.activeConversationId() == conversation &&
                     _lastVoiceResponseConversation.value == conversation && lastVoiceResponseRequest === source
-            }, onDenied = { if (pauseCapture) rejectQueuedVoiceStart() }) {
+            }, onDenied = {
+                if (pauseCapture) {
+                    clearVoiceModeReplay(replay.transactionId)
+                    rejectQueuedVoiceStart()
+                }
+            }) {
                 if (pauseCapture) {
                     _listeningRequested.value = false
                     val stopped = runCatching { cancelVoiceModeCapture() }
@@ -1581,10 +1676,14 @@ class HomeViewModel(
                 }
                 // Stopping capture can suspend. A later stop/conversation change owns the next action.
                 if (!voiceInputCommands.isCurrent(ticket) || conversations?.activeConversationId() != conversation ||
-                    _lastVoiceResponseConversation.value != conversation || lastVoiceResponseRequest !== source) return@runIfCurrent
+                    _lastVoiceResponseConversation.value != conversation || lastVoiceResponseRequest !== source) {
+                    clearVoiceModeReplay(replay.transactionId)
+                    return@runIfCurrent
+                }
                 stopSpeechOutput()
                 runCatching { eventBus.publish(replay) }
                     .onFailure {
+                        clearVoiceModeReplay(replay.transactionId)
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         Log.e("HomeViewModel", "Failed to repeat the last voice response", it)
                     }
@@ -1616,6 +1715,7 @@ class HomeViewModel(
         voiceModeCaptureId = null
         voiceModeBargeInInteractionId = null
         voiceModeReplyCapture = null
+        voiceModeReplay = null
         voiceResponseCaptures.clear()
     }
 
@@ -1629,6 +1729,14 @@ class HomeViewModel(
         synchronized(voiceModeLock) {
             if (_voiceModeActive.value && !_voiceModeListeningPaused.value && voiceModeCaptureId == captureId) endVoiceModeState()
         }
+    }
+
+    private fun pauseVoiceModeForInputRecovery(captureId: String): Boolean = synchronized(voiceModeLock) {
+        if (!_voiceModeActive.value || _voiceModeListeningPaused.value || voiceModeCaptureId != captureId ||
+            voiceModeConversationId == null || voiceModeConversationId != conversations?.activeConversationId()) return false
+        voiceInputCommands.supersede()
+        _voiceModeListeningPaused.value = true
+        true
     }
 
     private fun armVoiceModeReplyCapture(event: TtsStarted) {
@@ -1677,6 +1785,24 @@ class HomeViewModel(
             voiceModeConversationId?.let { it to voiceInputCommands.current() }
         } ?: return
         val (conversation, ticket) = generationConversation
+        resumeVoiceModeListening(conversation, ticket)
+    }
+
+    private fun resumeVoiceModeAfterReplay(transactionId: String) {
+        val replay = synchronized(voiceModeLock) {
+            val current = voiceModeReplay?.takeIf { it.transactionId == transactionId } ?: return
+            voiceModeReplay = null
+            if (!voiceInputCommands.isCurrent(current.ticket) || !_voiceModeActive.value ||
+                !_voiceModeListeningPaused.value || voiceModeConversationId != current.conversationId) return
+            voiceModeCaptureId = null
+            _voiceModeListeningPaused.value = false
+            current
+        }
+        resumeVoiceModeListening(replay.conversationId, replay.ticket)
+    }
+
+    private fun resumeVoiceModeListening(conversation: String, ticket: Long) {
+        if (!voiceInputCommands.isCurrent(ticket)) return
         if (!speechAvailability.value || !microphonePermission.value ||
             conversations?.activeConversationId() != conversation) {
             stopVoiceMode()
@@ -1709,7 +1835,14 @@ class HomeViewModel(
         }
     }
 
+    private fun clearVoiceModeReplay(transactionId: String?) = synchronized(voiceModeLock) {
+        if (voiceModeReplay?.transactionId == transactionId) voiceModeReplay = null
+    }
+
     fun dismissSpeechNotice() { _speechRejectionNotice.value = null }
+    fun dismissSpeechNotice(expected: SpeechRejectionNotice) {
+        _speechRejectionNotice.compareAndSet(expected, null)
+    }
 
     private val _navigationEvents = MutableSharedFlow<String>()
     val navigationEvents: SharedFlow<String> = _navigationEvents.asSharedFlow()
@@ -1725,6 +1858,7 @@ class HomeViewModel(
 
     fun navigateToIntelligence() { viewModelScope.launch { _navigationEvents.emit("ai_settings") } }
     fun navigateToVoice() { viewModelScope.launch { _navigationEvents.emit("voice_settings") } }
+    fun navigateToProviders() { viewModelScope.launch { _navigationEvents.emit("settings/intelligence/providers") } }
     fun navigateToDevices() { viewModelScope.launch { _navigationEvents.emit("devices") } }
     fun openToolScreen(action: HomeToolAction) {
         val route = when (action) {

@@ -52,7 +52,7 @@ object StarterSourceCatalogue {
         (language == null || it.language == language) && (category == null || it.category == category)
     }
     private fun feed(id: String, title: String, publisher: String, category: SourceCategory, language: String,
-        endpoint: String, attribution: String, refreshMinutes: Int = 60) =
+        endpoint: String, attribution: String, refreshMinutes: Int = 30) =
         CollectorSource("starter:$id", title, publisher, CollectorKind.FEED, category, language, endpoint, attribution,
             refreshMinutes = refreshMinutes)
 }

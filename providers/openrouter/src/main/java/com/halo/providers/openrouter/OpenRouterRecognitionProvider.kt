@@ -117,7 +117,7 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching { response.use {
-                        check(it.isSuccessful) { "OpenRouter transcription request failed (HTTP ${it.code})" }
+                        if (!it.isSuccessful) throw transcriptionFailure(it.code)
                         check(it.header("Content-Type")?.substringBefore(';')?.trim() == "application/json") { "Invalid transcription response" }
                         val body = checkNotNull(it.body)
                         check(body.contentLength() <= limit) { "Transcription response is too large" }
@@ -141,6 +141,21 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
                 }
             })
         }
+    }
+
+    private fun transcriptionFailure(status: Int): SpeechProviderException = when (status) {
+        401, 403 -> SpeechProviderException(SpeechErrorCode.AUTHENTICATION_FAILED,
+            "OpenRouter denied access to transcription. Check the account and model in Speech settings.")
+        402 -> SpeechProviderException(SpeechErrorCode.INSUFFICIENT_CREDITS,
+            "OpenRouter transcription needs more credits. Check your OpenRouter account.")
+        404 -> SpeechProviderException(SpeechErrorCode.MODEL_NOT_AVAILABLE,
+            "The selected OpenRouter transcription model is unavailable. Choose another in Speech settings.")
+        429 -> SpeechProviderException(SpeechErrorCode.RATE_LIMITED,
+            "OpenRouter transcription is rate limited. Wait a moment before trying again.")
+        in 500..599 -> SpeechProviderException(SpeechErrorCode.NETWORK_ERROR,
+            "OpenRouter transcription is temporarily unavailable. Try again shortly.")
+        else -> SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE,
+            "OpenRouter rejected this transcription request. Check the selected model in Speech settings.")
     }
     companion object {
         const val ID = "provider.openrouter.stt"

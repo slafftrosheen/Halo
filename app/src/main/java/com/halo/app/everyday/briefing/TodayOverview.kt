@@ -26,6 +26,7 @@ internal suspend fun setTodayWeatherCity(sources: CollectorRepository, city: Off
     val current = sources.state(TODAY_WEATHER_ID)?.source
     if ((current?.version ?: 0) != expectedVersion) throw CollectorConflict("The Today weather source changed")
     val place = city.weatherPlace()
+    if (current?.place == place && current.enabled && current.selected && !current.muted) return current
     val forecast = CollectorSource(TODAY_WEATHER_ID, place.name, "Open-Meteo", CollectorKind.WEATHER,
         SourceCategory.WEATHER, "und", OpenMeteoParser.endpoint(place), "https://open-meteo.com/",
         selected = true, place = place, refreshMinutes = current?.refreshMinutes ?: 60)

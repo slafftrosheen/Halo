@@ -47,14 +47,19 @@ class StudyCardReviewCopyTest {
             }
         }
         for (locale in listOf(AppLanguage.ENGLISH, AppLanguage.RUSSIAN, AppLanguage.LATVIAN, AppLanguage.POLISH)) {
-            for (days in listOf(1, 2, 5, 21)) {
+            val intervals = listOf(1, 2, 5, 7, 21, 30, 60)
+            val expectedLabels = when (locale) {
+                AppLanguage.RUSSIAN -> listOf("Вернётся завтра", "Вернётся через 2 дня", "Вернётся через 5 дней",
+                    "Вернётся на следующей неделе", "Вернётся через 21 день", "Вернётся примерно через месяц", "Вернётся через 60 дней")
+                AppLanguage.LATVIAN -> listOf("Atkārtošana rīt", "Atkārtošana pēc 2 dienām", "Atkārtošana pēc 5 dienām",
+                    "Atkārtošana nākamnedēļ", "Atkārtošana pēc 21 dienas", "Atkārtošana aptuveni pēc mēneša", "Atkārtošana pēc 60 dienām")
+                AppLanguage.POLISH -> listOf("Powtórka jutro", "Powtórka za 2 dni", "Powtórka za 5 dni",
+                    "Powtórka w przyszłym tygodniu", "Powtórka za 21 dni", "Powtórka za około miesiąc", "Powtórka za 60 dni")
+                else -> listOf("Comes back tomorrow", "Comes back in 2 days", "Comes back in 5 days",
+                    "Comes back next week", "Comes back in 21 days", "Comes back in about a month", "Comes back in 60 days")
+            }
+            for ((days, expected) in intervals.zip(expectedLabels)) {
                 compose.runOnIdle { language.select(locale); result = result.copy(nextReviewIntervalDays = days) }
-                val expected = when (locale) {
-                    AppLanguage.RUSSIAN -> "Верно. Следующее повторение через $days дн."
-                    AppLanguage.LATVIAN -> "Pareizi. Nākamā atkārtošana pēc $days d."
-                    AppLanguage.POLISH -> "Poprawnie. Następna powtórka za $days dn."
-                    else -> "Correct. Next review in $days day(s)."
-                }
                 compose.onNodeWithTag("review-status").assertTextEquals(expected)
                 for (tag in listOf("source-question", "source-answer", "ai-feedback"))
                     compose.onNodeWithTag(tag).assertTextEquals(sourceText)

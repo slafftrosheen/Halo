@@ -86,7 +86,7 @@ class StudioAiProvenanceTest {
                 assertEquals(if (revokeBeforeSpend) null else origin, generated)
             } else {
                 assertNull(studio.state.value.spendPreview)
-                assertNotNull(studio.state.value.error)
+                assertEquals(com.halo.app.online.OnlineProblem.PRIVACY, studio.state.value.onlineError)
             }
             studio.discardDraft()
             assertNull(studio.state.value.referenceBytes)

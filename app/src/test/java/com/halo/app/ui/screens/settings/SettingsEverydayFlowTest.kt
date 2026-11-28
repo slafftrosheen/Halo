@@ -60,17 +60,18 @@ class SettingsEverydayFlowTest {
                 })
         } }
         compose.onNodeWithText("Accent colour").assertDoesNotExist()
-        compose.onNodeWithText("Appearance").performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.look_title)).performScrollTo().performClick()
         assertTrue(choices.isEmpty())
         compose.onNodeWithText("Dark").performClick()
         assertTrue("Selecting a mode must remain a local preview", choices.isEmpty())
         assertEquals(AppearanceMode.LIGHT, appearance.mode.value)
-        compose.onNode(hasText("Cancel") and hasClickAction()).performScrollTo().performClick()
-        assertTrue("Cancel must not persist the preview", choices.isEmpty())
+        compose.onNode(hasText("Undo") and hasClickAction()).performScrollTo().performClick()
+        assertTrue("Undo must not persist the preview", choices.isEmpty())
         assertEquals(AppearanceMode.LIGHT, appearance.mode.value)
         compose.onNodeWithText("Dark").performScrollTo().performClick()
         assertTrue(choices.isEmpty())
-        compose.onNode(hasText("Apply") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText(context.getString(com.halo.app.R.string.look_apply)) and hasClickAction())
+            .performScrollTo().performClick()
         compose.waitUntil(5000) { choices.isNotEmpty() }
         assertEquals(listOf(AppearanceMode.DARK), choices)
         val restored = AppearancePreferences(context)
@@ -88,6 +89,20 @@ class SettingsEverydayFlowTest {
         compose.onNodeWithText("Runtime status").assertDoesNotExist()
         compose.onNodeWithText("Open Advanced").performScrollTo().performClick()
         assertEquals(listOf(SettingsDestination.ADVANCED), opened)
+    }
+
+    @Test fun everydaySearchOpensDedicatedWidgetAndSourceControls() {
+        val opened = mutableListOf<SettingsDestination>()
+        compose.setContent { HaloTheme {
+            SettingsContent(SettingsUiState(), AppLanguage.ENGLISH, {}, {}, { opened += it })
+        } }
+        compose.onNodeWithContentDescription("Search settings").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("launcher")
+        compose.onNodeWithText("Widgets").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("forecast")
+        compose.onNodeWithText("Sources and weather").performScrollTo().performClick()
+        assertEquals(listOf(SettingsDestination.WIDGETS, SettingsDestination.SOURCES), opened)
     }
 
     @Test fun advancedDeepLinkLandsOnTechnicalTab() {

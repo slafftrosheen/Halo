@@ -26,6 +26,7 @@ data class PresentedAssistantResponse(
      */
     val structured: StructuredPresentation? = null,
     val remoteSpeechProvenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null,
+    val modelId: String? = null,
 )
 
 /** Pure projection of Home's answer from transient session state and durable conversation truth. */
@@ -82,12 +83,14 @@ object HomeResponseProjector {
                     interactionId = committed.metadata["interactionId"], requestId = committed.metadata["requestId"],
                     text = committed.assistantText, source = ResponsePresentationSource.COMMITTED_CONVERSATION,
                     providerId = committed.metadata["providerId"]?.takeIf(String::isNotBlank),
-                    structured = committedStructured, remoteSpeechProvenance = committedSpeech)
+                    structured = committedStructured, remoteSpeechProvenance = committedSpeech,
+                    modelId = homeReplyModel(committed.metadata))
                 PresentedAssistantResponse(
                     conversationId = activeConversationId,
                     text = text,
                     source = ResponsePresentationSource.SESSION_COMPLETED,
                     providerId = state.response.providerId.takeIf(String::isNotBlank),
+                    modelId = safeReplyIdentity(state.response.resolvedModelId) ?: safeReplyIdentity(state.response.modelId),
                 )
             }
             else -> null
@@ -102,6 +105,7 @@ object HomeResponseProjector {
                 providerId = turn.metadata["providerId"]?.takeIf(String::isNotBlank),
                 structured = committedStructured,
                 remoteSpeechProvenance = committedSpeech,
+                modelId = homeReplyModel(turn.metadata),
             )
         } ?: publishedResponse?.takeIf {
             it.conversationId == activeConversationId && it.text.isNotBlank()

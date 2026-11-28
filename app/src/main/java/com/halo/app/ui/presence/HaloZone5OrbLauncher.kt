@@ -133,9 +133,7 @@ internal fun HaloZone5OrbLauncher(
         close(false)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) effect()
     }
-    fun holdRing() {
-        if (navigation.kids) open("menu", "orb") else act { navigation.onNavigate("mini_halo") }
-    }
+    fun holdRing() = open("menu", "orb")
     if (teachDock) {
         BindHaloGestureAlternative(HaloGesture.DOCK_SWIPE) { open("menu", "orb") }
         BindHaloGestureAlternative(HaloGesture.RING_HOLD, ::holdRing)
@@ -269,7 +267,7 @@ internal fun HaloZone5OrbLauncher(
                                 else -> onPrimary(interaction.primary)
                             }
                         }
-                    }, onLongClick = {
+                    }, onLongClickLabel = menuAction, onLongClick = {
                         holdRing()
                         if (teachDock) coach?.gestureUsed(HaloGesture.RING_HOLD)
                     })

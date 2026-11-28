@@ -23,6 +23,7 @@ internal enum class KidsAgeBand(val label: String, val target: Int, val choices:
 internal data class KidsAdventurePage(
     val day: LocalDate, val topic: KidsCardTopic, val done: Set<KidsAdventureStop>,
     val age: KidsAgeBand = KidsAgeBand.PRIMARY, val drawing: String = "",
+    val stem: KidsStemMission? = null, val observation: String = "",
 ) {
     val complete get() = done.containsAll(age.stops)
 }
@@ -36,16 +37,10 @@ internal data class KidsCardShelfState(
     val dinosaurRequest: Boolean = false,
 )
 
-internal fun KidsCardShelfState.adventureFor(day: LocalDate, selected: KidsCardTopic? = null): KidsAdventurePage? {
-    // Disabling a topic takes effect for the day's open adventure as well as the book.
-    adventures.firstOrNull { it.day == day && it.topic in topics }?.let { return it }
-    val allowed = KidsCardTopic.entries.filter { it in topics }
-    if (allowed.isEmpty() || adventures.any { it.day == day && it.complete }) return null
-    val topic = selected?.takeIf { it in allowed } ?: allowed[Math.floorMod(day.toEpochDay(), allowed.size.toLong()).toInt()]
-    return KidsAdventurePage(day, topic, emptySet(), age)
-}
+internal fun KidsCardShelfState.adventureFor(day: LocalDate): KidsAdventurePage? =
+    adventures.firstOrNull { it.day == day && it.stem?.hasGeneratedLesson == true && it.topic in topics }
 
-/** Family-managed local shelf. Saved IDs reference bundled cards or a manually approved excerpt. */
+/** Family-managed local shelf. Legacy favorites still inform recommendations. */
 internal class KidsCardShelf(context: Context) {
     private val disk = context.applicationContext.getSharedPreferences("halo_kids_cards_v1", Context.MODE_PRIVATE)
     private val writes = Mutex()
@@ -56,26 +51,25 @@ internal class KidsCardShelf(context: Context) {
         writes.withLock { if (mutable.value == null) mutable.value = read() }
     }
 
-    suspend fun keep(id: String, topic: KidsCardTopic) = update { current ->
-        check(topic in current.topics)
-        current.copy(favorites = current.favorites + id)
+    suspend fun startStemMission(day: LocalDate, age: KidsAgeBand, mission: KidsStemMission, verify: () -> Unit) = update(verify) { current ->
+        check(day == LocalDate.now() && age == current.age && mission.activity.topic in current.topics &&
+            mission.validFor(age) && mission.hasGeneratedLesson)
+        check(current.adventures.none { it.day == day && it.stem?.hasGeneratedLesson == true })
+        val page = KidsAdventurePage(day, mission.activity.topic, emptySet(), age, stem = mission)
+        current.copy(adventures = current.adventures + page)
     }
 
-    suspend fun forget(id: String) = update { it.copy(favorites = it.favorites - id) }
-
     suspend fun finishAdventureStop(day: LocalDate, topic: KidsCardTopic, stop: KidsAdventureStop,
-        drawing: String = "", checkAuthority: () -> Unit) = update(checkAuthority) { current ->
-            check(day == LocalDate.now() && topic in current.topics)
-            val adventure = requireNotNull(current.adventureFor(day, topic))
+        stemAnswer: Int? = null, observation: String = "", checkAuthority: () -> Unit) = update(checkAuthority) { current ->
+            val adventure = requireNotNull(current.adventureFor(day))
+            val mission = requireNotNull(adventure.stem)
             check(adventure.topic == topic && !adventure.complete && stop in adventure.age.stops)
-            check(stop !in adventure.done)
-            if (drawing.isNotEmpty()) {
-                val (_, encoded) = kidsLessonInk(drawing)
-                check(stop == KidsAdventureStop.MAKE && encoded.length <= 48_000 &&
-                    com.halo.sdk.runtime.ink.InkCodec.decode(encoded)?.strokes?.isNotEmpty() == true)
-            }
-            val changed = adventure.copy(done = adventure.done + stop, drawing = drawing.ifBlank { adventure.drawing })
-            current.copy(adventures = (current.adventures.filterNot { it.day == day } + changed).takeLast(60))
+            check(stop == adventure.age.stops.firstOrNull { it !in adventure.done })
+            if (stop == KidsAdventureStop.LEARN) check(stemAnswer == mission.answer)
+            if (stop == KidsAdventureStop.FIND) check(observation.isNotBlank())
+            val changed = adventure.copy(done = adventure.done + stop,
+                observation = if (stop == KidsAdventureStop.FIND) observation.trim().take(240) else adventure.observation)
+            current.copy(adventures = current.adventures.map { if (it == adventure) changed else it })
         }
 
     suspend fun setTopic(topic: KidsCardTopic, enabled: Boolean, verify: () -> Unit = {}) = update(verify) {
@@ -114,7 +108,8 @@ internal class KidsCardShelf(context: Context) {
             val adventures = JSONArray(changed.adventures.map { page ->
                 JSONObject().put("day", page.day.toString()).put("topic", page.topic.name)
                     .put("done", JSONArray(page.done.map(KidsAdventureStop::name)))
-                    .put("age", page.age.name).put("drawing", page.drawing)
+                    .put("age", page.age.name).put("drawing", page.drawing).put("stem", page.stem?.encode())
+                    .put("observation", page.observation)
             })
             verify()
             check(disk.edit().putStringSet("topics", changed.topics.map { it.name }.toSet())
@@ -134,7 +129,7 @@ internal class KidsCardShelf(context: Context) {
                 it.optString("text").take(300), it.optString("source").take(240)) }
         }.filter { it.id.isNotBlank() && it.title.isNotBlank() && it.text.isNotBlank() && it.source.isNotBlank() }
         val adventures = runCatching { JSONArray(disk.getString("adventures", "[]")) }.getOrElse { JSONArray() }
-        val pages = (0 until minOf(adventures.length(), 60)).mapNotNull { index ->
+        val pages = (0 until adventures.length()).mapNotNull { index ->
             val row = adventures.optJSONObject(index) ?: return@mapNotNull null
             val day = runCatching { LocalDate.parse(row.optString("day")) }.getOrNull() ?: return@mapNotNull null
             val topic = KidsCardTopic.entries.firstOrNull { it.name == row.optString("topic") } ?: return@mapNotNull null
@@ -142,8 +137,10 @@ internal class KidsCardShelf(context: Context) {
             val names = (0 until minOf(done.length(), KidsAdventureStop.entries.size)).map { done.optString(it) }.toSet()
             val age = KidsAgeBand.entries.firstOrNull { it.name == row.optString("age") } ?: KidsAgeBand.PRIMARY
             val drawing = row.optString("drawing").takeIf { it.length <= 48_020 }.orEmpty()
-            KidsAdventurePage(day, topic, age.stops.filter { it.name in names }.toSet(), age, drawing)
-        }.distinctBy(KidsAdventurePage::day)
+            val stem = KidsStemMission.decode(row.optJSONObject("stem"), age)?.takeIf { it.activity.topic == topic }
+            KidsAdventurePage(day, topic, age.stops.filter { it.name in names }.toSet(), age, drawing,
+                stem, row.optString("observation").take(240).takeIf { stem != null }.orEmpty())
+        }.distinctBy { it.day to it.stem?.hasGeneratedLesson }
         val age = KidsAgeBand.entries.firstOrNull { it.name == disk.getString("age", null) } ?: KidsAgeBand.PRIMARY
         return KidsCardShelfState(topics, disk.getStringSet("favorites", emptySet()).orEmpty().toSet(), approved, pages,
             age, disk.getBoolean("dinosaurRequest", false))

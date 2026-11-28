@@ -106,7 +106,7 @@ fun ContextualCaptureSheet(controller: ContextualCaptureController, onVisionSetu
     val bitmap by produceState<android.graphics.Bitmap?>(null, current.mediaRef.id) {
         value = try {
             val input = Graph.mediaAssetResolver.open(current.mediaRef)
-            val prepared = Graph.imageInputPreparer.prepare(input, current.mediaRef, ImageInputLimits(maxWidth=640,maxHeight=640,maxPixels=409600))
+            val prepared = Graph.imageInputPreparer.prepare(input, current.mediaRef, ImageInputLimits())
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeByteArray(prepared.content.bytes,0,prepared.content.bytes.size) }
         } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_: Exception) { null }
@@ -120,7 +120,8 @@ fun ContextualCaptureSheet(controller: ContextualCaptureController, onVisionSetu
                 CaptureQuality.AI_THUMBNAIL -> "Preview / AI thumbnail"
                 CaptureQuality.ORIGINAL -> "Original image"
                 CaptureQuality.UNKNOWN -> "Received image · quality unknown"
-            }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }) + if (current.width > 0 && current.height > 0) " · ${current.width} × ${current.height}" else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             bitmap?.let { image ->
                 com.halo.app.ui.workspace.InspectableImage(image, uiText("Captured image"), Modifier.fillMaxWidth().height(240.dp))
             } ?: Surface(Modifier.fillMaxWidth(), shape = com.halo.app.ui.design.HaloShapes.control, color = MaterialTheme.colorScheme.surfaceContainerLow) {

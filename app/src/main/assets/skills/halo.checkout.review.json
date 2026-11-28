@@ -1,0 +1,15 @@
+{
+  "id": "halo.checkout.review",
+  "name": "Merchant checkout review",
+  "description": "Open the merchant link, total and currency for review on the unlocked adult phone. The user completes any purchase.",
+  "schemaVersion": 2,
+  "category": "WORKSPACE",
+  "risk": "REVERSIBLE",
+  "requiredPermissions": [],
+  "tools": [
+    "halo_review_merchant_checkout"
+  ],
+  "toolDefinitions": [
+    { "toolId": "halo_review_merchant_checkout", "risk": "REVERSIBLE", "requiredPermissions": [] }
+  ]
+}

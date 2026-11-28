@@ -66,11 +66,11 @@ object StudioEditParser {
                     color = fields["color"]?.let(::color) ?: 0xff18203a.toInt(), vector = vector(fields["vector"])))
             }
             "edit_shape" -> {
-                only("layerId", "bounds", "vector")
+                only("layerId", "bounds", "color", "vector")
                 val current = layer()
                 require(current.kind == StudioLayerKind.RECTANGLE || current.kind == StudioLayerKind.ELLIPSE)
                 StudioCommand.Replace(current.copy(bounds = fields["bounds"]?.let(::rect) ?: current.bounds,
-                    vector = vector(fields["vector"])))
+                    color = fields["color"]?.let(::color) ?: current.color, vector = vector(fields["vector"], current.vector)))
             }
             "combine_shapes" -> {
                 only("layerId", "otherLayerId", "shapeOperation", "keepSources", "name")
@@ -112,7 +112,21 @@ object StudioEditParser {
                 StudioCommand.Replace(current.copy(ink = fields.text("ink")))
             }
             "delete_layer" -> { only("layerId"); StudioCommand.Remove(fields.text("layerId")) }
+            "duplicate_layer" -> {
+                only("layerId", "name")
+                StudioCommand.Duplicate(fields.text("layerId"), if ("name" in fields) fields.text("name") else null)
+            }
             "move_layer" -> { only("layerId", "index"); StudioCommand.Move(fields.text("layerId"), fields.integer("index")) }
+            "position_layer" -> {
+                only("layerId", "horizontal", "vertical", "offsetX", "offsetY")
+                StudioCommand.Position(
+                    layer().id,
+                    fields["horizontal"]?.let { StudioHorizontalAlignment.valueOf(fields.text("horizontal")) },
+                    fields["vertical"]?.let { StudioVerticalAlignment.valueOf(fields.text("vertical")) },
+                    if ("offsetX" in fields) fields.integer("offsetX") else 0,
+                    if ("offsetY" in fields) fields.integer("offsetY") else 0,
+                )
+            }
             "select_layer" -> { only("layerId"); StudioCommand.Select(fields["layerId"]?.let { require(it is String); it }) }
             "resize" -> { only("width", "height"); StudioCommand.Resize(fields.integer("width"), fields.integer("height")) }
             "background" -> { only("color"); StudioCommand.Background(color(fields["color"])) }
@@ -137,10 +151,21 @@ object StudioEditParser {
         require(this is Map<*, *> && keys.all { it is String })
         return entries.associate { (key, value) -> key as String to value }
     }
-    private fun vector(value: Any?): StudioVectorGeometry {
+    private fun vector(value: Any?, previous: StudioVectorGeometry? = null): StudioVectorGeometry {
         val fields = value.objectFields()
-        require(fields.keys.all { it in setOf("kind", "closed", "nodes") })
-        val defaults = StudioVectorGeometry.default(StudioShape.valueOf(fields.text("kind")))
+        require(fields.keys.all { it in setOf("kind", "closed", "nodes", "corners", "sides", "innerRadius",
+            "startAngle", "sweep", "stroke", "dash") })
+        val shape = StudioShape.valueOf(fields.text("kind"))
+        val defaults = previous?.takeIf { it.shape == shape } ?: StudioVectorGeometry.default(shape)
+        require("corners" !in fields || shape == StudioShape.ROUNDED_RECT || shape == StudioShape.FRAME)
+        require("sides" !in fields || shape == StudioShape.POLYGON || shape == StudioShape.STAR)
+        require("innerRadius" !in fields || shape == StudioShape.STAR)
+        require(("startAngle" !in fields && "sweep" !in fields) || shape == StudioShape.ARC)
+        fun scalar(key: String, fallback: Float) = if (key in fields) vectorNumber(fields[key]) else fallback
+        fun flag(key: String, fallback: Boolean) = if (key in fields) fields.flag(key) else fallback
+        val corners = if ("corners" in fields) (fields["corners"] as? List<*>
+            ?: throw IllegalArgumentException("Invalid corners")).also { require(it.size == 4) }
+            .map(::vectorNumber) else defaults.corners
         val points = if ("nodes" !in fields) defaults.nodes else {
             val values = fields["nodes"] as? List<*> ?: throw IllegalArgumentException("Invalid vector nodes")
             require(values.size in 2..128 && defaults.shape == StudioShape.PATH)
@@ -153,8 +178,17 @@ object StudioEditParser {
                     coordinates.unit("outX", x), coordinates.unit("outY", y))
             }
         }
-        return defaults.copy(nodes = points, closed = if ("closed" in fields) fields.flag("closed") else defaults.closed)
+        val edited = defaults.copy(nodes = points, closed = flag("closed", defaults.closed), corners = corners,
+            sides = if ("sides" in fields) fields.integer("sides") else defaults.sides,
+            innerRadius = scalar("innerRadius", defaults.innerRadius), startAngle = scalar("startAngle", defaults.startAngle),
+            sweep = scalar("sweep", defaults.sweep), stroke = scalar("stroke", defaults.stroke),
+            dash = flag("dash", defaults.dash))
+        require(("stroke" !in fields && "dash" !in fields) || edited.outlineOnly)
+        return edited
     }
+
+    private fun vectorNumber(value: Any?): Float =
+        ((value as? Number)?.toFloat() ?: throw IllegalArgumentException("Invalid geometry value")).also { require(it.isFinite()) }
 
     private fun Map<String, Any?>.unit(key: String, fallback: Float? = null): Float {
         if (key !in this && fallback != null) return fallback

@@ -65,10 +65,10 @@ class Zone5MainSurfacesVisualTest {
 
     private fun show(page: String, dark: Boolean, accent: HaloAccent, tone: HaloTone, scale: Float = 1f, editing: Boolean = false) {
         var primary = Color.Unspecified
-        var talk = ""; var menu = ""; var study = ""
+        var talk = ""; var devices = ""; var study = ""
         compose.setContent { HostlessHaloTheme(darkTheme = dark, palette = HaloPalette(accent, tone), fontScale = scale) {
             primary = MaterialTheme.colorScheme.primary
-            talk = uiText("Talk"); menu = stringResource(R.string.zone5_menu); study = stringResource(R.string.zone5_tool_study)
+            talk = uiText("Talk"); devices = uiText("Devices"); study = stringResource(R.string.zone5_tool_study)
             CompositionLocalProvider(LocalShellHaloOrb provides true) {
                 val actions = when(page) {
                     "home" -> listOf(HaloOrbContextAction("page:attach", "Attach", HaloGlyph.FILE),
@@ -127,7 +127,7 @@ class Zone5MainSurfacesVisualTest {
             }
         } }
         compose.onAllNodesWithContentDescription(talk).assertCountEquals(1)
-        compose.onNodeWithText(menu).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNode(hasText(devices) and hasClickAction()).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         assertPaint(compose.onNodeWithContentDescription(talk), primary, "orb follows $accent/$tone")
         if (page == "tools") assertPaint(compose.onNodeWithText(study).performScrollTo(), primary, "tool glyph follows $accent/$tone")
         compose.onRoot().captureRoboImage()

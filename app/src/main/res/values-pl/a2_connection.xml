@@ -1,4 +1,11 @@
 <resources>
+    <string name="a2_preview_level">Jakość podglądu Bluetooth · %1$d / 5</string>
+    <string name="a2_original_title">Oryginalne zdjęcie z okularów</string>
+    <string name="a2_original_help">Zrób zdjęcie okularami lub wybierz zapisane zdjęcie. Przeglądaj pliki przez Wi-Fi, wybierz jedno zdjęcie i otwórz je do podglądu.</string>
+    <string name="a2_original_review">Otwórz wybrany oryginał</string>
+    <string name="a2_review_help">Do drobnego tekstu i szczegółów użyj oryginału. Szybki podgląd jest dostępny przez Bluetooth.</string>
+    <string name="a2_quick_preview">Zrób podgląd przez Bluetooth</string>
+    <string name="a2_peer_match">Nazwa odpowiada połączonym okularom</string>
     <string name="a2_wifi_ready">Wi-Fi jest gotowe. Wybierz pliki do skopiowania. Połączenie zamknie się po minucie lub po opuszczeniu Halo.</string>
     <string name="a2_wifi_disabled">Włącz Wi-Fi, aby skopiować pliki z okularów, i spróbuj ponownie. Internet nie jest potrzebny.</string>
     <string name="a2_wifi_settings">Otwórz ustawienia Wi-Fi</string>

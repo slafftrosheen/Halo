@@ -1,11 +1,14 @@
 package com.halo.app.ui.everyday
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,12 +26,34 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OfflineKnowledgeSheet(power: Boolean, dismiss: () -> Unit, openPublisher: (String) -> Boolean) {
     val knowledge = Graph.offlineKnowledge
+    val context = LocalContext.current
     val revision by knowledge.changes.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<KnowledgeHit?>(null) }
+    var importNotice by remember { mutableStateOf<String?>(null) }
+    val wikiImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && busy == null) {
+            busy = "wiki-import"
+            importNotice = null
+            problem = null
+            scope.launch {
+                try {
+                    val family = Graph.kidsPreferences
+                    val permission = family.adultActionRevision()
+                    val count = knowledge.importWikiDump(
+                        open = { requireNotNull(context.contentResolver.openInputStream(uri)) },
+                        verify = { family.requireAdultAction(permission); Graph.haloPause.requireActive() },
+                    )
+                    importNotice = "$count Wikipedia articles indexed on this phone."
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { problem = "Couldn’t index this file. Choose a Wikipedia XML, XML.GZ or XML.BZ2 dump." }
+                finally { busy = null }
+            }
+        }
+    }
     val downloadError = stringResource(R.string.knowledge_failed)
     val linkError = stringResource(R.string.knowledge_link_failed)
     fun showLink(url: String) { problem = if (openPublisher(url)) null else linkError }
@@ -47,6 +72,12 @@ internal fun OfflineKnowledgeSheet(power: Boolean, dismiss: () -> Unit, openPubl
                     label = { Text(stringResource(R.string.knowledge_query)) }, modifier = Modifier.fillMaxWidth(),
                     kind = VoiceFieldKind.SEARCH, singleLine = true, maxChars = 160)
                 if (!power) Text(stringResource(R.string.knowledge_power), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { wikiImporter.launch(arrayOf("*/*")) }, enabled = busy == null) {
+                    Text(uiText(if (busy == "wiki-import") "Indexing the Wikipedia dump…" else "Import a Wikipedia XML dump"))
+                }
+                importNotice?.let { Text(uiText(it)) }
+                if (knowledge.hasImportedWiki()) Text(uiText("Imported Wikipedia is searchable offline."),
+                    style = MaterialTheme.typography.bodySmall)
             }
             problem?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (search.isBlank()) {

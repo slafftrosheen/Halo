@@ -58,6 +58,35 @@ class ModeProfileRoutingTest {
         assertEquals(0, fixture.other.calls)
     }
 
+    @Test fun automaticVisionAndToolRolesCheckTheExactPowerModelBeforeLocal() = runTest {
+        val fixture = Fixture()
+        fixture.delegate.forced = fixture.local
+        for (role in listOf(AiModelRole.VISION, AiModelRole.AGENTIC)) {
+            val target = fixture.router.resolveExecutionTarget(AiRequest(text = "fixture"), AiRoleRequirements.workload(role))
+            assertEquals("cloud-a", target.providerId)
+            assertEquals("selected-model", target.modelId)
+        }
+        assertEquals(2, fixture.delegate.exactResolutions)
+        assertEquals(0, fixture.local.calls)
+    }
+
+    @Test fun automaticVisionCanUseLocalOnlyAfterExplicitOptInAndCloudPreflightFailure() = runTest {
+        val fixture = Fixture()
+        fixture.delegate.rejectExact = true
+        val request = AiRequest(text = "fixture")
+        val vision = AiRoleRequirements.workload(AiModelRole.VISION)
+        assertEquals(AiErrorType.UNSUPPORTED_CAPABILITY,
+            (runCatching { fixture.router.resolveExecutionTarget(request, vision) }.exceptionOrNull() as? AiProviderException)?.type)
+        assertEquals(0, fixture.delegate.fallbackResolutions)
+        fixture.store.edit(PrivacyMode.CLOUD) { it.copy(localFallback = true) }
+        assertEquals(fixture.local.id, fixture.router.resolveExecutionTarget(request, vision).providerId)
+        assertEquals(1, fixture.delegate.fallbackResolutions)
+        assertEquals(AiErrorType.UNSUPPORTED_CAPABILITY, (runCatching {
+            fixture.router.resolveExecutionTarget(request, vision.copy(allowFallback = false))
+        }.exceptionOrNull() as? AiProviderException)?.type)
+        assertEquals(1, fixture.delegate.fallbackResolutions)
+    }
+
     @Test fun privateModeStopsWebSearchBeforeChallengeOrBudgetReservation() = runTest {
         val fixture = Fixture()
         fixture.store.set(PrivacyMode.PRIVATE)
@@ -94,6 +123,9 @@ class ModeProfileRoutingTest {
         override val selectedProviderId = MutableStateFlow(storage.getString("active_ai_provider"))
         override val selectedModelId = MutableStateFlow(storage.getString("active_ai_model"))
         var forced: Provider? = null
+        var exactResolutions = 0
+        var fallbackResolutions = 0
+        var rejectExact = false
         var gate: CompletableDeferred<Unit>? = null
         val entered = CompletableDeferred<Unit>()
         override fun selectProvider(id: String) { selectedProviderId.value = id }
@@ -106,6 +138,18 @@ class ModeProfileRoutingTest {
             val target = target(provider, model)
             entered.complete(Unit); gate?.await()
             return target
+        }
+        override suspend fun resolvePinnedExecutionTarget(request: AiRequest, workload: AiWorkloadSpec,
+            providerId: String, modelId: String): AiExecutionTarget {
+            exactResolutions++
+            if (rejectExact) throw AiProviderException(AiErrorType.UNSUPPORTED_CAPABILITY, "fixture")
+            return target(providers.first { it.id == providerId }, modelId)
+        }
+        override suspend fun resolveFallbackExecutionTarget(request: AiRequest, workload: AiWorkloadSpec,
+            failedProviderId: String): AiExecutionTarget {
+            fallbackResolutions++
+            require(!workload.allowRemote)
+            return target(providers.single { it.isLocal }, "local-fixture")
         }
         private fun target(provider: Provider, model: String) = AiExecutionTarget(provider,
             AiModel(model, model, provider.id, setOf(AiCapability.TEXT),

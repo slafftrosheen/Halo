@@ -24,6 +24,13 @@ import org.robolectric.util.ReflectionHelpers
     shadows = [DirectManagerShadow::class, DirectChannelShadow::class])
 @OptIn(ExperimentalCoroutinesApi::class)
 class HeyCyanWifiDirectConnectionTest {
+    @Test fun advertisedNameMustContainTheFullSelectedGlassesIdentifier() {
+        val peer = HeyCyanWifiPeer("02:00:00:00:01:20", "a2_10203040ABCD")
+        assertTrue(peer.advertisesDevice("10:20:30:40:ab:cd"))
+        assertFalse(peer.advertisesDevice("FF:20:30:40:AB:CD"))
+        assertFalse(peer.copy(name = "A2_ABCD").advertisesDevice("10:20:30:40:AB:CD"))
+        assertFalse(peer.copy(name = "TV_10203040ABCD").advertisesDevice("10:20:30:40:AB:CD"))
+    }
     @Test fun disabledWifiStopsBeforeDiscoveryOrADeviceTransferCommand() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val context = ApplicationProvider.getApplicationContext<Application>()

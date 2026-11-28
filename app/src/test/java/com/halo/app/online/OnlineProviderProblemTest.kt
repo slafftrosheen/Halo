@@ -5,6 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class OnlineProviderProblemTest {
+    @Test fun `provider quota and rate limit have different recovery`() {
+        assertEquals(OnlineProblem.CREDIT_LIMIT, onlineProviderProblem(AiProviderException(
+            AiErrorType.RATE_LIMITED, "quota", AiFailureDetails(httpStatus = 429, providerCode = "insufficient_quota"))))
+        assertEquals(OnlineProblem.RATE_LIMIT, onlineProviderProblem(AiProviderException(
+            AiErrorType.RATE_LIMITED, "rate", AiFailureDetails(httpStatus = 429, providerCode = "rate_limit_exceeded"))))
+    }
     @Test fun billingAuthenticationAndTransportHaveDifferentRecoveryPaths() {
         assertEquals(OnlineProblem.CREDIT_LIMIT, onlineProviderProblem(AiProviderException(
             AiErrorType.PROVIDER_UNAVAILABLE, "provider error", AiFailureDetails(httpStatus = 402))))

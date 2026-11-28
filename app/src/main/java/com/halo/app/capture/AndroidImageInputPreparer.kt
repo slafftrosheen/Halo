@@ -15,12 +15,26 @@ import kotlin.math.sqrt
 class AndroidImageInputPreparer : ImageInputPreparer {
     @Volatile var lastSummary: ImagePreparationSummary? = null
         private set
-    override suspend fun prepare(content: MediaAssetContent, sourceRef: MediaAssetRef?, limits: ImageInputLimits): PreparedImageInput = withContext(Dispatchers.Default) {
+
+    /** Attachment review checks the header. The actual turn performs the full preparation. */
+    internal suspend fun checkHeader(content: MediaAssetContent) = withContext(Dispatchers.Default) {
+        validatedBounds(content, ImageInputLimits())
+        Unit
+    }
+
+    private fun validatedBounds(content: MediaAssetContent, limits: ImageInputLimits): BitmapFactory.Options {
         if (content.mimeType !in setOf("image/jpeg", "image/png", "image/webp")) throw MediaAcquisitionException(MediaFailure.UNSUPPORTED_FORMAT)
         if (content.bytes.isEmpty() || content.bytes.size > limits.maxSourceBytes) throw MediaAcquisitionException(MediaFailure.TOO_LARGE)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outMimeType != content.mimeType) throw MediaAcquisitionException(MediaFailure.DECODE_FAILED)
+        return BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, this)
+            if (outWidth <= 0 || outHeight <= 0 || outMimeType != content.mimeType)
+                throw MediaAcquisitionException(MediaFailure.DECODE_FAILED)
+        }
+    }
+
+    override suspend fun prepare(content: MediaAssetContent, sourceRef: MediaAssetRef?, limits: ImageInputLimits): PreparedImageInput = withContext(Dispatchers.Default) {
+        val bounds = validatedBounds(content, limits)
         val orientation = run {
             try { ExifInterface(ByteArrayInputStream(content.bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
             catch (_: java.io.IOException) { throw MediaAcquisitionException(MediaFailure.DECODE_FAILED) }
@@ -56,7 +70,7 @@ class AndroidImageInputPreparer : ImageInputPreparer {
             val mime = limits.preferredMimeTypes.firstOrNull { it in setOf("image/jpeg", "image/png") }
                 ?: throw MediaAcquisitionException(MediaFailure.UNSUPPORTED_FORMAT)
             var encoded: ByteArray
-            var quality = 90
+            var quality = if (limits.maxPixels >= ImageInputLimits.detailedRecognition.maxPixels) 95 else 90
             while (true) {
                 val output = ByteArrayOutputStream()
                 if (!bitmap.compress(if (mime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, output)) throw MediaAcquisitionException(MediaFailure.DECODE_FAILED)

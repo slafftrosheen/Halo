@@ -201,6 +201,7 @@ private fun outcomeResource(outcome: RemoteDispatchOutcome): Int = when (outcome
 @Composable internal fun modeProfileProviderName(id: String?): String = when (id) {
     "provider.litert.local", "provider.llamacpp.native" -> stringResource(R.string.mode47_on_device_provider)
     "openai" -> "OpenAI"
+    com.halo.providers.openai.ChatGptSubscriptionProvider.ID -> "ChatGPT subscription"
     "anthropic" -> "Anthropic"
     "gemini" -> "Google Gemini"
     "openrouter" -> "OpenRouter"

@@ -18,7 +18,7 @@ class CollectorRefreshWorker(context: Context, parameters: WorkerParameters) : C
             ManualDependencyGraph.collectorBootstrap.ensureInitialized()
             ManualDependencyGraph.collectorCoordinator.refreshDue(maximum = 5, external = false)
             app.awaitRemoteDispatchPolicy()
-            ManualDependencyGraph.collectorCoordinator.refreshDue(maximum = 5, external = true)
+            ManualDependencyGraph.collectorCoordinator.refreshDue(maximum = 12, external = true)
             Result.success()
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { Result.retry() }

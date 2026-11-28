@@ -16,6 +16,16 @@ class CollectorBootstrap(context: Context, private val repository: CollectorRepo
         repository.recoverInterrupted(Instant.now())
         seed("catalogue-v1") { StarterSourceCatalogue.local() + StarterSourceCatalogue.firstEdition() }
         seed("catalogue-v2", StarterSourceCatalogue::expandedEdition)
+        if (!preferences.getBoolean("feed-cadence-v3", false)) {
+            StarterSourceCatalogue.external().filter { it.kind == CollectorKind.FEED && it.refreshMinutes == 30 }.forEach { starter ->
+                val source = repository.state(starter.id)?.source
+                if (source != null && source.refreshMinutes == 60 && source.endpoint == starter.endpoint &&
+                    source.publisher == starter.publisher) {
+                    repository.save(source.copy(refreshMinutes = starter.refreshMinutes), source.version)
+                }
+            }
+            check(preferences.edit().putBoolean("feed-cadence-v3", true).commit())
+        }
         ready = true
     }
 

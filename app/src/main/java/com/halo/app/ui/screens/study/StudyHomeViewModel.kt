@@ -144,6 +144,8 @@ class StudyHomeViewModel(private val study: StudyUseCases, private val workspace
         catch (_: Exception) { message.value = "File import failed. Choose an accessible file." }
     }
     val sessions = recoverableRead("sessions", emptyList<com.halo.app.data.study.StudySessionRecord>()) { study.observeActiveSessions() }
+    internal val completedChildLessons = recoverableRead("completed-child-lessons",
+        emptyList<com.halo.app.data.study.StudySessionRecord>()) { study.observeCompletedChildLessons() }
     internal suspend fun keepPhotoCoachCard(
         lesson: CoachLessonTarget,
         question: String,

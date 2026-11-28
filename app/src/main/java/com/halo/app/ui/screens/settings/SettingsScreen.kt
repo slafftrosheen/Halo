@@ -131,7 +131,8 @@ internal fun SettingsContent(
             value = searchQuery, onValueChange = { searchQuery = it.take(100) },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text(androidx.compose.ui.res.stringResource(R.string.brand_settings_search)) },
-            leadingIcon = { HaloIcon(HaloGlyph.SEARCH, null, Modifier.size(22.dp)) })
+            leadingIcon = { HaloIcon(HaloGlyph.SEARCH, null, Modifier.size(22.dp)) },
+            clearable = true)
     }
     val searchInZone = com.halo.app.ui.presence.BindShellUtilityBand(settingsOwner, content = searchContent)
     androidx.activity.compose.BackHandler(page != null || expandedGroup != null || searchOpen) {
@@ -166,11 +167,12 @@ internal fun SettingsContent(
         )),
         SettingsMenuGroup("personal", "Personalization", listOf(
             SettingsMenuRow(HaloGlyph.APPEARANCE, appearanceTitle, state.appearanceMode.name.lowercase().replaceFirstChar { it.uppercase() }, { page = "Appearance" }, listOf("Appearance", "theme", "color", "colour", "dark", "light", "mint", "background", "sage", "rose", "paper", "slate",
-                "bigger text", "text size", "easy view", "крупнее текст", "размер текста", "lielāks teksts", "większy tekst")),
+                "wallpapers", "compact", "bigger text", "text size", "easy view", "крупнее текст", "размер текста", "lielāks teksts", "większy tekst")),
+            SettingsMenuRow(HaloGlyph.TOOL, "Widgets", "Today and Android home-screen widgets",
+                { onOpen(SettingsDestination.WIDGETS) }, listOf("Today cards", "launcher", "home screen", "widget")),
             SettingsMenuRow(HaloGlyph.LANGUAGE, "Language", language.nativeName, { page = "Language" }, listOf("interface", "default replies")),
         )),
         SettingsMenuGroup("privacy", "Privacy", listOf(
-            SettingsMenuRow(HaloGlyph.TOOL, "Pages halo made", "Review local layout preferences", { page = "Pages halo made" }),
             SettingsMenuRow(HaloGlyph.SECURITY, "Mode profiles", "Local and Power preferences", { onOpen(SettingsDestination.PRIVACY) }, listOf("context", "sharing")),
             SettingsMenuRow(HaloGlyph.CLOUD, "What left this phone", "Review what was shared", { onOpen(SettingsDestination.SHARED_REQUESTS) }),
             SettingsMenuRow(HaloGlyph.SECURITY, "Permissions", "Device and data access", { onOpen(SettingsDestination.PERMISSIONS) }),
@@ -178,8 +180,10 @@ internal fun SettingsContent(
             SettingsMenuRow(HaloGlyph.STORAGE, "Storage & backup", "Manage your saved work", { onOpen(SettingsDestination.STORAGE) }),
         )),
         SettingsMenuGroup("daily", "Everyday", listOfNotNull(
-            if (nearby != null) SettingsMenuRow(HaloGlyph.HALO, "halo nearby", "Mini halo, floating orb and home-screen widget", { page = "halo nearby" }, listOf("Floating", "Mini Halo", "Widget")) else null,
+            if (nearby != null) SettingsMenuRow(HaloGlyph.HALO, "halo nearby", "Mini halo and floating orb", { page = "halo nearby" }, listOf("Floating", "Mini Halo")) else null,
             SettingsMenuRow(HaloGlyph.ACTIVITY, "Notifications", "Choose notifications and summaries", { onOpen(SettingsDestination.NOTIFICATIONS) }),
+            SettingsMenuRow(HaloGlyph.CLOUD, "Sources and weather", "Manage forecasts, feeds and public calendars",
+                { onOpen(SettingsDestination.SOURCES) }, listOf("city", "location", "forecast", "RSS", "headlines", "refresh")),
             SettingsMenuRow(HaloGlyph.PHONE, "Android assistant", "Use halo from your phone", { onOpen(SettingsDestination.ASSISTANT) }),
             if (kidsPreferences != null) SettingsMenuRow(HaloGlyph.READ_MODE, "Kids mode", "Learning and tools on one page.", { page = "Kids mode" }) else null,
         )),
@@ -257,7 +261,6 @@ internal fun SettingsContent(
             if (!shellHosted) HaloScreenHeader(pageTitle.orEmpty(), navigation = { page = null })
             else com.halo.app.ui.zone5.Zone5PageHeading(pageTitle.orEmpty())
                 when (page) {
-                    "Pages halo made" -> com.halo.app.ui.adaptive.AdaptiveLearningSettings()
                     "Vision" -> {
                         SettingsGroup("Vision", compactRows = true) {
                             SettingsLink(HaloGlyph.SEE, "Image understanding", "Choose an image-capable model", { onOpen(SettingsDestination.MODEL_ROLES) })

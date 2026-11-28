@@ -265,7 +265,7 @@ class AnthropicProvider(
                     toolCalls += ToolCall(
                         id = block.getString("id"),
                         functionName = block.getString("name"),
-                        arguments = input.toMap(),
+                        arguments = com.halo.sdk.provider.ToolArgumentJson.decode(input),
                     )
                 }
             }
@@ -285,7 +285,6 @@ class AnthropicProvider(
         )
     }
 
-    private fun JSONObject.toMap(): Map<String, Any> = com.halo.sdk.provider.ToolArgumentJson.decode(this)
 
     private suspend fun <T> execute(request: Request, read: (String) -> T): T {
         try {

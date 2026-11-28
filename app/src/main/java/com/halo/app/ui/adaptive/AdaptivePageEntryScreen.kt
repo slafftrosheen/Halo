@@ -55,7 +55,7 @@ internal fun AdaptivePageEntryScreen(request: AdaptivePageEntry, open: (String) 
     if (page != null) {
         when (request.destination) {
             AdaptivePageDestination.OPEN -> {
-                HaloTodayScreen(open, savedPages = true, onBack = onBack, initialPage = page)
+                HaloTodayScreen(open, savedPages = true, onBack = onBack, initialPage = page, readOnlyWidget = true)
                 return
             }
             AdaptivePageDestination.ROUTINE -> {

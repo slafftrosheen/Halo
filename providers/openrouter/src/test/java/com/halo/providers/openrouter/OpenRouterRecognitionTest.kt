@@ -97,10 +97,15 @@ class OpenRouterRecognitionTest {
     @Test fun errorsAreBoundedAndNeverExposeServerText() = runBlocking {
         val server = MockWebServer(); server.start(); val provider = provider(disk(), Policy(), server)
         try {
-            for (status in listOf(401, 402, 429, 500)) {
+            for ((status, expected) in mapOf(401 to SpeechErrorCode.AUTHENTICATION_FAILED,
+                402 to SpeechErrorCode.INSUFFICIENT_CREDITS, 404 to SpeechErrorCode.MODEL_NOT_AVAILABLE,
+                429 to SpeechErrorCode.RATE_LIMITED, 500 to SpeechErrorCode.NETWORK_ERROR)) {
                 server.enqueue(MockResponse().setResponseCode(status).setBody("private server detail"))
                 try { withContext(provider.captureContext().context) { provider.recognize(sample) }; fail("Must fail") }
-                catch (error: Exception) { assertFalse(error.message.orEmpty().contains("private server detail")) }
+                catch (error: SpeechProviderException) {
+                    assertEquals(expected, error.code)
+                    assertFalse(error.message.orEmpty().contains("private server detail"))
+                }
             }
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"text":42}"""))
             try { withContext(provider.captureContext().context) { provider.recognize(sample) }; fail("Invalid text") }

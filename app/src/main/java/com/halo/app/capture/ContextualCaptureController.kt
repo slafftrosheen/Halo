@@ -49,7 +49,8 @@ class ContextualCaptureController(private val context: Context, private val medi
     suspend fun receive(content: MediaAssetContent, source: CaptureSource, label: String,
         operationId: String = UUID.randomUUID().toString(), deviceId: String? = null,
         quality: CaptureQuality = CaptureQuality.ORIGINAL, sourceAssetId: String? = null,
-        captureTimestampMs: Long? = null, trigger: String? = null): Unit = lock.withLock {
+        captureTimestampMs: Long? = null, trigger: String? = null,
+        wearableProvenance: MediaProvenance = MediaProvenance.UNKNOWN): Unit = lock.withLock {
         if (operationId in seen) return@withLock
         check(mutable.value == null) { "Finish or discard the current capture first" }
         val kidsRevision = if (source == CaptureSource.MANAGED_WEARABLE_CAMERA) wearableHomeworkRevision(deviceId, null) else null
@@ -59,7 +60,9 @@ class ContextualCaptureController(private val context: Context, private val medi
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "No valid image received" }
         val provenance = when(source) {
             CaptureSource.PHONE_CAMERA -> MediaProvenance.PHONE_CAMERA
-            CaptureSource.MANAGED_WEARABLE_CAMERA -> MediaProvenance.UNKNOWN
+            CaptureSource.MANAGED_WEARABLE_CAMERA -> wearableProvenance.also {
+                require(it == MediaProvenance.UNKNOWN || it == MediaProvenance.HEYCYAN_CAMERA)
+            }
             CaptureSource.IMPORTED_IMAGE -> MediaProvenance.IMPORTED
             CaptureSource.SHARED_IMAGE -> MediaProvenance.SHARED_FILE
             CaptureSource.ASSISTANT_SCREENSHOT -> MediaProvenance.SCREEN_CAPTURE
@@ -253,7 +256,7 @@ class ContextualCaptureController(private val context: Context, private val medi
                 check(policy.includeImages) { "Image context is disabled. Enable it in Context privacy; the capture is kept." }
                 check(graph.workspaceMediaAiPolicy.permits(capture.mediaRef, true)) { "This Workspace image is excluded from AI or its source is unavailable. Review the source's privacy settings; the capture is kept." }
                 val source = media.open(capture.mediaRef)
-                graph.imageInputPreparer.prepare(source, capture.mediaRef)
+                graph.imageInputPreparer.checkHeader(source)
                 val remoteAllowed = policy.allowCloudImages && graph.workspaceMediaAiPolicy.permits(capture.mediaRef, false)
                 val target = requireNotNull(graph.aiProviderRouter.resolveExecutionTarget(AiRequest(text="Capture analysis setup"),
                     AiWorkloadSpec(kind=AiWorkloadKind.VISUAL_UNDERSTANDING, requiredCapabilities=setOf(AiCapability.TEXT,AiCapability.IMAGE),
@@ -285,6 +288,7 @@ class ContextualCaptureController(private val context: Context, private val medi
                         return@withLock
                     }
                     attachments.attachReference(sourceRef, capture.label)
+                    com.halo.app.di.ManualDependencyGraph.homeViewModel.removeSavedArticle()
                     com.halo.app.di.ManualDependencyGraph.homeViewModel.selectedMode.value = com.halo.runtime.cognition.context.CognitiveOperatingMode.ASK
                     mutable.value = capture.copy(selectedAction = action)
                     if(mode != null) com.halo.app.di.ManualDependencyGraph.homeViewModel.captureQuestionDraft.value = mode.prompt

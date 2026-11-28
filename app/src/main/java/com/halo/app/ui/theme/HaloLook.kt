@@ -34,7 +34,8 @@ internal enum class HaloLookPreset(val dark: Boolean, val palette: HaloPalette, 
     SUNRISE(false, HaloPalette(HaloAccent.ROSE, HaloTone.WARM, HaloBackgroundStyle.HALO), R.string.f13_look_sunrise);
 
     companion object {
-        val releaseLooks = listOf(CALM_NIGHT, PAPER_MORNING, LIVELY, WORLD, CLEAR, NIGHT_GARDEN, SUNRISE)
+        val releaseLooks = listOf(CALM_NIGHT, PAPER_MORNING, LIVELY, WORLD, CLEAR, NIGHT_GARDEN, SUNRISE,
+            NIGHT_MINT, SLATE_BLUE, WARM_ROSE, COOL_LILAC, CORAL_DAY)
     }
 }
 

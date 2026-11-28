@@ -22,7 +22,8 @@ class ConfigurationSkillManifestParityTest {
         val defaults = DefaultSkillRegistry.defaultBuiltInSkills()
         val bundled = loader.loadBundledManifests()
         val newSkills = setOf("halo.everyday", "halo.saved_devices", "halo.notification_settings",
-            "halo.voice.configuration", "halo.learning.configuration", "halo.provider.configuration", "halo.speech.inventory")
+            "halo.voice.configuration", "halo.learning.configuration", "halo.provider.configuration", "halo.speech.inventory",
+            "halo.workspace.actions", "halo.sessions", "halo.companion.actions", "halo.provider.accounts", "halo.checkout.review")
         newSkills.forEach { id ->
             val expected = defaults.single { it.id.value == id }
             val actual = bundled.single { it.id.value == id }

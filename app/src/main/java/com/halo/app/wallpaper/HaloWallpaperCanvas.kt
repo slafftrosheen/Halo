@@ -8,13 +8,14 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -46,35 +47,31 @@ internal fun HaloWallpaperCanvas(
     sharedPreview: WallpaperPreviewClock? = null,
     kidsSky: Boolean = false,
     motionScale: Float = 1f,
+    interactivePreview: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val motion = rememberVisualPreferences().motionLevel
+    val motion = options.renderMotion(rememberVisualPreferences().motionLevel)
     val ambient = if (options.reactsToHalo && previewAmbient == null)
         HaloWallpaperActivity.state.collectAsStateWithLifecycle().value else previewAmbient ?: HaloAmbient.IDLE
-    val accent = LocalHaloAccentInk.current.toArgb()
+    val accent = options.tint.rgb ?: LocalHaloAccentInk.current.toArgb()
     var clock by remember { mutableFloatStateOf(haloWallpaperTime()) }
-    val latch = remember(options.schedule) { WallpaperPeriodLatch(wallpaperPeriod(haloWallpaperTime())) }
-    var period by remember(latch) { mutableStateOf(latch.period) }
-    val wall = if (useSchedule || options.followSky) options.wallpaperAt(period) else options.wallpaper
+    val renderedTime = previewTime ?: clock
+    val wall = if (useSchedule || options.followSky) options.wallpaperAt(wallpaperPeriod(renderedTime)) else options.wallpaper
     var skyRefresh by remember { mutableIntStateOf(0) }
     val powerAllowsMotion = rememberWallpaperMotionPermission(animate)
-    if (animate || useSchedule || options.followSky) DisposableEffect(context, lifecycle, useSchedule, latch, motion) {
-        fun updateClock(visible: Boolean) {
+    if (animate || useSchedule || options.followSky) DisposableEffect(context, lifecycle, motion) {
+        fun updateClock() {
             clock = haloWallpaperTime()
-            if (useSchedule) period = latch.update(wallpaperPeriod(clock), visible, SystemClock.elapsedRealtime())
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                val visible = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    intent?.action != Intent.ACTION_SCREEN_OFF
-                updateClock(visible)
+                updateClock()
                 if (motion == HaloLookMotion.FULL || intent?.action == Intent.ACTION_SCREEN_ON) skyRefresh++
             }
         }
         val observer = LifecycleEventObserver { _, event -> when (event) {
-            Lifecycle.Event.ON_RESUME -> { updateClock(true); skyRefresh++ }
-            Lifecycle.Event.ON_PAUSE -> updateClock(false)
+            Lifecycle.Event.ON_RESUME -> { updateClock(); skyRefresh++ }
             else -> Unit
         } }
         lifecycle.addObserver(observer)
@@ -87,10 +84,9 @@ internal fun HaloWallpaperCanvas(
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver); lifecycle.removeObserver(observer) }
     }
-    val renderedTime = previewTime ?: clock
     val night = options.calmerAtNight && wallpaperQuietTime(renderedTime)
     val paused = LocalHaloDecorationPaused.current
-    val moving = !wall.nearStill && !paused && (!options.followSky || motion == HaloLookMotion.FULL) &&
+    val moving = !wall.nearStill && !paused && motion != HaloLookMotion.STILL &&
         (sharedPreview?.moving ?: (animate && powerAllowsMotion && motion != HaloLookMotion.STILL))
     val speed = wallpaperMotionSpeed(motion, night) * motionScale
     val ownClock = rememberWallpaperFrames(moving && sharedPreview == null, speed, WALLPAPER_FRAME_NS)
@@ -115,14 +111,22 @@ internal fun HaloWallpaperCanvas(
     val sky = remember(options.followSky, environment, previewTime, skyRefresh) {
         if (options.followSky) environment.skyState(previewTime) else null
     }
-    Canvas(modifier) {
+    var touch by remember(wall) { mutableStateOf<WallpaperTouch?>(null) }
+    val input = if (interactivePreview && moving) Modifier.pointerInput(wall, elapsed) {
+        detectTapGestures { point ->
+            if (size.width > 0 && size.height > 0) {
+                touch = WallpaperTouch(point.x / size.width, point.y / size.height, elapsed.value)
+            }
+        }
+    } else Modifier
+    Canvas(modifier.then(input)) {
         drawIntoCanvas { canvas ->
             painter.paint(canvas.nativeCanvas, wall, if (wall.nearStill) 0f else elapsed.value, renderedTime, accent,
                 if (options.reactsToHalo) ambient else HaloAmbient.IDLE, 1f,
                 ripples = moving && sharedPreview == null, dim = if (night) .25f else 0f,
                 width = size.width, height = size.height, environment = environment, photo = photo,
                 ring = stylePhoto?.ring ?: WallpaperRing.CENTER, ambientTime = (elapsed.value - ambientStart).coerceAtLeast(0f),
-                sky = sky)
+                sky = sky, touch = touch.takeIf { moving })
         }
     }
 }
@@ -130,8 +134,9 @@ internal fun HaloWallpaperCanvas(
 internal data class WallpaperPreviewClock(val elapsed: State<Float>, val moving: Boolean)
 
 @Composable
-internal fun rememberWallpaperPreviewClock(enabled: Boolean = true, motionScale: Float = 1f): WallpaperPreviewClock {
-    val motion = rememberVisualPreferences().motionLevel
+internal fun rememberWallpaperPreviewClock(enabled: Boolean = true, motionScale: Float = 1f,
+    options: WallpaperOptions = WallpaperOptions()): WallpaperPreviewClock {
+    val motion = options.renderMotion(rememberVisualPreferences().motionLevel)
     val permission = rememberWallpaperMotionPermission(track = enabled)
     val moving = permission && motion != HaloLookMotion.STILL && !LocalHaloDecorationPaused.current
     return WallpaperPreviewClock(rememberWallpaperFrames(moving, motionScale * wallpaperMotionSpeed(motion, false), 66_666_667L), moving)

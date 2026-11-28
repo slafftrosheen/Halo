@@ -114,12 +114,13 @@ class ScreenOverflowInteractionTest {
         compose.setContent { HostlessHaloTheme {
             StudioOverflowMenu(busy.value, dirty.value, { called += "background" }, { called += "presets" },
                 { called += "copy" }, { called += "versions" }, { called += "discard" },
-                { called += "PNG" }, { called += "JPEG" })
+                { called += "PNG" }, { called += "JPEG" }, onAiDraft = { called += "AI draft" })
         } }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText(label(R.string.studio_discard)).assertIsNotEnabled()
         compose.onNodeWithText(label(R.string.studio_export_png)).performScrollTo().performClick()
         choose(label(R.string.studio_export_jpeg))
+        choose(label(R.string.studio_ai))
         choose(label(R.string.studio_save_as))
         choose(label(R.string.studio_versions))
         choose(label(R.string.studio_background))
@@ -130,6 +131,6 @@ class ScreenOverflowInteractionTest {
         compose.runOnIdle { busy.value = true }
         compose.onNodeWithText(label(R.string.studio_export_png)).assertDoesNotExist()
         compose.onNodeWithContentDescription("More options").assertIsNotEnabled()
-        assertEquals(listOf("PNG", "JPEG", "copy", "versions", "background", "presets", "discard"), called)
+        assertEquals(listOf("PNG", "JPEG", "AI draft", "copy", "versions", "background", "presets", "discard"), called)
     }
 }

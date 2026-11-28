@@ -39,9 +39,16 @@ class WorkspaceImageStudio(
     private var generation = 0L
     private var preparation = 0L
     private var modelsLoading = false
+    private var selectedIdentity: Pair<String, String>? = null
     private var referenceLoading = false
     private var referenceFailed = false
     private fun loadingChanged() { mutable.value = mutable.value.copy(loading = modelsLoading || referenceLoading) }
+    private fun referencePrepared(version: Long) {
+        if (version != preparation) return
+        referenceLoading = false
+        refresh()
+        loadingChanged()
+    }
     private var origin: com.halo.sdk.provider.RemoteDispatchProvenance? = null
     private var reference: ByteArray? = null
     private var referenceMime = "image/png"
@@ -64,18 +71,32 @@ class WorkspaceImageStudio(
             try {
                 val catalogue = service.catalogue(); val last = service.lastChoice()
                 val choices = catalogue.models.filter { if (referenceObjectId != null) it.model.supportsEditing else !it.model.requiresReference }
-                val selected = choices.firstOrNull { it.providerId == mutable.value.selected?.providerId && it.model.id == mutable.value.selected?.model?.id }
-                    ?: choices.firstOrNull { it.providerId == last.first && it.model.id == last.second } ?: choices.firstOrNull()
-                mutable.value = mutable.value.copy(choices = choices, selected = selected,
+                val current = mutable.value
+                val preferred = selectedIdentity
+                val selected = if (preferred == null) {
+                    choices.firstOrNull { it.providerId == last.first && it.model.id == last.second } ?: choices.firstOrNull()
+                } else choices.firstOrNull { it.providerId == preferred.first && it.model.id == preferred.second }
+                selected?.let { selectedIdentity = it.providerId to it.model.id }
+                mutable.value = current.copy(choices = choices, selected = selected,
                     catalogueWarning = catalogue.errors.isNotEmpty(),
-                    error = if (choices.isEmpty()) "No image models are available. Check provider setup, then refresh." else null)
+                    error = when {
+                        current.referenceUnavailable -> current.error
+                        choices.isEmpty() && current.editing -> "No available models support editing this image. Check provider setup, then refresh."
+                        choices.isEmpty() -> "No image models are available. Check provider setup, then refresh."
+                        selected == null -> "The previous image model is unavailable. Choose a model to continue."
+                        else -> null
+                    })
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.value = mutable.value.copy(error = "Image models could not be loaded. Refresh to try again.") }
             finally { modelsLoading = false; loadingChanged() }
         }
     }
     fun select(choice: WorkspaceImageChoice) {
-        if (!mutable.value.busy && !mutable.value.saving) { invalidateApproval(); mutable.value = mutable.value.copy(selected = choice) }
+        val current = mutable.value
+        if (current.busy || current.saving || current.loading || choice !in current.choices) return
+        invalidateApproval()
+        selectedIdentity = choice.providerId to choice.model.id
+        mutable.value = mutable.value.copy(selected = choice, error = current.error.takeIf { current.referenceUnavailable }, onlineError = null)
     }
     fun prompt(text: String) {
         if (!mutable.value.busy && !mutable.value.saving) { invalidateApproval(); mutable.value = mutable.value.copy(prompt = text.take(4000)) }
@@ -84,12 +105,13 @@ class WorkspaceImageStudio(
         if (mutable.value.busy || mutable.value.saving) return
         invalidateApproval()
         val version = ++preparation
+        selectedIdentity = null
         origin = null
         reference = null; referenceFailed = false
         referenceObjectId = attachment?.noteId
         referenceLoading = attachment != null; loadingChanged()
         referenceMime = attachment?.mimeType ?: "image/png"
-        mutable.value = mutable.value.copy(result = null, resultLabel = null, resultPrompt = "", referenceBytes = null,
+        mutable.value = mutable.value.copy(choices = emptyList(), selected = null, result = null, resultLabel = null, resultPrompt = "", referenceBytes = null,
             editing = attachment != null, referenceUnavailable = false,
             prompt = if (attachment != null) "" else mutable.value.prompt, referenceLabel = attachment?.displayName, error = null, onlineError = null)
         if (attachment == null) { refresh(); return }
@@ -97,7 +119,7 @@ class WorkspaceImageStudio(
             try { val bytes = assets.readImage(attachment); if (version == preparation) { reference = bytes; mutable.value = mutable.value.copy(referenceBytes = bytes) } }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (version == preparation) { referenceFailed = true; mutable.value = mutable.value.copy(referenceUnavailable = true, error = "The reference image could not be read. Close and select the image again.") } }
-            finally { if (version == preparation) { referenceLoading = false; loadingChanged(); refresh() } }
+            finally { referencePrepared(version) }
         }
     }
     /** Existing proposal/consent owner can also edit a bounded local Studio composition. */
@@ -106,10 +128,11 @@ class WorkspaceImageStudio(
         if (mutable.value.busy || mutable.value.saving) return
         invalidateApproval()
         val version = ++preparation
+        selectedIdentity = null
         origin = provenance?.copy(categories = provenance.categories.toSet())
         reference = null; referenceFailed = false; referenceObjectId = objectId; referenceMime = mime
         referenceLoading = true; loadingChanged()
-        mutable.value = mutable.value.copy(result = null, resultLabel = null, resultPrompt = "", referenceBytes = null,
+        mutable.value = mutable.value.copy(choices = emptyList(), selected = null, result = null, resultLabel = null, resultPrompt = "", referenceBytes = null,
             editing = true, referenceUnavailable = false, prompt = "", referenceLabel = label, error = null, onlineError = null)
         scope.launch {
             try {
@@ -127,7 +150,7 @@ class WorkspaceImageStudio(
                 referenceFailed = true; mutable.value = mutable.value.copy(referenceUnavailable = true,
                     error = "The reference image could not be read. Close and select the image again.")
             } }
-            finally { if (version == preparation) { referenceLoading = false; loadingChanged(); refresh() } }
+            finally { referencePrepared(version) }
         }
     }
     /** First tap prepares a local quote/consent screen; it never sends a generation request. */
@@ -153,6 +176,8 @@ class WorkspaceImageStudio(
                 } else service.discardSpend(preview)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: OnlineOperationRejected) { if (version == generation) mutable.value = mutable.value.copy(onlineError = error.problem) }
+            catch (_: com.halo.sdk.provider.RemoteDispatchBlocked) { if (version == generation) mutable.value = mutable.value.copy(onlineError = OnlineProblem.PRIVACY) }
+            catch (error: AiProviderException) { if (version == generation) mutable.value = mutable.value.copy(onlineError = onlineProviderProblem(error)) }
             catch (error: com.halo.app.ai.WorkspaceImageUnavailable) { if (version == generation) mutable.value = mutable.value.copy(error = error.message) }
             catch (_: Exception) { if (version == generation) mutable.value = mutable.value.copy(error = "Couldn't generate an image. Check cloud sharing, provider credentials, and model access, then retry.") }
             finally { if (version == generation) mutable.value = mutable.value.copy(busy = false, preparingSpend = false) }
@@ -175,6 +200,7 @@ class WorkspaceImageStudio(
             } catch (cancelled: TimeoutCancellationException) { if (version == generation) mutable.value = mutable.value.copy(error = "Image generation timed out. Your previous preview is kept.") }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: OnlineOperationRejected) { if (version == generation) mutable.value = mutable.value.copy(onlineError = error.problem) }
+            catch (_: com.halo.sdk.provider.RemoteDispatchBlocked) { if (version == generation) mutable.value = mutable.value.copy(onlineError = OnlineProblem.PRIVACY) }
             catch (error: AiProviderException) { if (version == generation) mutable.value = mutable.value.copy(onlineError = onlineProviderProblem(error)) }
             catch (error: com.halo.app.ai.WorkspaceImageUnavailable) { if (version == generation) mutable.value = mutable.value.copy(error = error.message) }
             catch (_: Exception) { if (version == generation) mutable.value = mutable.value.copy(error = "Couldn't generate an image. Check cloud sharing, provider credentials, and model access, then retry.") }
@@ -184,6 +210,7 @@ class WorkspaceImageStudio(
     fun cancel() { generation++; job?.cancel(); invalidateApproval(); mutable.value = mutable.value.copy(busy = false, preparingSpend = false) }
     fun discardDraft() {
         preparation++; cancel()
+        selectedIdentity = null
         origin = null; reference = null; referenceObjectId = null; referenceFailed = false; referenceLoading = false
         val current = mutable.value
         mutable.value = ImageStudioState(choices = current.choices, selected = current.selected)

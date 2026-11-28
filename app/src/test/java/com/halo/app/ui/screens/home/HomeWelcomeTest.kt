@@ -23,4 +23,16 @@ class HomeWelcomeTest {
         assertEquals(1, drafts.size)
         assertEquals("Help me plan my day. Ask me what I need to get done.", drafts.single())
     }
+
+    @Test fun speechDraftReviewOffersAppendReplaceAndDismissAsDistinctActions() {
+        val actions = mutableListOf<String>()
+        compose.setContent { HaloTheme(darkTheme = false) {
+            HomeSpeechDraftDialog(onDismiss = { actions += "dismiss" },
+                onUse = { append -> actions += if (append) "append" else "replace" })
+        } }
+        compose.onNodeWithText("Keep my draft").performClick()
+        compose.onNodeWithText("Add to draft").performClick()
+        compose.onNodeWithText("Replace draft").performClick()
+        assertEquals(listOf("dismiss", "append", "replace"), actions)
+    }
 }

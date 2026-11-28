@@ -38,7 +38,7 @@ class HomeRoundTwoVisualTest {
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         HomeBrandHeader({})
                         HomePresenceHeader(HaloSignalPresentation(reducedMotion = true), uiText("Ready when you are"))
-                        HomeWelcome(compact = true, onDraft = {})
+                        HomeWelcome(onDraft = {})
                     }
                     HaloComposer("", {}, {}, {}, {}, true, true, false, uiText("Talk"), false)
                 }

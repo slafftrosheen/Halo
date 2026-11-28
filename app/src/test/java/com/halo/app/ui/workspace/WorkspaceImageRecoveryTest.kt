@@ -21,6 +21,34 @@ import java.math.BigDecimal
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class WorkspaceImageRecoveryTest {
+    @Test fun catalogueOutageDoesNotReplaceSelectedModelOrClearPrompt() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val modes = powerMode()
+            val provider = CreditBlockedProvider()
+            val studio = WorkspaceImageStudio(scope, WorkspaceImageService(Router(provider), modes.storage),
+                NotebookAssetRepository(context, database), save = { _, _ -> fail("No image to save") })
+            suspend fun refresh(): ImageStudioState {
+                studio.refresh()
+                return withTimeout(5_000) { studio.state.first { !it.loading } }
+            }
+            val original = requireNotNull(refresh().selected)
+            studio.prompt("Synthetic edit")
+            val other = AiImageModel("synthetic/other")
+            provider.models = listOf(other)
+            repeat(2) {
+                val state = refresh()
+                assertNull(state.selected)
+                assertEquals("Synthetic edit", state.prompt)
+            }
+            provider.models = listOf(other, original.model)
+            assertEquals(original, refresh().selected)
+            assertEquals(0, provider.calls)
+        } finally { scope.cancel(); database.close() }
+    }
+
     @Test fun unreadableReferenceStaysInEditModeAndCannotGenerateAfterCatalogueRefresh() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
@@ -85,9 +113,10 @@ class WorkspaceImageRecoveryTest {
         override val isLocal = false
         override val status = MutableStateFlow(ProviderStatus.READY)
         var calls = 0
+        var models = listOf(AiImageModel("synthetic/image", supportsEditing = true))
         override suspend fun getCapabilities() = setOf(AiCapability.TEXT, AiCapability.IMAGE)
         override suspend fun listModels() = emptyList<AiModel>()
-        override suspend fun listImageModels() = listOf(AiImageModel("synthetic/image", supportsEditing = true))
+        override suspend fun listImageModels() = models
         override suspend fun generateImage(request: AiImageRequest): AiImageResult {
             calls++
             throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "Provider HTTP 402", AiFailureDetails(httpStatus = 402))

@@ -1,0 +1,29 @@
+{
+  "id": "halo.sessions",
+  "name": "Phone sessions",
+  "description": "Review or change Follow Me and Pause, manage a focus timer and save a reflection on the phone.",
+  "schemaVersion": 2,
+  "category": "WORKSPACE",
+  "risk": "SENSITIVE",
+  "requiredPermissions": [],
+  "tools": [
+    "halo_follow_me_status",
+    "halo_pause_status",
+    "halo_follow_me_configure",
+    "halo_pause_start",
+    "halo_focus_status",
+    "halo_focus_start",
+    "halo_focus_end",
+    "halo_focus_complete"
+  ],
+  "toolDefinitions": [
+    { "toolId": "halo_follow_me_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_pause_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_follow_me_configure", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_pause_start", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_focus_status", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_focus_start", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_focus_end", "risk": "REVERSIBLE", "requiredPermissions": [] },
+    { "toolId": "halo_focus_complete", "risk": "REVERSIBLE", "requiredPermissions": [] }
+  ]
+}

@@ -66,10 +66,10 @@ class ArticleContentCollector(private val repository: CollectorRepository, priva
     private val additionallyRetainedImages: (List<CollectorState>) -> Set<String> = { emptySet() }) {
     suspend fun enrich(reservation: CollectorReservation, payload: CollectorPayload): CollectorPayload = withContext(Dispatchers.IO) {
         if (payload !is CollectorPayload.Articles || reservation.source.kind != CollectorKind.FEED) return@withContext payload
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         fun hasTime() = System.nanoTime() < deadline
         suspend fun boundedDownload(url: String, loader: suspend (String) -> ArticleDownload = download): ArticleDownload =
-            withTimeoutOrNull(TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)) { loader(url) }
+            withTimeoutOrNull(TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceIn(1, 8_000)) { loader(url) }
                 ?: throw java.io.IOException("Refresh content window elapsed")
         suspend fun loadPicture(image: ArticleImage): ArticleImage {
             val small = metered()
@@ -96,8 +96,7 @@ class ArticleContentCollector(private val repository: CollectorRepository, priva
         val bodies = payload.items.map { article ->
             currentCoroutineContext().ensureActive()
             val sameArticle = previous[article.id]?.takeIf { it.url == article.url }
-            val old = sameArticle?.takeIf { it.text == article.text && it.title == article.title }
-            val saved = store.read(old?.contentKey ?: article.contentKey)
+            val saved = store.read(sameArticle?.contentKey ?: article.contentKey)
             val feedImages = article.images.map { image ->
                 // Previous parsers marked item-scoped RSS enclosures as unattached.
                 if (image.fromArticle) image else image.copy(fromArticle = true)
@@ -108,6 +107,7 @@ class ArticleContentCollector(private val repository: CollectorRepository, priva
             var page = when {
                 article.url == null -> fallback
                 saved != null && saved.status == "PAGE_CAPTURED" &&
+                    sameArticle?.let { it.text == article.text && it.title == article.title } != false &&
                     runCatching { java.time.Instant.parse(saved.retrievedAt).plusSeconds(6 * 3600) > clock.instant() }.getOrDefault(false) -> saved
                 !hasTime() || !repository.reserveContent(reservation, clock.instant()) -> saved ?: fallback.copy(status = "REFRESH_LIMIT")
                 else -> try {
@@ -121,12 +121,13 @@ class ArticleContentCollector(private val repository: CollectorRepository, priva
                   catch (_: Exception) { saved ?: fallback.copy(status = "PAGE_UNAVAILABLE") }
             }
             val cached = (sameArticle?.images.orEmpty() + saved?.images.orEmpty())
-                .filter { it.fromArticle && it.assetKey != null }.associateBy(ArticleImage::url)
-            val candidates = (page.images + feedImages).distinctBy(ArticleImage::url).map { entry ->
+                .filter { it.fromArticle && store.imageFile(it.assetKey) != null }.associateBy(ArticleImage::url)
+            val candidates = (page.images + feedImages + cached.values).distinctBy(ArticleImage::url).map { entry ->
                 val image = if (!entry.fromArticle && feedImages.any { it.url == entry.url }) entry.copy(fromArticle = true) else entry
                 val prior = cached[image.url]
-                if (image.assetKey == null && prior?.assetKey != null)
-                    image.copy(assetKey = prior.assetKey, mimeType = prior.mimeType, previewOnly = prior.previewOnly)
+                if (store.imageFile(image.assetKey) == null && prior?.assetKey != null)
+                    image.copy(assetKey = prior.assetKey, mimeType = prior.mimeType, previewOnly = prior.previewOnly,
+                        sensitivity = if (prior.sensitivity == ArticleImageSensitivity.SENSITIVE) prior.sensitivity else image.sensitivity)
                 else image
             }
             val selected = candidates.take(ArticleExtractor.MAX_IMAGES)

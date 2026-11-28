@@ -68,6 +68,16 @@ class HomeNativeReceiptProjectionTest {
         assertNull(project(run = run.copy(steps = listOf(prepared, invocation, receipt.copy(success = false)))))
     }
 
+    @Test fun replyDetailsUseExactRunAndPreferTheRecordedOutcomeOverLegacyCompletion() {
+        val legacy = AgentStep.ToolCompleted(AgentStepId("legacy"), runId, now, "call", invocation.toolId,
+            "Untrusted detail", success = true)
+        val runWithLegacy = run.copy(steps = run.steps + legacy)
+        val other = turn.copy(id = "other", conversationId = "another")
+        val stale = turn.copy(id = "stale", metadata = turn.metadata + ("interactionId" to "older"))
+        val projected = homeReplyActions(listOf(other, stale, turn), listOf(runWithLegacy), "conversation")
+        assertEquals(mapOf(turn.id to listOf(HomeReplyAction(invocation.toolId, HomeReplyActionStatus.UNVERIFIED))), projected)
+    }
+
     private fun project(response: PresentedAssistantResponse = this.response,
         turn: ConversationTurn = this.turn, run: AgentRun = this.run) =
         projectHomeNativeReceipt(response, listOf(turn), listOf(run))

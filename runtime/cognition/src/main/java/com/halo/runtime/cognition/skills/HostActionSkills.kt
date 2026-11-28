@@ -1,0 +1,86 @@
+package com.halo.runtime.cognition.skills
+
+import com.halo.sdk.runtime.skills.SkillCategory
+import com.halo.sdk.runtime.skills.SkillDescriptor
+import com.halo.sdk.runtime.skills.SkillId
+import com.halo.sdk.runtime.skills.SkillRisk
+import com.halo.sdk.runtime.skills.SkillToolDefinition
+
+internal fun hostActionSkills(): List<SkillDescriptor> = listOf(
+    hostActionSkill(
+        "halo.workspace.actions", "Workspace actions", SkillCategory.WORKSPACE,
+        "Inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
+        SkillRisk.READ_ONLY to listOf(
+            "halo_memory_page_connections", "halo_record_status", "halo_scan_translation_status",
+            "halo_translate_text", "halo_file_export_status",
+        ),
+        SkillRisk.REVERSIBLE to listOf(
+            "halo_memory_page_link", "halo_memory_page_tag", "halo_record_stop",
+            "halo_scan_keep_translation", "halo_album_find", "halo_library_update_item_or_suggestion",
+        ),
+        SkillRisk.EXTERNAL_SIDE_EFFECT to listOf(
+            "halo_file_export_prepare",
+        ),
+    ),
+    hostActionSkill(
+        "halo.sessions", "Phone sessions", SkillCategory.WORKSPACE,
+        "Review or change Follow Me and Pause, manage a focus timer and save a reflection on the phone.",
+        SkillRisk.READ_ONLY to listOf(
+            "halo_follow_me_status", "halo_pause_status", "halo_focus_status",
+        ),
+        SkillRisk.REVERSIBLE to listOf(
+            "halo_focus_start", "halo_focus_end", "halo_focus_complete",
+        ),
+        SkillRisk.SENSITIVE to listOf(
+            "halo_follow_me_configure", "halo_pause_start",
+        ),
+    ),
+    hostActionSkill(
+        "halo.companion.actions", "Companion devices and displays", SkillCategory.DEVICE,
+        "Review captures, import selected device files, refresh supported glasses, inspect peripherals and present on a selected display.",
+        SkillRisk.READ_ONLY to listOf(
+            "halo_device_files_status", "halo_capture_review_status", "halo_native_device_status",
+            "halo_peripherals", "halo_peripheral_details", "halo_external_displays",
+        ),
+        SkillRisk.EXTERNAL_SIDE_EFFECT to listOf(
+            "halo_device_files_refresh", "halo_device_files_import", "halo_device_files_cancel",
+            "halo_capture_review_save", "halo_capture_review_discard", "halo_native_device_refresh",
+            "halo_external_display_show", "halo_external_display_page", "halo_external_display_clear",
+        ),
+    ),
+    hostActionSkill(
+        "halo.provider.accounts", "Account and speech setup", SkillCategory.WORKSPACE,
+        "Inspect provider account status, open ChatGPT sign-in and review OpenRouter speech and transcription model settings.",
+        SkillRisk.READ_ONLY to listOf(
+            "halo_openrouter_speech_status", "halo_openrouter_transcription_status",
+            "halo_chatgpt_account_status",
+        ),
+        SkillRisk.SENSITIVE to listOf(
+            "halo_openrouter_speech_models", "halo_openrouter_speech_configure",
+            "halo_openrouter_transcription_models", "halo_openrouter_transcription_configure",
+            "halo_chatgpt_account_sign_in", "halo_chatgpt_account_disconnect",
+        ),
+    ),
+    hostActionSkill(
+        "halo.checkout.review", "Merchant checkout review", SkillCategory.WORKSPACE,
+        "Open the merchant link, total and currency for review on the unlocked adult phone. The user completes any purchase.",
+        SkillRisk.REVERSIBLE to listOf(
+            "halo_review_merchant_checkout",
+        ),
+    ),
+)
+
+private fun hostActionSkill(
+    id: String,
+    name: String,
+    category: SkillCategory,
+    description: String,
+    vararg actions: Pair<SkillRisk, List<String>>,
+): SkillDescriptor {
+    val definitions = actions.flatMap { (risk, names) -> names.map { SkillToolDefinition(it, risk) } }
+    return SkillDescriptor(
+        id = SkillId(id), name = name, description = description, category = category,
+        tools = definitions.mapTo(linkedSetOf()) { it.toolId },
+        toolDefinitions = definitions, risk = definitions.maxOf { it.risk },
+    )
+}

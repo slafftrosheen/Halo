@@ -103,7 +103,7 @@ internal fun Zone6PlaceRow(route: String?, owner: ShellPageOwner?, hint: ShellNe
         "everyday_source" -> Triple("screen_widgets", HaloGlyph.INTEGRATIONS, uiText("Saved source"))
         "everyday_sources" -> Triple("screen_widgets", HaloGlyph.INTEGRATIONS,
             if (route == "home/reads") androidx.compose.ui.res.stringResource(com.halo.app.R.string.halo11_home_reads)
-            else uiText("Widgets & sources"))
+            else uiText("Sources"))
         "everyday_brief" -> Triple("nav_activity", HaloGlyph.ACTIVITY, uiText("Your day"))
         "everyday_organizer" -> Triple("nav_activity", HaloGlyph.CALENDAR, androidx.compose.ui.res.stringResource(com.halo.app.R.string.toolkit_planner))
         "scan", "translate", "magnifier", "record", "sheets", "album", "vault" -> {
@@ -132,7 +132,7 @@ internal fun Zone6PlaceRow(route: String?, owner: ShellPageOwner?, hint: ShellNe
                 "devices" -> "Devices"
                 "settings" -> "Settings"
                 "search" -> "Search"
-                "screen/sources" -> "Widgets & sources"
+                "screen/sources" -> "Sources"
                 else -> "Home"
             }))
         }

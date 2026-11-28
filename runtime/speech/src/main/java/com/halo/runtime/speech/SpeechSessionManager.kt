@@ -52,7 +52,8 @@ class SpeechSessionManager(private val eventBus: EventBus, private val commandBu
                         mutableState.value = SpeechSessionState.Capturing
                     }
                     is RecognitionStarted -> if (event.id == captureId && event.id !in closedCaptures) mutableState.value = SpeechSessionState.Recognizing
-                    is SpeechEnded -> if (mutableState.value == SpeechSessionState.Capturing) mutableState.value = SpeechSessionState.Recognizing
+                    is SpeechEnded -> if (mutableState.value == SpeechSessionState.Capturing &&
+                        (event.captureId == null || event.captureId == captureId)) mutableState.value = SpeechSessionState.Recognizing
                     is SpeechRecognized -> {
                         val recognizedCapture = event.input?.captureId ?: event.id
                         if (recognizedCapture in closedCaptures) return@collect

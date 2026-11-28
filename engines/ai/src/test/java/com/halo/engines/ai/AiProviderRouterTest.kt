@@ -14,6 +14,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiProviderRouterTest {
+    @Test fun `billing failure does not dispatch a fallback request`() = runTest {
+        val first = object : MockProvider("first", "First", isLocal = false) {
+            override suspend fun generate(request: AiRequest, context: AiContext): AiResponse {
+                throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "credits", AiFailureDetails(httpStatus = 402))
+            }
+        }
+        val second = MockProvider("second", "Second")
+        val router = DefaultAiProviderRouter(listOf(first, second), FakeStorage())
+        router.selectTarget(AiModelRef(first.id, "test-model"))
+        router.setRoutingPolicy(AiRoutingPolicy.PREFERRED_WITH_FALLBACK)
+        try {
+            router.execute(AiRequest(text = "test"))
+            fail("Billing failure must be surfaced to the user")
+        } catch (error: AiProviderException) {
+            assertTrue(error.requiresBillingAction)
+        }
+        assertTrue(second.receivedRequests.isEmpty())
+    }
+
     @Test fun `configuration revision detects an intervening assignment even when values return to A`() = runTest {
         val provider = MockProvider("local", "Local")
         val router = DefaultAiProviderRouter(listOf(provider), FakeStorage())

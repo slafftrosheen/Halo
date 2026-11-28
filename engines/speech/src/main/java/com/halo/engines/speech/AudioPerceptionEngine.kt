@@ -181,7 +181,7 @@ class AudioPerceptionEngine(
                 launch { commandBus.commands().filterIsInstance<StopListening>().collect { stopCapture(finalizeUserCapture = true) } }
                 launch {
                     eventBus.observe(SpeechEnded::class.java).collect {
-                        stopBufferedInputAfterSpeechEnd()
+                        stopBufferedInputAfterSpeechEnd(it.captureId)
                     }
                 }
             }
@@ -310,13 +310,14 @@ class AudioPerceptionEngine(
         if (captureJob === job) captureJob = null
     }
 
-    private suspend fun stopBufferedInputAfterSpeechEnd() {
+    private suspend fun stopBufferedInputAfterSpeechEnd(captureId: String?) {
         // Live recognizers own an active microphone-backed recognition session.
         // This automatic release is specifically for the buffered path, where
         // the utterance has already been snapshotted for recognition.
         if (audioPipeline.usesLiveRecognition) return
 
         transactionMutex.withLock {
+            if (captureId != null && _inputStatus.value.turn?.captureId != captureId) return@withLock
             val job = captureJob ?: return@withLock
 
             if (job.isActive) {
@@ -337,11 +338,18 @@ class AudioPerceptionEngine(
         }
     }
 
-    private suspend fun stopCapture(finalizeUserCapture: Boolean, expectedCaptureId: String? = null) {
+    /** Finish an explicitly identified buffered turn. An automatic endpoint may have won the race. */
+    suspend fun finishBufferedInput(captureId: String) = stopCapture(finalizeUserCapture = true,
+        expectedCaptureId = captureId, onlyWhileBuffering = true)
+
+    private suspend fun stopCapture(finalizeUserCapture: Boolean, expectedCaptureId: String? = null,
+        onlyWhileBuffering: Boolean = false) {
         if (diagnosticJob != null) return
         transactionMutex.withLock {
             if (expectedCaptureId != null && _inputStatus.value.turn?.captureId != expectedCaptureId) return@withLock
             val job = captureJob
+            if (onlyWhileBuffering && (job?.isActive != true || audioPipeline.usesLiveRecognition ||
+                    audioPipeline.state.value != com.halo.sdk.runtime.SpeechState.Listening)) return@withLock
             val hadActiveCapture = job?.isActive == true
             val turn = _inputStatus.value.turn
             val hadRecognition = audioPipeline.recognitionInFlight

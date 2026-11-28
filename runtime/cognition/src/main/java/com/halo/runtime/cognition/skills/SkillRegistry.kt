@@ -227,7 +227,19 @@ class DefaultSkillRegistry(
                         else -> SkillRisk.REVERSIBLE
                     })
                 }, source = SkillSource.BUILT_IN)
+        private fun instrumentSkill(): SkillDescriptor {
+            val reads = setOf("halo_calc_evaluate", "halo_calc_convert", "halo_calc_graph", "halo_measure_estimate",
+                "halo_measure_outline", "halo_scan_paper_status", "halo_scan_read_paper", "halo_maps_distance",
+                "halo_maps_saved_places", "halo_maps_leave_by", "halo_maps_arrived", "halo_page_plan_sections",
+                "halo_page_list", "halo_page_widget_preview", "halo_page_routine_preview")
+            val changes = setOf("halo_maps_keep_place", "halo_maps_go_home", "halo_page_open_saved",
+                "halo_page_open_widget_review", "halo_page_open_routine_review", "halo_page_save", "halo_page_remove")
+            return configurationSkill("halo.instruments", "Workspace instruments", "Calculate, convert units, measure room outlines, read an open scan, find saved places and work with Today pages.",
+                reads + changes, reads, destructive = setOf("halo_page_remove")).copy(risk = SkillRisk.DESTRUCTIVE)
+        }
+
         fun defaultBuiltInSkills(): List<SkillDescriptor> = listOf(
+            instrumentSkill(),
             SkillDescriptor(id = SkillId("halo.messaging"), name = "Messaging", description = "Prepare messages in a platform composer.", category = SkillCategory.INFORMATION,
                 tools = setOf("halo_compose_sms", "halo_compose_email", "halo_compose_message"), risk = SkillRisk.EXTERNAL_SIDE_EFFECT),
             SkillDescriptor(id = SkillId("halo.current_app"), name = "Current app", description = "Bounded semantic actions in the current app.", category = SkillCategory.INFORMATION,
@@ -535,6 +547,6 @@ class DefaultSkillRegistry(
                 risk = SkillRisk.EXTERNAL_SIDE_EFFECT,
                 source = SkillSource.BUILT_IN
             )
-        )
+        ) + hostActionSkills()
     }
 }

@@ -7,7 +7,6 @@ import androidx.room.withTransaction
 import com.halo.app.HaloApplication
 import com.halo.app.data.everyday.CollectorCodec
 import com.halo.app.di.ManualDependencyGraph as Graph
-import com.halo.app.everyday.briefing.TODAY_WEATHER_ID
 import com.halo.app.everyday.briefing.setTodayWeatherCity as saveTodayWeatherCity
 import com.halo.app.everyday.collectors.*
 import com.halo.app.everyday.organizer.*
@@ -18,7 +17,7 @@ import java.time.*
 data class SourcesPageState(val loading: Boolean = true, val busy: Boolean = false, val kids: Boolean = true,
     val sources: List<CollectorState> = emptyList(), val error: String? = null, val notice: String? = null,
     val preview: SourcePreview? = null, val draft: CollectorSource? = null, val draftNew: Boolean = false,
-    val manualReceipt: CollectorState? = null, val addedSourceId: String? = null)
+    val manualReceipt: CollectorState? = null, val addedSourceId: String? = null, val loadFailed: Boolean = false)
 
 class SourcesViewModel(private val app: HaloApplication, private val saved: SavedStateHandle) : ViewModel() {
     private val mutable = MutableStateFlow(SourcesPageState(draft = saved.get<String>("sources.draft")?.let {
@@ -27,9 +26,13 @@ class SourcesViewModel(private val app: HaloApplication, private val saved: Save
     private var observing: Job? = null
     private var working: Job? = null
     init { retry() }
+    fun checkForSourceUpdates() {
+        if (!state.value.kids && Graph.powerModeEnabled() && !Graph.isHaloPaused())
+            com.halo.app.everyday.collectors.android.CollectorRefreshWorker.enqueue(app)
+    }
     fun retry() {
         observing?.cancel()
-        mutable.update { it.copy(loading = true, error = null) }
+        mutable.update { it.copy(loading = true, error = null, loadFailed = false) }
         observing = viewModelScope.launch {
             try {
                 app.awaitOrganizerBootstrap(); Graph.kidsPreferences.getEnabled(); Graph.collectorBootstrap.ensureInitialized()
@@ -41,7 +44,8 @@ class SourcesViewModel(private val app: HaloApplication, private val saved: Save
                     if (kids) { saved.remove<String>("sources.draft"); saved.remove<Boolean>("sources.draftNew") }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-              catch (_: Exception) { mutable.update { it.copy(loading = false, sources = emptyList(), error = "Sources could not be opened. Your saved choices are kept; try again.") } }
+              catch (_: Exception) { mutable.update { it.copy(loading = false, sources = emptyList(), loadFailed = true,
+                  error = "Sources could not be opened. Your saved choices are kept.") } }
         }
     }
     private fun work(action: suspend () -> Unit) {
@@ -84,19 +88,28 @@ class SourcesViewModel(private val app: HaloApplication, private val saved: Save
         saved.remove<String>("sources.draft"); saved.remove<Boolean>("sources.draftNew")
         mutable.update { it.copy(draft = null, preview = null, notice = "Source settings saved. Selection does not fetch in Local.") }
     }
-    fun setTodayWeatherCity(city: OfflineCity, savedCity: () -> Unit) = work {
-        val version = state.value.sources.find { it.source.id == TODAY_WEATHER_ID }?.source?.version ?: 0
-        saveTodayWeatherCity(Graph.collectorRepository, city, version)
+    fun setTodayWeatherCity(city: OfflineCity, expectedVersion: Long, savedCity: () -> Unit) = work {
+        saveTodayWeatherCity(Graph.collectorRepository, city, expectedVersion)
         savedCity()
     }
     fun refresh(source: CollectorSource) = work {
+        mutable.update { it.copy(manualReceipt = null) }
         val current = Graph.collectorRepository.state(source.id)?.source ?: throw CollectorConflict("Missing source")
         if (current.version != source.version) throw CollectorConflict("Changed source")
         val receipt = Graph.collectorCoordinator.refreshDetailed(source.id, manual = true, expectedVersion = source.version)
-        mutable.update { it.copy(manualReceipt = receipt.state, notice = if (receipt.admitted && receipt.state?.attempt?.state in setOf(CollectorAttemptState.CURRENT, CollectorAttemptState.NOT_MODIFIED))
-            "Source updated. Retrieval and verification times are shown below." else "Refresh did not replace the last saved information. Check the source status below.") }
+        mutable.update { it.copy(manualReceipt = receipt.state, notice = when (receipt.state?.attempt?.state) {
+            CollectorAttemptState.CURRENT -> if (receipt.admitted) "Source updated." else null
+            CollectorAttemptState.NOT_MODIFIED -> if (receipt.admitted) "Source checked. The saved information is still current." else null
+            else -> null
+        }) }
     }
-    fun cancelRefresh(sourceId: String) { Graph.collectorCoordinator.cancel(sourceId) }
+    fun cancelRefresh(source: CollectorSource) {
+        val observed = state.value
+        if (!observed.kids && observed.sources.any { it.source.id == source.id && it.source.version == source.version &&
+                it.attempt.state == CollectorAttemptState.FETCHING }) {
+            Graph.collectorCoordinator.cancel(source.id)
+        }
+    }
     fun openLocal(fact: LocalFact, navigate: (String) -> Unit) {
         viewModelScope.launch {
             try { navigate(EverydayRoutes.local(fact)) }

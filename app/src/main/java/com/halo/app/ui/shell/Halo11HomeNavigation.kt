@@ -27,12 +27,15 @@ import com.halo.app.data.search.readLibraryReceiptTotals
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.everyday.organizer.PlannerCalendarPreferences
 import com.halo.app.language.uiText
-import com.halo.app.nativeactions.EverydayWidgetPicker
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.toolkit.HaloToolkit
 import com.halo.app.ui.toolkit.HaloToolkitShelf
+import com.halo.app.ui.toolkit.searchToolkit
+import com.halo.app.ui.toolkit.toolkitTaskDescription
 import com.halo.app.ui.everyday.EverydayRoutes
+import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.screens.notebook.HaloLibraryKind
 import com.halo.app.ui.screens.notebook.parseLibrarySearchPrompt
 import kotlinx.coroutines.CancellationException
@@ -40,12 +43,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal enum class HaloHomeTab(val route: String, val title: Int) {
-    TODAY("home/today", R.string.halo11_home_today),
-    CHAT(Screen.Home.route, R.string.home_chat_title),
-    LIBRARY("notebook", R.string.halo11_home_library),
-    TOOLS("home/tools", R.string.halo11_home_tools),
-    READS("home/reads", R.string.halo11_home_reads);
+internal enum class HaloHomeTab(val route: String, val title: Int, val icon: HaloGlyph) {
+    TODAY("home/today", R.string.halo11_home_today, HaloGlyph.HOME),
+    CHAT(Screen.Home.route, R.string.home_chat_title, HaloGlyph.CONVERSATION),
+    LIBRARY("notebook", R.string.halo11_home_library, HaloGlyph.NOTE),
+    TOOLS("home/tools", R.string.halo11_home_tools, HaloGlyph.TOOL),
+    READS("home/reads", R.string.halo11_home_reads, HaloGlyph.READ_MODE);
 
     companion object {
         fun at(route: String?): HaloHomeTab? = entries.firstOrNull { it.route == route?.substringBefore('?') }
@@ -77,10 +80,14 @@ internal fun HaloHomeTabs(active: HaloHomeTab, onOpen: (String) -> Unit) {
                     shape = RoundedCornerShape(13.dp),
                     border = if (selected) BorderStroke(1.dp, ink.primary.copy(alpha = .65f)) else null,
                 ) {
-                    Box(Modifier.padding(horizontal = 2.dp, vertical = 4.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Column(Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
+                        val tint = if (selected) ink.primary else ink.onSurfaceVariant
+                        HaloIcon(tab.icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = tint)
                         Text(stringResource(tab.title), style = MaterialTheme.typography.labelLarge,
                             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                            color = if (selected) ink.primary else ink.onSurfaceVariant)
+                            color = tint)
                     }
                 }
             }
@@ -92,22 +99,12 @@ internal fun HaloHomeTabs(active: HaloHomeTab, onOpen: (String) -> Unit) {
 @Composable
 internal fun HaloHomeTools(onOpen: (String) -> Unit) {
     val visual = com.halo.app.ui.theme.rememberVisualPreferences()
-    var showWidgets by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { showWidgets = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.alive_widget_title))
-            }
-            TextButton(onClick = { onOpen("merchant_checkout") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.halo11_checkout_title))
-            }
-        }
         HaloToolkitShelf(visual.viewMode == com.halo.app.ui.theme.HaloViewMode.EASY, onEdit = null, onOpen = onOpen)
         val recent = com.halo.app.ui.screens.home.recentLibraryBlock("continue")
         com.halo.app.ui.screens.home.HaloHomeBlockDeck(listOfNotNull(recent),
             com.halo.app.ui.screens.home.rememberHaloBlockChoices("tools"), onOpen)
     }
-    if (showWidgets) EverydayWidgetPicker(onDismiss = { showWidgets = false })
 }
 
 internal data class LibrarySearchRow(
@@ -186,7 +183,12 @@ private val searchableSettings = mapOf(
     "family" to R.string.halo11_search_family,
 )
 
+private enum class SearchArea(val label: String) {
+    ALL("All"), LIBRARY("Library"), TOOLS("Tools"), SETTINGS("Settings")
+}
+
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun HaloLibrarySearch(
     initialQuery: String,
     search: suspend (String) -> List<LibrarySearchRow>,
@@ -194,12 +196,14 @@ internal fun HaloLibrarySearch(
     onOpenRoute: (String) -> Unit,
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery.take(200)) }
+    var area by rememberSaveable(initialQuery) { mutableStateOf(SearchArea.ALL) }
     var retry by remember { mutableIntStateOf(0) }
     val normalized = query.trim()
+    val includeLibrary = area == SearchArea.ALL || area == SearchArea.LIBRARY
     val latestSearch by rememberUpdatedState(search)
     val envelopes = remember { Graph.appDatabase.privateLibraryDao().observeEnvelopes().distinctUntilChanged() }
-    val results by produceState(SearchPanel(), normalized, retry) {
-        if (normalized.isBlank()) {
+    val results by produceState(SearchPanel(), normalized, retry, includeLibrary) {
+        if (normalized.isBlank() || !includeLibrary) {
             value = SearchPanel()
             return@produceState
         }
@@ -219,14 +223,18 @@ internal fun HaloLibrarySearch(
         catch (_: Exception) { value = SearchPanel(query = normalized, failed = true) }
     }
     val toolNames = HaloToolkit.tools.associateWith { stringResource(it.title) }
-    val settingNames = searchableSettings.mapValues { stringResource(it.value) }
-    val tools = if (normalized.isEmpty()) emptyList() else HaloToolkit.tools.filter {
-        it.route.contains(normalized, ignoreCase = true) || toolNames.getValue(it).contains(normalized, ignoreCase = true)
-    }.take(12)
-    val settings = if (normalized.isEmpty()) emptyList() else settingNames.entries.filter {
-        it.key.contains(normalized, ignoreCase = true) || it.value.contains(normalized, ignoreCase = true)
+    val toolTasks = HaloToolkit.tools.associateWith { uiText(toolkitTaskDescription(it)) }
+    val settingNames = searchableSettings.mapValues { stringResource(it.value) } + mapOf(
+        "settings/widgets" to uiText("Widgets"),
+        EverydayRoutes.SOURCES to uiText("Sources and weather"),
+    )
+    val tools = if (normalized.isEmpty() || area !in setOf(SearchArea.ALL, SearchArea.TOOLS)) emptyList()
+        else searchToolkit(HaloToolkit.tools, normalized, toolNames, toolTasks).take(12)
+    val settings = if (normalized.isEmpty() || area !in setOf(SearchArea.ALL, SearchArea.SETTINGS)) emptyList() else settingNames.entries.filter {
+        com.halo.app.ui.screens.settings.settingsMatches(normalized, it.value, it.key.replace('/', ' ').replace('_', ' '))
     }
-    val current = results.takeIf { it.query == normalized } ?: SearchPanel(query = normalized, loading = normalized.isNotEmpty())
+    val current = results.takeIf { includeLibrary && it.query == normalized }
+        ?: SearchPanel(query = normalized, loading = includeLibrary && normalized.isNotEmpty())
     val excerpt = current.hits.singleOrNull()
         ?.takeIf { normalized.endsWith('?') && it.hit != null && !it.snippet.isNullOrBlank() }
     fun open(row: LibrarySearchRow) {
@@ -238,9 +246,15 @@ internal fun HaloLibrarySearch(
             Text(stringResource(R.string.halo11_search_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
             HaloTextField(query, { query = it.take(200) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                kind = VoiceFieldKind.SEARCH, label = { Text(stringResource(R.string.halo11_search_hint)) })
+                kind = VoiceFieldKind.SEARCH, label = { Text(stringResource(R.string.halo11_search_hint)) },
+                clearable = true)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SearchArea.entries.forEach { choice ->
+                    FilterChip(area == choice, { area = choice }, label = { Text(uiText(choice.label)) })
+                }
+            }
         }
-        if (parseLibrarySearchPrompt(normalized).monthSaved != null) item {
+        if (includeLibrary && parseLibrarySearchPrompt(normalized).monthSaved != null) item {
             Text(stringResource(R.string.halo11_search_previous_month_saved), style = MaterialTheme.typography.bodySmall)
         }
         if (excerpt != null) item("library-excerpt") {
@@ -267,14 +281,17 @@ internal fun HaloLibrarySearch(
         }
         if (tools.isNotEmpty()) item { Text(stringResource(R.string.halo11_home_tools), style = MaterialTheme.typography.titleSmall) }
         items(tools, key = { "tool:${it.route}" }) { tool ->
-            SearchRow(toolNames.getValue(tool), null) { onOpenRoute(tool.route) }
+            SearchRow(toolNames.getValue(tool), toolTasks.getValue(tool)) { onOpenRoute(tool.route) }
         }
         if (settings.isNotEmpty()) item { Text(stringResource(R.string.halo11_search_settings), style = MaterialTheme.typography.titleSmall) }
         items(settings, key = { "setting:${it.key}" }) { setting ->
             SearchRow(setting.value, null) { onOpenRoute(setting.key) }
         }
         if (current.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        if (current.failed) item { TextButton(onClick = { retry++ }) { Text(uiText("Try again")) } }
+        if (current.failed) item {
+            Text(uiText("Library search could not load."), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { retry++ }) { Text(uiText("Try again")) }
+        }
         if (!current.loading && !current.failed && normalized.isNotEmpty() && current.hits.isEmpty() && current.receipts == null && tools.isEmpty() && settings.isEmpty())
             item { Text(stringResource(R.string.halo11_search_empty)) }
         for ((kind, group) in current.hits.groupBy(LibrarySearchRow::kind)) {

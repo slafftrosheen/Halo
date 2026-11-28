@@ -1,4 +1,11 @@
 <resources>
+    <string name="a2_preview_level">Bluetooth priekšskatījuma kvalitāte · %1$d / 5</string>
+    <string name="a2_original_title">Briļļu fotoattēla oriģināls</string>
+    <string name="a2_original_help">Uzņemiet fotoattēlu ar brillēm vai izvēlieties jau saglabātu attēlu. Pārlūkojiet failus, izmantojot Wi-Fi, un atveriet vienu fotoattēlu apskatei.</string>
+    <string name="a2_original_review">Apskatīt atlasīto oriģinālu</string>
+    <string name="a2_review_help">Sīkam tekstam un detaļām izmantojiet oriģinālu. Ātrai apskatei pieejams Bluetooth priekšskatījums.</string>
+    <string name="a2_quick_preview">Uzņemt Bluetooth priekšskatījumu</string>
+    <string name="a2_peer_match">Nosaukums atbilst savienotajām brillēm</string>
     <string name="a2_wifi_ready">Wi-Fi ir gatavs. Izvēlieties kopējamos failus. Savienojums tiks aizvērts pēc minūtes vai izejot no Halo.</string>
     <string name="a2_wifi_disabled">Ieslēdziet Wi-Fi, lai kopētu failus no brillēm, un mēģiniet vēlreiz. Internets nav nepieciešams.</string>
     <string name="a2_wifi_settings">Atvērt Wi-Fi iestatījumus</string>

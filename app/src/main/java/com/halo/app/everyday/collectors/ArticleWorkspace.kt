@@ -18,7 +18,7 @@ class ArticleWorkspace(
     private val body: (String?) -> ArticleContent?,
     private val notebook: NotebookUseCases,
 ) {
-    private suspend fun current(identity: SavedArticleIdentity): ArticleFact {
+    suspend fun requireCurrent(identity: SavedArticleIdentity): ArticleFact {
         val state = sources.state(identity.sourceId) ?: throw CollectorConflict("Source unavailable")
         val source = state.source
         val snapshot = state.snapshot ?: throw CollectorConflict("Saved article unavailable")
@@ -31,11 +31,11 @@ class ArticleWorkspace(
 
     suspend fun keep(identity: SavedArticleIdentity, verify: () -> Unit): NotebookNote = withContext(Dispatchers.IO) {
         verify()
-        val article = current(identity)
+        val article = requireCurrent(identity)
         val content = body(article.contentKey)
         database.withTransaction {
             verify()
-            if (current(identity) != article) throw CollectorConflict("Saved article changed")
+            if (requireCurrent(identity) != article) throw CollectorConflict("Saved article changed")
             val note = notebook.createNote(articleWorkspaceText(article, content), article.title.take(120))
             database.workspaceContextDao().provenance(ObjectProvenance(note.id, identity.sourceId, identity.contentRevision,
                 JSONObject().put("operation", "keep-saved-article").put("sourceVersion", identity.sourceVersion)

@@ -10,12 +10,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DiagnosticCaptureTest {
-    private class Fixture(val scope: CoroutineScope) {
+    private class Fixture(val scope: CoroutineScope, val transcript: String? = null) {
         val emitted = mutableListOf<HaloEvent>()
         val ready = CompletableDeferred<Unit>()
+        val recognition = CompletableDeferred<HaloEvent>()
         var starts = 0; var stops = 0; var resets = 0; var processed = 0
         val bus = object : EventBus {
-            override suspend fun publish(event: HaloEvent) { emitted.add(event) }
+            override suspend fun publish(event: HaloEvent) {
+                synchronized(emitted) { emitted.add(event) }
+                if (event is SpeechRecognized || event is SpeechRejected && event.reason == "EMPTY") recognition.complete(event)
+            }
             override fun events(): Flow<HaloEvent> = emptyFlow()
             override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
         }
@@ -43,7 +47,8 @@ class DiagnosticCaptureTest {
                 override suspend fun health() = true
             }, object : BufferedSpeechRecognitionProvider {
                 override suspend fun health() = true
-                override suspend fun recognize(audio: com.halo.sdk.host.AudioBuffer): RecognitionResult = error("Diagnostic capture must not decode")
+                override suspend fun recognize(audio: com.halo.sdk.host.AudioBuffer): RecognitionResult =
+                    RecognitionResult(checkNotNull(transcript) { "Diagnostic capture must not decode" }, "en")
             }, bus, scope)
         val engine = AudioPerceptionEngine(source, preprocessor, pipeline, bus, commands)
         suspend fun start() {
@@ -70,6 +75,34 @@ class DiagnosticCaptureTest {
             }
             engine.initialize(EngineContext(registry, runtime)); engine.start()
         }
+    }
+    @Test fun finishSpeakingOnlySubmitsTheIdentifiedCapture() = runBlocking {
+        val f = Fixture(this, "Halo voice test"); f.start()
+        try {
+            assertTrue(f.engine.startCapture(SpeechInputTurn("current", conversationId = "chat")))
+            withTimeout(5000) { f.ready.await() }
+            f.engine.finishBufferedInput("previous")
+            assertEquals(AudioSourceState.ACTIVE, f.source.state.value)
+            f.engine.finishBufferedInput("current")
+            val recognized = withTimeout(5000) { f.recognition.await() } as SpeechRecognized
+            assertEquals("Halo voice test", recognized.text)
+            assertEquals("chat", recognized.input?.conversationId)
+            assertEquals(AudioSourceState.IDLE, f.source.state.value)
+        } finally { f.engine.dispose() }
+    }
+
+    @Test fun emptyTranscriptionEmitsOneRecoverableOutcome() = runBlocking {
+        val f = Fixture(this, " "); f.start()
+        try {
+            assertTrue(f.engine.startCapture(SpeechInputTurn("empty")))
+            withTimeout(5000) { f.ready.await() }
+            f.engine.finishBufferedInput("empty")
+            val rejection = withTimeout(5000) { f.recognition.await() } as SpeechRejected
+            withTimeout(5000) { while (f.pipeline.recognitionInFlight) yield() }
+            assertEquals("empty", rejection.captureId)
+            assertEquals("EMPTY", rejection.reason)
+            assertTrue(synchronized(f.emitted) { f.emitted.none { it is RecognitionFailed } })
+        } finally { f.engine.dispose() }
     }
     @Test fun diagnosticsUseSoleOwnerAndNormalAttemptIsRejectedWithoutStartingCapture() = runBlocking {
         val f = Fixture(this); f.start()

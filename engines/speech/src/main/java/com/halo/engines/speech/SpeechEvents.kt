@@ -11,7 +11,8 @@ data class ListeningStarted(
     val activation: com.halo.sdk.runtime.SpeechActivationKind = com.halo.sdk.runtime.SpeechActivationKind.UNKNOWN
 ) : HaloEvent
 data class SpeechStarted(override val id: String = UUID.randomUUID().toString(), override val timestamp: Long = System.currentTimeMillis()) : HaloEvent
-data class SpeechEnded(override val id: String = UUID.randomUUID().toString(), override val timestamp: Long = System.currentTimeMillis()) : HaloEvent
+data class SpeechEnded(override val id: String = UUID.randomUUID().toString(),
+    override val timestamp: Long = System.currentTimeMillis(), val captureId: String? = null) : HaloEvent
 data class RecognitionStarted(override val id: String, override val timestamp: Long = System.currentTimeMillis()) : HaloEvent
 data class RecognitionFinished(override val id: String, override val timestamp: Long = System.currentTimeMillis()) : HaloEvent
 data class HandoffStarted(override val id: String = UUID.randomUUID().toString(), override val timestamp: Long = System.currentTimeMillis()) : HaloEvent

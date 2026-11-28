@@ -64,4 +64,15 @@ class HaloCardDataTest {
         assertEquals(ungraded, cardPlainReply(ungraded))
         assertTrue(cards(ungraded).none { it.type == HaloCardType.QUICK_CHECK })
     }
+
+    @Test fun fencedCodeKeepsItsLanguageAndCannotBeMistakenForAnAnswerCard() {
+        val markdown = listOf("~~~~java", "    class Demo {}  ", "~~~", "~~~~",
+            "", "## Checklist", "- [ ] Compile", "- [ ] Test").joinToString("\n")
+        val blocks = com.halo.app.ui.glass.components.splitHaloMarkdown(markdown)
+        assertEquals("java", blocks.first().language)
+        assertEquals("    class Demo {}  \n~~~", blocks.first().text)
+        assertEquals(markdown, cardPlainReply(markdown))
+        assertEquals(HaloCardType.CHECKLIST, cards(markdown).single().type)
+        assertTrue(cards("~~~markdown\n- [ ] Fake item").isEmpty())
+    }
 }

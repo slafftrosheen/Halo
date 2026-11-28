@@ -30,7 +30,9 @@ class RuntimeVisualContextSource(
         if (record.descriptor.kind == DeviceKind.HEYCYAN_GLASSES) {
             val driver = heyCyanDriverProvider()
             if (driver.activeDeviceId != originDeviceId) throw MediaAcquisitionException(MediaFailure.SOURCE_DISCONNECTED)
-            return ResolvedCamera(HeyCyanStillImageSource(driver.thumbnailCaptureCoordinator, originDeviceId), MediaProvenance.HEYCYAN_CAMERA)
+            return ResolvedCamera(HeyCyanStillImageSource(driver.thumbnailCaptureCoordinator, originDeviceId) {
+                com.halo.app.di.ManualDependencyGraph.devicesViewModel.thumbnailQuality.value
+            }, MediaProvenance.HEYCYAN_CAMERA)
         } else {
             val session = nativeSession(originDeviceId)
                 ?: throw MediaAcquisitionException(MediaFailure.SOURCE_UNAVAILABLE)

@@ -281,7 +281,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             },
             ShellPageAction("page.studio.draw", drawName, HaloGlyph.NOTE, !busy, ::draw),
             ShellPageAction("page.studio.text", textName, HaloGlyph.NOTE, !busy) { add(StudioLayerKind.TEXT, textName) },
-            ShellPageAction("page.studio.shape", rectangleName, HaloGlyph.TOOL, !busy) { addingLayer = true },
+            ShellPageAction("page.studio.shape", uiText("Vector studio"), HaloGlyph.TOOL, !busy) { choosingShape = true },
             ShellPageAction("page.studio.transform", stringResource(R.string.studio_transforms), HaloGlyph.TOOL, !busy, ::openImageTransforms),
             ShellPageAction("page.studio.background", stringResource(R.string.studio_background), HaloGlyph.APPEARANCE, !busy) { background = project },
             ShellPageAction("page.studio.ai", stringResource(R.string.studio_ai), HaloGlyph.THINK, !busy) { onAiDraft(project) },
@@ -371,6 +371,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     onDiscard = requestDiscard,
                     onExportPng = { viewModel.export(CanvasImageFormat.PNG) },
                     onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG) },
+                    onAiDraft = { onAiDraft(project) },
                     onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
         }
     }
@@ -388,6 +389,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     onDiscard = requestDiscard,
                     onExportPng = { viewModel.export(CanvasImageFormat.PNG) },
                     onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG) },
+                    onAiDraft = { onAiDraft(project) },
                     onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
                 if (project == null && !canvasLibrary) TextButton(onClick = ::customize,
                     enabled = !busy && studioLook != null) { Text(studioSettingsLabel) }
@@ -443,7 +445,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     )
                 }
                 StudioWorkbench(viewModel.service, project, busy, ::draw, { add(StudioLayerKind.TEXT, textName) },
-                    { addingLayer = true }, ::pickPicture,
+                    { choosingShape = true }, ::pickPicture,
                     { layers = true }, ::openImageTransforms,
                     { id -> viewModel.command(project.revision, StudioCommand.Select(id)) },
                     { layer -> editing = StudioLayerEdit(project.revision, layer) }, Modifier.weight(1f),
@@ -550,15 +552,15 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 style = MaterialTheme.typography.bodySmall)
         }
     }
-    if (choosingShape && project != null) com.halo.app.ui.zone6.Zone6ButtonSheet(uiText("Shapes"), { choosingShape = false }) {
+    if (choosingShape && project != null) com.halo.app.ui.zone6.Zone6ButtonSheet(uiText("Vector studio"), { choosingShape = false }) {
         val ellipseName = stringResource(R.string.studio_ellipse)
         val canAdd = !busy && project.session.current.layers.size < StudioDocument.MAX_LAYERS
+        FilledTonalButton(onClick = {
+            choosingShape = false
+            vectorEditing = Triple(project.revision, null, StudioShape.ROUNDED_RECT)
+        }, enabled = canAdd, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("New vector shape")) }
         TextButton({ choosingShape = false; add(StudioLayerKind.RECTANGLE, rectangleName) }, enabled = canAdd) { Text(rectangleName) }
         TextButton({ choosingShape = false; add(StudioLayerKind.ELLIPSE, ellipseName) }, enabled = canAdd) { Text(ellipseName) }
-        TextButton(onClick = {
-            choosingShape = false
-            vectorEditing = Triple(project.revision, null, StudioShape.PATH)
-        }, enabled = canAdd) { Text(uiText("Precision drawing")) }
         val selectedShape = project.session.current.layers.firstOrNull {
             it.id == project.session.current.selectedLayerId && !it.locked &&
                 it.kind in setOf(StudioLayerKind.RECTANGLE, StudioLayerKind.ELLIPSE)
@@ -590,7 +592,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         else LaunchedEffect(revision) { vectorEditing = null }
     }
     moveTarget?.let { (snapshot, layer) ->
-        StudioMoveDialog(snapshot.session.current, layer, projectRevision == snapshot.revision && !busy,
+        StudioMoveDialog(snapshot.session.current, layer, projectId == snapshot.id && projectRevision == snapshot.revision && !busy && !layer.locked,
             onApply = { viewModel.command(snapshot.revision, it); moveTarget = null }, onDismiss = { moveTarget = null })
     }
     eyedropper?.let { snapshot ->
@@ -729,12 +731,25 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                                 Icon(Icons.Default.MoreVert, stringResource(R.string.z6_sheet_more))
                             }
                             val index = project.session.current.layers.indexOf(layer)
+                            val duplicateName = uiText("Copy of %1\$s", layer.name).take(120)
                             DropdownMenu(expanded = layerMenuOpen, onDismissRequest = { layerMenuOpen = false }) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_edit_layer)) }, onClick = {
                                     layerMenuOpen = false
                                     editing = StudioLayerEdit(project.revision, layer)
                                     layers = false
                                 })
+                                DropdownMenuItem(text = { Text(uiText("Duplicate layer")) },
+                                    enabled = !busy && !layer.locked && project.session.current.layers.size < StudioDocument.MAX_LAYERS,
+                                    onClick = {
+                                        layerMenuOpen = false
+                                        viewModel.command(project.revision, StudioCommand.Duplicate(layer.id, duplicateName))
+                                    })
+                                DropdownMenuItem(text = { Text(uiText("Position layer")) }, enabled = !layer.locked,
+                                    onClick = {
+                                        layerMenuOpen = false
+                                        moveTarget = project to layer
+                                        layers = false
+                                    })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_move_up)) }, enabled = !layer.locked && index < project.session.current.layers.lastIndex,
                                     onClick = { layerMenuOpen = false; viewModel.command(project.revision, StudioCommand.Move(layer.id, index + 1)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_move_down)) }, enabled = !layer.locked && index > 0,

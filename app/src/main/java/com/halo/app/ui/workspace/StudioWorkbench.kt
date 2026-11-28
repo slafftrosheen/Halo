@@ -88,7 +88,7 @@ internal fun StudioWorkbench(service: StudioService, project: StudioProject, bus
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Zone5ActionButton(stringResource(R.string.studio_draw), "studio_draw", !busy, onClick = onDraw)
             Zone5ActionButton(stringResource(R.string.studio_text), "studio_text", !busy, onClick = onText)
-            Zone5ActionButton(stringResource(R.string.studio_rectangle), "studio_shapes", !busy, onClick = onShapes)
+            Zone5ActionButton(uiText("Vector studio"), "studio_shapes", !busy, onClick = onShapes)
             Zone5ActionButton(stringResource(R.string.studio_import_image), "action_import", !busy, onClick = onImage)
             Zone5ActionButton(stringResource(R.string.studio_layers), "studio_layers", !busy, onClick = onLayers)
             Zone5ActionButton(stringResource(R.string.studio_transforms), "studio_transform", !busy, onClick = onTransform)

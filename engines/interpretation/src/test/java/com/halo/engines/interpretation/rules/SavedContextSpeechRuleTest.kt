@@ -38,6 +38,7 @@ class SavedContextSpeechRuleTest {
         var classifierCalls = 0
         val rule = SpeechRule { classifierCalls++; ModelIntentDecision.ANSWER }
         val phrases = listOf("Compare my saved articles", "Search my sources for rockets", "Find rockets in my saved sources",
+            "What did NASA publish about Mars in my feeds?", "Teach me about eclipses using my saved articles",
             "Apkopo manus avotus", "Podsumuj moje źródła", "Поищи в моих источниках")
         for (phrase in phrases) for (source in listOf(Source.USER, Source.MICROPHONE)) {
             val match = rule.match(context(phrase, source))
@@ -70,7 +71,7 @@ class SavedContextSpeechRuleTest {
     @Test fun explanationsQuotedInstructionsAndModelOnlyRequestsStayNonActionable() = runBlocking {
         for (phrase in listOf("How do I summarize my day?", "Explain how to summarize my notifications",
             "Summarize this text about a day in ancient Rome", "Do not summarize my day",
-            "Answer from your model: summarize my day", "Don't use tools; summarize my notes",
+            "Answer from your model: summarize my day", "Don't use tools; summarize my notes", "How do I find articles from my feeds?",
             "\"Summarize my day\"", "The example says: summarize my day", "Расскажи как подвести итоги дня")) {
             assertFalse(phrase, SpeechRule { null }.match(context(phrase, Source.USER))?.intent is ToolActionIntent)
         }

@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -43,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -64,7 +67,7 @@ import com.halo.app.ui.workspace.HaloWorkspaceHeader
 @Composable
 fun ConversationsListScreen(
     conversationStore: RoomConversationStore,
-    onOpenConversation: (String) -> Unit,
+    onOpenConversation: (String, String?) -> Unit,
     onBack: () -> Unit
 ) {
     val history by conversationStore.history.collectAsStateWithLifecycle()
@@ -93,13 +96,8 @@ fun ConversationsListScreen(
                     Triple(id, title, turns.sortedBy { it.timestamp })
                 }
             }
-            .filter { (_, title, turns) ->
-                query.isBlank() || title.contains(query, ignoreCase = true) || turns.any {
-                    it.userText.contains(query, ignoreCase = true) ||
-                        it.assistantText.contains(query, ignoreCase = true)
-                }
-            }
             .sortedByDescending { (_, _, turns) -> turns.lastOrNull()?.timestamp ?: 0L }
+            .mapNotNull { chat -> matchSavedChat(chat.second, chat.third, query)?.let { chat to it } }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -117,11 +115,11 @@ fun ConversationsListScreen(
 
         HaloTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = { query = it.take(200) },
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             singleLine = true,
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text(uiText("Search chats")) }, kind = VoiceFieldKind.SEARCH)
+            placeholder = { Text(uiText("Search chats")) }, kind = VoiceFieldKind.SEARCH, maxChars = 200, clearable = true)
 
         when {
             !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -135,11 +133,13 @@ fun ConversationsListScreen(
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(conversations, key = { it.first }) { (id, savedTitle, turns) ->
+                items(conversations, key = { it.first.first }) { (chat, match) ->
+                    val (id, savedTitle, turns) = chat
                     ConversationCard(
                         savedTitle = savedTitle,
                         turns = turns,
-                        onOpen = { onOpenConversation(id) },
+                        matchingExcerpt = match.excerpt,
+                        onOpen = { onOpenConversation(id, match.turnId) },
                         onDelete = { pendingDelete = id }
                     )
                 }
@@ -228,7 +228,7 @@ private fun EmptyConversations(hasQuery: Boolean) {
 
 @Composable
 private fun ConversationCard(savedTitle: String, turns: List<PersistedTurn>,
-    onOpen: () -> Unit, onDelete: () -> Unit) {
+    matchingExcerpt: String?, onOpen: () -> Unit, onDelete: () -> Unit) {
     val firstTurn = turns.firstOrNull()
     val lastTurn = turns.lastOrNull()
     val title = savedTitle.takeUnless { it.isBlank() || it == "New conversation" }
@@ -269,7 +269,8 @@ private fun ConversationCard(savedTitle: String, turns: List<PersistedTurn>,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                lastTurn?.assistantText?.takeIf { it.isNotBlank() }?.let { preview ->
+                (matchingExcerpt ?: lastTurn?.assistantText?.takeIf { it.isNotBlank() }
+                    ?: lastTurn?.userText?.takeIf { it.isNotBlank() })?.let { preview ->
                     Text(
                         text = preview,
                         modifier = Modifier.padding(top = 3.dp),
@@ -281,7 +282,7 @@ private fun ConversationCard(savedTitle: String, turns: List<PersistedTurn>,
                 }
                 Text(
                     text = listOfNotNull(
-                        uiText("Messages: %1\$d", turns.size),
+                        if (matchingExcerpt != null) uiText("Matching message") else uiText("Exchanges · %d", turns.size),
                         timestamp
                     ).joinToString(" · "),
                     modifier = Modifier.padding(top = 7.dp),
@@ -302,9 +303,20 @@ fun ConversationDetailScreen(
     savedTitle: String?,
     turns: List<PersistedTurn>,
     onContinue: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    matchedTurnId: String? = null,
 ) {
     val orderedTurns = remember(conversationId, turns) { turns.sortedBy { it.timestamp } }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var openedMatch by rememberSaveable(conversationId, matchedTurnId) { mutableStateOf(false) }
+    val matchIndex = remember(orderedTurns, matchedTurnId) { orderedTurns.indexOfFirst { it.id == matchedTurnId } }
+    LaunchedEffect(matchIndex) {
+        if (!openedMatch && matchIndex >= 0) {
+            list.scrollToItem(matchIndex)
+            openedMatch = true
+        }
+    }
     val title = savedTitle?.takeUnless { it.isBlank() || it == "New conversation" }
         ?: orderedTurns.firstOrNull()?.userText?.trim()?.take(60)?.ifBlank { null }
         ?: "Saved chat"
@@ -339,7 +351,19 @@ fun ConversationDetailScreen(
                 )
             }
         } else {
+            if (orderedTurns.size > 1) Row(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { scope.launch { list.scrollToItem(matchIndex.coerceAtLeast(0)) } }) {
+                    Text(uiText(if (matchIndex >= 0) "Go to match" else "First exchange"))
+                }
+                TextButton(onClick = { scope.launch { list.scrollToItem(orderedTurns.lastIndex) } }) {
+                    Text(uiText("Latest exchange"))
+                }
+            }
             LazyColumn(
+                state = list,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -382,11 +406,11 @@ private fun MessageBubble(text: String, fromUser: Boolean, modifier: Modifier = 
         color = if (fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)
     ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (fromUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        SelectionContainer(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            if (fromUser) Text(text, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
+            else com.halo.app.ui.glass.components.HaloMarkdownText(text, textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                allowWebContent = true)
+        }
     }
 }

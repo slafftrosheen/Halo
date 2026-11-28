@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -33,6 +34,9 @@ import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.instruments.HaloInstrumentAction
 import com.halo.app.ui.instruments.HaloInstrumentBar
+import com.halo.app.language.uiText
+import com.halo.app.ui.workspace.WorkspaceNoteDestination
+import com.halo.app.ui.workspace.prepareWorkspaceNoteHandoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,7 +82,7 @@ private class CalcTape(context: Context, child: Boolean) {
 }
 
 @Composable
-internal fun HaloCalcScreen(onBack: () -> Unit, onCoach: (() -> Unit)? = null) {
+internal fun HaloCalcScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onCoach: (() -> Unit)? = null) {
     val family = ManualDependencyGraph.kidsPreferences
     val child by family.enabled.collectAsStateWithLifecycle()
     val familyReady by family.loadedState.collectAsStateWithLifecycle()
@@ -86,12 +90,12 @@ internal fun HaloCalcScreen(onBack: () -> Unit, onCoach: (() -> Unit)? = null) {
         Halo11ToolHeader(R.string.halo11_tool_calc_title, onBack)
         return
     }
-    key(child) { CalcWorkspace(child, onBack, onCoach) }
+    key(child) { CalcWorkspace(child, onBack, onCoach, onOpen) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Unit)?) {
+private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Unit)?, onOpen: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
     val tape = remember(context, child) { CalcTape(context, child) }
     val scope = rememberCoroutineScope()
@@ -102,6 +106,8 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     var history by remember { mutableStateOf(emptyList<CalcHistoryLine>()) }
     var saving by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
+    var exportLines by remember { mutableStateOf<List<CalcHistoryLine>?>(null) }
+    var exportFailed by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
     LaunchedEffect(tape) {
         history = withContext(Dispatchers.IO) { runCatching { tape.recent() }.getOrDefault(emptyList()) }
@@ -153,40 +159,88 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
                     HaloTextField(expression, ::write, modifier = Modifier.fillMaxWidth(),
                         kind = VoiceFieldKind.TEXT, singleLine = true,
                         label = { Text(stringResource(R.string.halo11_tool_calc_input)) })
-                    Text(exactResult?.toBigDecimalOrNull()?.let(HaloCalcEngine::display).orEmpty(),
-                        style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace))
+                    exactResult?.toBigDecimalOrNull()?.let { value ->
+                        Text(HaloCalcEngine.display(value),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace))
+                    }
                     if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                     if (selected == CalcPane.KEYS) {
                         CalcKeypad(append = { key ->
                             val current = exactResult
-                            write(if (current != null && key in setOf("+", "−", "×", "÷", "^", "%")) current + key else expression + key)
+                            write(when {
+                                current == null -> expression + key
+                                key in setOf("+", "−", "×", "÷", "^", "%") -> current + key
+                                else -> key
+                            })
                         }, clear = { write("") }, erase = { write(expression.dropLast(1)) })
                     } else Text(stringResource(R.string.halo11_tool_calc_example), style = MaterialTheme.typography.bodySmall)
-                    Button(::evaluate, enabled = !saving && expression.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.halo11_tool_recalculate))
-                    }
                     if (explanationEnabled) TextButton(::explain) { Text(stringResource(R.string.halo11_tool_calc_explain)) }
                     if (child && onCoach == null)
                         Text(stringResource(R.string.halo11_tool_calc_explain_child), style = MaterialTheme.typography.bodySmall)
                 }
-                CalcPane.TAPE -> CalcTapeContent(history) { write(it.input); select(CalcPane.KEYS) }
+                CalcPane.TAPE -> {
+                    if (!child && history.isNotEmpty()) {
+                        OutlinedButton(onClick = { exportFailed = false; exportLines = history }, enabled = !saving) {
+                            Text(stringResource(R.string.beta_keep_tape))
+                        }
+                    }
+                    CalcTapeContent(history) { write(it.input); select(CalcPane.KEYS) }
+                }
                 CalcPane.UNITS -> CalcConversion(initial = exactResult ?: expression, adult = !child)
                 CalcPane.GRAPH -> CalcGraph()
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CalcPane.entries.forEach { pane ->
-                FilterChip(selected == pane, { select(pane) }, label = { Text(stringResource(pane.label)) })
+        if (selected == CalcPane.KEYS || selected == CalcPane.WORDS) {
+            Button(::evaluate, enabled = !saving && expression.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.halo11_tool_recalculate))
             }
         }
+        fun paneAction(pane: CalcPane) = HaloInstrumentAction({ select(pane) }, selected = selected == pane, paneLabel = pane.label)
         HaloInstrumentBar("calc", mapOf(
-            "calc.keys" to HaloInstrumentAction({ select(CalcPane.KEYS) }, selected = selected == CalcPane.KEYS),
-            "calc.tape" to HaloInstrumentAction({ select(CalcPane.TAPE) }, selected = selected == CalcPane.TAPE),
-            "calc.words" to HaloInstrumentAction({ select(CalcPane.WORDS) }, selected = selected == CalcPane.WORDS),
-            "calc.units" to HaloInstrumentAction({ select(CalcPane.UNITS) }, selected = selected == CalcPane.UNITS),
-            "calc.graph" to HaloInstrumentAction({ select(CalcPane.GRAPH) }, selected = selected == CalcPane.GRAPH),
+            "calc.keys" to paneAction(CalcPane.KEYS),
+            "calc.tape" to paneAction(CalcPane.TAPE),
+            "calc.words" to paneAction(CalcPane.WORDS),
+            "calc.units" to paneAction(CalcPane.UNITS),
+            "calc.graph" to paneAction(CalcPane.GRAPH),
             "calc.explain" to HaloInstrumentAction(::explain, enabled = explanationEnabled),
         ), primary = "calc.keys")
+    }
+    exportLines?.let { lines ->
+        val title = stringResource(R.string.beta_tape_note)
+        val body = remember(lines) { lines.asReversed().joinToString("\n") { "${it.input} = ${it.value}" } }
+        AlertDialog(onDismissRequest = { if (!saving) exportLines = null }, title = { Text(title) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(pluralStringResource(R.plurals.beta_tape_review, lines.size, lines.size))
+                Text(body, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                if (exportFailed) Text(stringResource(R.string.beta_tape_failed), color = MaterialTheme.colorScheme.error)
+                for (destination in WorkspaceNoteDestination.entries) {
+                    OutlinedButton(onClick = {
+                        if (saving) return@OutlinedButton
+                        saving = true
+                        exportFailed = false
+                        scope.launch {
+                            try {
+                                val family = requireAdultToolkit(context)
+                                fun verify() {
+                                    requireAdultToolkit(context, family)
+                                    check(!ManualDependencyGraph.haloPause.isPaused())
+                                }
+                                val route = prepareWorkspaceNoteHandoff(destination, ::verify) {
+                                    ManualDependencyGraph.notebookUseCases.createNote(body, title)
+                                }
+                                exportLines = null
+                                verify()
+                                onOpen(route)
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { exportFailed = true }
+                            finally { saving = false }
+                        }
+                    }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(uiText(destination.label)) }
+                }
+            } }, confirmButton = {}, dismissButton = { TextButton({ exportLines = null }, enabled = !saving) {
+                Text(stringResource(android.R.string.cancel))
+            } })
     }
     if (explaining && !child) {
         val result = exactResult?.toBigDecimalOrNull()?.let(HaloCalcEngine::display).orEmpty()
@@ -270,18 +324,30 @@ private fun CalcConversion(initial: String, adult: Boolean) {
     LaunchedEffect(adult) {
         if (adult) quote = HaloCurrencyRates.saved(context)
     }
-    OutlinedTextField(input, { input = it.take(180); result = null }, Modifier.fillMaxWidth(), singleLine = true,
+    fun clearConversion() {
+        rate = ""
+        result = null
+        failed = false
+        refreshFailed = false
+    }
+    OutlinedTextField(input, { input = it.take(180); result = null; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(stringResource(R.string.halo11_tool_calc_input)) })
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         UnitMenu(from, CalcUnit.entries, R.string.halo11_tool_calc_from, Modifier.weight(1f)) {
             from = it
-            if (to.kind != it.kind) to = CalcUnit.entries.first { unit -> unit.kind == it.kind }
-            rate = ""; result = null
+            if (to.kind != it.kind) to = CalcUnit.entries.first { unit -> unit.kind == it.kind && unit != it }
+            clearConversion()
         }
         UnitMenu(to, CalcUnit.entries.filter { it.kind == from.kind }, R.string.halo11_tool_calc_to, Modifier.weight(1f)) {
-            to = it; rate = ""; result = null
+            to = it; clearConversion()
         }
     }
+    TextButton(onClick = {
+        val previous = from
+        from = to
+        to = previous
+        clearConversion()
+    }, enabled = from != to) { Text(stringResource(R.string.beta_swap_units)) }
     if (needsRate) {
         if (adult) {
             if (sourceRate != null) {
@@ -314,7 +380,7 @@ private fun CalcConversion(initial: String, adult: Boolean) {
             }
         }
         Text(stringResource(R.string.halo11_tool_calc_manual))
-        OutlinedTextField(rate, { rate = it.take(32); result = null }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(rate, { rate = it.take(32); result = null; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             label = { Text(stringResource(R.string.halo11_tool_calc_rate, from.symbol, to.symbol)) })
     }

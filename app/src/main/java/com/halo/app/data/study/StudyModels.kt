@@ -384,6 +384,11 @@ interface StudyDao {
     @Query("SELECT * FROM study_sessions WHERE lifecycle = 'ACTIVE' ORDER BY updatedAtEpochMs DESC")
     fun observeActiveSessions(): kotlinx.coroutines.flow.Flow<List<StudySessionEntity>>
 
+    @Query("""SELECT * FROM study_sessions
+        WHERE lifecycle = 'COMPLETED' AND learnerLevel IN ('EARLY_PRIMARY', 'PRIMARY')
+        ORDER BY updatedAtEpochMs DESC, id""")
+    fun observeCompletedChildLessons(): kotlinx.coroutines.flow.Flow<List<StudySessionEntity>>
+
     @Query("SELECT * FROM study_sessions WHERE lifecycle IN ('ACTIVE', 'COMPLETED') ORDER BY createdAtEpochMs, id")
     fun observeCourseSessions(): kotlinx.coroutines.flow.Flow<List<StudySessionEntity>>
 

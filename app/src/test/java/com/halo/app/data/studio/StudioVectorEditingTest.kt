@@ -62,4 +62,36 @@ class StudioVectorEditingTest {
             mapOf("layerId" to outer.id, "contour" to 4, "node" to 0, "x" to .2, "y" to .2)) }.isFailure)
         assertEquals(path, doc.layers.first())
     }
+
+    @Test fun sharedShapeEditsKeepUnspecifiedGeometryAndExportTheRequestedStroke() {
+        val document = StudioDocument(1000, 500)
+        val added = StudioEditParser.parse(document, "add_shape", mapOf(
+            "name" to "Dial", "vector" to mapOf("kind" to "ARC", "startAngle" to 45, "sweep" to -120,
+                "stroke" to .04, "dash" to true),
+        )) as StudioEditRequest.Command
+        val draft = document.apply(added.value)
+        val layer = draft.layers.single()
+        val edited = StudioEditParser.parse(draft, "edit_shape", mapOf(
+            "layerId" to layer.id, "color" to "#226677", "vector" to mapOf("kind" to "ARC", "stroke" to .08),
+        )) as StudioEditRequest.Command
+        val result = StudioDocumentCodec.decode(StudioDocumentCodec.encode(draft.apply(edited.value)))
+        assertEquals(layer.vector?.copy(stroke = .08f), result.layers.single().vector)
+        assertEquals(0xff226677.toInt(), result.layers.single().color)
+        val svg = StudioProjectExport.encode(result, StudioProjectFormat.SVG).decodeToString()
+        assertTrue(svg.contains("stroke-dasharray="))
+        assertTrue(svg.contains("A300.0 150.0 0 0 0 "))
+        assertTrue(runCatching { StudioEditParser.parse(draft, "edit_shape", mapOf(
+            "layerId" to layer.id, "vector" to mapOf("kind" to "ARC", "sweep" to 0),
+        )) }.isFailure)
+    }
+
+    @Test fun fullArcsRenderAndExportAsTwoNativeSegments() {
+        val geometry = StudioVectorGeometry.default(StudioShape.ARC).copy(startAngle = 25f, sweep = -360f)
+        val box = outer.bounds.vectorPixels(1000, 1000)
+        val length = android.graphics.PathMeasure(geometry.path(box), false).length
+        assertTrue(length > 2_500f)
+        val doc = StudioDocument(1000, 1000, layers = listOf(outer.copy(vector = geometry)))
+        val svg = StudioProjectExport.encode(doc, StudioProjectFormat.SVG).decodeToString()
+        assertEquals(2, Regex("A400.0 400.0 0 0 0 ").findAll(svg).count())
+    }
 }

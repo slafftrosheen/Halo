@@ -10,7 +10,7 @@
     <string name="toolkit_planner">halo planner</string>
     <string name="toolkit_new">New</string>
     <string name="toolkit_edit_shelf">Your tool shelf</string>
-    <string name="toolkit_shelf_hint">Keep up to four tools in the dock. In Easy view, these are your large tool tiles.</string>
+    <string name="toolkit_shelf_hint">Pin up to four tools for quick access. In Easy view, these are your large tool tiles.</string>
     <string name="toolkit_shelf_empty">Choose the tools you want on your shelf.</string>
     <string name="toolkit_shelf_limit">Unpin one tool to add another.</string>
     <string name="toolkit_pin">Pin %1$s</string>
