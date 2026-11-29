@@ -56,14 +56,12 @@ class SpeechRule(
         val confidence = context.observation.confidence
         val consumedTokens = transcript.tokenCount()
 
-        // Explicit model-only language and explanations take precedence over command words.
+        // Model-only requests stay conversational. The native parser owns exact device reads.
         if (com.halo.cognition.language.ConversationSemantics.answerFromModel(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
         val native = com.halo.cognition.language.NativeCommandParser.parse(transcript)
-        val opensCapabilityList = native is com.halo.cognition.language.NativeAppActionIntent &&
-            native.action == "inspect_capabilities"
-        if (!opensCapabilityList && com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
+        if (native == null && com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
         val actionReason = com.halo.cognition.language.ConversationSemantics.actionReason(transcript)

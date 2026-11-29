@@ -95,8 +95,15 @@ class DefaultCognitiveTurnPreparer(
             ?: throw AiProviderException(AiErrorType.INVALID_REQUEST, "The original Halo request is unavailable.")
         val continuing = turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL ||
             run.steps.any { it is AgentStep.ProviderTurnCompleted && it.toolCalls.isNotEmpty() }
+        val originalMode = run.steps.filterIsInstance<AgentStep.ProviderTurnStarted>()
+            .firstNotNullOfOrNull { step ->
+                step.toolUseMode?.let { mode ->
+                    com.halo.sdk.provider.ToolUseMode.entries.firstOrNull { it.name == mode }
+                }
+            }
         return turn.copy(request = turn.request.copy(
             text = run.request,
+            toolUseMode = originalMode ?: turn.request.toolUseMode,
             appendTextAsUserMessage = !continuing,
             turnKind = if (continuing) com.halo.sdk.provider.ProviderTurnKind.TOOL_CONTINUATION
                 else com.halo.sdk.provider.ProviderTurnKind.INITIAL,
@@ -162,7 +169,9 @@ class DefaultCognitiveTurnPreparer(
             contextPolicy = turn.policy,
         )
         var workload = workloadPlanner.plan(planningRequest)
-        if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL && workload.inference.tools == com.halo.sdk.provider.AiFeatureRequirement.NOT_NEEDED)
+        if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL &&
+            turn.request.toolUseMode != com.halo.sdk.provider.ToolUseMode.NONE &&
+            workload.inference.tools == com.halo.sdk.provider.AiFeatureRequirement.NOT_NEEDED)
             workload = workload.copy(inference = workload.inference.copy(tools = com.halo.sdk.provider.AiFeatureRequirement.OPTIONAL))
 
         workload = preferFastVoiceRole(turn, workload)
@@ -331,27 +340,39 @@ class DefaultCognitiveTurnPreparer(
             else -> null
         }
 
-        val readPlan = if (turn.metadata["agenticHint"] == "WORKSPACE_LOOKUP" || turn.mode != CognitiveTurnMode.FRESH)
+        val recoveryRun = if (turn.mode == CognitiveTurnMode.FRESH) null
+            else turn.runId?.let { agentRunStore?.get(it) }
+        val starts = recoveryRun?.steps.orEmpty().filterIsInstance<AgentStep.ProviderTurnStarted>()
+        val journalRequiredIds = starts.firstOrNull { it.requiredToolIds.isNotEmpty() }?.requiredToolIds.orEmpty()
+        val usesTools = workload.inference.toolUseMode != com.halo.sdk.provider.ToolUseMode.NONE
+        val readPlan = if (usesTools &&
+            (turn.metadata["agenticHint"] == "WORKSPACE_LOOKUP" || recoveryRun != null))
             ConversationSemantics.groundedRead(turn.request.text.orEmpty())?.readPlan()
-        else null
-        val readToolIds = readPlan?.toolNames?.map(::ToolId)?.toSet()
+            else null
+        val scopedReadToolIds = if (!usesTools) null else
+            starts.firstNotNullOfOrNull { it.scopedReadToolIds } ?: readPlan?.toolNames?.toSet()?.plus("halo_read_payload")
+        val readToolNames = scopedReadToolIds?.minus("halo_read_payload")
+        val readToolIds = readToolNames?.map(::ToolId)?.toSet()
         if (readToolIds != null) toolExposure = toolExposure?.let { exposure ->
             exposure.copy(bootstrap = exposure.bootstrap.intersect(readToolIds))
         }
         // Grounded questions use the normal read-only exposure gate on every round.
-        val exposureMode = if (readPlan != null) CognitiveOperatingMode.ASK else operatingMode()
-        val exactToolName = turn.metadata["agenticHint"].takeIf { it == "EXPLICIT_TOOL_REQUEST" }?.let {
+        val exposureMode = if (scopedReadToolIds != null) CognitiveOperatingMode.ASK else operatingMode()
+        val exactToolName = if (usesTools &&
+            (turn.metadata["agenticHint"] == "EXPLICIT_TOOL_REQUEST" || recoveryRun != null))
             ConversationSemantics.explicitToolName(turn.request.text.orEmpty())
+            else null
+        val requiredToolIds = if (!usesTools) emptySet() else journalRequiredIds.ifEmpty {
+            readPlan?.requiredTools?.toSet() ?: setOfNotNull(exactToolName)
         }
-        val workflowTools = when (turn.metadata["agenticHint"]) {
+        val workflowTools = readToolNames?.toList() ?: when (turn.metadata["agenticHint"]) {
             "SCREEN_OPERATION" -> listOf("halo_open_app", "halo_current_app_capabilities",
                 "halo_read_screen", "halo_find_on_screen", "halo_ui_click", "halo_ui_set_text",
                 "halo_ui_scroll", "halo_ui_search", "halo_ui_wait")
             "SAVED_ARTICLE" -> listOf("halo_source_get", "halo_source_image")
             "SOURCE_LOOKUP" -> listOf("halo_source_query", "halo_source_get", "halo_source_image")
             "WEB_LOOKUP" -> listOf("halo_web_search_prepare", "halo_web_search")
-            "EXPLICIT_TOOL_REQUEST" -> listOfNotNull(exactToolName)
-            else -> readPlan?.toolNames.orEmpty()
+            else -> listOfNotNull(exactToolName)
         }
         if (workflowTools.isNotEmpty() &&
             toolProtocol.supportsToolLoop && turn.policy.includeAvailableTools &&
@@ -459,20 +480,21 @@ class DefaultCognitiveTurnPreparer(
         }
 
         var finalContext = assemblyResult.context
-        if (readPlan != null && workload.inference.toolUseMode != com.halo.sdk.provider.ToolUseMode.NONE) {
-            val offered = finalContext.availableTools.filter { it.name in readPlan.toolNames }
-            if (!offered.map { it.name }.containsAll(readPlan.requiredTools)) {
+        if (readToolNames != null) {
+            val offered = finalContext.availableTools.filter { it.name in readToolNames }
+            if (!offered.map { it.name }.containsAll(requiredToolIds)) {
                 throw AiProviderException(AiErrorType.CAPABILITY_DISABLED, "Halo cannot read the requested source.",
                     com.halo.sdk.provider.AiFailureDetails(providerCode = GROUNDED_READ_UNAVAILABLE))
             }
             finalContext = finalContext.copy(conversation = listOf(AIMessage(Role.SYSTEM,
                 "Use the provided read tools to answer the user's question. Base the answer on actual results. " +
-                    readPlan.instructions)) + finalContext.conversation, availableTools = offered)
+                    readPlan?.instructions.orEmpty())) + finalContext.conversation, availableTools = offered)
         }
         if (exactToolName != null && turn.mode == CognitiveTurnMode.FRESH &&
             finalContext.availableTools.none { it.name == exactToolName }) {
             throw AiProviderException(AiErrorType.CAPABILITY_DISABLED,
-                "The requested Halo action is unavailable in the current mode or setup.")
+                "The requested Halo action is unavailable in the current mode or setup.",
+                com.halo.sdk.provider.AiFailureDetails(providerCode = REQUESTED_ACTION_UNAVAILABLE))
         }
         if (finalContext.availableTools.any { it.name == com.halo.runtime.cognition.tools.WorkflowPlanTool.ID }) {
             finalContext = finalContext.copy(conversation = listOf(AIMessage(Role.SYSTEM,
@@ -591,8 +613,12 @@ class DefaultCognitiveTurnPreparer(
         }
 
 
-        if (workload.inference.toolUseMode == com.halo.sdk.provider.ToolUseMode.NONE)
-            finalContext = finalContext.copy(availableTools = emptyList())
+        finalContext = when {
+            !usesTools -> finalContext.copy(availableTools = emptyList())
+            scopedReadToolIds != null -> finalContext.copy(
+                availableTools = finalContext.availableTools.filter { it.name in scopedReadToolIds })
+            else -> finalContext
+        }
         return PreparedCognitiveTurn(
             turn = turn,
             workload = workload,
@@ -609,6 +635,8 @@ class DefaultCognitiveTurnPreparer(
             toolExposureMode = exposureMode,
             usedWorkspaceReferences = assemblyResult.usedWorkspaceReferences,
             usedMemoryIds = assemblyResult.usedMemoryIds,
+            requiredToolIds = requiredToolIds,
+            scopedReadToolIds = scopedReadToolIds,
         )
     }
 

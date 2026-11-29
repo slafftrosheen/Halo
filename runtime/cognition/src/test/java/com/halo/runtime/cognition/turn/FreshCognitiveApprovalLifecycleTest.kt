@@ -68,6 +68,10 @@ class FreshCognitiveApprovalLifecycleTest {
         val call = ToolCall("synthetic-export-call", definition.name,
             mapOf("canvasId" to "00000000-0000-4000-8000-000000000021", "version" to "canvas:3", "startStudy" to false))
         var executions = 0
+        var originalCalls = listOf(call)
+        var providerFinishReason = "tool_calls"
+        var unknownWrite = false
+        var failFollowUp = false
         var providerCalls = 0
         var providerActiveMs = 0L
         var executionActiveMs = 0L
@@ -82,7 +86,9 @@ class FreshCognitiveApprovalLifecycleTest {
             override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
                 executions++
                 clock.advance(executionActiveMs)
-                return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "Synthetic confirmed receipt", ActionTruth.CONFIRMED)
+                return if (unknownWrite)
+                    ToolExecutionResult.Failed(toolCall.id, toolCall.functionName, "Synthetic uncertain write", completionUnknown = true)
+                else ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "Synthetic confirmed receipt", ActionTruth.CONFIRMED)
             }
         }), listOf(ToolDescriptor(ToolId(definition.id), definition, ToolCategory.HOST_CONTROL,
             security = ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY))))
@@ -109,9 +115,10 @@ class FreshCognitiveApprovalLifecycleTest {
                 requestId: String, interactionId: InteractionId): ProviderTurnResult {
                 providerCalls++
                 clock.advance(providerActiveMs)
-                val response = if (request.turnKind == ProviderTurnKind.TOOL_CONTINUATION)
+                val response = if (request.turnKind == ProviderTurnKind.TOOL_CONTINUATION) {
+                    if (failFollowUp) throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "Synthetic provider failure")
                     AiResponse("Synthetic final response", providerId = provider.id)
-                else AiResponse("", listOf(call), "tool_calls", provider.id)
+                } else AiResponse("", originalCalls, providerFinishReason, provider.id)
                 return ProviderTurnResult.Response(response, target)
             }
         }
@@ -228,6 +235,49 @@ class FreshCognitiveApprovalLifecycleTest {
             assertTrue(f.store.get(pending.runId)!!.steps.filterIsInstance<AgentStep.ToolRejected>()
                 .any { it.reasonCode == ToolRejectionCode.TOOL_NOT_EXPOSED })
         }
+    }
+
+    @Test fun unknownWriteStopsRemainingCallsAndProviderContinuation() = runTest {
+        val f = Fixture(backgroundScope)
+        val second = f.call.copy(id = "remaining-write", arguments = f.call.arguments + ("version" to "canvas:4"))
+        f.originalCalls = listOf(f.call, second)
+        f.unknownWrite = true
+        val pending = f.freshApproval()
+        assertTrue(f.store.resolveInputIfPending(pending.requestId, AgentInputResolution.Approved))
+        f.coordinator.resume(pending.runId)
+        val commit = f.resumeCognitive(pending.runId)
+        assertEquals(1, f.executions)
+        assertEquals(1, f.providerCalls)
+        assertEquals(UNKNOWN_TOOL_OUTCOME_MESSAGE, commit.response.text)
+        assertEquals(UNVERIFIED_TOOL_RESULT, commit.response.finishReason)
+        val steps = f.store.get(pending.runId)!!.steps
+        assertEquals(ActionTruth.UNKNOWN, steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().single().actionTruth)
+        assertTrue(steps.filterIsInstance<AgentStep.ToolRejected>()
+            .any { it.toolCallId == second.id && it.reasonCode == ToolRejectionCode.INTERACTION_CANCELLED })
+    }
+
+    @Test fun modelFinishReasonCannotBypassTheRequiredToolEvidenceCheck() = runTest {
+        val f = Fixture(backgroundScope)
+        f.originalCalls = emptyList()
+        f.providerFinishReason = UNVERIFIED_TOOL_RESULT
+        val commit = f.startFresh()
+        assertEquals("I could not confirm completion of the requested action.", commit.response.text)
+        assertEquals(0, f.executions)
+    }
+
+    @Test fun providerFailureAfterAConfirmedWriteKeepsTheExistingReceipt() = runTest {
+        val f = Fixture(backgroundScope)
+        val pending = f.freshApproval()
+        f.failFollowUp = true
+        assertTrue(f.store.resolveInputIfPending(pending.requestId, AgentInputResolution.Approved))
+        f.coordinator.resume(pending.runId)
+        val failure = runCatching { f.resumeCognitive(pending.runId) }.exceptionOrNull()
+            as ProviderResponseAfterToolsFailure
+        assertTrue(failure.recordedOutcome.contains("already recorded"))
+        assertEquals(1, f.executions)
+        val run = f.store.get(pending.runId)!!
+        assertEquals(AgentRunState.FAILED, run.state)
+        assertEquals(ActionTruth.CONFIRMED, run.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().single().actionTruth)
     }
 
     @Test fun incompleteAmbiguousAndMismatchedApprovalBoundariesCannotReplenishTime() = runTest {

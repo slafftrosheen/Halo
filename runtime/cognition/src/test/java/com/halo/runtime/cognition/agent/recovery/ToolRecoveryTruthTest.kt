@@ -111,4 +111,39 @@ class ToolRecoveryTruthTest {
         })
         assertEquals(completed.assistantText, (plan(direct) as RecoveryPlan.CompleteFromRecordedResponse).responseText)
     }
+
+    @Test fun requiredReadSurvivesRetryAndCannotBeReplacedBySupportingClock() {
+        val start = AgentStep.ProviderTurnStarted(AgentStepId("question"), id, time, ProviderTurnId("question-turn"),
+            "provider", "model", "digest", setOf("halo_current_time", "halo_study_current"),
+            setOf("TOOLS"), toolUseMode = "REQUIRED", requiredToolIds = setOf("halo_study_current"))
+        val answer = AgentStep.ProviderTurnCompleted(AgentStepId("answer"), id, time, start.turnId,
+            "The lesson is finished.", emptyList(), "stop")
+        val clock = AgentStep.ToolCompleted(AgentStepId("clock"), id, time, "clock", "halo_current_time",
+            "Clock returned its current time", true, ActionTruth.CONFIRMED)
+        val oldStop = AgentStep.RunGuardTriggered(AgentStepId("old-guard"), id, time,
+            RunGuardReason.DEADLINE_EXCEEDED, 1, null, null, 1000, "Earlier attempt stopped")
+        val unsupported = plan(run(oldStop, clock, start, answer)) as RecoveryPlan.CompleteFromRecordedResponse
+        assertTrue(unsupported.responseText.contains("couldn’t verify"))
+        assertNotEquals(answer.assistantText, unsupported.responseText)
+
+        val lesson = AgentStep.ToolCompleted(AgentStepId("read"), id, time, "read", "halo_study_current",
+            "Returned the saved lesson state", true, ActionTruth.ACKNOWLEDGED)
+        val supported = plan(run(clock, start, lesson, answer)) as RecoveryPlan.CompleteFromRecordedResponse
+        assertEquals(answer.assistantText, supported.responseText)
+        assertTrue(run(clock).unverifiedRequiredAction(setOf("halo_study_current")) != null)
+        assertNull(run(clock, lesson).unverifiedRequiredAction(setOf("halo_study_current")))
+    }
+
+    @Test fun confirmedReadCannotMaskFailedWriteAndOnlyConfirmedReceiptsAdvanceChecklist() {
+        val read = AgentStep.ToolCompleted(AgentStepId("read"), id, time, "read", "halo_study_current",
+            "Read result", true, ActionTruth.ACKNOWLEDGED)
+        val failed = AgentStep.ToolFailed(AgentStepId("write"), id, time, "write", "halo_note_create", "Write failed")
+        val handoff = AgentStep.ToolCompleted(AgentStepId("open"), id, time, "open", "halo_open_settings",
+            "Dispatched", true, ActionTruth.DISPATCHED)
+        assertTrue(run(read, failed).unverifiedRequiredAction()?.contains("one action failed") == true)
+        assertEquals("1 / 2 steps complete", com.halo.runtime.cognition.interaction.PlanPresentationProjector
+            .progressLine(listOf(read, handoff)))
+        val unknownWrite = handoff.copy(id = AgentStepId("unknown-open"), actionTruth = ActionTruth.UNKNOWN)
+        assertEquals(UNKNOWN_TOOL_OUTCOME_MESSAGE, run(read, unknownWrite).unverifiedRequiredAction())
+    }
 }

@@ -28,7 +28,14 @@ object NativeCommandParser {
     fun parse(text: String): NativeControlIntent? {
         val raw = ConversationSemantics.commandText(text)
         val command = raw.replace(Regex("[\\s\\u00A0]+"), " ").lowercase(java.util.Locale.ROOT).removePrefix("please ")
-        if (ConversationSemantics.isExplanation(raw) || ConversationSemantics.answerFromModel(raw)) return null
+        if (ConversationSemantics.answerFromModel(raw)) return null
+        // These exact questions name a device read. Longer explanatory questions keep the chat route.
+        when (command) {
+            "what can i do here", "current app capabilities" -> return NativeAppActionIntent("inspect_capabilities")
+            "what is on my clipboard", "what's on my clipboard", "what’s on my clipboard" -> return ClipboardReadIntent
+            "what is my battery level", "what's my battery level", "what’s my battery level" -> return BatteryStatusIntent
+        }
+        if (ConversationSemantics.isExplanation(raw)) return null
         NativeDestination.parse(command)?.let { return NativeDestinationIntent(it) }
         NativeGlobalAction.entries.firstOrNull { command in it.phrases }?.let { return NativeGlobalIntent(it) }
         NativeObservationKind.entries.firstOrNull { command in it.phrases }?.let { return NativeObservationIntent(it) }
@@ -105,11 +112,11 @@ object NativeCommandParser {
             return OpenSettingsIntent(it.groupValues[1].replace("wi-fi", "wifi"))
         }
         if (command == "open settings") return OpenSettingsIntent("general")
-        if (command in setOf("read clipboard", "read the clipboard", "show clipboard", "what is on my clipboard")) return ClipboardReadIntent
+        if (command in setOf("read clipboard", "read the clipboard", "show clipboard")) return ClipboardReadIntent
         Regex("(?:copy to clipboard|copy) (.+)", RegexOption.IGNORE_CASE).matchEntire(raw)?.let { return it.groupValues[1].takeIf { value -> value.length <= 8000 }?.let(::ClipboardWriteIntent) }
         Regex("share (.+)", RegexOption.IGNORE_CASE).matchEntire(raw)?.let { return it.groupValues[1].takeIf { value -> value.length <= 8000 }?.let(::ShareIntent) }
         if (command in setOf("show device info", "show device information", "device information")) return DeviceInfoIntent
-        if (command in setOf("show battery level", "show my battery level", "check battery", "battery status", "what is my battery level")) return BatteryStatusIntent
+        if (command in setOf("show battery level", "show my battery level", "check battery", "battery status")) return BatteryStatusIntent
         if (command in setOf("show network status", "network status", "check network")) return NetworkStatusIntent
         return null
     }

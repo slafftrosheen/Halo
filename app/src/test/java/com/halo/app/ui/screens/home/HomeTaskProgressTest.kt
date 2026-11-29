@@ -33,10 +33,10 @@ class HomeTaskProgressTest {
         assertFalse(root.toString().contains("private"))
     }
 
-    @Test fun openingSettingsIsCompleteWhenTheScreenWasDispatched() {
+    @Test fun settingsDispatchDoesNotConfirmTheScreenOpened() {
         val root = homeTaskProgress(listOf(completed(ActionTruth.DISPATCHED, toolId = "halo_open_settings"))).root as PresentationNode.Checklist
-        assertEquals("Settings · Action confirmed", root.items.single().text)
-        assertEquals(PresentationStepState.COMPLETED, root.items.single().state)
+        assertEquals("Settings · Delivery not confirmed", root.items.single().text)
+        assertEquals(PresentationStepState.SKIPPED, root.items.single().state)
     }
 
     @Test fun latestReceiptReplacesEarlierStateForTheSameAction() {

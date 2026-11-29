@@ -43,6 +43,36 @@ class AgentRunRepositoryTest {
             assertEquals(metadata, restored.toolCalls.single().providerMetadata)
         } finally { db.close(); context.deleteDatabase(name) }
     }
+    @Test fun requiredReadScopeAndReceiptSurviveRoomReopen() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "grounded-read-receipt.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+        var db = open()
+        try {
+            val at = Instant.EPOCH
+            val id = AgentRunId("grounded-read")
+            val store = RoomAgentRunRepository(db)
+            store.create(AgentRun(id, InteractionId("reading"), "Read the requested source", AgentRunState.EXECUTING,
+                createdAt = at, updatedAt = at))
+            val start = AgentStep.ProviderTurnStarted(AgentStepId("started"), id, at, ProviderTurnId("turn"),
+                "fake", "test", "digest", setOf("halo_query"), setOf("TOOLS"), toolUseMode = "REQUIRED",
+                requiredToolIds = setOf("halo_query"), scopedReadToolIds = setOf("halo_query", "halo_read_payload"))
+            val receipt = AgentStep.ToolOutcomeRecorded(AgentStepId("result"), id, at,
+                ToolInvocationId("invoke"), "call", "halo_query", true, "Source result",
+                ActionTruth.ACKNOWLEDGED, null, returnedReadData = true)
+            assertTrue(store.appendStep(start))
+            assertTrue(store.appendStep(receipt))
+            db.close()
+            db = open()
+            val restored = requireNotNull(RoomAgentRunRepository(db).get(id))
+            assertEquals(start, restored.steps.filterIsInstance<AgentStep.ProviderTurnStarted>().single())
+            val restoredReceipt = restored.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().single()
+            assertEquals(receipt, restoredReceipt)
+            assertTrue(restoredReceipt.recordedToolReceipt()?.confirmsResult == true)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun modelToolProvenanceSurvivesRoomReopenAndHistoricalMissingStaysUnknown() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "mode47-provenance-fixture.db"

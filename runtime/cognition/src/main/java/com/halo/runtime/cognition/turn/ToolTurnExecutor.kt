@@ -47,6 +47,8 @@ import com.halo.sdk.provider.AiResponse
 import com.halo.sdk.provider.Role
 import com.halo.sdk.provider.ToolCall
 import com.halo.runtime.cognition.agent.ActionTruth
+import com.halo.runtime.cognition.agent.UNKNOWN_TOOL_OUTCOME_MESSAGE
+import com.halo.runtime.cognition.agent.recordedToolReceipt
 import com.halo.sdk.runtime.EventBus
 import com.halo.sdk.runtime.ToolCallAuthorized
 import com.halo.sdk.runtime.ToolCallCompleted
@@ -375,19 +377,6 @@ class DefaultToolTurnExecutor(
                     continue
                 }
             }
-            /*
-             * MINING-P1-001: consult the guard before doing any work for this call. Deadline,
-             * thermal pressure, outstanding oscillation and token budget are all checked here, so
-             * a small model looping A -> B -> A -> B terminates instead of grinding through the
-             * whole turn budget.
-             */
-            if (guard != null && runId != null) {
-                durableRun?.let(guard::synchronizeApprovalWait)
-                val decision = guard.beforeRound()
-                if (decision is RunGuardDecision.Stop) {
-                    return stopForGuard(runId, interactionId, requestId, guard, decision)
-                }
-            }
             if (index >= limits.maxToolCallsPerTurn) {
                 val rejection = ToolRejectionFactory.create(
                     ToolRejectionCode.TRANSIENT_FAILURE,
@@ -403,6 +392,8 @@ class DefaultToolTurnExecutor(
             if (runId != null) {
                 val existing = durableToolResult(runId, toolCall.id)
                 if (existing != null) {
+                    hasUnconfirmedAction = hasUnconfirmedAction ||
+                        existing.recordedToolReceipt()?.truth == ActionTruth.UNKNOWN
                     val resultText = when (existing) {
                         is AgentStep.ToolOutcomeRecorded -> existing.output
                         is AgentStep.ToolRejected -> existing.modelResult
@@ -419,6 +410,26 @@ class DefaultToolTurnExecutor(
                 }
             }
 
+            if (hasUnconfirmedAction) {
+                toolMessages += persistAndPublishToolRejection(runId, interactionId, requestId, toolCall,
+                    ToolRejectionFactory.create(ToolRejectionCode.INTERACTION_CANCELLED,
+                        "The batch stopped after a previous action returned an unknown outcome."))
+                continue
+            }
+
+            /*
+             * MINING-P1-001: consult the guard before doing any work for this call. Deadline,
+             * thermal pressure, outstanding oscillation and token budget are all checked here, so
+             * a small model looping A -> B -> A -> B terminates instead of grinding through the
+             * whole turn budget.
+             */
+            if (guard != null && runId != null) {
+                durableRun?.let(guard::synchronizeApprovalWait)
+                val decision = guard.beforeRound()
+                if (decision is RunGuardDecision.Stop) {
+                    return stopForGuard(runId, interactionId, requestId, guard, decision)
+                }
+            }
             val invalidArguments = toolRegistry?.validate(toolCall)
             if (toolRegistry == null || toolAuthorizer == null || descriptorForAccess == null || invalidArguments != null || workspaceBlocked) {
                 val rejection = when {
@@ -545,8 +556,12 @@ class DefaultToolTurnExecutor(
                 val claim = run?.steps?.filterIsInstance<AgentStep.ToolExecutionClaimed>()?.find { it.toolCallId == toolCall.id }
                 if (claim != null && !replaySafe) {
                     hasUnconfirmedAction = true
-                    val rejection = ToolRejectionFactory.create(ToolRejectionCode.TOOL_DISABLED, "Previous tool execution was claimed but never completed. It will not be re-executed.", false, true)
-                    toolMessages.add(persistAndPublishToolRejection(runId, interactionId, requestId, toolCall, rejection))
+                    val modelResult = ToolResultEnvelope.failure("PREVIOUS_OUTCOME_UNKNOWN", ActionTruth.UNKNOWN,
+                        requiresUserAction = true, details = UNKNOWN_TOOL_OUTCOME_MESSAGE)
+                    agentRunCoordinator?.recordStep(AgentStep.ToolOutcomeRecorded(newStepId(), runId, Instant.now(),
+                        claim.invocationId, claim.toolCallId, claim.toolId, false, modelResult,
+                        ActionTruth.UNKNOWN, "PREVIOUS_OUTCOME_UNKNOWN"))
+                    toolMessages += AIMessage(Role.TOOL, modelResult, toolCallId = toolCall.id)
                     continue
                 }
             }
@@ -877,6 +892,7 @@ class DefaultToolTurnExecutor(
 
             when (result) {
                 is ToolExecutionResult.Success -> {
+                    hasUnconfirmedAction = hasUnconfirmedAction || result.actionTruth == ActionTruth.UNKNOWN
                     if (toolCall.functionName in setOf("halo_discover_tools", "halo_use_skill", "halo_current_app_capabilities")) {
                         exposureToolNames.addAll(result.exposureToolNames)
                     }
@@ -894,11 +910,16 @@ class DefaultToolTurnExecutor(
                     if (runId != null && result.semanticReceipt != null) agentRunCoordinator?.recordStep(
                         AgentStep.SemanticAppOperationRecorded(newStepId(), runId, Instant.now(), result.semanticReceipt, result.semanticArgumentShapes))
                     val modelResult = ToolResultEnvelope.ensureEnveloped(bounded, result.actionTruth)
+                    val returnedReadData = result.actionTruth == ActionTruth.ACKNOWLEDGED &&
+                        result.output.isNotBlank() &&
+                        descriptorForAccess.security.risk == com.halo.runtime.cognition.tools.ToolRiskClass.READ_ONLY &&
+                        descriptorForAccess.operability?.operation == com.halo.runtime.cognition.tools.ToolOperation.QUERY
                     runId?.let {
                         agentRunCoordinator?.recordStep(
                             AgentStep.ToolOutcomeRecorded(newStepId(), it, Instant.now(), invocationId,
                                 toolCall.id, toolCall.functionName, true, modelResult,
-                                result.actionTruth, null, payloadRef?.id, payloadRef?.sha256, payloadRef?.byteCount))
+                                result.actionTruth, null, payloadRef?.id, payloadRef?.sha256, payloadRef?.byteCount,
+                                returnedReadData = returnedReadData))
                     }
                     trace(
                         "TOOL_EXECUTION_RESULT",
@@ -995,8 +1016,8 @@ class DefaultToolTurnExecutor(
                     if (result.code in setOf(UiFailure.PACKAGE_BLOCKED.name, UiFailure.SYSTEM_PERMISSION_SURFACE.name,
                         UiFailure.USER_TAKEOVER_REQUIRED.name, UiFailure.TARGET_SENSITIVE.name))
                         requestUiTakeover(runId, toolCall.id)?.let { return it }
-                    // Record the outcome before stopping; recovery must retain unknown-action truth.
-                    if (guard != null && runId != null) {
+                    // An unknown effect stops the batch with its recorded receipt.
+                    if (!result.completionUnknown && guard != null && runId != null) {
                         if (result.code == UiFailure.ACTION_BUDGET_EXHAUSTED.name) return stopForGuard(runId, interactionId, requestId, guard,
                             nestedUiStop ?: RunGuardDecision.Stop(com.halo.runtime.cognition.agent.RunGuardReason.UI_SCROLL_LIMIT,
                                 com.halo.runtime.cognition.agent.RunGuardEvidence(guard.currentToolRounds)))

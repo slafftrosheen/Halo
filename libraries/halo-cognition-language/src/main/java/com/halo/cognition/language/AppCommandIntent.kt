@@ -79,7 +79,6 @@ object AppCommandParser {
     fun parse(text: String): Intent? {
         val command = ConversationSemantics.commandText(text)
         val lower = normalizedCommand(text)
-        if (lower in setOf("what can i do here", "current app capabilities")) return NativeAppActionIntent("inspect_capabilities")
         if (lower in setOf("continue", "done", "try again")) return NativeContinueIntent
         if (lower in setOf("stop", "cancel", "never mind", "stop that")) return NativeStopIntent
         if (contactChoiceOrdinal(command) != null || isOtherContactChoice(command)) return NativeReferenceIntent(lower)

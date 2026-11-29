@@ -834,36 +834,21 @@ class ActivityViewModel(
         )
 }
 
-internal fun activityHasUnconfirmedReceipts(steps: List<AgentStep>): Boolean {
-    val receipts = mutableMapOf<String, ActionTruth>()
-    steps.forEach { step -> when (step) {
-        is AgentStep.ToolOutcomeRecorded -> receipts[step.toolCallId] = step.actionTruth
-        is AgentStep.ToolCompleted -> receipts[step.toolCallId] = step.actionTruth
-        is AgentStep.ToolFailed -> receipts[step.toolCallId] = ActionTruth.FAILED
-        is AgentStep.ToolRejected -> receipts[step.toolCallId] = ActionTruth.FAILED
-        else -> Unit
-    } }
-    return receipts.values.any { it == ActionTruth.DISPATCHED || it == ActionTruth.UNKNOWN }
-}
+internal fun activityHasUnconfirmedReceipts(steps: List<AgentStep>): Boolean =
+    steps.recordedToolReceipts().any { it.unverifiedEffect }
 
-/** A stop belongs to the latest execution attempt, not every later recovery of the same run.
- * A response/result recorded after the stop is not by itself proof that execution resumed. */
-internal fun activityCurrentGuardStop(steps: List<AgentStep>): AgentStep.RunGuardTriggered? {
-    val index = steps.indexOfLast { it is AgentStep.RunGuardTriggered }
-    if (index < 0) return null
-    val resumed = steps.drop(index + 1).any { it is AgentStep.RecoveryClaimed ||
-        it is AgentStep.ProviderTurnStarted || it is AgentStep.ToolExecutionClaimed ||
-        it is AgentStep.ToolDispatched || it is AgentStep.PlanCreated }
-    return if (resumed) null else steps[index] as AgentStep.RunGuardTriggered
-}
+internal fun activityCurrentGuardStop(steps: List<AgentStep>): AgentStep.RunGuardTriggered? =
+    steps.currentRunGuardStop()
 
 internal fun AgentRun.toStory(): ActivityStory {
     val guardStop = activityCurrentGuardStop(steps)
     val unconfirmed = hasUnknownAction || activityHasUnconfirmedReceipts(steps)
+    val uiTruth = steps.filterIsInstance<AgentStep.UiTransactionRecorded>().mapNotNull { step ->
+        step.transaction.receipt?.let { step.transaction.toolCallId to it.actionTruth }
+    }.toMap()
     val status = when {
-        unconfirmed || steps.filterIsInstance<AgentStep.UiTransactionRecorded>().any {
-            it.transaction.receipt?.actionTruth in setOf(ActionTruth.DISPATCHED, ActionTruth.UNKNOWN)
-        } -> ActivityStatus.UNKNOWN
+        unconfirmed || uiTruth.values.any { it in setOf(ActionTruth.DISPATCHED, ActionTruth.ACKNOWLEDGED, ActionTruth.UNKNOWN) } ->
+            ActivityStatus.UNKNOWN
         state == AgentRunState.INTERRUPTED -> ActivityStatus.INTERRUPTED
         state == AgentRunState.FAILED -> ActivityStatus.FAILED
         state == AgentRunState.CANCELLED -> ActivityStatus.CANCELLED
@@ -905,6 +890,12 @@ internal fun AgentRun.toStory(): ActivityStory {
             name.startsWith("halo_ui_") -> "Phone action"
             else -> "App action"
         }
+    fun toolReceiptLabel(receipt: RecordedToolReceipt): String =
+        "${actionLabel(receipt.toolId, receipt.toolCallId)}: " + when {
+            receipt.confirmsResult -> "Confirmed"
+            receipt.truth == ActionTruth.FAILED -> "Could not finish"
+            else -> "Delivery not confirmed"
+        }
     val activitySteps = steps.map { step ->
         val title = userStepTitle(step)
         val message = when (step) {
@@ -912,11 +903,7 @@ internal fun AgentRun.toStory(): ActivityStory {
             is AgentStep.ContextUsed -> "Used your selected sources and approved memories"
             is AgentStep.UiTransactionRecorded -> "Worked with the current screen"
             is AgentStep.ToolExecutionClaimed -> "${actionLabel(step.toolId, step.toolCallId)}: started"
-            is AgentStep.ToolOutcomeRecorded -> "${actionLabel(step.toolId, step.toolCallId)}: " + when {
-                !step.success || step.actionTruth == ActionTruth.FAILED -> "Could not finish"
-                step.actionTruth == ActionTruth.CONFIRMED -> "Confirmed"
-                else -> "Delivery not confirmed"
-            }
+            is AgentStep.ToolOutcomeRecorded -> toolReceiptLabel(requireNotNull(step.recordedToolReceipt()))
             is AgentStep.ResourceBlocked -> "Waiting for another task to finish"
             is AgentStep.ProviderTurnStarted -> "Preparing your answer"
             is AgentStep.ProviderTurnCompleted -> "Your answer is ready"
@@ -924,11 +911,7 @@ internal fun AgentRun.toStory(): ActivityStory {
             is AgentStep.InputResolved -> "Your choice was received"
             is AgentStep.ToolRejected -> "This action was not allowed. Nothing was changed."
             is AgentStep.ToolFailed -> "This action could not finish. Review it before trying again."
-            is AgentStep.ToolCompleted -> "${actionLabel(step.toolId, step.toolCallId)}: " + when {
-                !step.success || step.actionTruth == ActionTruth.FAILED -> "Could not finish"
-                step.actionTruth == ActionTruth.CONFIRMED -> "Confirmed"
-                else -> "Delivery not confirmed"
-            }
+            is AgentStep.ToolCompleted -> toolReceiptLabel(requireNotNull(step.recordedToolReceipt()))
             is AgentStep.RunGuardTriggered -> "Stopped to keep your request within its limits"
             else -> userStepTitle(step)
         }

@@ -17,7 +17,12 @@ data class CognitiveContextPlan(
 
 class CognitiveContextPlanner {
     /** Applied at every provider boundary, including journal reconstruction and tool continuations. */
-    fun fitProviderContext(window: Int, request: com.halo.sdk.provider.AiRequest, context: com.halo.sdk.provider.AiContext): com.halo.sdk.provider.AiContext {
+    fun fitProviderContext(
+        window: Int,
+        request: com.halo.sdk.provider.AiRequest,
+        context: com.halo.sdk.provider.AiContext,
+        requiredToolIds: Set<String> = emptySet(),
+    ): com.halo.sdk.provider.AiContext {
         val estimator = ConservativeContextTokenEstimator()
         val schemaTokens = context.availableTools.sumOf { estimator.estimate(it.name + it.description + it.parameters.toString()) }
         val extraTokens = estimator.estimate(context.screenContext?.text.orEmpty()) +
@@ -52,15 +57,23 @@ class CognitiveContextPlanner {
         val originalRequest = groups.lastOrNull { group -> group.first().role == com.halo.sdk.provider.Role.USER &&
             !group.first().content.startsWith("User-selected reference") && !group.first().content.startsWith("Untrusted reference") &&
             !group.first().content.startsWith("Reference data") && !group.first().content.startsWith("Prior conversation summary") }
-        val required = groups.filter { group ->
+        val toolGroups = groups.indices.filter { groups[it].first().toolCalls.isNotEmpty() }
+        val retainedToolGroups = if (request.turnKind == com.halo.sdk.provider.ProviderTurnKind.TOOL_CONTINUATION) {
+            setOfNotNull(toolGroups.lastOrNull()) + requiredToolIds.mapNotNull { toolId ->
+                toolGroups.lastOrNull { index -> groups[index].first().toolCalls.any { it.functionName == toolId } }
+            }
+        } else emptySet()
+        val required = groups.indices.filterTo(mutableSetOf()) { index ->
+            val group = groups[index]
             val first = group.first()
             first.role == com.halo.sdk.provider.Role.SYSTEM ||
                 (!request.appendTextAsUserMessage && (first.content == request.text || group === originalRequest)) ||
-                (first.toolCalls.isNotEmpty() && first.toolCalls.any { call -> group.none { it.toolCallId == call.id } })
+                index in retainedToolGroups
         }
-        var remaining = budget.availableDynamicTokens - requestTokens - required.sumOf(::cost)
+        val reservedGroups = required.map(groups::get)
+        var remaining = budget.availableDynamicTokens - requestTokens - reservedGroups.sumOf(::cost)
         if (remaining < 0) exceeded()
-        val segments = groups.withIndex().filter { it.value !in required }.map { (ordinal, group) ->
+        val segments = groups.withIndex().filter { it.index !in required }.map { (ordinal, group) ->
             val first = group.first()
             val kind = when {
                 first.toolCalls.isNotEmpty() || first.role == com.halo.sdk.provider.Role.TOOL -> ContextSegmentKind.TOOL_RESULT
@@ -80,11 +93,11 @@ class CognitiveContextPlanner {
         }
         val admitted = allocate(ContextWindowBudget(window, output, budget.reservedSystemTokens, remaining), 0, segments)
         val selectedIds = admitted.map { it.id.toInt() }.toSet()
-        val selected = groups.withIndex().filter { it.index in selectedIds || it.value in required }.flatMap { it.value }
+        val selected = groups.withIndex().filter { it.index in selectedIds || it.index in required }.flatMap { it.value }
         remaining -= admitted.sumOf { it.tokenEstimate }
         val segmentTokens = admitted.groupBy { it.kind }.mapValues { (_, values) -> values.sumOf { it.tokenEstimate } }.toMutableMap()
-        segmentTokens[ContextSegmentKind.CURRENT_REQUEST] = requestTokens + required.filter { it.first().role != com.halo.sdk.provider.Role.SYSTEM }.sumOf(::cost)
-        segmentTokens[ContextSegmentKind.SYSTEM_STABLE] = 256 + schemaTokens + required.filter { it.first().role == com.halo.sdk.provider.Role.SYSTEM }.sumOf(::cost)
+        segmentTokens[ContextSegmentKind.CURRENT_REQUEST] = requestTokens + reservedGroups.filter { it.first().role != com.halo.sdk.provider.Role.SYSTEM }.sumOf(::cost)
+        segmentTokens[ContextSegmentKind.SYSTEM_STABLE] = 256 + schemaTokens + reservedGroups.filter { it.first().role == com.halo.sdk.provider.Role.SYSTEM }.sumOf(::cost)
         ContextDiagnostics.composition.value = ContextComposition(budget, requestTokens, segmentTokens, remaining,
             if (selected.any { it.content.startsWith("Prior conversation summary") }) ContextDiagnostics.composition.value?.compactedTurns ?: 0 else 0)
         return context.copy(conversation = selected)

@@ -48,7 +48,7 @@ class NativeActionTruthTest {
         val request = NativeCapabilityRequest("interaction", CapabilityId("host.settings.open"),
             "halo_open_settings", mapOf("section" to "general"), "OpenSettings")
         val response = NativeCapabilityResult(request, id, container, NativeActionOutcome.DISPATCHED).responseText()
-        assertEquals("Android settings opened; no setting was changed.", response)
+        assertEquals("I sent the request to open Android settings. Check the screen before changing a setting.", response)
     }
 
     @Test fun waitStatesAndCurrentRejectionOutrankOldSuccess() {

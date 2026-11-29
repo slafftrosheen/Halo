@@ -803,6 +803,8 @@ class CognitiveSession(
     }
 
     private fun mapErrorMessage(e: Exception): String {
+        if (e is com.halo.runtime.cognition.turn.ProviderResponseAfterToolsFailure)
+            return "Halo couldn’t finish its answer. ${e.recordedOutcome}"
         if (e is com.halo.sdk.runtime.multimodal.MediaAcquisitionException) return e.message ?: "Image unavailable. Reattach the original image."
         if (e is com.halo.sdk.provider.RemoteDispatchBlocked)
             return "The current mode profile blocks this cloud request. Review your mode and sharing settings."
@@ -817,6 +819,9 @@ class CognitiveSession(
         if (e.type == AiErrorType.CAPABILITY_DISABLED &&
             e.details.providerCode == com.halo.runtime.cognition.turn.GROUNDED_READ_UNAVAILABLE)
             return "Halo can’t read that source right now. Check its setup, permissions, and sharing settings."
+        if (e.type == AiErrorType.CAPABILITY_DISABLED &&
+            e.details.providerCode == com.halo.runtime.cognition.turn.REQUESTED_ACTION_UNAVAILABLE)
+            return "That Halo action is unavailable in the current mode or setup."
         if (e.type == AiErrorType.UNSUPPORTED_CAPABILITY && e.message?.startsWith("VISION_") == true)
             return "The selected vision model cannot analyze this image. Configure vision; your image and question are retained."
         return when (e.type) {

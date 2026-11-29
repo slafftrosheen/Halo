@@ -98,14 +98,15 @@ class DefaultAgentRecoveryPlanner : AgentRecoveryPlanner {
         // If process death happened before ResponseProduced, commit that exact response.
         lastCompletedProviderTurn(steps)?.let { turn ->
             if (turn.toolCalls.isEmpty()) {
+                val started = steps.filterIsInstance<AgentStep.ProviderTurnStarted>().lastOrNull { it.turnId == turn.turnId }
+                val required = started?.requiredToolIds.orEmpty()
+                val needsReceipts = required.isNotEmpty() ||
+                    started?.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED.name
+                val answer = if (needsReceipts && steps.currentRunGuardStop() == null)
+                    run.unverifiedRequiredAction(required) ?: turn.assistantText
+                else turn.assistantText
                 return checkClaim(run, RecoveryPlan.CompleteFromRecordedResponse(
-                    run.id,
-                    if (steps.filterIsInstance<AgentStep.ProviderTurnStarted>().lastOrNull { it.turnId == turn.turnId }
-                            ?.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED.name) {
-                        if (steps.any { it is AgentStep.RunGuardTriggered }) turn.assistantText
-                        else run.unverifiedRequiredAction() ?: turn.assistantText
-                    } else turn.assistantText,
-                    "${run.id.value}:provider:${turn.turnId.value}",
+                    run.id, answer, "${run.id.value}:provider:${turn.turnId.value}",
                 ))
             }
         }

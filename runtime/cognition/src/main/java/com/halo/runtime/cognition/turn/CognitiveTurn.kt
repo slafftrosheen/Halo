@@ -63,4 +63,7 @@ data class PreparedCognitiveTurn(
     val remoteDispatchRevision: Long? = null,
     val usedWorkspaceReferences: List<com.halo.runtime.cognition.context.ContextReference.WorkspaceObject> = emptyList(),
     val usedMemoryIds: List<String> = emptyList(),
+    val requiredToolIds: Set<String> = emptySet(),
+    /** A grounded read stays inside this set, including during provider continuation. */
+    val scopedReadToolIds: Set<String>? = null,
 )

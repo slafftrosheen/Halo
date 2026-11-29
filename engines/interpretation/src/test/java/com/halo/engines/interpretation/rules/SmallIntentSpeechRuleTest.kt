@@ -1,5 +1,7 @@
 package com.halo.engines.interpretation.rules
 
+import com.halo.cognition.language.BatteryStatusIntent
+import com.halo.cognition.language.ClipboardReadIntent
 import com.halo.cognition.language.NativeAppActionIntent
 import com.halo.cognition.language.ToolActionIntent
 import com.halo.cognition.language.ToolActionReason
@@ -88,11 +90,14 @@ class SmallIntentSpeechRuleTest {
         assertFalse(called)
     }
 
-    @Test fun currentAppCapabilitiesQuestionUsesTheHostObservation() = runBlocking {
+    @Test fun exactHostQuestionsUseTheirOwnersAndExplanationsRemainConversational() = runBlocking {
         var called = false
         val rule = SpeechRule { called = true; ModelIntentDecision.ANSWER }
         assertEquals(NativeAppActionIntent("inspect_capabilities"), rule.match(context("What can I do here?"))?.intent)
+        assertEquals(BatteryStatusIntent, rule.match(context("What's my battery level?"))?.intent)
+        assertEquals(ClipboardReadIntent, rule.match(context("What's on my clipboard?"))?.intent)
         assertEquals(QuestionIntent, rule.match(context("What can I do here on holiday?"))?.intent)
+        assertEquals(QuestionIntent, rule.match(context("How do I see my clipboard?"))?.intent)
         assertFalse(called)
     }
 

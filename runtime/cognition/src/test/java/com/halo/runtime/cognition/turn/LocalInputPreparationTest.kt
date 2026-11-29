@@ -191,6 +191,8 @@ class LocalInputPreparationTest {
             null, mapOf("agenticHint" to "WORKSPACE_LOOKUP"))
         val local = preparer(AiExecutionLocation.ON_DEVICE).prepare(turn)
         assertEquals(CognitiveOperatingMode.ASK, local.toolExposureMode)
+        assertEquals(setOf(weather.name), local.requiredToolIds)
+        assertEquals(setOf(weather.name, "halo_read_payload"), local.scopedReadToolIds)
         assertEquals(listOf(weather.name), local.context.availableTools.map { it.name })
         val remote = preparer(AiExecutionLocation.REMOTE)
         val denied = runCatching { remote.prepare(turn) }.exceptionOrNull() as AiProviderException

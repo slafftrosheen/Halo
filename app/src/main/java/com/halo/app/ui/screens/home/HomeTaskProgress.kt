@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import com.halo.app.language.uiText
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.agent.AgentStep
+import com.halo.runtime.cognition.agent.RecordedToolReceipt
+import com.halo.runtime.cognition.agent.currentRunGuardStop
+import com.halo.runtime.cognition.agent.recordedToolReceipt
 import com.halo.runtime.cognition.interaction.PresentationChecklistItem
 import com.halo.runtime.cognition.interaction.PresentationLimits
 import com.halo.runtime.cognition.interaction.PresentationNode
@@ -14,16 +17,14 @@ import com.halo.runtime.cognition.interaction.StructuredPresentation
 internal fun homeTaskProgress(steps: List<AgentStep>): StructuredPresentation {
     val actions = linkedMapOf<String, Pair<String, PresentationStepState>>()
     val labels = mutableMapOf<String, String>()
-    fun outcome(id: String, success: Boolean, truth: ActionTruth, toolId: String? = null) {
-        actions[id] = when {
-            !success || truth == ActionTruth.FAILED -> "Could not finish" to PresentationStepState.FAILED
-            truth == ActionTruth.ACKNOWLEDGED && toolId == "halo_workflow_plan" ->
+    fun outcome(receipt: RecordedToolReceipt) {
+        actions[receipt.toolCallId] = when {
+            receipt.truth == ActionTruth.FAILED -> "Could not finish" to PresentationStepState.FAILED
+            receipt.truth == ActionTruth.ACKNOWLEDGED && receipt.toolId == "halo_workflow_plan" ->
                 "Plan ready" to PresentationStepState.COMPLETED
-            truth == ActionTruth.ACKNOWLEDGED && toolId in completedReadTools ->
+            receipt.truth == ActionTruth.ACKNOWLEDGED && receipt.confirmsResult ->
                 "Read complete" to PresentationStepState.COMPLETED
-            truth == ActionTruth.CONFIRMED -> "Action confirmed" to PresentationStepState.COMPLETED
-            toolId == "halo_open_settings" && truth == ActionTruth.DISPATCHED ->
-                "Action confirmed" to PresentationStepState.COMPLETED
+            receipt.confirmsResult -> "Action confirmed" to PresentationStepState.COMPLETED
             else -> "Delivery not confirmed" to PresentationStepState.SKIPPED
         }
     }
@@ -42,8 +43,8 @@ internal fun homeTaskProgress(steps: List<AgentStep>): StructuredPresentation {
         when (step) {
             is AgentStep.ToolInvocationPrepared -> actions.putIfAbsent(step.toolCallId, "Ready to start" to PresentationStepState.PENDING)
             is AgentStep.ToolExecutionClaimed -> actions[step.toolCallId] = "Working on your request" to PresentationStepState.ACTIVE
-            is AgentStep.ToolOutcomeRecorded -> outcome(step.toolCallId, step.success, step.actionTruth, step.toolId)
-            is AgentStep.ToolCompleted -> outcome(step.toolCallId, step.success, step.actionTruth, step.toolId)
+            is AgentStep.ToolOutcomeRecorded, is AgentStep.ToolCompleted ->
+                step.recordedToolReceipt()?.let(::outcome)
             is AgentStep.ToolFailed -> actions[step.toolCallId] = "Could not finish" to PresentationStepState.FAILED
             is AgentStep.ToolRejected -> actions[step.toolCallId] = "Action not run" to
                 if (step.requiresUserAction) PresentationStepState.PENDING else PresentationStepState.SKIPPED
@@ -58,7 +59,7 @@ internal fun homeTaskProgress(steps: List<AgentStep>): StructuredPresentation {
         val receipt = history.mapNotNull { it.transaction.receipt }.lastOrNull()
         labels[id] = "Phone action"
         when {
-            receipt != null -> outcome(id, receipt.actionTruth != ActionTruth.FAILED, receipt.actionTruth)
+            receipt != null -> outcome(RecordedToolReceipt(id, "halo_ui_action", receipt.actionTruth))
             latest.phase == com.halo.runtime.cognition.ui.UiWorkflowPhase.WAITING_FOR_APPROVAL ->
                 actions[id] = "Waiting for you" to PresentationStepState.PENDING
             latest.searchStatus != null || latest.operation == null && latest.observation != null ->
@@ -74,7 +75,7 @@ internal fun homeTaskProgress(steps: List<AgentStep>): StructuredPresentation {
     pendingInputs.forEach { request ->
         actions["input-${request.requestId}"] = "Waiting for you" to PresentationStepState.PENDING
     }
-    if (steps.any { it is AgentStep.RunGuardTriggered }) {
+    if (steps.currentRunGuardStop() != null) {
         actions.replaceAll { _, progress ->
             if (progress.second in setOf(PresentationStepState.ACTIVE, PresentationStepState.PENDING))
                 "Stopped safely" to PresentationStepState.SKIPPED else progress
@@ -86,11 +87,6 @@ internal fun homeTaskProgress(steps: List<AgentStep>): StructuredPresentation {
     }
     return StructuredPresentation(root = PresentationNode.Checklist("home-progress", items, "Task progress"))
 }
-
-private val completedReadTools = setOf("halo_knowledge_catalogue", "halo_knowledge_search",
-    "halo_day_context", "halo_source_get", "halo_source_query", "halo_source_image",
-    "halo_organizer_query", "halo_organizer_get", "halo_get_workspace_object", "halo_search_notebook",
-    "halo_web_search", "halo_discover_tools", "halo_use_skill", "halo_saved_chat_get", "halo_library_view")
 
 private fun homeProgressActionLabel(name: String): String = when {
     name == "halo_workflow_plan" -> "Plan recorded"

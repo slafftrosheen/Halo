@@ -198,7 +198,9 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
                     .put("exposedToolIds", JSONArray(step.exposedToolIds.toList()))
                     .put("requiredCapabilities", JSONArray(step.requiredCapabilities.toList()))
                     .put("contextRequirements", JSONArray(step.contextRequirements.toList()))
+                    .put("requiredToolIds", JSONArray(step.requiredToolIds.toList()))
                     .put("toolUseMode", step.toolUseMode ?: "").put("workloadKind", step.workloadKind ?: "")
+                step.scopedReadToolIds?.let { payload.put("scopedReadToolIds", JSONArray(it.toList())) }
                 "ProviderTurnStarted"
             }
             is AgentStep.ProviderTurnCompleted -> {
@@ -238,6 +240,7 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
                 payload.put("invocationId", step.invocationId.value).put("toolCallId", step.toolCallId)
                     .put("toolId", step.toolId).put("success", step.success).put("output", step.output)
                     .put("actionTruth", step.actionTruth.name).put("failureKind", step.failureKind ?: "")
+                    .put("returnedReadData", step.returnedReadData)
                     .put("payloadRefId", step.payloadRefId).put("payloadSha256", step.payloadSha256).put("payloadBytes", step.payloadBytes)
                 "ToolOutcomeRecorded"
             }
@@ -421,7 +424,9 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
                 ProviderTurnId(p.getString("turnId")), p.getString("providerId"), p.optString("modelId").ifBlank { null },
                 p.optString("requestIdentity"), stringSet(p, "exposedToolIds"),
                 stringSet(p, "requiredCapabilities"), stringSet(p, "contextRequirements"),
-                p.optString("toolUseMode").ifBlank { null }, p.optString("workloadKind").ifBlank { null })
+                p.optString("toolUseMode").ifBlank { null }, p.optString("workloadKind").ifBlank { null },
+                requiredToolIds = stringSet(p, "requiredToolIds"),
+                scopedReadToolIds = stringSet(p, "scopedReadToolIds").takeIf { p.has("scopedReadToolIds") })
             "ProviderTurnCompleted" -> {
                 val calls = mutableListOf<ProviderToolCallRecord>()
                 val array = p.optJSONArray("toolCalls") ?: JSONArray()
@@ -462,7 +467,8 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
                 ToolInvocationId(p.getString("invocationId")), call, tool, p.getBoolean("success"),
                 p.optString("output"), runCatching { ActionTruth.valueOf(p.getString("actionTruth")) }.getOrDefault(ActionTruth.UNKNOWN),
                 p.optString("failureKind").ifBlank { null }, p.optString("payloadRefId").ifBlank { null },
-                p.optString("payloadSha256").ifBlank { null }, p.optLong("payloadBytes").takeIf { p.has("payloadBytes") })
+                p.optString("payloadSha256").ifBlank { null }, p.optLong("payloadBytes").takeIf { p.has("payloadBytes") },
+                returnedReadData = p.optBoolean("returnedReadData"))
             "ToolRejected" -> AgentStep.ToolRejected(step, run, at, call, tool,
                 runCatching { ToolRejectionCode.valueOf(p.optString("reasonCode")) }
                     .getOrDefault(ToolRejectionCode.AUTHORIZATION_DENIED),

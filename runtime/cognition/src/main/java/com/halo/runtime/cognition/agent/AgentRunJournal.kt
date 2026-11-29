@@ -231,6 +231,10 @@ sealed interface AgentStep {
         val contextRequirements: Set<String> = emptySet(),
         val toolUseMode: String? = null,
         val workloadKind: String? = null,
+        /** Exact tool results expected by the admitted request, without arguments or user data. */
+        val requiredToolIds: Set<String> = emptySet(),
+        /** Bounded read workflow's allowlist, including eligible payload access. */
+        val scopedReadToolIds: Set<String>? = null,
     ) : AgentStep
 
     data class ProviderTurnCompleted(
@@ -298,6 +302,8 @@ sealed interface AgentStep {
         val payloadRefId: String? = null,
         val payloadSha256: String? = null,
         val payloadBytes: Long? = null,
+        /** An acknowledged query returned data. It does not attest an external effect. */
+        val returnedReadData: Boolean = false,
     ) : AgentStep
 
     data class ToolRejected(

@@ -20,6 +20,9 @@ class ActivityUiMapperTest {
         val confirmed = receipt("one", com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
         assertTrue(activityHasUnconfirmedReceipts(listOf(dispatched)))
         assertFalse(activityHasUnconfirmedReceipts(listOf(dispatched, confirmed)))
+        val acknowledged = dispatched.copy(actionTruth = com.halo.runtime.cognition.agent.ActionTruth.ACKNOWLEDGED)
+        assertTrue(activityHasUnconfirmedReceipts(listOf(acknowledged)))
+        assertFalse(activityHasUnconfirmedReceipts(listOf(acknowledged.copy(toolId = "halo_study_current"))))
         assertTrue(activityHasUnconfirmedReceipts(listOf(dispatched,
             receipt("other", com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED))))
     }

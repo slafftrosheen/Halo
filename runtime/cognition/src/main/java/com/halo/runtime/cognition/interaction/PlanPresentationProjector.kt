@@ -3,7 +3,11 @@ package com.halo.runtime.cognition.interaction
 import com.halo.runtime.cognition.ExecutionPlan
 import com.halo.runtime.cognition.Task
 import com.halo.runtime.cognition.TaskState
+import com.halo.runtime.cognition.agent.ActionTruth
+import com.halo.runtime.cognition.agent.AgentInputRequest
 import com.halo.runtime.cognition.agent.AgentStep
+import com.halo.runtime.cognition.agent.currentRunGuardStop
+import com.halo.runtime.cognition.agent.recordedToolReceipt
 
 /**
  * MINING-P2-001 plan projection.
@@ -40,9 +44,8 @@ object PlanPresentationProjector {
     /**
      * From the durable journal, for an agentic tool loop where no explicit plan exists.
      *
-     * Only phases the journal actually evidences are emitted. The model cannot mark an action
-     * complete: a step reads COMPLETED only from a `ToolOutcomeRecorded(success)` or `ToolCompleted`,
-     * and FAILED only from a recorded failure. Anything still awaiting user input is PENDING.
+     * Each action uses its latest recorded phase. Only a confirmed effect or a returned
+     * read result counts as completed.
      */
     fun fromJournal(
         steps: List<AgentStep>,
@@ -70,6 +73,12 @@ object PlanPresentationProjector {
             }
             return PresentationTemplates.checklist(title ?: "Phone operator", items, conclusion = summary)
         }
+        val outcomes = steps.mapNotNull { step ->
+            step.recordedToolReceipt()?.let { (it.toolCallId to it.toolId) to step.id }
+        }.toMap()
+        val claims = steps.filterIsInstance<AgentStep.ToolExecutionClaimed>()
+            .associateBy { it.toolCallId to it.toolId }
+        val currentStop = steps.currentRunGuardStop()
         val items = mutableListOf<PresentationDirectiveItem>()
         for (step in steps) {
             when (step) {
@@ -77,40 +86,29 @@ object PlanPresentationProjector {
                     text = "Plan recorded: ${step.summary}".take(300),
                     state = PresentationStepState.PENDING,
                 )
-                is AgentStep.ToolInvocationPrepared -> items += PresentationDirectiveItem(
-                    text = "${step.toolId}: prepared",
-                    state = PresentationStepState.PENDING,
-                )
+                is AgentStep.ToolInvocationPrepared -> {
+                    val key = step.toolCallId to step.toolId
+                    if (key !in outcomes && key !in claims)
+                        items += PresentationDirectiveItem("${step.toolId}: prepared", PresentationStepState.PENDING)
+                }
                 is AgentStep.ToolExecutionClaimed -> {
-                    // A claim is not an outcome: if a later record exists it wins, otherwise ACTIVE.
-                    val outcome = steps.any { later ->
-                        (later is AgentStep.ToolOutcomeRecorded && later.toolCallId == step.toolCallId) ||
-                            (later is AgentStep.ToolFailed && later.toolCallId == step.toolCallId) ||
-                            (later is AgentStep.ToolRejected && later.toolCallId == step.toolCallId)
-                    }
-                    if (!outcome) {
-                        items += PresentationDirectiveItem(
-                            text = "${step.toolId}: running",
-                            state = PresentationStepState.ACTIVE,
-                        )
+                    val key = step.toolCallId to step.toolId
+                    if (key !in outcomes && claims[key]?.id == step.id)
+                        items += PresentationDirectiveItem("${step.toolId}: running", PresentationStepState.ACTIVE)
+                }
+                is AgentStep.ToolOutcomeRecorded, is AgentStep.ToolCompleted,
+                is AgentStep.ToolFailed, is AgentStep.ToolRejected -> {
+                    val receipt = requireNotNull(step.recordedToolReceipt())
+                    if (outcomes[receipt.toolCallId to receipt.toolId] == step.id) {
+                        val (label, state) = when {
+                            step is AgentStep.ToolRejected -> "not run" to PresentationStepState.SKIPPED
+                            receipt.confirmsResult -> "completed" to PresentationStepState.COMPLETED
+                            receipt.truth == ActionTruth.FAILED -> "failed" to PresentationStepState.FAILED
+                            else -> "completion unverified" to PresentationStepState.SKIPPED
+                        }
+                        items += PresentationDirectiveItem("${receipt.toolId}: $label", state)
                     }
                 }
-                is AgentStep.ToolOutcomeRecorded -> items += PresentationDirectiveItem(
-                    text = "${step.toolId}: ${if (step.success) "completed" else "failed"}",
-                    state = if (step.success) PresentationStepState.COMPLETED else PresentationStepState.FAILED,
-                )
-                is AgentStep.ToolCompleted -> items += PresentationDirectiveItem(
-                    text = "${step.toolId}: completed",
-                    state = if (step.success) PresentationStepState.COMPLETED else PresentationStepState.FAILED,
-                )
-                is AgentStep.ToolFailed -> items += PresentationDirectiveItem(
-                    text = "${step.toolId}: failed",
-                    state = PresentationStepState.FAILED,
-                )
-                is AgentStep.ToolRejected -> items += PresentationDirectiveItem(
-                    text = "${step.toolId}: not run",
-                    state = if (step.requiresUserAction) PresentationStepState.PENDING else PresentationStepState.SKIPPED,
-                )
                 is AgentStep.ResourceBlocked -> items += PresentationDirectiveItem(
                     text = "${step.toolId}: waiting for a resource",
                     state = PresentationStepState.PENDING,
@@ -126,7 +124,7 @@ object PlanPresentationProjector {
                         )
                     }
                 }
-                is AgentStep.RunGuardTriggered -> items += PresentationDirectiveItem(
+                is AgentStep.RunGuardTriggered -> if (step == currentStop) items += PresentationDirectiveItem(
                     text = step.summary.take(300),
                     state = PresentationStepState.SKIPPED,
                 )
@@ -148,7 +146,10 @@ object PlanPresentationProjector {
         val total = checklist.items.size
         if (total == 0) return null
         val done = checklist.items.count { it.state == PresentationStepState.COMPLETED }
-        val waiting = checklist.items.any { it.state == PresentationStepState.PENDING }
+        val resolvedIds = steps.filterIsInstance<AgentStep.InputResolved>().map { it.requestId }.toSet()
+        val waiting = steps.filterIsInstance<AgentStep.InputRequested>().any {
+            it.input is AgentInputRequest.Approval && it.requestId !in resolvedIds
+        }
         return buildString {
             append("$done / $total steps complete")
             if (waiting) append(" · Waiting for approval")

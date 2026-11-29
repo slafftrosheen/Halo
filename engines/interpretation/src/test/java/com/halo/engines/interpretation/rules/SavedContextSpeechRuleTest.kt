@@ -40,7 +40,9 @@ class SavedContextSpeechRuleTest {
         val prompts = listOf("Could you, please, show today's forecast?", "What notifications did I miss?",
             "When is my next reminder?", "How many photos are on my glasses?", "How far am I in my current lesson?",
             "Пожалуйста, какая сегодня погода?", "Lūdzu, parādi manus gaidāmos atgādinājumus",
-            "Proszę, pokaż moje postępy w nauce")
+            "Proszę, pokaż moje postępy w nauce", "Will it rain tomorrow?", "What's on my calendar today?",
+            "How much time is left in my focus session?", "How much storage is Halo using?",
+            "Покажи таймер фокуса", "Cik daudz vietas aizņem Halo?", "Ile czasu zostało w sesji skupienia?")
         for (source in listOf(Source.USER, Source.MICROPHONE)) for (prompt in prompts) {
             val match = rule.match(context(prompt, source))
             assertEquals(prompt, ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP), match?.intent)
@@ -49,7 +51,8 @@ class SavedContextSpeechRuleTest {
         assertEquals(0, classified)
         for (prompt in listOf("How do I check my notifications?", "Explain the current lesson concept",
             "\"How many photos are on my glasses?\"", "Do not read my notifications",
-            "Answer from your model: what's the weather today")) {
+            "Answer from your model: what's the weather today", "How do I check Halo storage?",
+            "How can I start a focus timer?")) {
             assertFalse(prompt, rule.match(context(prompt, Source.USER))?.intent is ToolActionIntent)
         }
     }

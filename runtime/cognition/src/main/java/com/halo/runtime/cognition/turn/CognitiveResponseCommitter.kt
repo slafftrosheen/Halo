@@ -95,7 +95,7 @@ class DefaultCognitiveResponseCommitter(
          * assistant never actually finished with.
          */
         val recordedPresentation = presentationCommits?.consume(commit.runId?.value, interactionId.value)
-        val presentationMetadata = if (isHandoff || recordedPresentation == null) {
+        val presentationMetadata = if (isHandoff || response.finishReason == UNVERIFIED_TOOL_RESULT || recordedPresentation == null) {
             emptyMap()
         } else {
             PresentationMetadata.metadataFor(

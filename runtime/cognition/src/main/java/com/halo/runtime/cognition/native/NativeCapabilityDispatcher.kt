@@ -106,7 +106,7 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
             }
         }
         if (request.operation == "halo_open_settings" && outcome == NativeActionOutcome.DISPATCHED)
-            return "Android settings opened; no setting was changed."
+            return "I sent the request to open Android settings. Check the screen before changing a setting."
         return when (outcome) {
             NativeActionOutcome.CONFIRMED -> details.ifBlank { "Action confirmed." }
             NativeActionOutcome.DISPATCHED -> "Action dispatched; completion is unconfirmed."
