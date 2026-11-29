@@ -208,7 +208,7 @@ class LocalInputPreparationTest {
         val provider = RecordingProvider()
         val runId = AgentRunId("run-062")
         val now = Instant.now()
-        val run = AgentRun(runId, InteractionId("pin-062"), "what is RAM?", AgentRunState.EXECUTING,
+        var run = AgentRun(runId, InteractionId("pin-062"), "what is RAM?", AgentRunState.EXECUTING,
             createdAt = now, updatedAt = now, steps = listOf(AgentStep.ProviderTurnStarted(
                 AgentStepId("turn-062"), runId, now, ProviderTurnId("provider-turn"), provider.id, "model-B",
                 "request", emptySet(), setOf("TEXT"), toolUseMode = "OPTIONAL", workloadKind = "TOOL_ASSISTED")))
@@ -236,6 +236,30 @@ class LocalInputPreparationTest {
         assertEquals("pin-062", prepared.providerRequest.interactionId)
         assertEquals("model-C", router.resolveExecutionTarget(AiRequest(text = "new"),
             AiWorkloadSpec(preferredRole = AiModelRole.FAST)).modelId)
+
+        val firstRetry = preparer.prepare(turn.copy(mode = CognitiveTurnMode.RECOVER_PROVIDER, request = AiRequest(text = "")))
+        assertEquals("what is RAM?", firstRetry.providerRequest.text)
+        assertTrue(firstRetry.providerRequest.appendTextAsUserMessage)
+        assertEquals(ProviderTurnKind.INITIAL, firstRetry.providerRequest.turnKind)
+        assertTrue(firstRetry.context.conversation.none { it.content == run.request })
+
+        val call = ProviderToolCallRecord("read-1", "halo_note_get", "{}")
+        val started = run.steps.filterIsInstance<AgentStep.ProviderTurnStarted>().single()
+        run = run.copy(steps = run.steps + listOf(
+            AgentStep.ProviderTurnCompleted(AgentStepId("completed-1"), runId, now, started.turnId,
+                "Looking at the note.", listOf(call), "tool_calls"),
+            AgentStep.ToolCompleted(AgentStepId("read-receipt"), runId, now, call.toolCallId, call.toolName, "actual result", true),
+            started.copy(id = AgentStepId("retry-round"), turnId = ProviderTurnId("second-round")),
+        ))
+        val continuationRetry = preparer.prepare(turn.copy(mode = CognitiveTurnMode.RECOVER_PROVIDER, request = AiRequest(text = "")))
+        assertFalse(continuationRetry.providerRequest.appendTextAsUserMessage)
+        assertEquals(ProviderTurnKind.TOOL_CONTINUATION, continuationRetry.providerRequest.turnKind)
+        assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.TOOL), continuationRetry.context.conversation.takeLast(3).map { it.role })
+        assertEquals("what is RAM?", continuationRetry.context.conversation.single { it.role == Role.USER }.content)
+        assertEquals("actual result", continuationRetry.context.conversation.last().content)
+        val denied = runCatching { preparer.prepare(turn.copy(mode = CognitiveTurnMode.RECOVER_PROVIDER,
+            policy = turn.policy.copy(includeWorkspace = false))) }.exceptionOrNull()
+        assertEquals(AiErrorType.CAPABILITY_DISABLED, (denied as AiProviderException).type)
     }
 
 }

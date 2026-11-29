@@ -677,6 +677,9 @@ class CognitiveSession(
                             requestId = result.responseId,
                             userText = run.request,
                             response = AiResponse(text = result.responseText, providerId = "recovery", modelId = null, finishReason = "stop"),
+                            // A journaled answer does not carry a current remote-dispatch grant.
+                            remoteProvenance = com.halo.sdk.provider.RemoteDispatchProvenance(
+                                com.halo.sdk.provider.RemoteDataCategory.entries.toSet(), -1L),
                             responseDelivery = route.delivery,
                             outputTarget = route.target,
                             outputFallback = route.fallback,
@@ -698,6 +701,7 @@ class CognitiveSession(
                     }
                     is RecoveryExecutionResult.StartTurn -> {
                         val turnRequest = result.request.copy(
+                            policy = defaultPolicyProvider(),
                             responseDelivery = route.delivery, conversationId = bound, origin = originalOrigin,
                             sourceCaptureId = run.sourceCaptureId, outputTarget = route.target, outputFallback = route.fallback,
                             metadata = result.request.metadata + mapOf("inputSurface" to inputSurface, "inputModality" to inputModality.name)

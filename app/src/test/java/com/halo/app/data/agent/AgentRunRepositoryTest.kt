@@ -40,7 +40,7 @@ class AgentRunRepositoryTest {
             assertEquals(metadata, call.providerMetadata)
             assertFalse(call.argumentsJson.contains("opaque-fixture"))
             val restored = com.halo.runtime.cognition.agent.recovery.AgentContinuationAssembler.fromJournal(run).messages.last()
-            assertEquals(metadata, restored.providerMetadata)
+            assertEquals(metadata, restored.toolCalls.single().providerMetadata)
         } finally { db.close(); context.deleteDatabase(name) }
     }
     @Test fun modelToolProvenanceSurvivesRoomReopenAndHistoricalMissingStaysUnknown() = runTest {

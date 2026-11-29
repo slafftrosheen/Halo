@@ -40,8 +40,7 @@ class AgentCheckpointAssembler {
         val steps = run.steps
 
         val completedTurns = steps.filterIsInstance<AgentStep.ProviderTurnCompleted>()
-        val openTurn = steps.filterIsInstance<AgentStep.ProviderTurnStarted>()
-            .lastOrNull { started -> completedTurns.none { it.turnId == started.turnId } }
+        val openTurn = steps.latestOpenProviderTurn()
 
         val claimed = steps.filterIsInstance<AgentStep.ToolExecutionClaimed>()
         val prepared = steps.filterIsInstance<AgentStep.ToolInvocationPrepared>()

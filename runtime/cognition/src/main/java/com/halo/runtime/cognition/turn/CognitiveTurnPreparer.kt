@@ -81,8 +81,26 @@ class DefaultCognitiveTurnPreparer(
 
     override suspend fun prepare(turn: CognitiveTurnRequest): PreparedCognitiveTurn {
         val revision = providerRouter.remoteDispatchRevision
-        return prepareSelected(if (turn.mode == CognitiveTurnMode.FRESH && turn.runId == null && turn.delegatedInput == null)
-            resolveContextSelection(turn) else turn).copy(remoteDispatchRevision = revision)
+        val bound = when {
+            turn.mode != CognitiveTurnMode.FRESH -> bindRecoveryRequest(turn)
+            turn.runId == null && turn.delegatedInput == null -> resolveContextSelection(turn)
+            else -> turn
+        }
+        return prepareSelected(bound).copy(remoteDispatchRevision = revision)
+    }
+
+    private suspend fun bindRecoveryRequest(turn: CognitiveTurnRequest): CognitiveTurnRequest {
+        val run = turn.runId?.let { agentRunStore?.get(it) }
+            ?: throw AiProviderException(AiErrorType.INVALID_REQUEST, "The original Halo request is unavailable.")
+        val continuing = turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL ||
+            run.steps.any { it is AgentStep.ProviderTurnCompleted && it.toolCalls.isNotEmpty() }
+        return turn.copy(request = turn.request.copy(
+            text = run.request,
+            appendTextAsUserMessage = !continuing,
+            turnKind = if (continuing) com.halo.sdk.provider.ProviderTurnKind.TOOL_CONTINUATION
+                else com.halo.sdk.provider.ProviderTurnKind.INITIAL,
+            publishStreamingTokens = false,
+        ))
     }
 
     private suspend fun prepareSelected(turn: CognitiveTurnRequest): PreparedCognitiveTurn {
@@ -109,11 +127,7 @@ class DefaultCognitiveTurnPreparer(
                 input.target.providerId, input.target.modelId)
             var context = input.context
             if (turn.mode != CognitiveTurnMode.FRESH) {
-                val continuation = AgentContinuationAssembler.fromJournal(run, excludeLastCompletedTurn = false)
-                val messages = if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL) continuation.messages else continuation.messages.drop(1)
-                context = context.copy(conversation = context.conversation + messages.map {
-                    continuationMessageToAiMessage(it, false, ResponseDelivery.VISUAL_ONLY)
-                })
+                context = restoreContinuation(context, run, turn)
             }
             val protocol = if (input.workload.toolUseMode == com.halo.sdk.provider.ToolUseMode.NONE) com.halo.sdk.provider.ToolCallProtocol.NONE
                 else (target.provider as? com.halo.sdk.provider.ToolProtocolReporting)?.toolCallProtocol(target.modelId)
@@ -517,7 +531,7 @@ class DefaultCognitiveTurnPreparer(
         if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL || turn.mode == CognitiveTurnMode.RECOVER_PROVIDER) {
             val run = turn.runId?.let { agentRunStore?.get(it) }
             if (run != null) {
-                val continuation = AgentContinuationAssembler.fromJournal(run, excludeLastCompletedTurn = false)
+                val continuation = AgentContinuationAssembler.fromJournal(run)
                 if (toolExposure != null && toolExposurePlanner != null) {
                     toolExposure = toolExposure.copy(
                         pinned = toolExposure.pinned + continuation.exposedToolIds.map(::ToolId)
@@ -534,25 +548,7 @@ class DefaultCognitiveTurnPreparer(
                         )
                     )
                 }
-                // CONTINUE_AFTER_TOOL sends no user-authored outgoing message, so the
-                // durable original request must be present in history. Provider retry
-                // still sends its original request and therefore excludes that first
-                // journal message to avoid duplication.
-                val reconstructedMessages = if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL) {
-                    continuation.messages
-                } else {
-                    continuation.messages.drop(1)
-                }
-                val additionalMessages = reconstructedMessages.map {
-                    continuationMessageToAiMessage(it, boundRequest.appendTextAsUserMessage, turn.responseDelivery)
-                }
-                finalContext = finalContext.copy(
-                    remoteDataCategories = finalContext.remoteDataCategories + reconstructedMessages
-                        .filter { it.role == AgentContinuationRole.TOOL }.flatMap { message ->
-                            message.toolName?.let { com.halo.runtime.cognition.tools.remoteToolResultCategories(it) }.orEmpty()
-                        },
-                    conversation = finalContext.conversation + additionalMessages
-                )
+                finalContext = restoreContinuation(finalContext, run, turn)
             }
         }
 
@@ -648,39 +644,49 @@ class DefaultCognitiveTurnPreparer(
         return result
     }
 
-    private fun continuationMessageToAiMessage(
-        msg: AgentContinuationMessage,
-        inlineUserInContext: Boolean,
-        responseDelivery: ResponseDelivery
-    ): AIMessage {
-        return when (msg.role) {
+    private fun restoreContinuation(
+        context: AiContext,
+        run: com.halo.runtime.cognition.agent.AgentRun,
+        turn: CognitiveTurnRequest,
+    ): AiContext {
+        val pending = AgentContinuationAssembler.pendingCalls(run).isNotEmpty()
+        val journal = AgentContinuationAssembler.fromJournal(run)
+        val categories = journal.messages.asSequence()
+            .filter { it.role == AgentContinuationRole.TOOL }
+            .flatMap { message -> message.toolName?.let {
+                com.halo.runtime.cognition.tools.remoteToolResultCategories(it)
+            }.orEmpty().asSequence() }.toSet()
+        if (!turn.policy.includeWorkspace && com.halo.sdk.provider.RemoteDataCategory.WORKSPACE in categories) {
+            throw AiProviderException(AiErrorType.CAPABILITY_DISABLED,
+                "Workspace access is required to continue this Halo request.")
+        }
+        if (!turn.policy.includeAvailableTools &&
+            journal.messages.any { it.toolCalls.isNotEmpty() }) {
+            throw AiProviderException(AiErrorType.CAPABILITY_DISABLED,
+                "Tool access is required to continue this Halo request.")
+        }
+        val settled = if (pending) AgentContinuationAssembler.fromJournal(run, excludeLastCompletedTurn = true).messages
+            else journal.messages
+        val messages = if (turn.request.appendTextAsUserMessage) settled.drop(1) else settled
+        return context.copy(
+            remoteDataCategories = context.remoteDataCategories + categories,
+            conversation = context.conversation + messages.map { continuationMessageToAiMessage(it, turn.responseDelivery) },
+        )
+    }
+
+    private fun continuationMessageToAiMessage(msg: AgentContinuationMessage, responseDelivery: ResponseDelivery): AIMessage =
+        when (msg.role) {
             AgentContinuationRole.USER -> {
-                var text = msg.text.orEmpty()
-                if (responseDelivery == ResponseDelivery.SPEECH_AND_VISUAL && text.isNotBlank()) {
-                    text = "[Instruction: Respond conversationally in speakable sentences with enough useful detail.]\n\n$text"
-                }
+                val text = if (responseDelivery == ResponseDelivery.SPEECH_AND_VISUAL && msg.text.isNotBlank())
+                    "[Instruction: Respond conversationally in speakable sentences with enough useful detail.]\n\n" + msg.text
+                else msg.text
                 AIMessage(Role.USER, text)
             }
-            AgentContinuationRole.ASSISTANT -> {
-                val tools = if (msg.toolCallId != null && msg.toolName != null) {
-                    listOf(
-                        ToolCall(
-                            id = msg.toolCallId,
-                            functionName = msg.toolName,
-                            arguments = ToolArgumentCanonicalizer.parseToArgumentsMap(msg.argumentsJson.orEmpty()).mapValues { it.value ?: "" },
-                            providerMetadata = msg.providerMetadata,
-                        )
-                    )
-                } else emptyList()
-                AIMessage(Role.ASSISTANT, msg.text.orEmpty(), toolCalls = tools)
-            }
-            AgentContinuationRole.TOOL -> {
-                AIMessage(
-                    role = Role.TOOL,
-                    content = msg.text.orEmpty(),
-                    toolCallId = msg.toolCallId
-                )
-            }
+            AgentContinuationRole.ASSISTANT -> AIMessage(Role.ASSISTANT, msg.text, toolCalls = msg.toolCalls.map {
+                ToolCall(it.toolCallId, it.toolName,
+                    ToolArgumentCanonicalizer.parseToArgumentsMap(it.argumentsJson).mapValues { entry -> entry.value ?: "" },
+                    it.providerMetadata)
+            })
+            AgentContinuationRole.TOOL -> AIMessage(Role.TOOL, msg.text, toolCallId = msg.toolCallId)
         }
-    }
 }

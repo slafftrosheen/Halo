@@ -1,6 +1,13 @@
 package com.halo.runtime.cognition.turn
 
+import com.halo.cognition.language.InteractionId
+import com.halo.runtime.cognition.agent.*
+import com.halo.runtime.cognition.agent.recovery.AgentContinuationAssembler
+import com.halo.runtime.cognition.agent.recovery.AgentContinuationRole
+import com.halo.sdk.provider.AiErrorType
+import com.halo.sdk.provider.AiProviderException
 import com.halo.sdk.provider.AIMessage
+import java.time.Instant
 import com.halo.sdk.provider.AiContext
 import com.halo.sdk.provider.AiResponse
 import com.halo.sdk.provider.Role
@@ -91,5 +98,50 @@ class AgentContinuationTest {
         assertEquals(call, next.conversation[1].toolCalls.single())
         assertEquals(receipt, next.conversation[2])
         assertEquals(1, store.turns.value.size)
+    }
+
+    @Test fun journalKeepsConcurrentCallsAndTheirReceiptsInOneProviderRound() {
+        val id = AgentRunId("resume-journal")
+        val now = Instant.EPOCH
+        val first = ProviderToolCallRecord("first", "halo_clock_query", "{}",
+            mapOf("gemini.thoughtSignature" to "opaque"))
+        val second = ProviderToolCallRecord("second", "halo_organizer_query", "{}")
+        val batch = AgentStep.ProviderTurnCompleted(AgentStepId("provider"), id, now,
+            ProviderTurnId("round"), "Checking the two sources.", listOf(first, second), "tool_calls")
+        val firstReceipt = AgentStep.ToolCompleted(AgentStepId("receipt-1"), id, now,
+            first.toolCallId, first.toolName, "clock receipt", true)
+        val secondReceipt = AgentStep.ToolCompleted(AgentStepId("receipt-2"), id, now,
+            second.toolCallId, second.toolName, "organizer receipt", true)
+        val run = AgentRun(id, InteractionId("resume"), "Check my day", AgentRunState.EXECUTING,
+            createdAt = now, updatedAt = now, steps = listOf(batch, secondReceipt, firstReceipt))
+
+        val messages = AgentContinuationAssembler.fromJournal(run).messages
+        assertEquals(listOf(AgentContinuationRole.USER, AgentContinuationRole.ASSISTANT,
+            AgentContinuationRole.TOOL, AgentContinuationRole.TOOL), messages.map { it.role })
+        assertEquals("Checking the two sources.", messages[1].text)
+        assertEquals(listOf(first, second), messages[1].toolCalls)
+        assertEquals(listOf("clock receipt", "organizer receipt"), messages.drop(2).map { it.text })
+        assertTrue(AgentContinuationAssembler.pendingCalls(run).isEmpty())
+
+        val repeated = run.copy(steps = run.steps + batch.copy(id = AgentStepId("new-round"),
+            turnId = ProviderTurnId("new-round"), toolCalls = listOf(first)))
+        assertEquals(listOf(first), AgentContinuationAssembler.pendingCalls(repeated))
+        assertEquals(messages, AgentContinuationAssembler.fromJournal(repeated, excludeLastCompletedTurn = true).messages)
+    }
+
+    @Test fun duplicateOrReusedProviderCallIdentitiesFailBeforeExecution() {
+        val call = ToolCall("same", "halo_clock_query", emptyMap())
+        val response = AiResponse("", providerId = "fixture", toolCalls = listOf(call))
+        validateNewToolCallIdentities(response, setOf("previous"))
+        for ((calls, earlier) in listOf(
+            listOf(call, call.copy(functionName = "halo_note_get")) to emptySet<String>(),
+            listOf(call) to setOf("same"),
+            listOf(call.copy(id = "")) to emptySet<String>(),
+        )) {
+            val failure = runCatching {
+                validateNewToolCallIdentities(response.copy(toolCalls = calls), earlier)
+            }.exceptionOrNull()
+            assertEquals(AiErrorType.INVALID_RESPONSE, (failure as AiProviderException).type)
+        }
     }
 }

@@ -1,7 +1,7 @@
 package com.halo.runtime.cognition.agent.recovery
 
-import com.halo.cognition.language.InteractionId
 import com.halo.runtime.cognition.agent.*
+import com.halo.runtime.cognition.tools.ToolResultEnvelope
 
 /**
  * RUNTIME-018 provider-neutral continuation transcript.
@@ -23,8 +23,7 @@ data class AgentContinuationMessage(
     val text: String,
     val toolCallId: String? = null,
     val toolName: String? = null,
-    val argumentsJson: String? = null,
-    val providerMetadata: Map<String, String> = emptyMap(),
+    val toolCalls: List<ProviderToolCallRecord> = emptyList(),
 )
 
 enum class AgentContinuationRole { USER, ASSISTANT, TOOL }
@@ -37,67 +36,62 @@ enum class AgentContinuationRole { USER, ASSISTANT, TOOL }
 object AgentContinuationAssembler {
 
     fun fromJournal(run: AgentRun, excludeLastCompletedTurn: Boolean = false): AgentContinuation {
-        val messages = mutableListOf<AgentContinuationMessage>()
-        messages += AgentContinuationMessage(AgentContinuationRole.USER, run.request)
-
-        val allTurns = run.steps.filterIsInstance<AgentStep.ProviderTurnCompleted>()
-            .sortedBy { it.createdAt.toEpochMilli() }
-        val turns = if (excludeLastCompletedTurn && allTurns.isNotEmpty()) allTurns.dropLast(1) else allTurns
-        for (turn in turns) {
-            if (turn.assistantText.isNotBlank() || turn.toolCalls.isEmpty()) {
-                messages += AgentContinuationMessage(AgentContinuationRole.ASSISTANT, turn.assistantText)
-            }
+        val messages = mutableListOf(AgentContinuationMessage(AgentContinuationRole.USER, run.request))
+        val turnIndices = run.steps.indices.filter { run.steps[it] is AgentStep.ProviderTurnCompleted }
+        val count = if (excludeLastCompletedTurn) (turnIndices.size - 1).coerceAtLeast(0) else turnIndices.size
+        for (ordinal in 0 until count) {
+            val index = turnIndices[ordinal]
+            val turn = run.steps[index] as AgentStep.ProviderTurnCompleted
+            val receiptSteps = run.steps.subList(index + 1, turnIndices.getOrElse(ordinal + 1) { run.steps.size })
+            messages += AgentContinuationMessage(AgentContinuationRole.ASSISTANT, turn.assistantText, toolCalls = turn.toolCalls)
             for (call in turn.toolCalls) {
+                val result = resultFor(receiptSteps, call)
+                if (result == null && ordinal == turnIndices.lastIndex) continue
                 messages += AgentContinuationMessage(
-                    role = AgentContinuationRole.ASSISTANT,
-                    text = "",
+                    AgentContinuationRole.TOOL,
+                    result ?: ToolResultEnvelope.failure("RECOVERY_RESULT_UNAVAILABLE", ActionTruth.UNKNOWN,
+                        details = "Do not repeat this action without checking the original outcome."),
                     toolCallId = call.toolCallId,
                     toolName = call.toolName,
-                    argumentsJson = call.argumentsJson,
-                    providerMetadata = call.providerMetadata,
                 )
-                resultFor(run, call.toolCallId)?.let { result ->
-                    messages += AgentContinuationMessage(
-                        role = AgentContinuationRole.TOOL,
-                        text = result.text,
-                        toolCallId = call.toolCallId,
-                        toolName = result.toolId,
-                    )
-                }
             }
         }
 
         val started = run.steps.filterIsInstance<AgentStep.ProviderTurnStarted>().lastOrNull()
-        return AgentContinuation(
-            messages = messages,
-            exposedToolIds = started?.exposedToolIds ?: emptySet(),
-            providerId = started?.providerId,
-            modelId = started?.modelId,
-        )
+        return AgentContinuation(messages, started?.exposedToolIds.orEmpty(), started?.providerId, started?.modelId)
     }
 
-    private data class DurableToolResult(val toolId: String, val text: String)
+    /** Only receipts written after this declaration can settle the latest tool batch. */
+    internal fun pendingCalls(run: AgentRun): List<ProviderToolCallRecord> {
+        val index = run.steps.indexOfLast { it is AgentStep.ProviderTurnCompleted }
+        val turn = run.steps.getOrNull(index) as? AgentStep.ProviderTurnCompleted ?: return emptyList()
+        val receiptSteps = run.steps.subList(index + 1, run.steps.size)
+        return turn.toolCalls.filter { resultFor(receiptSteps, it) == null }
+    }
 
-    private fun resultFor(run: AgentRun, toolCallId: String): DurableToolResult? {
-        val step = run.steps.asReversed().firstOrNull { candidate ->
+    private fun resultFor(steps: List<AgentStep>, call: ProviderToolCallRecord): String? {
+        val step = steps.asReversed().firstOrNull { candidate ->
             when (candidate) {
-                is AgentStep.ToolOutcomeRecorded -> candidate.toolCallId == toolCallId
-                is AgentStep.ToolRejected -> candidate.toolCallId == toolCallId
-                is AgentStep.ToolCompleted -> candidate.toolCallId == toolCallId
-                is AgentStep.ToolFailed -> candidate.toolCallId == toolCallId
+                is AgentStep.ToolOutcomeRecorded -> candidate.toolCallId == call.toolCallId && candidate.toolId == call.toolName
+                is AgentStep.ToolRejected -> candidate.toolCallId == call.toolCallId && candidate.toolId == call.toolName
+                is AgentStep.ToolCompleted -> candidate.toolCallId == call.toolCallId && candidate.toolId == call.toolName
+                is AgentStep.ToolFailed -> candidate.toolCallId == call.toolCallId && candidate.toolId == call.toolName
                 else -> false
             }
         } ?: return null
         return when (step) {
-            is AgentStep.ToolOutcomeRecorded -> DurableToolResult(step.toolId, step.output)
-            is AgentStep.ToolRejected -> DurableToolResult(step.toolId, step.modelResult)
-            is AgentStep.ToolCompleted -> DurableToolResult(step.toolId, step.resultSummary)
-            is AgentStep.ToolFailed -> DurableToolResult(
-                step.toolId,
+            is AgentStep.ToolOutcomeRecorded -> step.output
+            is AgentStep.ToolRejected -> step.modelResult
+            is AgentStep.ToolCompleted -> step.resultSummary
+            is AgentStep.ToolFailed ->
                 "tool_result: status=failed reason_code=PERMANENT retryable=false\nreason: " +
-                    step.reason.replace('\n', ' ').take(512),
-            )
+                    step.reason.replace('\n', ' ').take(512)
             else -> null
         }
     }
 }
+
+/** A later completed attempt supersedes any abandoned start from a crashed attempt. */
+internal fun List<AgentStep>.latestOpenProviderTurn(): AgentStep.ProviderTurnStarted? =
+    lastOrNull { it is AgentStep.ProviderTurnStarted || it is AgentStep.ProviderTurnCompleted }
+        as? AgentStep.ProviderTurnStarted

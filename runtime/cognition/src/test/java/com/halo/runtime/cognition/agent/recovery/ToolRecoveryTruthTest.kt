@@ -90,4 +90,25 @@ class ToolRecoveryTruthTest {
         val result = plan(run(prepared(), claimed(), other))
         assertTrue(result is RecoveryPlan.RetryTool)
     }
+
+    @Test fun completedRetrySupersedesAbandonedProviderStartAndUsesDurableActionEvidence() {
+        val original = AgentStep.ProviderTurnStarted(AgentStepId("original"), id, time, ProviderTurnId("first"),
+            "provider", "model", "digest", emptySet(), setOf("TEXT"), toolUseMode = "REQUIRED")
+        val retry = original.copy(id = AgentStepId("retry"), turnId = ProviderTurnId("retry"))
+        val completed = AgentStep.ProviderTurnCompleted(AgentStepId("reply"), id, time, retry.turnId,
+            "I completed your action.", emptyList(), "stop")
+        val receipt = AgentStep.ToolCompleted(AgentStepId("handoff"), id, time, "handoff-call", "halo_open_settings",
+            "Handed off to Android", true, ActionTruth.DISPATCHED)
+        val recorded = run(original, retry, receipt, completed)
+
+        assertNull(AgentCheckpointAssembler().assemble(recorded).openProviderTurn)
+        val result = plan(recorded) as RecoveryPlan.CompleteFromRecordedResponse
+        assertTrue(result.responseText.contains("completion is unverified"))
+        assertNotEquals(completed.assistantText, result.responseText)
+
+        val direct = recorded.copy(steps = recorded.steps.map {
+            if (it == retry) retry.copy(toolUseMode = "NONE") else it
+        })
+        assertEquals(completed.assistantText, (plan(direct) as RecoveryPlan.CompleteFromRecordedResponse).responseText)
+    }
 }

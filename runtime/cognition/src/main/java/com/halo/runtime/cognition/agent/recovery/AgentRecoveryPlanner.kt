@@ -80,7 +80,7 @@ class DefaultAgentRecoveryPlanner : AgentRecoveryPlanner {
         // 5. Provider turn started but never completed. Provider inference is
         // repeatable only when its required context is durable. CURRENT_VIEW
         // screen/camera context is process-local/transient and must be reacquired.
-        openProviderTurn(steps)?.let { turn ->
+        steps.latestOpenProviderTurn()?.let { turn ->
             val transientRequirement = turn.contextRequirements.firstOrNull { requirement ->
                 requirement.contains("CURRENT_VIEW") ||
                     requirement.contains("REQUEST_BYTES") ||
@@ -100,7 +100,11 @@ class DefaultAgentRecoveryPlanner : AgentRecoveryPlanner {
             if (turn.toolCalls.isEmpty()) {
                 return checkClaim(run, RecoveryPlan.CompleteFromRecordedResponse(
                     run.id,
-                    turn.assistantText,
+                    if (steps.filterIsInstance<AgentStep.ProviderTurnStarted>().lastOrNull { it.turnId == turn.turnId }
+                            ?.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED.name) {
+                        if (steps.any { it is AgentStep.RunGuardTriggered }) turn.assistantText
+                        else run.unverifiedRequiredAction() ?: turn.assistantText
+                    } else turn.assistantText,
                     "${run.id.value}:provider:${turn.turnId.value}",
                 ))
             }
@@ -281,20 +285,6 @@ class DefaultAgentRecoveryPlanner : AgentRecoveryPlanner {
             .firstOrNull { dispatch ->
                 dispatch.toolCallId !in newStyleCalls && dispatch.toolCallId !in outcomes
             }?.toolId
-    }
-
-    private fun openProviderTurn(steps: List<AgentStep>): AgentStep.ProviderTurnStarted? {
-        val started = mutableMapOf<String, AgentStep.ProviderTurnStarted>()
-        val completed = mutableSetOf<String>()
-        for (step in steps) {
-            when (step) {
-                is AgentStep.ProviderTurnStarted -> started[step.turnId.value] = step
-                is AgentStep.ProviderTurnCompleted -> completed.add(step.turnId.value)
-                else -> Unit
-            }
-        }
-        return (started.keys - completed).maxByOrNull { started.getValue(it).createdAt.toEpochMilli() }
-            ?.let { started.getValue(it) }
     }
 
     private fun lastCompletedProviderTurn(steps: List<AgentStep>): AgentStep.ProviderTurnCompleted? =

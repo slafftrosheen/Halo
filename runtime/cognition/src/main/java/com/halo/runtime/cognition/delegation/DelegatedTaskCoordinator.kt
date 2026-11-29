@@ -95,7 +95,8 @@ class DelegatedTaskCoordinator(
             capabilities = com.halo.runtime.cognition.agent.recovery.CapabilitySnapshot()) }
         if (recovery is RecoveryPlan.CompleteFromRecordedResponse) {
             store.appendStep(AgentStep.ResponseProduced(AgentStepId("${id.value}:recovered-response"), id, Instant.now(),
-                recovery.commitId, recovery.responseText.take(2048), prior?.steps?.filterIsInstance<AgentStep.ProviderTurnCompleted>()?.lastOrNull()?.payloadRefId))
+                recovery.commitId, recovery.responseText.take(2048), prior?.steps?.filterIsInstance<AgentStep.ProviderTurnCompleted>()
+                    ?.lastOrNull()?.takeIf { it.assistantText == recovery.responseText }?.payloadRefId))
             val completed = (store.get(id) ?: child).copy(state = AgentRunState.COMPLETED, completedAt = Instant.now(), updatedAt = Instant.now())
             store.update(completed)
             return@withPermit recorded(completed)

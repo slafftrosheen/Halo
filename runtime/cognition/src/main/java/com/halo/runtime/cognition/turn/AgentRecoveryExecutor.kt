@@ -8,7 +8,7 @@ import com.halo.runtime.cognition.agent.AgentRunStore
 import com.halo.runtime.cognition.agent.AgentStep
 import com.halo.runtime.cognition.agent.AgentStepId
 import com.halo.runtime.cognition.agent.RunRecoveryPolicy
-import com.halo.runtime.cognition.agent.recovery.AgentCheckpointAssembler
+import com.halo.runtime.cognition.agent.recovery.AgentContinuationAssembler
 import com.halo.runtime.cognition.agent.recovery.AgentRecoveryPlanner
 import com.halo.runtime.cognition.agent.recovery.AgentRecoveryStarted
 import com.halo.runtime.cognition.agent.recovery.CapabilitySnapshot
@@ -80,12 +80,8 @@ class DefaultAgentRecoveryExecutor(
         if (!agentRunCoordinator.claimRecovery(runId, expected, claim)) return RecoveryExecutionResult.Noop
         run = agentRunStore.get(runId) ?: return RecoveryExecutionResult.Blocked("Recovery run missing")
         val preUiEvidence = recoveryEvidenceStepId(run)
-        val resolvedCalls = run.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().map { it.toolCallId }.toSet() +
-            run.steps.filterIsInstance<AgentStep.ToolRejected>().map { it.toolCallId }.toSet() +
-            run.steps.filterIsInstance<AgentStep.ToolCompleted>().map { it.toolCallId }.toSet() +
-            run.steps.filterIsInstance<AgentStep.ToolFailed>().map { it.toolCallId }.toSet()
-        val pendingUi = run.steps.filterIsInstance<AgentStep.ProviderTurnCompleted>().lastOrNull()?.toolCalls.orEmpty()
-            .filter { it.toolName.startsWith("halo_ui_") && it.toolName != "halo_ui_wait" && it.toolCallId !in resolvedCalls }
+        val pendingUi = AgentContinuationAssembler.pendingCalls(run)
+            .filter { it.toolName.startsWith("halo_ui_") && it.toolName != "halo_ui_wait" }
         var validUiContinuation = false
         for (call in pendingUi) {
             val args = ToolArgumentCanonicalizer.parseToArgumentsMap(call.argumentsJson)
@@ -126,8 +122,7 @@ class DefaultAgentRecoveryExecutor(
                 RecoveryExecutionResult.CompleteResponse(runId, InteractionId(run.interactionId.value), UiWorkflowProjector.summary(run) ?: plan.responseText, run.steps.filterIsInstance<AgentStep.ResponseProduced>().lastOrNull()?.responseId ?: plan.commitId)
             }
             is RecoveryPlan.RetryProviderTurn -> {
-                val req =
-                    AiRequest(text = "", priority = InferencePriority.INTERACTIVE) // Filled by preparer
+                val req = AiRequest(text = run.request, priority = InferencePriority.INTERACTIVE)
                 val turn = CognitiveTurnRequest(
                     interactionId = InteractionId(run.interactionId.value),
                     requestId = UUID.randomUUID().toString(),
@@ -142,7 +137,7 @@ class DefaultAgentRecoveryExecutor(
                 RecoveryExecutionResult.StartTurn(turn)
             }
             is RecoveryPlan.ContinueAfterToolResult -> {
-                val req = com.halo.sdk.provider.AiRequest(text = "", priority = InferencePriority.INTERACTIVE) // Filled by preparer
+                val req = AiRequest(text = run.request, priority = InferencePriority.INTERACTIVE)
                 val turn = CognitiveTurnRequest(
                     interactionId = InteractionId(run.interactionId.value),
                     requestId = UUID.randomUUID().toString(),

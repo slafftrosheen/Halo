@@ -18,10 +18,10 @@ import com.halo.runtime.cognition.agent.RunGuardDecision
 import com.halo.runtime.cognition.agent.RunGuardMessages
 import com.halo.runtime.cognition.agent.ProviderTurnId
 import com.halo.runtime.cognition.agent.ProviderToolCallRecord
-import com.halo.runtime.cognition.agent.RunRecoveryPolicy
 import com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer
 import com.halo.runtime.cognition.agent.AgentRequest
-import com.halo.runtime.cognition.tools.LocalModelToolPolicy
+import com.halo.runtime.cognition.agent.unverifiedRequiredAction
+import com.halo.runtime.cognition.agent.recovery.AgentContinuationAssembler
 import com.halo.runtime.cognition.tools.ToolExposureContext
 import com.halo.runtime.cognition.tools.ToolExposureGate
 import com.halo.runtime.cognition.tools.ToolExposurePlanner
@@ -116,20 +116,23 @@ class CognitiveTurnExecutor(
             try {
                 kotlinx.coroutines.withContext(com.halo.sdk.provider.RemoteDispatchContext.provenance.asContextElement(
                     com.halo.sdk.provider.RemoteDispatchProvenance(context.remoteDispatchCategories(request), remoteDispatchRevision ?: -1L)
-                )) { providerExecutor.execute(target,request,boundedContext,requestId,interactionId,workload) }
+                )) {
+                    providerExecutor.execute(target, request, boundedContext, requestId, interactionId, workload).also { result ->
+                        if (result is ProviderTurnResult.Response && result.response.toolCalls.isNotEmpty()) {
+                            val earlierCalls = durable?.steps.orEmpty().filterIsInstance<AgentStep.ProviderTurnCompleted>()
+                                .flatMap { it.toolCalls }.map { it.toolCallId }.toSet() +
+                                context.conversation.flatMap { it.toolCalls }.map { it.id }
+                            validateNewToolCallIdentities(result.response, earlierCalls)
+                        }
+                    }
+                }
             }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 // The provider request has ended, so its durable owner must not remain
                 // EXECUTING after the session publishes an error. Keep cancellation and
                 // deadline recovery on their existing paths; never retry an effect here.
-                runId?.let { id ->
-                    val run = agentRunStore?.get(id)
-                    if (run != null && !run.state.isTerminal) {
-                        agentRunCoordinator?.fail(id,
-                            (failure as? AiProviderException)?.type?.name ?: "Provider request failed")
-                    }
-                }
+                failActiveRun(runId, failure)
                 throw failure
             }
             finally { stage.observedExecution(target.providerId,target.modelId,
@@ -177,13 +180,28 @@ class CognitiveTurnExecutor(
         println("[HALO_$event] $rendered")
     }
 
+    private suspend fun failActiveRun(runId: AgentRunId?, failure: Exception) {
+        val run = runId?.let { agentRunStore?.get(it) } ?: return
+        if (!run.state.isTerminal) agentRunCoordinator?.fail(run.id,
+            (failure as? AiProviderException)?.type?.name ?: "Halo request failed")
+    }
+
     suspend fun execute(
         turn: CognitiveTurnRequest,
         onStateChanged: suspend (CognitiveSessionState) -> Unit = {}
     ): CognitiveResponseCommit {
         onStateChanged(CognitiveSessionState.PreparingContext)
-        val prepared = workloadStages.stage(turn.interactionId.value,
-            com.halo.sdk.runtime.WorkloadStageSpec("prepare:${turn.requestId}","CONTEXT",deadlineAfterMs=60_000)) { preparer.prepare(turn) }
+        val prepared = try {
+            workloadStages.stage(turn.interactionId.value,
+                com.halo.sdk.runtime.WorkloadStageSpec("prepare:${turn.requestId}", "CONTEXT", deadlineAfterMs = 60_000)) {
+                preparer.prepare(turn)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (turn.mode != CognitiveTurnMode.FRESH) failActiveRun(turn.runId, failure)
+            throw failure
+        }
         val turn = prepared.turn
         if (prepared.streamingSpeechEligible()) eventBus.publish(com.halo.sdk.runtime.StreamingSpeechPrepared(
             turn.requestId, turn.interactionId.value, com.halo.sdk.runtime.responseTarget(turn.origin?.speechRoute),
@@ -235,37 +253,20 @@ class CognitiveTurnExecutor(
         var currentContext = prepared.context
         fun responseProvenance() = com.halo.sdk.provider.RemoteDispatchProvenance(
             currentContext.remoteDispatchCategories(prepared.providerRequest), prepared.remoteDispatchRevision ?: -1L)
-        var currentRequest = prepared.providerRequest
+        val currentRequest = if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL)
+            prepared.providerRequest.copy(appendTextAsUserMessage = false,
+                turnKind = ProviderTurnKind.TOOL_CONTINUATION, publishStreamingTokens = false)
+        else prepared.providerRequest
         var currentTarget = prepared.target
         val recoveryRun = turn.runId?.let { agentRunStore?.get(it) }
-        val pendingResponse = if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL) recoveryRun?.steps
-            ?.filterIsInstance<AgentStep.ProviderTurnCompleted>()?.lastOrNull()?.takeIf { completed ->
-                completed.toolCalls.any { call -> recoveryRun.steps.none { step -> when (step) {
-                    is AgentStep.ToolOutcomeRecorded -> step.toolCallId == call.toolCallId
-                    is AgentStep.ToolRejected -> step.toolCallId == call.toolCallId
-                    is AgentStep.ToolCompleted -> step.toolCallId == call.toolCallId
-                    is AgentStep.ToolFailed -> step.toolCallId == call.toolCallId
-                    else -> false
-                } } }
-            } else null
-        if (pendingResponse != null) {
-            val replayedIds = pendingResponse.toolCalls.map { it.toolCallId }.toSet()
-            // Reconstructed pending declarations are replaced by the original response and its newly resolved atomic tool group below.
-            currentContext = currentContext.copy(conversation = currentContext.conversation.filterNot { message ->
-                message.toolCalls.any { it.id in replayedIds } || message.toolCallId in replayedIds
-            })
-        }
+        val pendingCalls = if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL && recoveryRun != null)
+            AgentContinuationAssembler.pendingCalls(recoveryRun) else emptyList()
+        val pendingResponse = recoveryRun?.steps?.filterIsInstance<AgentStep.ProviderTurnCompleted>()?.lastOrNull()
+            ?.takeIf { pendingCalls.isNotEmpty() }
+        val originalOffer = recoveryRun?.steps.orEmpty().filterIsInstance<AgentStep.ProviderTurnStarted>()
+            .singleOrNull { it.turnId == pendingResponse?.turnId }?.exposedToolIds.orEmpty()
 
-        if (turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL) {
-            currentRequest = currentRequest.copy(
-                appendTextAsUserMessage = false,
-                turnKind = ProviderTurnKind.TOOL_CONTINUATION,
-            )
-        }
-
-        if (turn.mode == CognitiveTurnMode.FRESH || turn.mode == CognitiveTurnMode.RECOVER_PROVIDER ||
-            turn.mode == CognitiveTurnMode.CONTINUE_AFTER_TOOL
-        ) {
+        return run {
             val durableRunId = createDurableRunIfNeeded()
             if (durableRunId != null && pendingResponse == null) {
                 agentRunCoordinator?.recordStep(
@@ -300,11 +301,25 @@ class CognitiveTurnExecutor(
                 "outgoingUserChars" to if (currentRequest.appendTextAsUserMessage) currentRequest.text.orEmpty().length else 0,
                 "continuation" to (currentRequest.turnKind == ProviderTurnKind.TOOL_CONTINUATION),
             ))
-            val outcome = if (pendingResponse != null) ProviderTurnResult.Response(AiResponse(
-                text = pendingResponse.assistantText, providerId = currentTarget.providerId, modelId = currentTarget.modelId,
-                toolCalls = pendingResponse.toolCalls.map { call -> com.halo.sdk.provider.ToolCall(call.toolCallId, call.toolName,
-                    ToolArgumentCanonicalizer.parseToArgumentsMap(call.argumentsJson).mapValues { it.value ?: "" }, call.providerMetadata) }), currentTarget)
-            else executeProvider(
+            val outcome = if (pendingResponse != null) {
+                val recovered = AiResponse(
+                    text = pendingResponse.assistantText, providerId = currentTarget.providerId, modelId = currentTarget.modelId,
+                    toolCalls = pendingResponse.toolCalls.map { call ->
+                        com.halo.sdk.provider.ToolCall(call.toolCallId, call.toolName,
+                            ToolArgumentCanonicalizer.parseToArgumentsMap(call.argumentsJson).mapValues { it.value ?: "" },
+                            call.providerMetadata)
+                    },
+                )
+                val earlierCalls = recoveryRun?.steps.orEmpty().filterIsInstance<AgentStep.ProviderTurnCompleted>()
+                    .filter { it.turnId != pendingResponse.turnId }.flatMap { it.toolCalls }.map { it.toolCallId }.toSet()
+                try {
+                    validateNewToolCallIdentities(recovered, earlierCalls)
+                } catch (failure: AiProviderException) {
+                    failActiveRun(durableRunId, failure)
+                    throw failure
+                }
+                ProviderTurnResult.Response(recovered, currentTarget)
+            } else executeProvider(
                 target = prepared.target,
                 request = currentRequest,
                 context = currentContext,
@@ -356,12 +371,8 @@ class CognitiveTurnExecutor(
 
             if (prepared.workload.inference.toolUseMode == com.halo.sdk.provider.ToolUseMode.NONE && initialResponse.toolCalls.isNotEmpty())
                 throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Tools are disabled for this turn")
-            if (prepared.workload.inference.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED &&
-                currentRequest.turnKind != ProviderTurnKind.TOOL_CONTINUATION && initialResponse.toolCalls.isEmpty())
-                throw AiProviderException(AiErrorType.UNSUPPORTED_CAPABILITY, "The requested action was not executed")
             if (initialResponse.toolCalls.isEmpty()) {
-                if (prepared.workload.inference.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED && !hasConfirmedAction(durableRunId))
-                    initialResponse = initialResponse.copy(text = "I could not confirm completion of the requested action.", payloadRefId = null)
+                initialResponse = withRequiredActionEvidence(initialResponse, prepared, durableRunId)
                 if (durableRunId != null) {
                     agentRunCoordinator?.recordStep(
                         AgentStep.ResponseProduced(
@@ -413,18 +424,7 @@ class CognitiveTurnExecutor(
             if (pendingResponse != null && toolExposurePlanner != null && turn.delegatedInput == null) {
                 // Resume prepares bootstrap schemas afresh. Recover only unresolved declarations
                 // actually offered for the original provider turn, through today's normal gates.
-                val journal = recoveryRun?.steps.orEmpty()
-                val originalOffer = journal.filterIsInstance<AgentStep.ProviderTurnStarted>()
-                    .singleOrNull { it.turnId == pendingResponse.turnId }?.exposedToolIds.orEmpty()
-                val pendingIds = pendingResponse.toolCalls.filter { call ->
-                    call.toolName in originalOffer && journal.none { step -> when (step) {
-                        is AgentStep.ToolOutcomeRecorded -> step.toolCallId == call.toolCallId
-                        is AgentStep.ToolRejected -> step.toolCallId == call.toolCallId
-                        is AgentStep.ToolCompleted -> step.toolCallId == call.toolCallId
-                        is AgentStep.ToolFailed -> step.toolCallId == call.toolCallId
-                        else -> false
-                    } }
-                }.map { it.toolName }
+                val pendingIds = pendingCalls.map { it.toolName }.filter { it in originalOffer }
                 val exposureContext = ToolExposureContext(
                     enabledSkillIds = toolExposurePlanner.enabledSkillIds(),
                     policy = turn.policy,
@@ -518,7 +518,8 @@ class CognitiveTurnExecutor(
                 }
 
                 val durableRun = createDurableRunIfNeeded()
-                val exposedToolIds = currentContext.availableTools.map { it.name }.toSet()
+                val offered = currentContext.availableTools.map { it.name }.toSet()
+                val exposedToolIds = if (pendingResponse != null && round == 1) offered.intersect(originalOffer) else offered
                 durableRun?.let { id -> agentRunStore?.get(id)?.let { run ->
                     agentRunStore.update(run.copy(pinnedProviderId = currentTarget.providerId,
                         pinnedModelId = currentTarget.modelId, pinnedTargetLocal = currentTarget.model.executionLocation == com.halo.sdk.provider.AiExecutionLocation.ON_DEVICE))
@@ -779,10 +780,7 @@ class CognitiveTurnExecutor(
             }
 
             val durableRun = createDurableRunIfNeeded()
-            if (prepared.workload.inference.toolUseMode == com.halo.sdk.provider.ToolUseMode.REQUIRED) {
-                val confirmed = hasConfirmedAction(durableRun)
-                if (!confirmed) response = response.copy(text = "I could not confirm completion of the requested action.", payloadRefId = null)
-            }
+            response = withRequiredActionEvidence(response, prepared, durableRun)
             if (durableRun != null) {
                 agentRunStore?.get(durableRun)?.let { run ->
                     com.halo.runtime.cognition.ui.UiWorkflowProjector.summary(run)?.let { summary ->
@@ -800,105 +798,7 @@ class CognitiveTurnExecutor(
                 )
             }
 
-            return CognitiveResponseCommit(
-                remoteProvenance = responseProvenance(),
-                runId = durableRun,
-                interactionId = turn.interactionId,
-                requestId = turn.requestId,
-                userText = turn.request.text.orEmpty(),
-                response = response,
-                responseDelivery = turn.responseDelivery,
-                outputTarget = turn.outputTarget ?: com.halo.sdk.runtime.responseTarget(turn.origin?.speechRoute),
-                outputFallback = turn.outputFallback ?: com.halo.sdk.runtime.fallbackFor(turn.origin?.speechRoute, turn.voicePolicy.wearablePhoneFallback),
-                sourceCaptureId = turn.sourceCaptureId,
-                metadata = turn.metadata,
-                conversationId = turn.conversationId,
-            )
-        } else {
-            // CONTINUE_AFTER_TOOL
-            val durableRun = activeRunId ?: throw IllegalStateException("RunId must exist for CONTINUE_AFTER_TOOL")
-            var response = AiResponse(text = "", toolCalls = emptyList(), providerId = prepared.target.providerId, modelId = prepared.target.modelId)
-            
-            // Re-run provider with updated context
-            val roundTurnId = ProviderTurnId(UUID.randomUUID().toString())
-            val roundRequestId = UUID.randomUUID().toString()
-            eventBus.publish(CognitiveRequestStarted(requestId = roundRequestId, interactionId = turn.interactionId.value))
-
-            agentRunCoordinator?.recordStep(
-                AgentStep.ProviderTurnStarted(
-                    id = newStepId(),
-                    runId = durableRun,
-                    createdAt = Instant.now(),
-                    turnId = roundTurnId,
-                    providerId = prepared.target.providerId,
-                    modelId = prepared.target.modelId,
-                    requestIdentity = ToolArgumentCanonicalizer.sha256Hex(
-                        (currentRequest.text ?: "") + ":" + (currentRequest.image?.contentHashCode() ?: 0)
-                    ),
-                    exposedToolIds = currentContext.availableTools.map { it.name }.toSet(),
-                    requiredCapabilities = prepared.requiredCapabilityIds,
-                    contextRequirements = prepared.contextRequirementIds,
-                        toolUseMode = prepared.workload.inference.toolUseMode.name,
-                        workloadKind = prepared.workload.inference.kind.name,
-                )
-            )
-
-            val roundOutcome = executeProvider(
-                target = currentTarget,
-                request = currentRequest.copy(
-                    modelId = currentTarget.modelId,
-                    appendTextAsUserMessage = false,
-                    turnKind = ProviderTurnKind.TOOL_CONTINUATION,
-                ),
-                context = currentContext,
-                requestId = roundRequestId,
-                interactionId = turn.interactionId,
-                workload = prepared.workload.inference,
-                runId = durableRun,
-                remoteDispatchRevision = prepared.remoteDispatchRevision,
-            )
-
-            response = when (roundOutcome) {
-                is ProviderTurnResult.Response -> {
-                    currentTarget = roundOutcome.target ?: currentTarget
-                    roundOutcome.response
-                }
-                is ProviderTurnResult.HandoffStarted -> throw AiProviderException(
-                    AiErrorType.INVALID_RESPONSE,
-                    "Handoff started during continuation"
-                )
-            }
-
-            agentRunCoordinator?.recordStep(
-                AgentStep.ProviderTurnCompleted(
-                    id = newStepId(),
-                    runId = durableRun,
-                    createdAt = Instant.now(),
-                    turnId = roundTurnId,
-                    assistantText = response.text,
-                    toolCalls = response.toolCalls.map {
-                        ProviderToolCallRecord(it.id, it.functionName, ToolArgumentCanonicalizer.canonicalize(com.halo.runtime.cognition.tools.journalToolArguments(it)), it.providerMetadata)
-                    },
-                    finishReason = response.finishReason ?: "stop", payloadRefId = response.payloadRefId
-                )
-            )
-
-            agentRunStore?.get(durableRun)?.let { run ->
-                com.halo.runtime.cognition.ui.UiWorkflowProjector.summary(run)?.let { summary ->
-                    response = response.copy(text = summary, payloadRefId = null)
-                }
-            }
-            agentRunCoordinator?.recordStep(
-                AgentStep.ResponseProduced(
-                    id = newStepId(),
-                    runId = durableRun,
-                    createdAt = Instant.now(),
-                    responseId = turn.requestId,
-                    text = response.text, payloadRefId = response.payloadRefId,
-                )
-            )
-
-            return CognitiveResponseCommit(
+            CognitiveResponseCommit(
                 remoteProvenance = responseProvenance(),
                 runId = durableRun,
                 interactionId = turn.interactionId,
@@ -915,13 +815,25 @@ class CognitiveTurnExecutor(
         }
     }
 
-    private suspend fun hasConfirmedAction(runId: AgentRunId?): Boolean {
-        val technical = setOf("halo_workflow_plan", "halo_discover_tools", "halo_use_skill", "halo_present", "halo_read_payload", "halo_delegate", "halo_think")
-        return runId?.let { agentRunStore?.get(it)?.steps }?.any { step -> when(step) {
-            is AgentStep.ToolOutcomeRecorded -> step.success && step.actionTruth == com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED && step.toolId !in technical
-            is AgentStep.ToolCompleted -> step.success && step.actionTruth == com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED && step.toolId !in technical
-            else -> false
-        } } == true
+    private suspend fun withRequiredActionEvidence(
+        response: AiResponse,
+        prepared: PreparedCognitiveTurn,
+        runId: AgentRunId?,
+    ): AiResponse {
+        if (prepared.workload.inference.toolUseMode != com.halo.sdk.provider.ToolUseMode.REQUIRED) return response
+        val run = runId?.let { agentRunStore?.get(it) }
+        if (run?.steps?.any { it is AgentStep.RunGuardTriggered } == true && response.toolCalls.isEmpty())
+            return response
+        val message = run.unverifiedRequiredAction() ?: return response
+        return response.copy(text = message, payloadRefId = null)
+    }
+}
+
+internal fun validateNewToolCallIdentities(response: AiResponse, earlierCalls: Set<String>) {
+    val ids = response.toolCalls.map { it.id }
+    if (ids.any { it.isBlank() || it in earlierCalls } || ids.size != ids.toSet().size) {
+        throw AiProviderException(AiErrorType.INVALID_RESPONSE,
+            "The model supplied an invalid action identity. No action from this response was run.")
     }
 }
 
