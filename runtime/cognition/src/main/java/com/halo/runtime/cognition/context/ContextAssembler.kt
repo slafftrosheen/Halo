@@ -4,7 +4,6 @@ import com.halo.sdk.provider.AiCapability
 import com.halo.sdk.provider.AiContext
 import com.halo.sdk.provider.AiContextPolicy
 import com.halo.sdk.runtime.VisualFreshness
-import com.halo.sdk.runtime.skills.SkillId
 
 data class ContextOmission(
     val source: String,
@@ -116,7 +115,6 @@ data class ContextAssemblyRequest(
     val userText: String = "",
     val queryText: String = "",
     val mode: CognitiveOperatingMode = CognitiveOperatingMode.AUTO,
-    val activatedSkillIds: Set<SkillId> = emptySet(),
     /**
      * AGENTIC-001: the exact tool set already planned for this turn. When present it
      * is authoritative, so discovery/skill expansion in round N is what round N+1 sees.

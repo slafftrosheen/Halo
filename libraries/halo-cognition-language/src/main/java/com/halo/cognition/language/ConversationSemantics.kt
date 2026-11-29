@@ -8,7 +8,7 @@ object ConversationSemantics {
     private val explanation = Regex("^(?:how|why|what|who|when|where|explain|describe|tell me (?:about|how)|write|translate|summari[sz]e|give me|help me brainstorm)\\b", RegexOption.IGNORE_CASE)
     private val explicitTool = Regex(
         "^(?:(?:use|call|run)\\s+(?:the\\s+)?|(?:используй|вызови|izmanto|użyj)\\s+)" +
-            "(?:halo_[a-z0-9_]{1,123}\\b|halo\\s+(?:[a-z0-9-]+\\s+){0,6}tools?\\b)",
+            "(?:(halo_[a-z0-9_]{1,123})\\b|halo\\s+(?:[a-z0-9-]+\\s+){0,6}tools?\\b)",
         RegexOption.IGNORE_CASE
     )
     private val workspace = Regex("^(?:find|search|use|read|look up) my (?:notes?|notebook|documents?|files?|memories)\\b", RegexOption.IGNORE_CASE)
@@ -84,6 +84,25 @@ object ConversationSemantics {
             "(?:(?:nową|nowy|wybraną|wybrany|tę|ten|moją|mój)\\s+){0,2}(?:notatkę|notatki|dokument|plik|kartę|tablicę)\\b",
         RegexOption.IGNORE_CASE
     )
+    private val writeSavedNote = Regex(
+        "^(?:write|jot down)\\s+(?:an? |my |the )?(?:new )?note\\b" +
+            "(?!\\s+(?:to\\b|of\\s+(?:thanks|apology|condolence)\\b))",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ownedAction = Regex(
+        "^(?:(?:archive|restore|trash)\\s+(?:my |the |this |that )?(?:note|saved chat|document|library item)s?\\b|" +
+            "(?:create|open|edit|save|export|render)\\s+(?:a |an |my |the |this |new ){0,3}(?:halo )?studio (?:project|design)\\b|" +
+            "(?:pin|unpin|configure)\\s+(?:a |my |the |this |today |weather ){0,3}widgets?\\b|" +
+            "(?:start|end|finish)\\s+(?:a |my |the )?focus (?:session|timer)\\b|" +
+            "(?:refresh|reconnect|disconnect)\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b|" +
+            "(?:import|download)\\s+(?:(?:my|the|new|selected)\\s+){0,2}(?:photos|videos|files)\\s+from\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+    fun explicitToolName(text: String): String? {
+        if (answerFromModel(text)) return null
+        return explicitTool.find(commandText(text))?.groups?.get(1)?.value?.lowercase()
+    }
+
     private val screen = Regex("^(?:read this screen and|press|tap|click|scroll|swipe)\\b", RegexOption.IGNORE_CASE)
     /** Composite requests with unresolved app goals must not degrade into a single app name. */
     private val appWorkflow = Regex(
@@ -128,7 +147,8 @@ object ConversationSemantics {
         RegexOption.IGNORE_CASE
     )
     fun answerFromModel(text: String): Boolean = modelOnly.containsMatchIn(text.replace('\u2019', '\''))
-    fun isExplanation(text: String): Boolean = !needsSavedContext(text) && (explanation.containsMatchIn(text.trim()) ||
+    fun isExplanation(text: String): Boolean = !needsSavedContext(text) &&
+        !writeSavedNote.containsMatchIn(commandText(text)) && (explanation.containsMatchIn(text.trim()) ||
         multilingualExplanation.containsMatchIn(text.trim()) ||
         Regex("^search engines?\\b", RegexOption.IGNORE_CASE).containsMatchIn(text.trim()))
     fun actionReason(text: String): ToolActionReason? {
@@ -139,7 +159,8 @@ object ConversationSemantics {
             sourceLookup.containsMatchIn(command) -> ToolActionReason.SOURCE_LOOKUP
             liveWeb.containsMatchIn(command) -> ToolActionReason.WEB_LOOKUP
             needsSavedContext(command) -> ToolActionReason.WORKSPACE_LOOKUP
-            workspaceWrite.containsMatchIn(command) || personalSettingsAction.containsMatchIn(command) -> ToolActionReason.ACTION_INTENT
+            workspaceWrite.containsMatchIn(command) || personalSettingsAction.containsMatchIn(command) ||
+                writeSavedNote.containsMatchIn(command) || ownedAction.containsMatchIn(command) -> ToolActionReason.ACTION_INTENT
             appWorkflow.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION
             workspace.containsMatchIn(command) -> ToolActionReason.WORKSPACE_LOOKUP
             screen.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION

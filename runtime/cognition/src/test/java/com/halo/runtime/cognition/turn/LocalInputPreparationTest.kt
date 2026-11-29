@@ -20,6 +20,7 @@ class LocalInputPreparationTest {
         val shouldFail: Boolean = false,
         val responseText: String = "Paris.",
         val supportsSourceTools: Boolean = false,
+        val supportsVideo: Boolean = false,
     ) : AiInferenceProvider {
         val capturedContexts = mutableListOf<AiContext>()
         val capturedRequests = mutableListOf<AiRequest>()
@@ -27,7 +28,8 @@ class LocalInputPreparationTest {
         override val status: StateFlow<ProviderStatus> = MutableStateFlow(ProviderStatus.READY)
         override suspend fun getStatus() = status.value
         override suspend fun getCapabilities() = setOf(AiCapability.TEXT, AiCapability.STREAMING) +
-            setOf(AiCapability.TOOLS).filter { supportsSourceTools }
+            setOf(AiCapability.TOOLS).filter { supportsSourceTools } +
+            setOf(AiCapability.VIDEO).filter { supportsVideo }
 
         override suspend fun generate(request: AiRequest, context: AiContext): AiResponse {
             capturedRequests.add(request)
@@ -66,7 +68,8 @@ class LocalInputPreparationTest {
                 id = modelId,
                 displayName = "Test Model",
                 providerId = provider.id,
-                inputCapabilities = setOf(AiCapability.TEXT, AiCapability.IMAGE),
+                inputCapabilities = setOf(AiCapability.TEXT, AiCapability.IMAGE) +
+                    provider.getCapabilities().filter { it == AiCapability.VIDEO },
                 contextLength = 4096,
                 executionLocation = location,
                 supportsThinking = thinking,
@@ -86,6 +89,31 @@ class LocalInputPreparationTest {
         override fun stop() {}
     }
 
+
+    @Test fun inlineVideoUsesTheVideoCapabilityAndRequiresExplicitContextPermission() = runTest {
+        val assembler = object : ContextAssembler {
+            override suspend fun assemble(policy: AiContextPolicy, capabilities: Set<AiCapability>) = ContextAssemblyResult(AiContext())
+        }
+        val provider = RecordingProvider(supportsVideo = true)
+        val preparer = DefaultCognitiveTurnPreparer(DefaultAiWorkloadPlanner(), FakeRouter(provider), null, assembler, null)
+        val bytes = byteArrayOf(1, 2, 3)
+        val request = AiRequest(text = "What do you see?", video = bytes, mimeTypes = listOf("video/mp4"))
+        val turn = CognitiveTurnRequest(InteractionId("video"), "video", request,
+            AiContextPolicy.CONSERVATIVE.copy(includeVideo = true), ResponseDelivery.VISUAL_ONLY, null, emptyMap())
+
+        val prepared = preparer.prepare(turn)
+        assertEquals(setOf(AiCapability.TEXT, AiCapability.VIDEO), prepared.workload.inference.requiredCapabilities)
+        assertEquals(AiModelRole.VISION, prepared.workload.inference.preferredRole)
+        assertEquals(ToolUseMode.NONE, prepared.providerRequest.toolUseMode)
+        assertEquals(listOf("video/mp4"), prepared.providerRequest.mimeTypes)
+        assertArrayEquals(bytes, prepared.providerRequest.video)
+        assertTrue(prepared.workload.context.needs.isEmpty())
+
+        val denied = runCatching { preparer.prepare(turn.copy(policy = turn.policy.copy(includeVideo = false))) }.exceptionOrNull()
+        assertTrue(denied is com.halo.sdk.runtime.multimodal.MediaAcquisitionException)
+        val missingMime = runCatching { preparer.prepare(turn.copy(request = request.copy(mimeTypes = emptyList()))) }.exceptionOrNull()
+        assertEquals(AiErrorType.INVALID_REQUEST, (missingMime as AiProviderException).type)
+    }
 
     @Test fun exactTargetAndRoleOwnThinkingIntent() = runTest {
         val assembler = object : ContextAssembler {

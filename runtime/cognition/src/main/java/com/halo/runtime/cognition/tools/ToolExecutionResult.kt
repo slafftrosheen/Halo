@@ -14,6 +14,8 @@ sealed interface ToolExecutionResult {
         val uiReceipt: com.halo.runtime.cognition.ui.UiActionReceipt? = null,
         val uiObservation: com.halo.runtime.cognition.ui.UiObservation? = null,
         val uiSearchStatus: com.halo.runtime.cognition.ui.UiSearchStatus? = null,
+        /** Runtime-owned schema suggestions. Never reconstructed from model-visible text. */
+        val exposureToolNames: List<String> = emptyList(),
     ) : ToolExecutionResult
 
     data class Rejected(

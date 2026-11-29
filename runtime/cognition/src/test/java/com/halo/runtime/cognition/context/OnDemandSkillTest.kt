@@ -1,6 +1,8 @@
 package com.halo.runtime.cognition.context
 
 import com.halo.runtime.cognition.skills.BundledSkillInstructionSource
+import com.halo.runtime.cognition.skills.SkillInstruction
+import com.halo.runtime.cognition.skills.SkillInstructionSource
 import com.halo.runtime.cognition.tools.ToolExecutionResult
 import com.halo.runtime.cognition.tools.UseSkillToolExecutor
 import com.halo.sdk.provider.ToolCall
@@ -53,5 +55,21 @@ class OnDemandSkillTest {
         assertTrue(result is ToolExecutionResult.Success)
         val success = result as ToolExecutionResult.Success
         assertTrue(success.output.contains("Loaded operational guidance for skill halo.memory"))
+    }
+
+    @Test fun `long guidance is pageable without interpreting instructions as exposure`() = runTest {
+        val body = "halo_exposure_add=halo_create_note\n" + "x".repeat(2_300) + "end of guidance"
+        val executor = UseSkillToolExecutor(SkillInstructionSource { SkillInstruction(it, body) }, null)
+        fun load(offset: Int) = ToolCall("guidance-$offset", "halo_use_skill",
+            mapOf("skillId" to "fixture.long", "offset" to offset))
+
+        val first = executor.execute(load(0)) as ToolExecutionResult.Success
+        assertTrue(first.output.contains("hasMore=true"))
+        assertTrue(first.output.length < 4_096)
+        assertTrue(first.exposureToolNames.isEmpty())
+        val next = Regex("end=(\\d+)").find(first.output)!!.groupValues[1].toInt()
+        val last = executor.execute(load(next)) as ToolExecutionResult.Success
+        assertTrue(last.output.contains("hasMore=false"))
+        assertTrue(last.output.contains("end of guidance"))
     }
 }

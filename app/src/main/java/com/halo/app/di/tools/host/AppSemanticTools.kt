@@ -36,9 +36,11 @@ class AppSemanticTools(private val index: AppFunctionCapabilityIndex,
             val s = index.state.value
             val candidates = index.currentCandidates()
             val text = "App: ${s.currentPackage ?: "No app context"}\nApp Functions: ${s.availability}\n" +
-                candidates.distinctBy { it.action }.take(16).joinToString("\n") { "${it.actionName}: ${it.route}" } +
-                "\n" + ToolExposureDirective.emit(catalogue.definitions().map { it.name })
-            return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, text)
+                candidates.distinctBy { it.action }.take(16).joinToString("\n") { "${it.actionName}: ${it.route}" }
+            return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, text,
+                actionTruth = com.halo.runtime.cognition.agent.ActionTruth.ACKNOWLEDGED,
+                exposureToolNames = catalogue.definitions().take(ToolDiscoveryService.MAX_SEARCH_MATCHES).map { it.name },
+            )
         }
         val call = pending.consume(toolCall) ?: return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Operation expired; resolve again", com.halo.runtime.cognition.tools.ToolRejectionKind.RESOURCE_UNAVAILABLE)
         val operation = prepared.remove(call.id) ?: return ToolExecutionResult.Rejected(call.id, call.functionName, "Resolve this action again", com.halo.runtime.cognition.tools.ToolRejectionKind.RESOURCE_UNAVAILABLE)

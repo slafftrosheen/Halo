@@ -1,11 +1,13 @@
 package com.halo.runtime.cognition.tools
 
+import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.skills.SkillInstructionSource
 import com.halo.runtime.cognition.skills.SkillRegistry
 import com.halo.sdk.provider.ToolCall
 import com.halo.sdk.provider.ToolDefinition
 import com.halo.sdk.runtime.skills.SkillId
 import com.halo.sdk.runtime.skills.SkillAvailability
+import kotlin.coroutines.coroutineContext
 
 class UseSkillToolExecutor(
     private val instructionSource: SkillInstructionSource,
@@ -63,14 +65,15 @@ class UseSkillToolExecutor(
         val instruction = instructionSource.load(skillId)
             ?: return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Skill instructions not found for $rawSkillId", com.halo.runtime.cognition.tools.ToolRejectionKind.CAPABILITY_UNAVAILABLE)
 
-        val toolsExposed = descriptor?.tools.orEmpty().filter { name ->
+        val allowsName = coroutineContext[ToolDiscoveryScope]?.allowsName
+        val toolsExposed = descriptor?.tools.orEmpty().asSequence().filter { name ->
             val owner = skillRegistry?.skillIdForTool(name)?.let { skillRegistry.get(it) } ?: descriptor
             owner?.enabled == true && when (val state = owner.availability) {
                 SkillAvailability.Available -> true
                 is SkillAvailability.PartiallyAvailable -> name !in state.unavailableTools
                 else -> false
             }
-        }
+        }.filter { allowsName?.invoke(it) != false }.take(ToolDiscoveryService.MAX_SEARCH_MATCHES).toList()
         val offset = (toolCall.arguments["offset"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
         if (offset >= instruction.body.length && instruction.body.isNotEmpty()) {
             return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Offset is beyond the skill instruction")
@@ -89,21 +92,15 @@ class UseSkillToolExecutor(
             if (hasMore) append("\nContinue with halo_use_skill skillId=").append(skillId.value).append(" offset=").append(end)
             if (toolsExposed.isNotEmpty()) {
                 append("\nAvailable tools for this skill: ").append(toolsExposed.joinToString(", "))
-                /*
-                 * AGENTIC-001: guidance alone is not enough. The successful load must
-                 * change the NEXT provider request, so the result declares the tools
-                 * and the skill activation in machine-readable form. Runtime parses
-                 * these lines and re-plans exposure before the next round.
-                 */
-                append('\n').append(ToolExposureDirective.emitSkill(skillId.value))
-                append('\n').append(ToolExposureDirective.emit(toolsExposed))
+                append("\nUse halo_discover_tools to find other actions by name or purpose.")
             }
         }
 
-        return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, output)
+        return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, output,
+            actionTruth = ActionTruth.ACKNOWLEDGED, exposureToolNames = toolsExposed)
     }
 
     private companion object {
-        const val INSTRUCTION_CHUNK_CHARS = 6_000
+        const val INSTRUCTION_CHUNK_CHARS = 2_000
     }
 }

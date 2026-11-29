@@ -68,4 +68,15 @@ class SkillToolOwnershipTest {
             .execute(ToolCall("load", "halo_use_skill", mapOf("skillId" to custom.id.value))) as ToolExecutionResult.Success
         assertFalse(result.output.contains("Available tools for this skill"))
     }
+
+    @Test fun `rotating current app schemas inherit the existing skill policy`() = runTest {
+        val registry = DefaultSkillRegistry(MemoryStorage())
+        val skill = SkillId("halo.current_app")
+        val tool = "halo_appfn_0123456789abcdef0123"
+        assertEquals(skill, registry.skillIdForTool(tool))
+        assertEquals(ToolApprovalPolicy.ASK_EVERY_TIME, registry.approvalPolicyForTool(tool))
+        registry.setEnabled(skill, false)
+        assertEquals(ToolApprovalPolicy.DENY, registry.approvalPolicyForTool(tool))
+        assertNull(registry.skillIdForTool("halo_appfn_invalid"))
+    }
 }

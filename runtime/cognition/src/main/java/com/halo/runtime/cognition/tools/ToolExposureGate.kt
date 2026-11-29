@@ -23,7 +23,6 @@ data class ToolExposureContext(
     val policy: AiContextPolicy = AiContextPolicy.CONSERVATIVE,
     val mode: CognitiveOperatingMode = CognitiveOperatingMode.AUTO,
     val isLocalTarget: Boolean = true,
-    val activatedSkillIds: Set<SkillId> = emptySet(),
 )
 
 sealed interface ToolExposureDecision {
@@ -37,6 +36,9 @@ fun interface ToolExposureGate {
         context: ToolExposureContext,
     ): ToolExposureDecision
 }
+
+internal fun ToolDescriptor.requiresWorkspaceAccess(): Boolean =
+    category == ToolCategory.WORKSPACE || name in WorkspaceToolAccess.readTools
 
 class DefaultToolExposureGate(
     private val skillRegistry: SkillRegistry? = null
@@ -59,7 +61,7 @@ class DefaultToolExposureGate(
 
         // 1. Skill check (if tool belongs to a skill)
         if (skillId != null) {
-            if (skillId !in context.enabledSkillIds && skillId !in context.activatedSkillIds) {
+            if (skillId !in context.enabledSkillIds) {
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.SKILL_DISABLED)
             }
         }
@@ -67,6 +69,10 @@ class DefaultToolExposureGate(
         // 2. Policy tool check
         if (!context.policy.includeAvailableTools) {
             return ToolExposureDecision.Deny(ToolExposureDenyReason.POLICY_DENIED)
+        }
+
+        if (!context.policy.includeWorkspace && descriptor.requiresWorkspaceAccess()) {
+            return ToolExposureDecision.Deny(ToolExposureDenyReason.WORKSPACE_CONTEXT_DISABLED)
         }
 
         // 3. Cloud privacy checks
@@ -86,7 +92,7 @@ class DefaultToolExposureGate(
             // Personal metadata must not bypass disclosure merely because its
             // semantic category is DEVICE_CONTROL or SYSTEM. Use the same
             // canonical identities that tag returned-result provenance.
-            if ((descriptor.category == ToolCategory.WORKSPACE || toolName in WorkspaceToolAccess.readTools) &&
+            if (descriptor.requiresWorkspaceAccess() &&
                 !context.policy.allowCloudWorkspace) {
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.REMOTE_WORKSPACE_DISABLED)
             }

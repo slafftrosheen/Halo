@@ -89,4 +89,13 @@ class ToolExposureGateTest {
         assertTrue(decision is ToolExposureDecision.Deny)
         assertEquals(ToolExposureDenyReason.REMOTE_MEMORY_DISABLED, (decision as ToolExposureDecision.Deny).reason)
     }
+
+    @Test fun `turning off Workspace keeps unrelated actions available`() {
+        val gate = DefaultToolExposureGate()
+        val context = ToolExposureContext(policy = AiContextPolicy(includeWorkspace = false))
+        assertEquals(ToolExposureDecision.Allow,
+            gate.evaluate(createDescriptor("halo_current_time"), context))
+        assertEquals(ToolExposureDecision.Deny(ToolExposureDenyReason.WORKSPACE_CONTEXT_DISABLED),
+            gate.evaluate(createDescriptor("halo_note_get"), context))
+    }
 }

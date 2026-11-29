@@ -23,7 +23,6 @@ import com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer
 import com.halo.runtime.cognition.agent.AgentRequest
 import com.halo.runtime.cognition.tools.LocalModelToolPolicy
 import com.halo.runtime.cognition.tools.ToolExposureContext
-import com.halo.runtime.cognition.tools.ToolExposureDirective
 import com.halo.runtime.cognition.tools.ToolExposureGate
 import com.halo.runtime.cognition.tools.ToolExposurePlanner
 import com.halo.runtime.cognition.tools.ToolExposureSet
@@ -411,7 +410,6 @@ class CognitiveTurnExecutor(
              * execute a tool that was not exposed to it.
              */
             var exposure: ToolExposureSet = prepared.toolExposure ?: ToolExposureSet()
-            var activatedSkills: Set<com.halo.sdk.runtime.skills.SkillId> = emptySet()
             if (pendingResponse != null && toolExposurePlanner != null && turn.delegatedInput == null) {
                 // Resume prepares bootstrap schemas afresh. Recover only unresolved declarations
                 // actually offered for the original provider turn, through today's normal gates.
@@ -537,8 +535,18 @@ class CognitiveTurnExecutor(
                 }
                 val toolProvenance = com.halo.sdk.provider.RemoteDispatchProvenance(
                     currentContext.remoteDispatchCategories(prepared.providerRequest), prepared.remoteDispatchRevision ?: -1L)
+                val planner = toolExposurePlanner.takeIf { turn.delegatedInput == null }
+                fun exposureContext() = ToolExposureContext(
+                    enabledSkillIds = planner?.enabledSkillIds().orEmpty(),
+                    policy = turn.policy,
+                    mode = prepared.toolExposureMode,
+                    isLocalTarget = currentTarget.model.executionLocation == AiExecutionLocation.ON_DEVICE,
+                )
+                val discoveryScope = planner?.discoveryScope(toolExposureGate, exposureContext(), prepared.localToolPolicy)
+                val toolContext = com.halo.sdk.provider.RemoteDispatchContext.provenance.asContextElement(toolProvenance)
                 val toolResult = kotlinx.coroutines.withContext(
-                    com.halo.sdk.provider.RemoteDispatchContext.provenance.asContextElement(toolProvenance)) { toolExecutor.execute(
+                    if (discoveryScope != null) toolContext + discoveryScope else toolContext
+                ) { toolExecutor.execute(
                     runId = durableRun,
                     interactionId = turn.interactionId,
                     requestId = turn.requestId,
@@ -640,36 +648,11 @@ class CognitiveTurnExecutor(
                          * successful halo_discover_tools or halo_use_skill would only be
                          * guidance the next request never sees.
                          */
-                        val planner = toolExposurePlanner
-                        if (planner != null && turn.delegatedInput == null) {
-                            val outputs = toolResult.toolMessages.filter { message -> response.toolCalls.any { call ->
-                                call.id == message.toolCallId && call.functionName in setOf("halo_discover_tools", "halo_use_skill")
-                            } }.map { it.content }
-                            val newlyActivated = outputs
-                                .flatMap { ToolExposureDirective.parseSkills(it) }
-                                .map { com.halo.sdk.runtime.skills.SkillId(it) }
-                                .toSet() - activatedSkills
-                            if (newlyActivated.isNotEmpty()) {
-                                activatedSkills = activatedSkills + newlyActivated
-                                trace(
-                                    "TOOL_DISCOVERY_RESULT",
-                                    listOf(
-                                        "interactionId" to turn.interactionId.value,
-                                        "skills" to activatedSkills.joinToString(",") { it.value },
-                                    ),
-                                )
-                            }
-
-                            val exposureContext = ToolExposureContext(
-                                enabledSkillIds = planner.enabledSkillIds(),
-                                policy = turn.policy,
-                                mode = prepared.toolExposureMode,
-                                isLocalTarget = currentTarget.model.executionLocation == com.halo.sdk.provider.AiExecutionLocation.ON_DEVICE,
-                                activatedSkillIds = activatedSkills,
-                            )
-                            var expanded = planner.expandFromToolOutputs(
+                        if (planner != null) {
+                            val exposureContext = exposureContext()
+                            var expanded = planner.expand(
                                 current = exposure,
-                                toolOutputs = outputs,
+                                requestedIds = toolResult.exposureToolNames,
                                 gate = toolExposureGate,
                                 exposureContext = exposureContext,
                                 localPolicy = prepared.localToolPolicy,
@@ -680,8 +663,9 @@ class CognitiveTurnExecutor(
                                 } } == true
                             if (payloadAvailable) expanded = planner.expand(expanded, listOf("halo_read_payload"),
                                 toolExposureGate, exposureContext, prepared.localToolPolicy)
-                            if (expanded != exposure) {
-                                exposure = expanded
+                            val previousOrder = exposure.effective.toList()
+                            exposure = expanded
+                            if (exposure.effective.toList() != previousOrder) {
                                 trace(
                                     "TOOL_EXPOSURE_EXPANDED",
                                     listOf(
@@ -694,7 +678,6 @@ class CognitiveTurnExecutor(
 
                             val plannedDefinitions = planner.effectiveDefinitions(
                                 exposure = exposure,
-                                discoverySummary = "",
                                 localPolicy = prepared.localToolPolicy,
                                 gate = toolExposureGate,
                                 exposureContext = exposureContext,

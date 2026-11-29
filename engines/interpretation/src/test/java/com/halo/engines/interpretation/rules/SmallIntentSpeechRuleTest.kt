@@ -99,4 +99,17 @@ class SmallIntentSpeechRuleTest {
         assertEquals(com.halo.engines.interpretation.model.SearchIntent,
             rule.match(context("search for cats"))?.intent)
     }
+
+    @Test fun explicitDomainActionsReachToolsWithoutAdvisoryInference() = runBlocking {
+        val rule = SpeechRule { ModelIntentDecision.ANSWER }
+        for (request in listOf("Write a note titled Trip", "Export this Studio project",
+            "Restore my saved chat", "Pin this weather widget", "Start a focus session",
+            "Import selected photos from my HeyCyan glasses")) {
+            val match = rule.match(context(request))
+            assertEquals(request, ToolActionIntent(ToolActionReason.ACTION_INTENT), match?.intent)
+            assertTrue(match?.entities.orEmpty().isEmpty())
+        }
+        assertEquals(QuestionIntent, rule.match(context("Write a note to my neighbour"))?.intent)
+        assertEquals(QuestionIntent, rule.match(context("How do I export a Studio project?"))?.intent)
+    }
 }

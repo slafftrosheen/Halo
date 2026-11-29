@@ -42,7 +42,7 @@ class SkillExecutionService(
         toolCalls: List<ToolCall>, workspaceReadAllowed: Boolean, exposedToolIds: Set<String>?): ToolTurnResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         skills.refreshAvailability()
         for (call in toolCalls) {
-            val ownerEnabled = (if (call.functionName.startsWith("halo_appfn_")) skills.get(SkillId("halo.current_app"))?.enabled else skills.skillIdForTool(call.functionName)?.let { skills.get(it)?.enabled }) == true
+            val ownerEnabled = skills.skillIdForTool(call.functionName)?.let { skills.get(it)?.enabled } == true
             val descriptor = tools.descriptor(call.functionName)
             val reason = when {
                 !ownerEnabled && descriptor?.visibility != ToolVisibility.INTERNAL -> "Skill disabled or not registered"
@@ -56,14 +56,18 @@ class SkillExecutionService(
                 }
             }
             if (reason != null) {
-                val envelope = ToolResultEnvelope.rejected(reasonCode = "NEEDS_USER_ACTION", retryable = false,
-                    requiresUserAction = true, details = reason)
-                if (runId != null) coordinator?.recordStep(com.halo.runtime.cognition.agent.AgentStep.ToolRejected(
-                    com.halo.runtime.cognition.agent.AgentStepId(java.util.UUID.randomUUID().toString()), runId,
-                    java.time.Instant.now(), call.id, call.functionName,
-                    com.halo.runtime.cognition.agent.ToolRejectionCode.CAPABILITY_UNAVAILABLE, reason, false, true, envelope))
-                return@withContext ToolTurnResult.Completed(AiResponse(text = "", providerId = "host"), false,
-                    listOf(AIMessage(Role.TOOL, envelope, toolCallId = call.id)))
+                val messages = toolCalls.map { candidate ->
+                    val details = if (candidate.id == call.id) reason
+                        else "Skipped because another action in this batch needs setup or permission. Retry the relevant action separately."
+                    val envelope = ToolResultEnvelope.rejected(reasonCode = "NEEDS_USER_ACTION", retryable = false,
+                        requiresUserAction = true, details = details)
+                    if (runId != null) coordinator?.recordStep(com.halo.runtime.cognition.agent.AgentStep.ToolRejected(
+                        com.halo.runtime.cognition.agent.AgentStepId(java.util.UUID.randomUUID().toString()), runId,
+                        java.time.Instant.now(), candidate.id, candidate.functionName,
+                        com.halo.runtime.cognition.agent.ToolRejectionCode.CAPABILITY_UNAVAILABLE, details, false, true, envelope))
+                    AIMessage(Role.TOOL, envelope, toolCallId = candidate.id)
+                }
+                return@withContext ToolTurnResult.Completed(AiResponse(text = "", providerId = "host"), false, messages)
             }
         }
         delegate.execute(runId, interactionId, requestId, toolCalls, workspaceReadAllowed, exposedToolIds)

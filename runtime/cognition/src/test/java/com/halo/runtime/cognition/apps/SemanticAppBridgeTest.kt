@@ -104,6 +104,30 @@ class AppFunctionGenerationInvalidationTest {
         assertEquals(SemanticOperationFailure.STALE_GENERATION, b.executePrepared(p).failure)
     }
 }
+class CurrentAppToolRegistrationTest {
+    @Test fun rotatedSchemasRequireCurrentDescriptorsAndPassOperabilityReview() {
+        val cap = capability(AppOperationRoute.APP_FUNCTION)
+        val source = index(cap)
+        val catalogue = ExternalSemanticToolCatalogue(source) { _, _ -> error("Discovery must not dispatch") }
+        val registry = ToolRegistry(emptyList())
+        catalogue.refresh()
+        registry.registerDynamic(catalogue, catalogue.descriptors(), requiresDescriptors = true)
+        val first = registry.descriptors().single()
+        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("current-app", setOf(first.name)))).isEmpty())
+        assertEquals(ConfirmationPolicy.ALWAYS, first.security.confirmation)
+        assertEquals(ReplaySafety.NEVER_REPLAY, first.security.replaySafety)
+
+        source.publish(AppFunctionAvailability.AVAILABLE, "example.mail", "activityB", listOf(cap))
+        assertTrue(registry.definitions().isEmpty())
+        catalogue.refresh()
+        assertTrue(registry.definitions().isEmpty())
+        registry.registerDynamic(catalogue, catalogue.descriptors(), requiresDescriptors = true)
+        val second = registry.descriptors().single()
+        assertNotEquals(first.name, second.name)
+        assertEquals(ConfirmationPolicy.ALWAYS, second.security.confirmation)
+    }
+}
+
 class ActivityScopedAppFunctionTest {
     @Test fun activityFunctionIsNeverExposedToAnotherActivity() {
         val global = capability(AppOperationRoute.APP_FUNCTION, "global")

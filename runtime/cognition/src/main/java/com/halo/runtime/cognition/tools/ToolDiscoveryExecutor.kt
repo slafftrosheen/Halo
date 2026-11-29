@@ -3,6 +3,7 @@ package com.halo.runtime.cognition.tools
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.sdk.provider.ToolCall
 import com.halo.sdk.provider.ToolDefinition
+import kotlin.coroutines.coroutineContext
 
 /**
  * AGENTIC-001 `halo_discover_tools`.
@@ -34,12 +35,9 @@ class ToolDiscoveryExecutor(
 
         val query = (toolCall.arguments["query"] as? String)?.trim().orEmpty()
 
-        val matched = if (query.isNotEmpty()) discovery.search(query) else emptyList()
-        val explicit = requested.mapNotNull { id -> discovery.registryDescriptorOrNull(id) }
-
-        val candidates = (explicit + matched).distinctBy { it.name }
-        if (candidates.isEmpty() && requested.isEmpty() && query.isEmpty()) {
-            val catalogue = discovery.catalogueSummary()
+        val allows = coroutineContext[ToolDiscoveryScope]?.allows ?: { _: ToolDescriptor -> true }
+        if (requested.isEmpty() && query.isEmpty()) {
+            val catalogue = discovery.catalogueSummary(allows)
             return ToolExecutionResult.Success(
                 toolCallId = toolCall.id,
                 toolId = toolCall.functionName,
@@ -51,6 +49,7 @@ class ToolDiscoveryExecutor(
             )
         }
 
+        val candidates = discovery.discover(query, requested, allows)
         if (candidates.isEmpty()) {
             return ToolExecutionResult.Success(
                 toolCallId = toolCall.id,
@@ -60,8 +59,6 @@ class ToolDiscoveryExecutor(
                     reasonCode = "NO_MATCHES",
                     details = buildString {
                         append("status=no_matches\n")
-                        if (query.isNotEmpty()) append("query=").append(query).append('\n')
-                        if (requested.isNotEmpty()) append("requested=").append(requested.joinToString(",")).append('\n')
                         append("next=TRY_DIFFERENT_WORDS_OR_ANSWER_WITHOUT_A_TOOL")
                     },
                 ),
@@ -69,15 +66,12 @@ class ToolDiscoveryExecutor(
             )
         }
 
-        // Everything found becomes callable next turn; Runtime still re-applies
-        // availability, security and the local allowlist before exposing schemas.
         val expandable = candidates.map { it.name }
 
         val details = buildString {
             append("status=discovered\n")
             append("count=").append(candidates.size).append('\n')
             append(discovery.describe(candidates)).append('\n')
-            append(ToolExposureDirective.emit(expandable)).append('\n')
             append("next=USE_MATCHING_ACTION_OR_REFINE_SEARCH\n")
             append("Use an action only if it satisfies the requested effect and relationship. Otherwise search again with those details; discovered matches are not proof that the requested work is complete.")
         }
@@ -90,6 +84,7 @@ class ToolDiscoveryExecutor(
                 details = details,
             ),
             actionTruth = ActionTruth.ACKNOWLEDGED,
+            exposureToolNames = expandable,
         )
     }
 }

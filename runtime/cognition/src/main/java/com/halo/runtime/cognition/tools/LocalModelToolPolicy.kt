@@ -1,6 +1,7 @@
 package com.halo.runtime.cognition.tools
 
 import com.halo.sdk.provider.ToolCallProtocol
+import com.halo.runtime.cognition.apps.isCurrentAppFunctionToolName
 
 /**
  * AGENTIC-001 local-model tool exposure policy.
@@ -29,7 +30,7 @@ data class LocalModelToolPolicy(
 
     /** Reachable at all for a local model (either group). */
     fun mayExpose(toolId: String): Boolean =
-        toolId in allowedToolIds || toolId in activatableToolIds
+        toolId in allowedToolIds || toolId in activatableToolIds || isCurrentAppFunctionToolName(toolId)
 
     fun withActivated(toolIds: Collection<String>): LocalModelToolPolicy =
         copy(activatableToolIds = activatableToolIds + toolIds)

@@ -32,9 +32,14 @@ class AppFunctionCapabilityIndex(private val accessAllowed: (String, String) -> 
     }
     @Synchronized fun invalidate() { mutable.value = mutable.value.copy(generationId = UUID.randomUUID().toString(),
         createdAt = Instant.now(), capabilities = emptyList()) }
-    fun currentCandidates(): List<SemanticAppCapability> = state.value.let { s -> s.capabilities.filter {
-        it.packageName == s.currentPackage && it.enabled && isAllowed(it) && (it.scope == CapabilityScope.GLOBAL ||
-            it.activityIdentity != null && it.activityIdentity == s.activityIdentity) }.take(16) }
+    fun currentCandidates(): List<SemanticAppCapability> = candidatesIn(state.value)
+
+    internal fun candidatesIn(snapshot: AppCapabilitySnapshot): List<SemanticAppCapability> =
+        snapshot.capabilities.filter {
+            it.packageName == snapshot.currentPackage && it.enabled && isAllowed(it) &&
+                (it.scope == CapabilityScope.GLOBAL ||
+                    it.activityIdentity != null && it.activityIdentity == snapshot.activityIdentity)
+        }.take(16)
     fun isAllowed(capability: SemanticAppCapability): Boolean = accessAllowed(capability.packageName, capability.action.value)
     @Synchronized fun accessChanged() {
         mutable.value = mutable.value.copy(generationId = UUID.randomUUID().toString(), createdAt = Instant.now())

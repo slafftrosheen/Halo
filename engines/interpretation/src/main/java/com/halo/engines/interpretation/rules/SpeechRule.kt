@@ -80,6 +80,9 @@ class SpeechRule(
         if (actionReason == com.halo.cognition.language.ToolActionReason.WORKSPACE_LOOKUP)
             return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
                 consumedTokens = consumedTokens, diagnostics = "Saved context requires owner reads")
+        if (actionReason == com.halo.cognition.language.ToolActionReason.ACTION_INTENT)
+            return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
+                consumedTokens = consumedTokens, diagnostics = "Explicit action request")
         // Native controls with resolved slots are above this boundary.
         // For everything else, the tiny on-device model may distinguish
         // an actual request to act from discussion of an action. It never

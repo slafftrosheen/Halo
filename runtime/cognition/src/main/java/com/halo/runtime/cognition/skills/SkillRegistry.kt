@@ -9,6 +9,7 @@ import com.halo.sdk.runtime.skills.SkillRisk
 import com.halo.sdk.runtime.skills.SkillSource
 import com.halo.sdk.runtime.skills.SkillAvailability
 import com.halo.runtime.cognition.tools.ToolApprovalPolicy
+import com.halo.runtime.cognition.apps.isCurrentAppFunctionToolName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,16 +145,27 @@ class DefaultSkillRegistry(
     override fun authorizationGroupForTool(toolName: String): String =
         ownerForTool(toolName)?.id?.value ?: toolName
 
-    private fun ownerForTool(toolName: String, skills: List<SkillDescriptor> = _skills.value) = skills.filter { toolName in it.tools }
-        .minWithOrNull(compareBy<SkillDescriptor> { if (it.source == SkillSource.BUILT_IN) 0 else 1 }.thenBy {
-            val preferred = when (toolName) {
-                "halo_find_contact", "halo_dial_contact" -> "halo.contacts"
-                "halo_media_status", "halo_media_control" -> "halo.media"
-                "halo_share_text" -> "halo.sharing"
-                else -> null
-            }
-            when { it.id.value == preferred -> 0; it.id.value in setOf("halo.phone.actions", "halo.phone") -> 2; else -> 1 }
-        }.thenBy { it.id.value })
+    private fun ownerForTool(toolName: String, skills: List<SkillDescriptor> = _skills.value): SkillDescriptor? {
+        // Current-app schemas have rotating IDs; their owner is the same built-in
+        // that controls semantic app access. Registration and generation are verified separately.
+        if (isCurrentAppFunctionToolName(toolName)) {
+            return skills.firstOrNull { it.id.value == "halo.current_app" && it.source == SkillSource.BUILT_IN }
+        }
+        return skills.filter { toolName in it.tools }
+            .minWithOrNull(compareBy<SkillDescriptor> { if (it.source == SkillSource.BUILT_IN) 0 else 1 }.thenBy {
+                val preferred = when (toolName) {
+                    "halo_find_contact", "halo_dial_contact" -> "halo.contacts"
+                    "halo_media_status", "halo_media_control" -> "halo.media"
+                    "halo_share_text" -> "halo.sharing"
+                    else -> null
+                }
+                when {
+                    it.id.value == preferred -> 0
+                    it.id.value in setOf("halo.phone.actions", "halo.phone") -> 2
+                    else -> 1
+                }
+            }.thenBy { it.id.value })
+    }
 
     override suspend fun setApprovalPolicy(id: SkillId, policy: ToolApprovalPolicy) {
         if (get(id) == null) return

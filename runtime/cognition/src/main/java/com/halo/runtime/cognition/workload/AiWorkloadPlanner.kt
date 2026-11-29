@@ -42,6 +42,7 @@ class DefaultAiWorkloadPlanner : AiWorkloadPlanner {
     override fun plan(request: WorkloadPlanningRequest): CognitiveWorkloadPlan {
         val text = request.request.text.orEmpty().trim().lowercase()
         val hasExplicitImage = request.request.image != null
+        val hasExplicitVideo = request.request.video != null
 
         val hasBoundScreen = request.metadata["hasScreenContext"]?.toBooleanStrictOrNull() == true
         val hasBoundAssistantImage = request.metadata["hasAssistantImage"]?.toBooleanStrictOrNull() == true
@@ -95,9 +96,9 @@ class DefaultAiWorkloadPlanner : AiWorkloadPlanner {
                 (text.contains("look") || text.contains("describe") || text.contains("see"))
             )
 
-        val asksVisual = typedVisualFreshness != null || hasExplicitImage || hasBoundAssistantImage || visualPhrases.any(text::contains) ||
-            asksScreenVisual ||
-            (isGlassesOrigin && text.trimEnd('.', '?', '!') in setOf("what is this", "what's this", "what is that", "what's that", "read this"))
+        val asksVisual = typedVisualFreshness != null || hasExplicitImage || hasBoundAssistantImage ||
+            (!hasExplicitVideo && (visualPhrases.any(text::contains) || asksScreenVisual ||
+                (isGlassesOrigin && text.trimEnd('.', '?', '!') in setOf("what is this", "what's this", "what is that", "what's that", "read this"))))
 
         val asksScreen = isAssistantOrigin && screenPhrases.any(text::contains)
 
@@ -152,11 +153,17 @@ class DefaultAiWorkloadPlanner : AiWorkloadPlanner {
             if (kind == AiWorkloadKind.CONVERSATION) kind = AiWorkloadKind.DOCUMENT_CONTEXT
         }
 
+        if (hasExplicitVideo) {
+            requiredCaps += AiCapability.VIDEO
+            kind = AiWorkloadKind.VISUAL_UNDERSTANDING
+        }
+
         val requiredKinds = needs.filter { it.requirement == ContextRequirement.REQUIRED }
             .map { it.kind }
             .toSet()
 
         val requiredPrivateContextAllowsRemote = when {
+            hasExplicitVideo && !request.contextPolicy.includeVideo -> false
             hasExplicitImage && !request.contextPolicy.allowCloudImages -> false
             ContextKind.VISUAL_IMAGE in requiredKinds && !request.contextPolicy.allowCloudImages -> false
             ContextKind.SCREEN_TEXT in requiredKinds && !request.contextPolicy.allowCloudScreenContext -> false
@@ -164,7 +171,7 @@ class DefaultAiWorkloadPlanner : AiWorkloadPlanner {
             else -> true
         }
 
-        val toolRequirement = toolRequirement(request, kind)
+        val toolRequirement = if (hasExplicitVideo) AiFeatureRequirement.NOT_NEEDED else toolRequirement(request, kind)
         if (toolRequirement == AiFeatureRequirement.REQUIRED) kind = AiWorkloadKind.TOOL_ASSISTED
 
         return CognitiveWorkloadPlan(
@@ -173,7 +180,7 @@ class DefaultAiWorkloadPlanner : AiWorkloadPlanner {
                 requiredCapabilities = requiredCaps,
                 tools = toolRequirement,
                 streaming = AiFeatureRequirement.OPTIONAL,
-                preferredRole = if (AiCapability.IMAGE in requiredCaps && toolRequirement != AiFeatureRequirement.REQUIRED) com.halo.sdk.provider.AiModelRole.VISION else request.metadata["preferredRole"]?.let { raw -> com.halo.sdk.provider.AiModelRole.entries.firstOrNull { it.name == raw } }
+                preferredRole = if (hasExplicitVideo || (AiCapability.IMAGE in requiredCaps && toolRequirement != AiFeatureRequirement.REQUIRED)) com.halo.sdk.provider.AiModelRole.VISION else request.metadata["preferredRole"]?.let { raw -> com.halo.sdk.provider.AiModelRole.entries.firstOrNull { it.name == raw } }
                     ?: if (toolRequirement == AiFeatureRequirement.REQUIRED) com.halo.sdk.provider.AiModelRole.AGENTIC else com.halo.sdk.provider.AiModelRole.CHAT,
                 allowRemote = requiredPrivateContextAllowsRemote,
             ),

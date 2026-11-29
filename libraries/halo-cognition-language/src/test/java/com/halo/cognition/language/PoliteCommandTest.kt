@@ -65,4 +65,11 @@ class PoliteCommandTest {
         assertNull(NativeCommandParser.parse("Could you explain how to open Spotify?"))
         assertNull(ConversationSemantics.actionReason("Do not use tools, explain phone settings"))
     }
+
+    @Test fun exactToolHintsDoNotParseQuotedOrInformationalMentions() {
+        assertEquals("halo_note_get", ConversationSemantics.explicitToolName("Could you call HALO_NOTE_GET?"))
+        assertNull(ConversationSemantics.explicitToolName("Explain halo_note_get"))
+        assertNull(ConversationSemantics.explicitToolName("Use the Halo notebook tool"))
+        assertNull(ConversationSemantics.explicitToolName("Run halo_note_get, but do not use tools"))
+    }
 }

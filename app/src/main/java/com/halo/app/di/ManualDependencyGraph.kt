@@ -1095,7 +1095,8 @@ object ManualDependencyGraph {
     val toolDiscovery: ToolDiscoveryService by lazy {
         ToolDiscoveryService(
             registry = toolRegistry,
-            availabilityResolver = toolAvailabilityResolver
+            availabilityResolver = toolAvailabilityResolver,
+            ownerOf = { name -> skillRegistry.skillIdForTool(name)?.value },
         )
     }
 
@@ -1109,7 +1110,8 @@ object ManualDependencyGraph {
         appFunctionCapabilityIndex.accessChanged()
         toolRegistry.unregisterDynamic(externalSemanticCatalogue)
         externalSemanticCatalogue.refresh()
-        toolRegistry.registerDynamic(externalSemanticCatalogue, externalSemanticCatalogue.descriptors())
+        toolRegistry.registerDynamic(externalSemanticCatalogue, externalSemanticCatalogue.descriptors(),
+            requiresDescriptors = true)
     } }
     val appFunctionCapabilityIndex: com.halo.runtime.cognition.apps.AppFunctionCapabilityIndex by lazy {
         com.halo.runtime.cognition.apps.AppFunctionCapabilityIndex(appActionAccess::allows)
@@ -1128,7 +1130,8 @@ object ManualDependencyGraph {
         appFunctionCapabilityIndex, infra.scope) {
             toolRegistry.unregisterDynamic(externalSemanticCatalogue)
             externalSemanticCatalogue.refresh()
-            toolRegistry.registerDynamic(externalSemanticCatalogue, externalSemanticCatalogue.descriptors())
+            toolRegistry.registerDynamic(externalSemanticCatalogue, externalSemanticCatalogue.descriptors(),
+                requiresDescriptors = true)
             appFunctionCapabilityIndex.state.value.currentPackage?.let { pkg -> infra.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val label = runCatching { applicationContext.packageManager.getApplicationLabel(applicationContext.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
                 if (appFunctionCapabilityIndex.state.value.currentPackage == pkg) nativeCapabilityDispatcher.foregroundChanged(pkg, label)

@@ -540,7 +540,6 @@ class DefaultContextAssembler(
             policy = policy,
             mode = request.mode,
             isLocalTarget = request.targetIsLocal,
-            activatedSkillIds = request.activatedSkillIds
         )
 
         val descriptors = toolRegistry?.descriptors().orEmpty()
@@ -580,12 +579,9 @@ class DefaultContextAssembler(
 
         if (localPolicy != null) return bounded
 
-        // An explicit, already policy-checked exposure (for example a phone UI
-        // workflow) must not be discarded by the generic discover-first heuristic.
-        // Keep discover-first for unscoped turns so large remote registries do not
-        // flood ordinary conversation with unrelated tool schemas.
-        if (exposureSet != null && (exposureSet.discovered.isNotEmpty() || exposureSet.pinned.isNotEmpty()))
-            return bounded
+        // Planned exposure already bounds the registry, including bootstrap actions
+        // such as skill guidance and the visible workflow plan.
+        if (exposureSet != null) return bounded
 
         val bootstrap = discoveryProvider?.invoke()?.bootstrapDefinitionOrNull()
         return if (bootstrap != null) listOf(bootstrap) else bounded

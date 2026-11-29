@@ -232,6 +232,18 @@ class ToolLoopGuardTest {
     }
 
     @Test
+    fun `Workspace opt-out admits phone actions and gives every over-budget call a receipt`() = runTest {
+        var executions = 0
+        val harness = harness(onExecute = { executions++ }, limits = ToolLoopLimits(maxToolCallsPerTurn = 1))
+        val runId = harness.startRun()
+        val calls = List(3) { call("call-$it") }
+        val result = harness.executor.execute(runId, InteractionId("interaction"), "request", calls,
+            workspaceReadAllowed = false, exposedToolIds = setOf(definition.name)) as ToolTurnResult.Completed
+        assertEquals(1, executions)
+        assertEquals(calls.map { it.id }, result.toolMessages.map { it.toolCallId })
+    }
+
+    @Test
     fun `an identical action cannot repeat past the limit`() = runTest {
         var executions = 0
         val harness = harness(

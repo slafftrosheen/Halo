@@ -63,6 +63,7 @@ import com.halo.runtime.cognition.tools.RunToolScope
 import com.halo.runtime.cognition.tools.ToolPreflightProvider
 import com.halo.runtime.cognition.tools.ToolPreflightResult
 import com.halo.runtime.cognition.tools.journalToolArguments
+import com.halo.runtime.cognition.tools.requiresWorkspaceAccess
 import com.halo.runtime.cognition.ui.*
 
 sealed interface ToolTurnResult {
@@ -70,6 +71,7 @@ sealed interface ToolTurnResult {
         val response: AiResponse,
         val hasUnconfirmedAction: Boolean,
         val toolMessages: List<AIMessage>,
+        val exposureToolNames: List<String> = emptyList(),
     ) : ToolTurnResult
 
     data class WaitingForInput(
@@ -346,6 +348,7 @@ class DefaultToolTurnExecutor(
         exposedToolIds: Set<String>?,
     ): ToolTurnResult {
         val toolMessages = mutableListOf<AIMessage>()
+        val exposureToolNames = linkedSetOf<String>()
         var hasUnconfirmedAction = false
         val guard: AgentRunGuard? = runId?.let {
             runGuards?.guardFor(it, interactionId)
@@ -391,10 +394,11 @@ class DefaultToolTurnExecutor(
                     "Tool call budget for this turn is already spent. Answer with what you have.",
                 )
                 toolMessages.add(persistAndPublishToolRejection(runId, interactionId, requestId, toolCall, rejection))
-                break
+                continue
             }
 
-            val toolIsEnabled = toolRegistry?.descriptor(toolCall.functionName) != null
+            val descriptorForAccess = toolRegistry?.descriptor(toolCall.functionName)
+            val workspaceBlocked = !workspaceReadAllowed && descriptorForAccess?.requiresWorkspaceAccess() == true
 
             if (runId != null) {
                 val existing = durableToolResult(runId, toolCall.id)
@@ -416,11 +420,11 @@ class DefaultToolTurnExecutor(
             }
 
             val invalidArguments = toolRegistry?.validate(toolCall)
-            if (toolRegistry == null || toolAuthorizer == null || !toolIsEnabled || invalidArguments != null || !workspaceReadAllowed) {
+            if (toolRegistry == null || toolAuthorizer == null || descriptorForAccess == null || invalidArguments != null || workspaceBlocked) {
                 val rejection = when {
                     toolRegistry == null -> ToolRejectionFactory.create(ToolRejectionCode.TOOL_REGISTRY_UNAVAILABLE, "Tool registry unavailable")
-                    !workspaceReadAllowed -> ToolRejectionFactory.create(ToolRejectionCode.PRIVATE_CONTEXT_BLOCKED, "Private workspace access is disabled for this provider")
-                    !toolIsEnabled -> ToolRejectionFactory.create(ToolRejectionCode.TOOL_DISABLED, "Unknown or disabled action: ${toolCall.functionName}")
+                    workspaceBlocked -> ToolRejectionFactory.create(ToolRejectionCode.PRIVATE_CONTEXT_BLOCKED, "Private workspace access is disabled for this provider")
+                    descriptorForAccess == null -> ToolRejectionFactory.create(ToolRejectionCode.TOOL_DISABLED, "Unknown or disabled action: ${toolCall.functionName}")
                     invalidArguments != null -> ToolRejectionFactory.create(ToolRejectionCode.INVALID_ARGUMENTS, invalidArguments.reason)
                     else -> ToolRejectionFactory.create(ToolRejectionCode.AUTHORIZATION_DENIED, "Tool authorization service unavailable")
                 }
@@ -873,6 +877,9 @@ class DefaultToolTurnExecutor(
 
             when (result) {
                 is ToolExecutionResult.Success -> {
+                    if (toolCall.functionName in setOf("halo_discover_tools", "halo_use_skill", "halo_current_app_capabilities")) {
+                        exposureToolNames.addAll(result.exposureToolNames)
+                    }
                     // Every host action result reaches the model with the same stable
                     // header, so control flow never has to be inferred from prose.
                     if (result.uiReceipt != null || result.uiObservation != null) uiPhase(
@@ -1006,6 +1013,7 @@ class DefaultToolTurnExecutor(
             response = AiResponse(text = "", toolCalls = emptyList(), providerId = "", modelId = ""),
             hasUnconfirmedAction = hasUnconfirmedAction,
             toolMessages = toolMessages,
+            exposureToolNames = exposureToolNames.toList(),
         )
     }
 }

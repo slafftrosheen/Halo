@@ -457,6 +457,30 @@ class NativeCapabilityDispatcherTest {
         assertFalse(rejected.responseText().contains(sensitive))
     }
 
+    @Test fun rejectedSkillBatchReturnsAReceiptForEveryDeclarationWithoutDispatching() = runTest {
+        val names = setOf("fixture_ready", "fixture_disabled")
+        val executor = object : ToolExecutor {
+            override fun definitions() = names.map { ToolDefinition(it, it, "Fixture action") }
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("No dispatch")
+        }
+        val registry = ToolRegistry(listOf(executor))
+        val skills = DefaultSkillRegistry(MemoryStorage(), names.map { name ->
+            SkillDescriptor(SkillId("fixture.$name"), name, "Fixture", SkillCategory.DEVICE,
+                tools = setOf(name), enabled = name == "fixture_ready")
+        })
+        val delegate = object : ToolTurnExecutor {
+            override suspend fun execute(runId: AgentRunId?, interactionId: InteractionId, requestId: String,
+                toolCalls: List<ToolCall>, workspaceReadAllowed: Boolean, exposedToolIds: Set<String>?): ToolTurnResult =
+                error("Batch with an unavailable action must not dispatch")
+        }
+        val service = SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), delegate)
+        val calls = names.map { ToolCall(it, it, emptyMap()) }
+        val result = service.execute(null, InteractionId("fixture"), "request", calls, true, names) as ToolTurnResult.Completed
+        assertEquals(calls.map { it.id }, result.toolMessages.map { it.toolCallId })
+        assertTrue(result.toolMessages.first().content.contains("Skipped"))
+        assertTrue(result.toolMessages.last().content.contains("Skill disabled"))
+    }
+
     @Test fun stopCancelsAllOutstandingNativeRunsButLeavesScheduledRoutinesAlone() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)

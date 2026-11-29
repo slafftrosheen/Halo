@@ -40,20 +40,28 @@ class ToolRegistry(
      * bounded, removable overlay, so an integration removal makes its tools unavailable on the very
      * next lookup. The static catalogue can never be overwritten by a dynamic entry.
      */
-    private data class DynamicSource(val executor: ToolExecutor, val descriptors: Map<String, ToolDescriptor>)
+    private data class DynamicSource(
+        val executor: ToolExecutor,
+        val descriptors: Map<String, ToolDescriptor>,
+        val requiresDescriptors: Boolean,
+    )
     private data class Binding(val definition: ToolDefinition, val executor: ToolExecutor, val descriptor: ToolDescriptor)
     @Volatile private var dynamicSources: List<DynamicSource> = emptyList()
 
     /** Registers one runtime-discovered source (for example one connected MCP server). */
     @Synchronized
-    fun registerDynamic(executor: ToolExecutor, descriptors: List<ToolDescriptor> = emptyList()) {
+    fun registerDynamic(
+        executor: ToolExecutor,
+        descriptors: List<ToolDescriptor> = emptyList(),
+        requiresDescriptors: Boolean = false,
+    ) {
         val byTool = buildMap {
             for (descriptor in descriptors) {
                 putIfAbsent(descriptor.name, descriptor)
                 putIfAbsent(descriptor.id.value, descriptor)
             }
         }
-        val source = DynamicSource(executor, byTool)
+        val source = DynamicSource(executor, byTool, requiresDescriptors)
         val index = dynamicSources.indexOfFirst { it.executor == executor }
         dynamicSources = if (index < 0) dynamicSources + source else
             dynamicSources.mapIndexed { position, existing -> if (position == index) source else existing }
@@ -76,17 +84,18 @@ class ToolRegistry(
     private fun bindings(): List<Binding> = buildList {
         val sources = dynamicSources
         val taken = mutableSetOf<String>()
-        fun addSource(executor: ToolExecutor, descriptors: Map<String, ToolDescriptor>) {
+        fun addSource(executor: ToolExecutor, descriptors: Map<String, ToolDescriptor>, requiresDescriptors: Boolean = false) {
             for (definition in executor.definitions()) {
                 if (definition.name in taken || definition.id in taken) continue
+                val descriptor = descriptors[definition.name] ?: descriptors[definition.id]
+                if (requiresDescriptors && descriptor == null) continue
                 taken += definition.name
                 taken += definition.id
-                val descriptor = descriptors[definition.name] ?: descriptors[definition.id] ?: fallbackDescriptor(definition)
-                add(Binding(definition, executor, descriptor.copy(definition = definition)))
+                add(Binding(definition, executor, (descriptor ?: fallbackDescriptor(definition)).copy(definition = definition)))
             }
         }
         executors.forEach { addSource(it, descriptorByTool) }
-        sources.forEach { addSource(it.executor, it.descriptors) }
+        sources.forEach { addSource(it.executor, it.descriptors, it.requiresDescriptors) }
     }
 
     /** All registered descriptors. Bare tools receive a conservative fallback descriptor. */

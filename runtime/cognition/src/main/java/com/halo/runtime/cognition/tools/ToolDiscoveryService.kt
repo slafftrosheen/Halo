@@ -1,6 +1,17 @@
 package com.halo.runtime.cognition.tools
 
 import com.halo.sdk.provider.ToolDefinition
+import java.text.Normalizer
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/** Request-scoped visibility for discovery. Execution still uses the ordinary action authorizer. */
+internal class ToolDiscoveryScope(
+    val allows: (ToolDescriptor) -> Boolean,
+    val allowsName: (String) -> Boolean,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<ToolDiscoveryScope>
+}
 
 /**
  * RUNTIME-017 / RUNTIME-020.1 bounded tool discovery.
@@ -13,6 +24,7 @@ class ToolDiscoveryService(
     private val registry: ToolRegistry,
     private val availabilityResolver: ToolAvailabilityResolver? = null,
     private val maxExposedSchemasUpperBound: Int = ToolExecutionLimits.MAX_TOOL_CALLS_PER_ROUND * 4,
+    private val ownerOf: (String) -> String? = { null },
 ) {
 
     companion object {
@@ -20,6 +32,9 @@ class ToolDiscoveryService(
         const val DISCOVER_TOOL = "halo_discover_tools"
 
         private const val MAX_CATALOGUE_ENTRIES = 40
+        private val WORD = Regex("[\\p{L}\\p{N}]+")
+        private val MARKS = Regex("\\p{M}+")
+        private val QUERY_FILLER = setOf("halo", "please", "the", "my", "your", "to", "for", "and", "can", "could", "you", "me")
 
         /** Bounded result count: a small model must not receive a wall of matches. */
         const val MAX_SEARCH_MATCHES = 8
@@ -60,45 +75,70 @@ class ToolDiscoveryService(
         }
     }
 
-    /** Compact discovery summary. One bounded line per available discoverable tool. */
+    /** Compact discovery summary, with entries drawn from each available action category. */
     fun catalogueSummary(): String = catalogueSummary(availableCatalogue())
 
+    internal fun catalogueSummary(allows: (ToolDescriptor) -> Boolean): String =
+        catalogueSummary(availableCatalogue().filter(allows))
+
     private fun catalogueSummary(catalogue: List<ToolDescriptor>): String {
-        val entries = catalogue.sortedBy { it.name }.take(MAX_CATALOGUE_ENTRIES)
-        if (entries.isEmpty()) return ""
+        if (catalogue.isEmpty()) return ""
+        val groups = catalogue.sortedBy { it.name }.groupBy { it.category }.toSortedMap()
+        val entries = buildList<ToolDescriptor> {
+            for (offset in 0 until minOf(MAX_CATALOGUE_ENTRIES, groups.values.maxOf { it.size })) {
+                for (group in groups.values) {
+                    if (size == MAX_CATALOGUE_ENTRIES) break
+                    group.getOrNull(offset)?.let { add(it) }
+                }
+                if (size == MAX_CATALOGUE_ENTRIES) break
+            }
+        }
         return buildString {
-            append("Available discoverable actions:")
-            append('\n')
+            appendLine("Available discoverable actions (search by name or purpose):")
             entries.joinTo(this, "\n") { descriptor ->
                 "- ${descriptor.name} (${descriptor.category.name.lowercase()})"
             }
         }
     }
 
-    /**
-     * Searchable discovery: match a plain-language query against the metadata a model
-     * can actually reason about (id, title/verb, description, keywords, category).
-     * Ranking is deliberately simple and deterministic: name matches first, then
-     * keyword matches, then description matches.
-     */
-    fun search(query: String, limit: Int = MAX_SEARCH_MATCHES): List<ToolDescriptor> {
-        val terms = query.lowercase().split(Regex("[^a-z0-9_]+")).filter { it.length >= 2 }
-        if (terms.isEmpty()) return emptyList()
+    /** Resolve exact and natural-language matches against the same availability snapshot. */
+    internal fun discover(
+        query: String,
+        toolIds: List<String>,
+        allows: (ToolDescriptor) -> Boolean,
+    ): List<ToolDescriptor> {
+        val catalogue = availableCatalogue().filter(allows)
+        val explicit = toolIds.mapNotNull { id ->
+            catalogue.firstOrNull { it.name == id || it.definition.id == id }
+        }
+        return (explicit + search(query, catalogue, MAX_SEARCH_MATCHES))
+            .distinctBy { it.name }.take(MAX_SEARCH_MATCHES)
+    }
 
-        val candidates = availableCatalogue()
+    fun search(query: String, limit: Int = MAX_SEARCH_MATCHES): List<ToolDescriptor> =
+        search(query, availableCatalogue(), limit)
+
+    private fun search(query: String, candidates: List<ToolDescriptor>, limit: Int): List<ToolDescriptor> {
+        val terms = words(query).filterNot { it in QUERY_FILLER }
+        if (terms.isEmpty()) return emptyList()
+        val exact = query.trim().lowercase()
 
         return candidates.mapNotNull { descriptor ->
-            val name = descriptor.name.lowercase()
-            val keywords = descriptor.keywords.joinToString(" ").lowercase()
-            val description = descriptor.definition.description.lowercase()
-            val category = descriptor.category.name.lowercase()
-            var score = 0
-            for (term in terms) {
-                if (name.contains(term)) score += 3
-                if (keywords.contains(term)) score += 2
-                if (description.contains(term)) score += 1
-                if (category.contains(term)) score += 1
-            }
+            val name = words(descriptor.name)
+            val labels = words((descriptor.keywords + listOfNotNull(
+                descriptor.presentation?.title, descriptor.presentation?.actionVerb,
+            )).joinToString(" "))
+            val details = words((listOf(descriptor.definition.description, descriptor.category.name) +
+                descriptor.examples).joinToString(" "))
+            val score = if (exact == descriptor.name || exact == descriptor.definition.id) Int.MAX_VALUE
+                else terms.fold(0) { total, term ->
+                    total + when {
+                        matches(term, name) -> 5
+                        matches(term, labels) -> 3
+                        matches(term, details) -> 1
+                        else -> 0
+                    }
+                }
             if (score == 0) null else descriptor to score
         }
             .sortedWith(compareByDescending<Pair<ToolDescriptor, Int>> { it.second }.thenBy { it.first.name })
@@ -106,10 +146,18 @@ class ToolDiscoveryService(
             .map { it.first }
     }
 
+    private fun words(text: String): Set<String> =
+        WORD.findAll(Normalizer.normalize(text.lowercase(), Normalizer.Form.NFKD).replace(MARKS, ""))
+            .map { it.value }.filter { it.length >= 2 }.toSet()
+
+    private fun matches(term: String, words: Set<String>): Boolean =
+        term in words || (term.length >= 4 && words.any { it.startsWith(term) })
+
     /** One bounded line per candidate, stable enough for a small model to copy an id from. */
     fun describe(descriptors: List<ToolDescriptor>): String = descriptors.joinToString("\n") { descriptor ->
         val risk = descriptor.security.risk.name.lowercase()
-        "- ${descriptor.name} [${descriptor.category.name.lowercase()}/$risk]: " +
+        val owner = ownerOf(descriptor.name)?.let { " skill=$it" }.orEmpty()
+        "- ${descriptor.name} [${descriptor.category.name.lowercase()}/$risk$owner]: " +
             descriptor.definition.description.lineSequence().first().take(120)
     }
 
@@ -135,10 +183,6 @@ class ToolDiscoveryService(
         }
         return expanded.toList()
     }
-
-    /** Descriptor lookup for discovery callers that only have a plain id. */
-    fun registryDescriptorOrNull(toolId: String): ToolDescriptor? =
-        availableCatalogue().firstOrNull { it.name == toolId || it.definition.id == toolId }
 
     /** Initial context makes its discover-first decision and summary from the same scan. */
     fun bootstrapDefinitionOrNull(): ToolDefinition? {
