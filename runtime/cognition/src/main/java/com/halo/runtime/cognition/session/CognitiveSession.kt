@@ -796,6 +796,9 @@ class CognitiveSession(
     private fun mapProviderErrorMessage(e: AiProviderException): String {
         if (e.partialText != null) return "Response interrupted. The text below is incomplete; automatic retry was not attempted."
         if (e.requiresBillingAction) return "This provider requires credits or a billing update. Check the account before trying again."
+        if (e.type == AiErrorType.CAPABILITY_DISABLED &&
+            e.details.providerCode == com.halo.runtime.cognition.turn.GROUNDED_READ_UNAVAILABLE)
+            return "Halo can’t read that source right now. Check its setup, permissions, and sharing settings."
         if (e.type == AiErrorType.UNSUPPORTED_CAPABILITY && e.message?.startsWith("VISION_") == true)
             return "The selected vision model cannot analyze this image. Configure vision; your image and question are retained."
         return when (e.type) {

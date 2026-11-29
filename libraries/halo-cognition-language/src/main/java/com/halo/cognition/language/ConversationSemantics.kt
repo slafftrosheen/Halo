@@ -2,8 +2,11 @@ package com.halo.cognition.language
 
 /** Conservative anchored language cues. Mentioning an app or action is not an instruction. */
 object ConversationSemantics {
-    private val requestPrefix = Regex("^(?:(?:can|could|would|will) you\\s+(?:please\\s+)?|please\\s+)", RegexOption.IGNORE_CASE)
-    fun commandText(text: String): String = text.trim().replaceFirst(requestPrefix, "").trimEnd('.', '!', '?')
+    private val requestPrefix = Regex(
+        "^(?:(?:can|could|would|will) you(?:,?\\s+please,?)?\\s+|(?:please|пожалуйста|lūdzu|proszę)(?:,\\s*|\\s+))",
+        RegexOption.IGNORE_CASE,
+    )
+    fun commandText(text: String): String = text.trim().replaceFirst(requestPrefix, "").trimEnd('.', '!', '?').trim()
     private val modelOnly = Regex("\\b(?:don['’]?t|do not) (?:search|use tools)\\b|answer from your model", RegexOption.IGNORE_CASE)
     private val explanation = Regex("^(?:how|why|what|who|when|where|explain|describe|tell me (?:about|how)|write|translate|summari[sz]e|give me|help me brainstorm)\\b", RegexOption.IGNORE_CASE)
     private val explicitTool = Regex(
@@ -62,8 +65,13 @@ object ConversationSemantics {
             "запомни(?:,? что| это)|забудь(?:,? что| это)|установи город для погоды)\\b",
         RegexOption.IGNORE_CASE,
     )
+    fun groundedRead(text: String): GroundedHaloRead? =
+        if (answerFromModel(text) || text.length > 240) null
+        else commandText(text).let { command -> GroundedHaloRead.entries.firstOrNull { it.requests.matches(command) } }
+
     private fun needsSavedContext(text: String): Boolean = commandText(text).let {
-        sourceLookup.containsMatchIn(it) || dayContext.containsMatchIn(it) || savedContext.containsMatchIn(it) || todayContext.containsMatchIn(it)
+        sourceLookup.containsMatchIn(it) || dayContext.containsMatchIn(it) || savedContext.containsMatchIn(it) ||
+            todayContext.containsMatchIn(it) || groundedRead(it) != null
     }
     // Explicit domain writes still route through the normal tool authorizer when
     // the optional local intent classifier is absent. These cues supply no slots.

@@ -1,5 +1,7 @@
 package com.halo.runtime.cognition.turn
 
+import com.halo.cognition.language.ConversationSemantics
+import com.halo.runtime.cognition.context.CognitiveOperatingMode
 import com.halo.sdk.provider.hasVerifiedImageInput
 import com.halo.sdk.provider.inlineMedia
 
@@ -73,8 +75,7 @@ class DefaultCognitiveTurnPreparer(
     private val resolveContextSelection: suspend (CognitiveTurnRequest) -> CognitiveTurnRequest = { it },
     private val permitsSelectedWorkspace: suspend (String, Boolean) -> Boolean = { _, _ -> false },
     private val toolExposureGate: com.halo.runtime.cognition.tools.ToolExposureGate? = null,
-    private val operatingMode: () -> com.halo.runtime.cognition.context.CognitiveOperatingMode =
-        { com.halo.runtime.cognition.context.CognitiveOperatingMode.AUTO },
+    private val operatingMode: () -> CognitiveOperatingMode = { CognitiveOperatingMode.AUTO },
     private val workloadProfile: (com.halo.sdk.provider.AiModelRole)->com.halo.sdk.provider.WorkloadExecutionProfile? = { null },
     private val prepareSelectedModel: suspend (com.halo.sdk.provider.AiExecutionTarget,com.halo.sdk.provider.AiWorkloadSpec)->Boolean = { _,_ -> false },
 ) : CognitiveTurnPreparer {
@@ -330,12 +331,17 @@ class DefaultCognitiveTurnPreparer(
             else -> null
         }
 
-        // A known screen-control goal should not waste the first inference rounds
-        // discovering that Android already provides these bounded semantic tools.
-        // Same exposure and authority for LiteRT, OpenRouter and every other tool-capable provider.
-        // Skill, mode, context policy, availability and local schema budget are all enforced.
+        val readPlan = if (turn.metadata["agenticHint"] == "WORKSPACE_LOOKUP" || turn.mode != CognitiveTurnMode.FRESH)
+            ConversationSemantics.groundedRead(turn.request.text.orEmpty())?.readPlan()
+        else null
+        val readToolIds = readPlan?.toolNames?.map(::ToolId)?.toSet()
+        if (readToolIds != null) toolExposure = toolExposure?.let { exposure ->
+            exposure.copy(bootstrap = exposure.bootstrap.intersect(readToolIds))
+        }
+        // Grounded questions use the normal read-only exposure gate on every round.
+        val exposureMode = if (readPlan != null) CognitiveOperatingMode.ASK else operatingMode()
         val exactToolName = turn.metadata["agenticHint"].takeIf { it == "EXPLICIT_TOOL_REQUEST" }?.let {
-            com.halo.cognition.language.ConversationSemantics.explicitToolName(turn.request.text.orEmpty())
+            ConversationSemantics.explicitToolName(turn.request.text.orEmpty())
         }
         val workflowTools = when (turn.metadata["agenticHint"]) {
             "SCREEN_OPERATION" -> listOf("halo_open_app", "halo_current_app_capabilities",
@@ -345,7 +351,7 @@ class DefaultCognitiveTurnPreparer(
             "SOURCE_LOOKUP" -> listOf("halo_source_query", "halo_source_get", "halo_source_image")
             "WEB_LOOKUP" -> listOf("halo_web_search_prepare", "halo_web_search")
             "EXPLICIT_TOOL_REQUEST" -> listOfNotNull(exactToolName)
-            else -> emptyList()
+            else -> readPlan?.toolNames.orEmpty()
         }
         if (workflowTools.isNotEmpty() &&
             toolProtocol.supportsToolLoop && turn.policy.includeAvailableTools &&
@@ -358,7 +364,7 @@ class DefaultCognitiveTurnPreparer(
                 exposureContext = com.halo.runtime.cognition.tools.ToolExposureContext(
                     enabledSkillIds = enabledSkills,
                     policy = turn.policy,
-                    mode = operatingMode(),
+                    mode = exposureMode,
                     isLocalTarget = targetIsOnDevice
                 ),
                 localPolicy = localToolPolicy
@@ -397,7 +403,7 @@ class DefaultCognitiveTurnPreparer(
                 queryText = turn.request.text.orEmpty(),
                 acquisition = acquisitionResult,
                 targetIsLocal = targetIsOnDevice,
-                mode = operatingMode(),
+                mode = exposureMode,
                 contextWindowTokens = target.model.contextLength,
                 requiredNeeds = targetContextPlan.needs.filter { it.requirement == ContextRequirement.REQUIRED },
                 exposureSet = toolExposure,
@@ -453,6 +459,16 @@ class DefaultCognitiveTurnPreparer(
         }
 
         var finalContext = assemblyResult.context
+        if (readPlan != null && workload.inference.toolUseMode != com.halo.sdk.provider.ToolUseMode.NONE) {
+            val offered = finalContext.availableTools.filter { it.name in readPlan.toolNames }
+            if (!offered.map { it.name }.containsAll(readPlan.requiredTools)) {
+                throw AiProviderException(AiErrorType.CAPABILITY_DISABLED, "Halo cannot read the requested source.",
+                    com.halo.sdk.provider.AiFailureDetails(providerCode = GROUNDED_READ_UNAVAILABLE))
+            }
+            finalContext = finalContext.copy(conversation = listOf(AIMessage(Role.SYSTEM,
+                "Use the provided read tools to answer the user's question. Base the answer on actual results. " +
+                    readPlan.instructions)) + finalContext.conversation, availableTools = offered)
+        }
         if (exactToolName != null && turn.mode == CognitiveTurnMode.FRESH &&
             finalContext.availableTools.none { it.name == exactToolName }) {
             throw AiProviderException(AiErrorType.CAPABILITY_DISABLED,
@@ -534,7 +550,9 @@ class DefaultCognitiveTurnPreparer(
                 val continuation = AgentContinuationAssembler.fromJournal(run)
                 if (toolExposure != null && toolExposurePlanner != null) {
                     toolExposure = toolExposure.copy(
-                        pinned = toolExposure.pinned + continuation.exposedToolIds.map(::ToolId)
+                        pinned = toolExposure.pinned + continuation.exposedToolIds.map(::ToolId).filter {
+                            readToolIds == null || it in readToolIds || it.value == "halo_read_payload"
+                        }
                     )
                     finalContext = finalContext.copy(
                         availableTools = toolExposurePlanner.effectiveDefinitions(
@@ -543,7 +561,7 @@ class DefaultCognitiveTurnPreparer(
                             gate = toolExposureGate,
                             exposureContext = com.halo.runtime.cognition.tools.ToolExposureContext(
                                 enabledSkillIds = toolExposurePlanner.enabledSkillIds(),
-                                policy = turn.policy, mode = operatingMode(), isLocalTarget = targetIsOnDevice,
+                                policy = turn.policy, mode = exposureMode, isLocalTarget = targetIsOnDevice,
                             ),
                         )
                     )
@@ -565,7 +583,7 @@ class DefaultCognitiveTurnPreparer(
                         exposure, localPolicy = localToolPolicy, gate = toolExposureGate,
                         exposureContext = com.halo.runtime.cognition.tools.ToolExposureContext(
                             enabledSkillIds = planner.enabledSkillIds(),
-                            policy = turn.policy, mode = operatingMode(), isLocalTarget = targetIsOnDevice,
+                            policy = turn.policy, mode = exposureMode, isLocalTarget = targetIsOnDevice,
                         ),
                     ))
                 } }
@@ -588,7 +606,7 @@ class DefaultCognitiveTurnPreparer(
             toolExposure = toolExposure,
             localToolPolicy = localToolPolicy,
             toolProtocol = toolProtocol,
-            toolExposureMode = operatingMode(),
+            toolExposureMode = exposureMode,
             usedWorkspaceReferences = assemblyResult.usedWorkspaceReferences,
             usedMemoryIds = assemblyResult.usedMemoryIds,
         )

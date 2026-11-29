@@ -75,6 +75,33 @@ class EverydayToolExecutorTest {
         assertEquals(0, networkCalls)
     }
 
+    @Test fun weatherReadReturnsOnlyFreshSelectedWeatherAndNeverRefreshes() = runBlocking {
+        assertEquals("NO_SOURCE", json(call(TODAY_WEATHER_READ_TOOL)).getString("status"))
+        json(call("halo_today_weather_city", mapOf("cityId" to "456172", "version" to 0)))
+        assertEquals("NO_FORECAST", json(call(TODAY_WEATHER_READ_TOOL)).getString("status"))
+        val source = requireNotNull(sources.state(TODAY_WEATHER_ID)).source
+        val place = requireNotNull(source.place)
+        val reservation = (sources.reserve(source.id, source.version, now, true) as CollectorAdmission.Accepted).reservation
+        val day = WeatherDay(LocalDate.of(2026, 11, 3), 5.0, -1.0, 10, 2)
+        val payload = CollectorPayload.Weather(WeatherFact(place, now, 3.0, 2, listOf(day)))
+        assertTrue(sources.finish(reservation,
+            CollectorSnapshot(source.id, source.version, payload, "weather-fixture", now, now, now.plusSeconds(60)),
+            CollectorAttempt(source.id, now, CollectorAttemptState.CURRENT)))
+        val result = json(call(TODAY_WEATHER_READ_TOOL))
+        assertEquals("READY", result.getString("status"))
+        assertEquals(source.version, result.getLong("sourceVersion"))
+        val weather = result.getJSONObject("weather")
+        assertEquals("Riga", weather.getString("city"))
+        assertEquals(3.0, weather.getDouble("temperatureC"), 0.0)
+        assertEquals(1, weather.getJSONArray("days").length())
+        assertFalse(result.has("events"))
+        assertFalse(result.has("news"))
+        val expired = readSavedTodayWeather(sources.states(), now.plusSeconds(60))
+        assertEquals("STALE", expired.getString("status"))
+        assertTrue(expired.getJSONObject("weather").isNull("temperatureC"))
+        assertEquals(0, networkCalls)
+    }
+
     @Test fun phoneCityCanSetWeatherAndAirQualityWithoutPublishingTheFix() = runBlocking {
         var nearby: OfflineCity? = OfflineCity("456172", "Riga", "LV", 56.95, 24.11, "Europe/Riga", 600000)
         val typed = executorFor(phoneCity = { nearby })
@@ -296,7 +323,7 @@ class EverydayToolExecutorTest {
         assertEquals(EverydayToolContracts.names,PersonalConfigurationToolAccess.everyday)
         val descriptors = EverydayToolContracts.definitions.map { requireNotNull(HaloToolDescriptors.assistant(it)) }
         val registry = ToolRegistry(listOf(executor), descriptors)
-        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("today", setOf("halo_today_overview", "halo_today_weather_city")))).isEmpty())
+        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("today", setOf("halo_today_overview", TODAY_WEATHER_READ_TOOL, "halo_today_weather_city")))).isEmpty())
         assertEquals(emptyList<ToolOperabilityProblem>(),
             registry.operabilityReport(listOf(ToolFeatureOperability("planner-free-times", setOf("halo_organizer_query")))))
         assertEquals(emptyList<ToolOperabilityProblem>(),

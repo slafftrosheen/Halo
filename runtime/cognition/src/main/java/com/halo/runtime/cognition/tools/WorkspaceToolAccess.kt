@@ -27,7 +27,7 @@ object PersonalConfigurationToolAccess {
     val activeStudy = setOf("halo_study_current", "halo_study_session_action")
     val speechInventory = setOf("halo_speech_inventory", "halo_speech_model_action")
     val everyday=setOf("halo_knowledge_catalogue","halo_knowledge_search","halo_knowledge_download", "halo_library_receipt_totals",
-        "halo_today_overview","halo_today_weather_city","halo_day_context","halo_organizer_query","halo_organizer_get","halo_organizer_create","halo_organizer_edit","halo_organizer_action","halo_organizer_occurrence","halo_organizer_delivery",
+        "halo_today_overview","halo_today_weather_read","halo_today_weather_city","halo_day_context","halo_organizer_query","halo_organizer_get","halo_organizer_create","halo_organizer_edit","halo_organizer_action","halo_organizer_occurrence","halo_organizer_delivery",
         "halo_planner_reschedule", "halo_planner_calendars", "halo_planner_calendar_appearance",
         "halo_clock_query","halo_clock_save","halo_clock_action","halo_source_query","halo_source_get","halo_source_image","halo_source_preview","halo_source_save","halo_source_action","halo_source_keep_article",
         "halo_brief_query","halo_brief_action","halo_brief_settings","halo_everyday_open","halo_widget_query","halo_widget_configure","halo_widget_pin")
@@ -55,7 +55,7 @@ object WorkspaceToolAccess {
         "halo_sheets_analyze", "halo_sheets_delete",
         "halo_studio_list", "halo_studio_get", "halo_studio_current", "halo_studio_create", "halo_studio_edit", "halo_studio_save", "halo_studio_export", "halo_studio_insert", "halo_studio_open", "halo_studio_ai_draft", "halo_studio_status",
         "halo_canvas_current", "halo_context_used_sources") + remoteInkTools + PersonalConfigurationToolAccess.all + canvasWorkflowTools +
-        noteReviewTools + canvasReviewTools + setOf("halo_routine_snapshot")
+        noteReviewTools + canvasReviewTools + setOf("halo_routine_snapshot", "halo_list_notifications", "halo_device_files_status")
 }
 
 /** Content-free provenance from canonical tool identities; never inspect or parse result text. */
@@ -68,6 +68,8 @@ internal fun remoteToolResultCategories(toolName: String): Set<com.halo.sdk.prov
         add(com.halo.sdk.provider.RemoteDataCategory.MEMORIES)
     }
     if (toolName in WorkspaceToolAccess.readTools) add(com.halo.sdk.provider.RemoteDataCategory.WORKSPACE)
+    if (toolName in setOf("halo_list_notifications", "halo_notification_digest")) add(com.halo.sdk.provider.RemoteDataCategory.RECENT_EVENTS)
+    if (toolName == "halo_device_files_status") add(com.halo.sdk.provider.RemoteDataCategory.DEVICE_STATE)
     if (toolName == "halo_source_image") add(com.halo.sdk.provider.RemoteDataCategory.IMAGES)
     if(toolName=="halo_screen_card_configuration") add(com.halo.sdk.provider.RemoteDataCategory.LOCATION)
     if(toolName in PersonalConfigurationToolAccess.everyday) {
@@ -75,7 +77,7 @@ internal fun remoteToolResultCategories(toolName: String): Set<com.halo.sdk.prov
         // Keeping an article returns only the new note ID and version.
         val sourceLocation = toolName in setOf("halo_source_query", "halo_source_get", "halo_source_image",
             "halo_source_preview", "halo_source_save", "halo_source_action")
-        if(toolName.startsWith("halo_clock_") || sourceLocation || toolName.startsWith("halo_brief_") || toolName.startsWith("halo_widget_") || toolName in setOf("halo_everyday_open", "halo_today_overview", "halo_today_weather_city"))
+        if(toolName.startsWith("halo_clock_") || sourceLocation || toolName.startsWith("halo_brief_") || toolName.startsWith("halo_widget_") || toolName in setOf("halo_everyday_open", "halo_today_overview", "halo_today_weather_read", "halo_today_weather_city"))
             add(com.halo.sdk.provider.RemoteDataCategory.LOCATION)
         if(toolName=="halo_day_context" || toolName=="halo_source_get" || toolName=="halo_brief_query" || toolName=="halo_brief_action") {
             add(com.halo.sdk.provider.RemoteDataCategory.RECENT_EVENTS)

@@ -4,6 +4,7 @@ import com.halo.cognition.language.InteractionId
 import com.halo.runtime.cognition.agent.*
 import java.time.Instant
 import com.halo.runtime.cognition.context.*
+import com.halo.runtime.cognition.tools.*
 import com.halo.runtime.cognition.workload.DefaultAiWorkloadPlanner
 import com.halo.sdk.provider.*
 import com.halo.sdk.runtime.ResponseDelivery
@@ -163,6 +164,39 @@ class LocalInputPreparationTest {
         assertEquals(128, spoken.providerRequest.maxOutputTokens)
         assertEquals(512, budgets.last())
         assertEquals(1, voiceHints)
+    }
+
+    @Test fun groundedQuestionsOfferOnlyTheExactReadAndHonorDisclosureMode() = runTest {
+        val weather = ToolDefinition("halo_today_weather_read", "halo_today_weather_read", "Read saved weather")
+        val mutation = ToolDefinition("halo_today_weather_city", "halo_today_weather_city", "Change weather city")
+        val executor = object : ToolExecutor {
+            override fun definitions() = listOf(weather, mutation)
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult =
+                error("Preparation cannot execute tools")
+        }
+        fun descriptor(definition: ToolDefinition, security: ToolSecurityPolicy) =
+            ToolDescriptor(ToolId(definition.id),
+                definition, ToolCategory.WORKSPACE, security = security)
+        val registry = ToolRegistry(listOf(executor), listOf(
+            descriptor(weather, ToolSecurityPolicy.READ_ONLY),
+            descriptor(mutation, ToolSecurityPolicy.REVERSIBLE)))
+        val gate = DefaultToolExposureGate()
+        val assembler = DefaultContextAssembler(com.halo.runtime.cognition.conversation.InMemoryConversationStore(),
+            com.halo.runtime.cognition.blackboard.DefaultBlackboard(), registry, toolExposureGate = gate)
+        fun preparer(location: AiExecutionLocation) = DefaultCognitiveTurnPreparer(DefaultAiWorkloadPlanner(),
+            FakeRouter(RecordingProvider(supportsSourceTools = true), location = location), null, assembler, null,
+            toolExposurePlanner = ToolExposurePlanner(registry), toolExposureGate = gate)
+        val turn = CognitiveTurnRequest(InteractionId("weather"), "weather", AiRequest(text = "What's the weather today?",
+            toolUseMode = ToolUseMode.REQUIRED), AiContextPolicy.CONSERVATIVE, ResponseDelivery.VISUAL_ONLY,
+            null, mapOf("agenticHint" to "WORKSPACE_LOOKUP"))
+        val local = preparer(AiExecutionLocation.ON_DEVICE).prepare(turn)
+        assertEquals(CognitiveOperatingMode.ASK, local.toolExposureMode)
+        assertEquals(listOf(weather.name), local.context.availableTools.map { it.name })
+        val remote = preparer(AiExecutionLocation.REMOTE)
+        val denied = runCatching { remote.prepare(turn) }.exceptionOrNull() as AiProviderException
+        assertEquals(GROUNDED_READ_UNAVAILABLE, denied.details.providerCode)
+        val allowed = remote.prepare(turn.copy(policy = turn.policy.copy(allowCloudWorkspace = true)))
+        assertEquals(listOf(weather.name), allowed.context.availableTools.map { it.name })
     }
 
     @Test fun savedArticleFollowUpKeepsTheLiteralQuestionAndSeparatesToolArguments() = runTest {

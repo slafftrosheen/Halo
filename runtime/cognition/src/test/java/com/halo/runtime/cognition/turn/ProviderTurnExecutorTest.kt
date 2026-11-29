@@ -5,6 +5,7 @@ import com.halo.sdk.provider.AiCapability
 import com.halo.sdk.provider.AiContext
 import com.halo.sdk.provider.AiErrorType
 import com.halo.sdk.provider.AiExecutionTarget
+import com.halo.sdk.provider.AiExecutionLocation
 import com.halo.sdk.provider.AiFailureDetails
 import com.halo.sdk.provider.AiInferenceProvider
 import com.halo.sdk.provider.AiModel
@@ -111,6 +112,44 @@ class ProviderTurnExecutorTest {
         assertTrue(events.all { it.interactionId == "interaction-062" && it.role == "FAST" })
         assertTrue(events[0].requestId != events[1].requestId)
         assertEquals("interaction-062", next.requests.single().interactionId)
+    }
+
+    @Test fun fallbackCannotSendLocallyPreparedToolsToRemoteTarget() = runTest {
+        val first = MockStreamProvider(emptyList(), AiProviderException(AiErrorType.GENERATION_FAILED, "failed"))
+        val next = MockStreamProvider(listOf(AiStreamEvent.Completed(AiResponse("success", providerId = "remote"))),
+            isLocal = false, id = "remote")
+        val localTarget = createTarget(first).let { it.copy(model = it.model.copy(executionLocation = AiExecutionLocation.ON_DEVICE)) }
+        val remoteTarget = createTarget(next).let { it.copy(model = it.model.copy(executionLocation = AiExecutionLocation.REMOTE)) }
+        lateinit var fallbackWorkload: com.halo.sdk.provider.AiWorkloadSpec
+        val router = object : com.halo.sdk.provider.AiProviderRouter {
+            override val selectedProviderId = MutableStateFlow<String?>(first.id)
+            override val selectedModelId = MutableStateFlow<String?>(localTarget.modelId)
+            override fun selectProvider(id: String) = Unit
+            override fun selectModel(modelId: String?) = Unit
+            override fun getAllProviders() = listOf(first, next)
+            override suspend fun getEligibleProvider(request: AiRequest) = first
+            override suspend fun resolveExecutionTarget(request: AiRequest, workload: com.halo.sdk.provider.AiWorkloadSpec) = localTarget
+            override suspend fun resolveFallbackExecutionTarget(request: AiRequest, workload: com.halo.sdk.provider.AiWorkloadSpec, failedProviderId: String): AiExecutionTarget {
+                fallbackWorkload = workload
+                return remoteTarget
+            }
+            override suspend fun execute(request: AiRequest, context: AiContext) = first.generate(request, context)
+            override fun start() = Unit
+            override fun stop() = Unit
+        }
+        val executor = DefaultProviderTurnExecutor(FakeExecutorEventBus(), providerRouter = router)
+        val context = AiContext.EMPTY.copy(availableTools = listOf(ToolDefinition("fixture", "fixture", "local schema")))
+        val goal = com.halo.sdk.provider.AiWorkloadSpec(tools = com.halo.sdk.provider.AiFeatureRequirement.REQUIRED)
+        val failed = runCatching { executor.execute(localTarget, AiRequest(text = "read", toolUseMode = ToolUseMode.REQUIRED),
+            context, "local", InteractionId("local-tool"), goal) }.exceptionOrNull()
+        assertTrue(failed is AiProviderException)
+        assertEquals(false, fallbackWorkload.allowRemote)
+        assertTrue(next.requests.isEmpty())
+
+        val direct = executor.execute(localTarget, AiRequest(text = "hello", toolUseMode = ToolUseMode.NONE),
+            AiContext.EMPTY, "text", InteractionId("local-text"), goal.copy(tools = com.halo.sdk.provider.AiFeatureRequirement.NOT_NEEDED))
+        assertTrue(direct is ProviderTurnResult.Response)
+        assertEquals(1, next.requests.size)
     }
 
     @Test fun localObservationsCarryTimingAndLifecycleWithoutContent() = runTest {

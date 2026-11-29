@@ -3,6 +3,7 @@ package com.halo.runtime.cognition.turn
 import com.halo.cognition.language.InteractionId
 import com.halo.sdk.provider.AiCapability
 import com.halo.sdk.provider.AiContext
+import com.halo.sdk.provider.AiExecutionLocation
 import com.halo.sdk.provider.AiErrorType
 import com.halo.sdk.provider.AiExecutionTarget
 import com.halo.sdk.provider.AiGenerationMetrics
@@ -388,11 +389,17 @@ class DefaultProviderTurnExecutor(
                 !fallbackEligible(error)
             ) throw error
 
+            // Schemas were selected for this target's privacy and local-model policy.
+            // A fallback on the other side of that boundary needs fresh preparation.
+            val hasToolContext = workload.toolUseMode != ToolUseMode.NONE && context.availableTools.isNotEmpty()
+            val onDevice = target.model.executionLocation == AiExecutionLocation.ON_DEVICE
+            val fallbackWorkload = if (hasToolContext && onDevice) workload.copy(allowRemote = false) else workload
             val fallback = providerRouter?.resolveFallbackExecutionTarget(
                 request = correlatedRequest,
-                workload = workload,
+                workload = fallbackWorkload,
                 failedProviderId = target.providerId,
             ) ?: throw error
+            if (hasToolContext && onDevice != (fallback.model.executionLocation == AiExecutionLocation.ON_DEVICE)) throw error
 
             println("[HALO_TURN_MODE] interactionId=${interactionId.value} mode=${if (workload.toolUseMode == com.halo.sdk.provider.ToolUseMode.NONE) "DIRECT_RESPONSE" else "AGENTIC"} workloadKind=${workload.kind} toolUseMode=${workload.toolUseMode} provider=${fallback.providerId} model=${fallback.modelId}")
             val fallbackRequest = correlatedRequest.copy(modelId = fallback.modelId)

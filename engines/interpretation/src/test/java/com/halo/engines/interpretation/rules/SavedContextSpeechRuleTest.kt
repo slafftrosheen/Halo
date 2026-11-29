@@ -34,6 +34,26 @@ class SavedContextSpeechRuleTest {
         }
     }
 
+    @Test fun exactStateQuestionsRouteBothInputsWithoutAdvisoryInference() = runBlocking {
+        var classified = 0
+        val rule = SpeechRule { classified++; ModelIntentDecision.ANSWER }
+        val prompts = listOf("Could you, please, show today's forecast?", "What notifications did I miss?",
+            "When is my next reminder?", "How many photos are on my glasses?", "How far am I in my current lesson?",
+            "Пожалуйста, какая сегодня погода?", "Lūdzu, parādi manus gaidāmos atgādinājumus",
+            "Proszę, pokaż moje postępy w nauce")
+        for (source in listOf(Source.USER, Source.MICROPHONE)) for (prompt in prompts) {
+            val match = rule.match(context(prompt, source))
+            assertEquals(prompt, ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP), match?.intent)
+            assertTrue(match?.entities.orEmpty().isEmpty())
+        }
+        assertEquals(0, classified)
+        for (prompt in listOf("How do I check my notifications?", "Explain the current lesson concept",
+            "\"How many photos are on my glasses?\"", "Do not read my notifications",
+            "Answer from your model: what's the weather today")) {
+            assertFalse(prompt, rule.match(context(prompt, Source.USER))?.intent is ToolActionIntent)
+        }
+    }
+
     @Test fun explicitSourcesBypassGenericSearchAndTheLocalIntentModelForBothInputs() = runBlocking {
         var classifierCalls = 0
         val rule = SpeechRule { classifierCalls++; ModelIntentDecision.ANSWER }

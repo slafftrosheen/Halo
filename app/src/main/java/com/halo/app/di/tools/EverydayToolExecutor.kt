@@ -69,7 +69,7 @@ class EverydayToolExecutor(
             val childAction=toolCall.functionName=="halo_everyday_open" || toolCall.functionName=="halo_brief_action" && a["action"] in setOf("BUILD","READ","STOP")
             if(child && (toolCall.functionName.startsWith("halo_knowledge_") ||
                     toolCall.functionName == "halo_organizer_query" && "freeMinutes" in a ||
-                    toolCall.functionName in setOf("halo_library_receipt_totals", "halo_widget_query", "halo_day_context", "halo_today_overview", "halo_planner_calendars") ||
+                    toolCall.functionName in setOf("halo_library_receipt_totals", "halo_widget_query", "halo_day_context", "halo_today_overview", TODAY_WEATHER_READ_TOOL, "halo_planner_calendars") ||
                     toolCall.functionName !in EverydayToolContracts.queries && !childAction)) return@withContext rejected(ToolRejectionKind.PERMISSION_REQUIRED)
             if(toolCall.functionName !in EverydayToolContracts.queries && context.interactionId.isNullOrBlank()) return@withContext rejected(ToolRejectionKind.PERMISSION_REQUIRED)
             val disclosure=if(toolCall.functionName in EverydayToolContracts.queries || toolCall.functionName=="halo_brief_action" && a["action"] in setOf("BUILD","READ"))
@@ -123,6 +123,7 @@ class EverydayToolExecutor(
         return when(name) {
             "halo_library_receipt_totals" -> receiptTotals(a.string("merchant"), a.string("month"))
             "halo_today_overview" -> todayOverview(a.optionalString("reportAt")?.let(Instant::parse))
+            TODAY_WEATHER_READ_TOOL -> readSavedTodayWeather(sources.states(), clock.instant())
             "halo_today_weather_city" -> {
                 val usePhone = a["usePhoneLocation"] == true
                 require(usePhone != ("cityId" in a))

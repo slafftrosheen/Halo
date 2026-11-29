@@ -282,7 +282,7 @@ class DefaultSkillRegistry(
                 "Operate the organizer, world clocks, Reads and Sources, offline knowledge and wiki dumps, briefs and independent widgets. Power-only source updates use the shared network policy.",
                 com.halo.runtime.cognition.tools.PersonalConfigurationToolAccess.everyday,
                 setOf("halo_knowledge_catalogue", "halo_knowledge_search", "halo_library_receipt_totals", "halo_planner_calendars",
-                    "halo_today_overview","halo_day_context","halo_organizer_query","halo_organizer_get","halo_clock_query","halo_source_query","halo_source_get","halo_source_image","halo_brief_query","halo_widget_query"),
+                    "halo_today_overview","halo_today_weather_read","halo_day_context","halo_organizer_query","halo_organizer_get","halo_clock_query","halo_source_query","halo_source_get","halo_source_image","halo_brief_query","halo_widget_query"),
                 sensitive = setOf("halo_knowledge_download")),
             configurationSkill("halo.saved_devices", "Saved device controls",
                 "Inspect saved local device preferences and request exact guarded device actions; pairing and physical readiness remain separate.",

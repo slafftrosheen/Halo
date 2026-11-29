@@ -21,6 +21,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 internal const val TODAY_WEATHER_ID = "weather:today"
+internal const val TODAY_WEATHER_READ_TOOL = "halo_today_weather_read"
 
 internal suspend fun setTodayWeatherCity(sources: CollectorRepository, city: OfflineCity, expectedVersion: Long): CollectorSource {
     val current = sources.state(TODAY_WEATHER_ID)?.source
@@ -37,6 +38,40 @@ internal fun todayWeather(sources: List<CollectorState>): CollectorState? = sour
     it.source.kind == CollectorKind.WEATHER && it.source.enabled && it.source.selected && !it.source.muted
 }.maxWithOrNull(compareBy<CollectorState> { it.source.id == TODAY_WEATHER_ID }
     .thenBy { it.source.version }.thenBy { it.source.id })
+
+/** Weather-only projection of the same selected source shown in Today. */
+internal fun readSavedTodayWeather(sources: List<CollectorState>, now: Instant): JSONObject {
+    val selected = todayWeather(sources)
+    val place = selected?.source?.place
+    val stored = selected?.snapshot
+    val forecast = selected?.let { row ->
+        (row.snapshot?.takeIf { it.sourceVersion == row.source.version && it.expiresAt.isAfter(now) }
+            ?.payload as? CollectorPayload.Weather)?.fact
+    }
+    val status = when {
+        place == null -> "NO_SOURCE"
+        forecast != null -> "READY"
+        stored != null -> "STALE"
+        else -> "NO_FORECAST"
+    }
+    val weather = if (place != null && selected != null) JSONObject()
+        .put("city", place.name)
+        .put("zone", place.zoneId)
+        .put("publisher", selected.source.publisher)
+        .put("observedAt", forecast?.observedAt?.toString() ?: JSONObject.NULL)
+        .put("temperatureC", forecast?.temperatureC ?: JSONObject.NULL)
+        .put("weatherCode", forecast?.weatherCode ?: JSONObject.NULL)
+        .put("days", JSONArray(forecast?.days.orEmpty().take(7).map { day ->
+            JSONObject().put("date", day.date.toString()).put("maximumC", day.maximumC ?: JSONObject.NULL)
+                .put("minimumC", day.minimumC ?: JSONObject.NULL)
+                .put("precipitationProbability", day.precipitationProbability ?: JSONObject.NULL)
+                .put("weatherCode", day.weatherCode ?: JSONObject.NULL)
+        })) else JSONObject.NULL
+    return JSONObject().put("asOf", now.toString()).put("status", status)
+        .put("sourceId", selected?.source?.id ?: JSONObject.NULL)
+        .put("sourceVersion", selected?.source?.version ?: JSONObject.NULL)
+        .put("weather", weather)
+}
 
 internal suspend fun upcomingPlannerEvents(now: Instant, zone: ZoneId, calendars: PlannerCalendarSettings): List<OrganizerOccurrence> {
     val end = now.atZone(zone).toLocalDate().plusDays(7).atStartOfDay(zone).toInstant()
