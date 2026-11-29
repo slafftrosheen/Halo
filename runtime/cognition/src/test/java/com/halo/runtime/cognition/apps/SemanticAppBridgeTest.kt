@@ -147,22 +147,50 @@ class DirectActionSemanticAdapterTest {
 class InteractionReferenceResolverTest {
     @Test fun volumeFollowupRemainsNativeAndSensitiveAgainNeedsClarification() {
         val resolver = InteractionReferenceResolver()
-        resolver.remember(VolumeIntent(percent = 50))
-        assertEquals(VolumeIntent(percent = 20), (resolver.resolve("make it 20") as ReferenceResolution.Resolved).intent)
-        resolver.remember(NativeMessageIntent("John", "private message", "sms"))
-        assertTrue(resolver.resolve("do that again") is ReferenceResolution.Ambiguous)
+        resolver.remember(VolumeIntent(percent = 50), resolver.begin("chat"), confirmed = true)
+        assertEquals(VolumeIntent(percent = 20), (resolver.resolve("make it 20", "chat") as ReferenceResolution.Resolved).intent)
+        resolver.remember(NativeMessageIntent("John", "private message", "sms"), resolver.begin("chat"), confirmed = true)
+        assertTrue(resolver.resolve("do that again", "chat") is ReferenceResolution.Ambiguous)
     }
     @Test fun spotifyPauseDoesNotReopenApplication() {
-        val resolver = InteractionReferenceResolver(); resolver.remember(NativeOpenApplicationIntent("Spotify"))
-        assertEquals(NativeTargetMediaIntent("pause", "Spotify"), (resolver.resolve("pause it") as ReferenceResolution.Resolved).intent)
+        val resolver = InteractionReferenceResolver(); resolver.remember(NativeOpenApplicationIntent("Spotify"), resolver.begin("chat"), confirmed = false)
+        assertEquals(NativeTargetMediaIntent("pause", "Spotify"), (resolver.resolve("pause it", "chat") as ReferenceResolution.Resolved).intent)
+    }
+    @Test fun latestTargetWinsAndOtherConversationsCannotReuseIt() {
+        val resolver = InteractionReferenceResolver()
+        resolver.remember(NativeOpenApplicationIntent("Spotify"), resolver.begin("chat"), confirmed = false)
+        resolver.remember(NativeTargetMediaIntent("play", "VLC"), resolver.begin("chat"), confirmed = true)
+        assertEquals(ReferenceResolution.Resolved(NativeTargetMediaIntent("pause", "VLC")), resolver.resolve("Pause it.", "chat"))
+        assertTrue(resolver.resolve("pause it", "another chat") is ReferenceResolution.Missing)
+        assertTrue(resolver.resolve("again", "chat") is ReferenceResolution.Ambiguous)
+
+        resolver.remember(VolumeIntent(percent = 50), resolver.begin("chat"), confirmed = true)
+        resolver.begin("chat") // An unrelated or failed action cannot refresh the old control.
+        assertTrue(resolver.resolve("make it 20", "chat") is ReferenceResolution.Ambiguous)
+    }
+
+    @Test fun stopAndNewTurnsInvalidateLateResults() {
+        val resolver = InteractionReferenceResolver()
+        val started = resolver.begin("chat")
+        resolver.forgetIn("another chat")
+        resolver.clear()
+        resolver.remember(VolumeIntent(percent = 50), started, confirmed = true)
+        assertTrue(resolver.resolve("make it 20", "chat") is ReferenceResolution.Missing)
+
+        resolver.remember(BrightnessIntent(40), resolver.begin("chat"), confirmed = false)
+        assertTrue(resolver.resolve("again", "chat") is ReferenceResolution.Ambiguous)
+        assertTrue(resolver.resolve("make it 0", "chat") is ReferenceResolution.Ambiguous)
+        assertEquals(ReferenceResolution.Resolved(BrightnessIntent(25)), resolver.resolve("make it 25", "chat"))
+        resolver.forgetIn("chat")
+        assertTrue(resolver.resolve("make it 20", "chat") is ReferenceResolution.Missing)
     }
 }
 class InteractionReferenceExpiryTest {
     @Test fun expiredReferenceCannotGuessControl() {
         var at = Instant.EPOCH; val resolver = InteractionReferenceResolver({ at })
-        resolver.remember(VolumeIntent(percent = 50)); at = at.plusSeconds(121)
-        assertTrue(resolver.resolve("make it 10") is ReferenceResolution.Expired)
-        assertTrue(resolver.resolve("make it 10") is ReferenceResolution.Missing)
+        resolver.remember(VolumeIntent(percent = 50), resolver.begin("chat"), confirmed = true); at = at.plusSeconds(121)
+        assertTrue(resolver.resolve("make it 10", "chat") is ReferenceResolution.Expired)
+        assertTrue(resolver.resolve("make it 10", "chat") is ReferenceResolution.Missing)
     }
 }
 class DeterministicCommandSequenceTest {

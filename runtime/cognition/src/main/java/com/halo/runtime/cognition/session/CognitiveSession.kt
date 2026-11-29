@@ -19,7 +19,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.halo.runtime.cognition.continuity.*
+import com.halo.cognition.language.AppCommandParser
 import com.halo.cognition.language.ConversationIntent
+import com.halo.cognition.language.NativeReferenceIntent
 import com.halo.cognition.language.QuestionIntent
 import com.halo.cognition.language.SystemFactIntent
 import com.halo.runtime.cognition.agent.recovery.AgentRecoveryBlocked
@@ -28,6 +30,7 @@ import com.halo.runtime.cognition.blackboard.Blackboard
 import com.halo.runtime.cognition.blackboard.DefaultBlackboard
 import com.halo.runtime.cognition.blackboard.InteractionOrigin
 import com.halo.runtime.cognition.blackboard.toObservationOrigin
+import com.halo.runtime.cognition.blackboard.Interpretation
 import com.halo.runtime.cognition.blackboard.InterpretationKnowledge
 import com.halo.runtime.cognition.conversation.ConversationStore
 import com.halo.runtime.cognition.conversation.ConversationExecutionLease
@@ -58,6 +61,7 @@ import com.halo.sdk.runtime.InteractionTurnChanged
 import com.halo.sdk.runtime.InteractionTurnState
 import com.halo.sdk.runtime.InferenceObserved
 import com.halo.sdk.runtime.ObservationOrigin
+import com.halo.sdk.runtime.Source
 import com.halo.sdk.runtime.ResponseDelivery
 import com.halo.sdk.runtime.RuntimeFactResolved
 import com.halo.sdk.runtime.SpeechInputRoute
@@ -188,17 +192,17 @@ class CognitiveSession(
                     processedInterpretationIds.add(knowledgeId)
                 }
 
-                val interpretation = payload.interpretation
+                val incoming = payload.interpretation
                 // A malformed observation or unavailable admission dependency must not
                 // permanently cancel the only Blackboard interpreter collector.
                 try {
-                if (isCancelled(interpretation.metadata["interactionId"])) return@collect
-                if (interpretation.metadata["clarificationOnly"] == "true") return@collect
+                if (isCancelled(incoming.metadata["interactionId"])) return@collect
+                if (incoming.metadata["clarificationOnly"] == "true") return@collect
+                if (pendingInputResponse(incoming)) return@collect
 
+                val interpretation = namedContactFollowUp(incoming)
                 val intent = interpretation.intent
                 val responseDelivery = interpretation.source.defaultResponseDelivery()
-
-                if (pendingInputResponse(interpretation)) return@collect
                 if (intent is SystemFactIntent) {
                     // Local facts follow the SAME active-turn and response-commit contract as
                     // provider turns. Otherwise a late clock result can outlive Stop/Cancel,
@@ -217,6 +221,7 @@ class CognitiveSession(
                             conversationStore.awaitReady()
                             val boundConversation = conversationAtSubmission ?: conversationStore.activeConversationId()
                             conversationLease = conversationStore.reserveConversationExecution(boundConversation)
+                            nativeDispatcher?.forgetReference(boundConversation)
                             eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Preparing(identity.value)))
                             eventBus.publish(CognitiveRequestStarted(requestId = requestId, interactionId = identity.value))
                             val fact = factResolver.resolve(intent)
@@ -418,7 +423,7 @@ class CognitiveSession(
                     throw cancelled
                 } catch (error: Exception) {
                     // One bad request is an isolated failure, not a dead observer.
-                    val id = interpretation.metadata["interactionId"] ?: interpretation.origin?.captureId
+                    val id = incoming.metadata["interactionId"] ?: incoming.origin?.captureId
                     val reason = "Halo could not process this request. Try again."
                     eventBus.publish(CognitiveFailed(
                         requestId = "admission:$knowledgeId", interactionId = id,
@@ -430,6 +435,18 @@ class CognitiveSession(
                 }
             }
         }
+    }
+
+    private suspend fun namedContactFollowUp(incoming: Interpretation): Interpretation {
+        val dispatcher = nativeDispatcher ?: return incoming
+        if (incoming.intent is NativeReferenceIntent || incoming.source !in setOf(Source.USER, Source.MICROPHONE) ||
+            AppCommandParser.contactChoiceName(incoming.transcript) == null) return incoming
+        conversationStore.awaitReady()
+        val conversation = incoming.metadata["conversationId"] ?: conversationStore.activeConversationId()
+        if (!dispatcher.matchesNamedContactChoice(incoming.transcript, conversation)) return incoming
+        return incoming.copy(intent = NativeReferenceIntent(incoming.transcript),
+            confidence = 0.99f,
+            metadata = conversation?.let { incoming.metadata + ("conversationId" to it) } ?: incoming.metadata)
     }
 
     /**
@@ -503,6 +520,7 @@ class CognitiveSession(
                 conversationStore.awaitReady()
                 val boundConversation = conversationAtSubmission ?: conversationStore.activeConversationId()
                 conversationLease = conversationStore.reserveConversationExecution(boundConversation)
+                nativeDispatcher?.forgetReference(boundConversation)
                 continuity?.bind(boundConversation, interactionId.value, RunContinuityResolver.endpoint(com.halo.sdk.runtime.responseTarget(origin?.speechRoute), origin?.toObservationOrigin()))
                 if (resumedRunId == null) {
                     eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Preparing(interactionId.value)))

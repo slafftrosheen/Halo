@@ -17,6 +17,36 @@ data class NativeCommandSequenceIntent(val operations: List<Intent>) : NativeCon
 }
 
 object AppCommandParser {
+    private val contactOrdinals = listOf("first", "second", "third", "fourth", "fifth", "sixth")
+    private val contactNumbers = listOf("one", "two", "three", "four", "five", "six")
+    private val ordinalChoice = Regex("^(?:the )?(\\w+) one$")
+    private val namedChoice = Regex("^choose (.{1,100})$", RegexOption.IGNORE_CASE)
+    val maxContactChoices: Int get() = contactOrdinals.size
+
+    fun contactChoiceOrdinal(text: String): Int? {
+        val command = normalizedCommand(text)
+        val selection = namedChoice.matchEntire(command)?.groupValues?.get(1)?.removePrefix("option ")
+        if (selection != null) {
+            return selection.toIntOrNull()?.takeIf { selection.length == 1 && it in 1..maxContactChoices }
+                ?: (contactOrdinals.indexOf(selection) + 1).takeIf { it > 0 }
+                ?: (contactNumbers.indexOf(selection) + 1).takeIf { it > 0 }
+        }
+        val ordinal = ordinalChoice.matchEntire(command)?.groupValues?.get(1) ?: return null
+        return (contactOrdinals.indexOf(ordinal) + 1).takeIf { it > 0 }
+    }
+
+    fun contactChoiceName(text: String): String? =
+        namedChoice.matchEntire(ConversationSemantics.commandText(text))?.groupValues?.get(1)?.trim()
+
+    fun isOtherContactChoice(text: String): Boolean {
+        val command = normalizedCommand(text)
+        return command == "the other one" || command == "no, the other one" ||
+            command.startsWith("no, the other ") || command.startsWith("no the other ")
+    }
+
+    private fun normalizedCommand(text: String): String =
+        ConversationSemantics.commandText(text).replace(Regex("[\\s\\u00A0]+"), " ").lowercase(java.util.Locale.ROOT)
+
     /** Deictic/ordinal targets need a fresh model-assisted observation, not a fabricated label. */
     private fun needsScreenDisambiguation(label: String): Boolean =
         Regex("^(?:it|this|that|here|there|first|second|third|last|next|previous|item|button|field|input|icon|result|one)\\b",
@@ -48,12 +78,12 @@ object AppCommandParser {
 
     fun parse(text: String): Intent? {
         val command = ConversationSemantics.commandText(text)
-        val lower = command.replace(Regex("[\\s\\u00A0]+"), " ").lowercase(java.util.Locale.ROOT)
-        if (lower in setOf("what can i do here", "what can i do here?", "current app capabilities")) return NativeAppActionIntent("inspect_capabilities")
+        val lower = normalizedCommand(text)
+        if (lower in setOf("what can i do here", "current app capabilities")) return NativeAppActionIntent("inspect_capabilities")
         if (lower in setOf("continue", "done", "try again")) return NativeContinueIntent
         if (lower in setOf("stop", "cancel", "never mind", "stop that")) return NativeStopIntent
-        if (lower in setOf("first one", "second one", "the first one", "the second one") || lower.startsWith("choose ") || lower.startsWith("no, the other ")) return NativeReferenceIntent(command)
-        if (lower in setOf("open it", "open that app", "pause it", "turn it down", "turn it up", "do that again", "again", "no, the other john") ||
+        if (contactChoiceOrdinal(command) != null || isOtherContactChoice(command)) return NativeReferenceIntent(lower)
+        if (lower in setOf("open it", "open that app", "pause it", "turn it down", "turn it up", "do that again", "again") ||
             Regex("^(?:make it|set it to) \\d{1,3}(?: percent|%)?$").matches(lower)) return NativeReferenceIntent(lower)
         if (lower in setOf("turn wi-fi on", "turn wifi on", "turn wi-fi off", "turn wifi off", "open internet panel")) return OpenSettingsIntent("internet")
         if (lower == "open volume panel") return OpenSettingsIntent("volume")

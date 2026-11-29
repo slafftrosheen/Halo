@@ -2,9 +2,12 @@ package com.halo.runtime.cognition.native
 
 import com.halo.cognition.language.*
 import com.halo.runtime.cognition.agent.*
+import com.halo.runtime.cognition.apps.MessageDraftResolution
+import com.halo.runtime.cognition.apps.ReferenceResolution
 import com.halo.runtime.cognition.blackboard.InteractionOrigin
 import com.halo.runtime.cognition.blackboard.Interpretation
 import com.halo.runtime.cognition.blackboard.toObservationOrigin
+import com.halo.runtime.cognition.continuity.RunContinuityResolver
 import com.halo.runtime.cognition.skills.SkillExecutionService
 import com.halo.runtime.cognition.tools.CapabilityId
 import com.halo.runtime.cognition.turn.ToolTurnResult
@@ -432,11 +435,38 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             CapabilityId(capability), tool, args, interpretation.intent::class.simpleName ?: "NativeIntent")
     }
 
+    fun forgetReference(conversationId: String?) = references.forgetIn(conversationId)
+
+    fun matchesNamedContactChoice(text: String, conversationId: String?): Boolean =
+        messageDrafts?.matchesNamedChoice(text, conversationId) == true
+
     suspend fun dispatch(interpretation: Interpretation, expectedApp: String? = null): NativeCapabilityResult? {
-        when (val intent = interpretation.intent) {
+        val boundConversation = interpretation.metadata["conversationId"] ?: conversationId()
+        val bound = if (boundConversation == null || interpretation.metadata["conversationId"] == boundConversation) interpretation
+            else interpretation.copy(metadata = interpretation.metadata + ("conversationId" to boundConversation))
+        return dispatchBound(bound, expectedApp)
+    }
+
+    private suspend fun dispatchBound(interpretation: Interpretation, expectedApp: String?,
+        recipientResolved: Boolean = false): NativeCapabilityResult? {
+        val intent = interpretation.intent
+        val boundConversation = interpretation.metadata["conversationId"]
+        if (intent is NativeMessageIntent || intent is NativeReferenceIntent || intent == NativeContinueIntent) {
+            if (interpretation.confidence < 0.8f ||
+                interpretation.source !in setOf(Source.USER, Source.MICROPHONE)) {
+                return clarification(interpretation, "Please repeat the action with a precise target.")
+            }
+        }
+        val referenceGeneration = when (intent) {
+            is NativeReferenceIntent, NativeStopIntent, NativeContinueIntent -> null
+            else -> references.begin(boundConversation)
+        }
+        when (intent) {
             NativeContinueIntent -> {
                 val candidates = store.nonTerminalRuns().filter {
-                    ownsRun(it.id) && NativeWorkflowJournal.parentMarker(it) == null &&
+                    RunContinuityResolver.conversationId(it) == boundConversation &&
+                        it.steps.filterIsInstance<AgentStep.RunPrepared>().firstOrNull()?.kind == AgentRunKind.NATIVE &&
+                        NativeWorkflowJournal.parentMarker(it) == null &&
                         it.state in setOf(AgentRunState.SUSPENDED,
                             AgentRunState.WAITING_FOR_CLARIFICATION, AgentRunState.WAITING_FOR_APPROVAL)
                 }
@@ -468,30 +498,34 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 return clarification(interpretation, "Stopped.")
             }
             is NativeMessageIntent -> {
-                val draft = messageDrafts?.prepare(intent)
-                when (draft) {
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.Ready -> if (draft.intent != intent) return dispatch(interpretation.copy(intent = draft.intent))
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.NeedsChoice -> return clarification(interpretation, draft.prompt)
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.Missing -> return clarification(interpretation, draft.prompt)
-                    else -> Unit
+                if (!recipientResolved) {
+                    when (val draft = messageDrafts?.prepare(intent, boundConversation)) {
+                        is MessageDraftResolution.Ready -> if (draft.intent != intent) {
+                            return dispatchBound(interpretation.copy(intent = draft.intent), expectedApp, recipientResolved = true)
+                        }
+                        is MessageDraftResolution.NeedsChoice -> return clarification(interpretation, draft.prompt)
+                        is MessageDraftResolution.Missing -> return clarification(interpretation, draft.prompt)
+                        null -> Unit
+                    }
                 }
             }
             is NativeReferenceIntent -> {
-                when (val draft = messageDrafts?.choose(intent.text)) {
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.Ready -> return dispatch(interpretation.copy(intent = draft.intent))
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.NeedsChoice -> return clarification(interpretation, draft.prompt)
-                    is com.halo.runtime.cognition.apps.MessageDraftResolution.Missing -> return clarification(interpretation, draft.prompt)
-                    else -> Unit
+                when (val draft = messageDrafts?.choose(intent.text, boundConversation)) {
+                    is MessageDraftResolution.Ready -> return dispatchBound(
+                        interpretation.copy(intent = draft.intent), expectedApp, recipientResolved = true)
+                    is MessageDraftResolution.NeedsChoice -> return clarification(interpretation, draft.prompt)
+                    is MessageDraftResolution.Missing -> return clarification(interpretation, draft.prompt)
+                    null -> Unit
                 }
-                val resolution = references.resolve(intent.text)
-                if (resolution is com.halo.runtime.cognition.apps.ReferenceResolution.Resolved) {
+                val resolution = references.resolve(intent.text, boundConversation)
+                if (resolution is ReferenceResolution.Resolved) {
                     println("[HALO_REFERENCE_RESOLVED] intent=${resolution.intent::class.simpleName}")
-                    return dispatch(interpretation.copy(intent = resolution.intent))
+                    return dispatchBound(interpretation.copy(intent = resolution.intent), expectedApp)
                 }
                 val prompt = when (resolution) {
-                    is com.halo.runtime.cognition.apps.ReferenceResolution.Ambiguous -> resolution.prompt
-                    is com.halo.runtime.cognition.apps.ReferenceResolution.Missing -> resolution.prompt
-                    is com.halo.runtime.cognition.apps.ReferenceResolution.Expired -> resolution.prompt
+                    is ReferenceResolution.Ambiguous -> resolution.prompt
+                    is ReferenceResolution.Missing -> resolution.prompt
+                    is ReferenceResolution.Expired -> resolution.prompt
                     else -> "Please name the target."
                 }
                 println("[HALO_REFERENCE_AMBIGUOUS] reason=${resolution::class.simpleName}")
@@ -508,7 +542,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                     InteractionId(interaction), "Phone workflow", kind = AgentRunKind.NATIVE,
                     origin = interpretation.origin?.toObservationOrigin(),
                     sourceCaptureId = interpretation.origin?.captureId,
-                    conversationId = interpretation.metadata["conversationId"] ?: conversationId()
+                    conversationId = boundConversation
                 ))
                 val recorded = coordinator.recordStep(NativeWorkflowJournal.parentCheckpoint(
                     parentId, workflowId, intent.operations.size
@@ -538,7 +572,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                             ("nativeWorkflowOrdinal" to (index + 1).toString()) +
                             (priorLaunch?.let { mapOf("nativeWorkflowLaunchRunId" to it.value,
                                 "nativeWorkflowLaunchOrdinal" to "1") } ?: emptyMap())
-                        last = dispatch(scripted.copy(intent = operation, metadata = stepMetadata),
+                        last = dispatchBound(scripted.copy(intent = operation, metadata = stepMetadata),
                             expectedApp = if (index > 0) expectedApp else null) ?: return last
                         val run = store.get(last.runId) ?: return last
                         if (run.state == AgentRunState.WAITING_FOR_APPROVAL &&
@@ -580,7 +614,6 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         } else requestFor(interpretation) ?: return null
         val route = interpretation.origin?.speechRoute
         val target = com.halo.sdk.runtime.responseTarget(route)
-        val boundConversation = interpretation.metadata["conversationId"] ?: conversationId()
         // Tool arguments use their existing sensitive-data journal policy. Never
         // also persist a spoken text-field value inside the human-readable run title.
         val runTitle = when {
@@ -674,13 +707,20 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         val finalState = store.get(runId)?.state
         val timingResult = res.outcome.name
         println("HALO_NATIVE_ACTION_TIMING interactionId=${request.interactionId} intent=${request.intent} tool=${request.operation} totalMs=$totalMs result=$timingResult")
-        if (finalState == AgentRunState.COMPLETED) references.remember(if (interpretation.intent == OpenIntent) NativeOpenApplicationIntent(request.arguments["appName"].toString()) else interpretation.intent)
+        if (finalState == AgentRunState.COMPLETED && referenceGeneration != null &&
+            interpretation.source in setOf(Source.USER, Source.MICROPHONE)) {
+            val referent = if (intent == OpenIntent) NativeOpenApplicationIntent(request.arguments.getValue("appName").toString())
+                else intent
+            references.remember(referent, referenceGeneration, confirmed = res.outcome == NativeActionOutcome.CONFIRMED)
+        }
         return res
     }
 
     private suspend fun clarification(interpretation: Interpretation, prompt: String): NativeCapabilityResult {
         val id = interpretation.metadata["interactionId"] ?: interpretation.origin?.captureId ?: UUID.randomUUID().toString()
-        val runId = coordinator.start(AgentRequest(InteractionId(id), "Native reference clarification", kind = AgentRunKind.NATIVE))
+        val runId = coordinator.start(AgentRequest(InteractionId(id), "Native reference clarification",
+            kind = AgentRunKind.NATIVE, conversationId = interpretation.metadata["conversationId"],
+            origin = interpretation.origin?.toObservationOrigin(), sourceCaptureId = interpretation.origin?.captureId))
         coordinator.complete(runId)
         return NativeCapabilityResult(NativeCapabilityRequest(id, CapabilityId("host.native.reference"), "reference", emptyMap(), "NativeReference"), runId,
             ToolTurnResult.Completed(com.halo.sdk.provider.AiResponse(text = "", providerId = "host"), false,

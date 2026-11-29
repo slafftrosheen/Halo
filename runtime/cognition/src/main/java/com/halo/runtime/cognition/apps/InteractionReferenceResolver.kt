@@ -1,67 +1,102 @@
 package com.halo.runtime.cognition.apps
 
 import com.halo.cognition.language.*
+import java.time.Duration
 import java.time.Instant
 
 data class ApplicationReference(val name: String, val packageName: String? = null)
-data class MediaReference(val packageName: String?)
-enum class DeviceControlReference { VOLUME, BRIGHTNESS, RINGER }
-data class ContactReference(val identifier: String, val displayName: String)
-data class SemanticOperationReference(val intent: Intent, val safeToRepeat: Boolean)
-data class InteractionReferenceContext(val lastApplication: ApplicationReference? = null, val lastMediaTarget: MediaReference? = null,
-    val lastDeviceControl: DeviceControlReference? = null, val lastContactCandidates: List<ContactReference> = emptyList(),
-    val lastSemanticOperation: SemanticOperationReference? = null, val foregroundApp: ApplicationReference? = null,
-    val createdAt: Instant)
+
 sealed interface ReferenceResolution {
     data class Resolved(val intent: Intent) : ReferenceResolution
     data class Ambiguous(val prompt: String) : ReferenceResolution
     data class Missing(val prompt: String) : ReferenceResolution
     data class Expired(val prompt: String) : ReferenceResolution
 }
-/** No storage dependency. Contact details/drafts/arguments die with the process or TTL. */
+
+/** One recent, in-memory referent from the current conversation. */
 class InteractionReferenceResolver(private val now: () -> Instant = Instant::now, private val ttlSeconds: Long = 120) {
+    private data class Context(val conversationId: String?, val createdAt: Instant,
+        val intent: Intent? = null, val confirmed: Boolean = false)
+
     private var observedForeground: String? = null
-    private var context: InteractionReferenceContext? = null
-    @Synchronized fun clear() { context = null }
+    private var context: Context? = null
+    private var generation = 0L
+
+    @Synchronized fun clear() {
+        generation++
+        context = null
+    }
+
+    @Synchronized fun forgetIn(conversationId: String?) {
+        if (context?.let { it.conversationId == conversationId } == true) clear()
+    }
+
     @Synchronized fun foregroundChanged(app: ApplicationReference?) {
-        val expectedSwitch = app != null && context?.lastApplication?.name?.equals(app.name, true) == true
-        if (observedForeground != null && observedForeground != app?.packageName && !expectedSwitch) clear()
-        observedForeground = app?.packageName
-        context = context?.copy(foregroundApp = app)
-    }
-    @Synchronized fun remember(intent: Intent) {
-        val old = context?.takeIf { java.time.Duration.between(it.createdAt, now()).seconds < ttlSeconds }
-        context = InteractionReferenceContext(
-            lastApplication = (intent as? NativeOpenApplicationIntent)?.let { ApplicationReference(it.application) } ?: old?.lastApplication,
-            lastMediaTarget = if (intent == PlayIntent || intent == PauseIntent) MediaReference(old?.lastApplication?.packageName) else old?.lastMediaTarget,
-            lastDeviceControl = when (intent) { is VolumeIntent -> DeviceControlReference.VOLUME
-                is BrightnessIntent -> DeviceControlReference.BRIGHTNESS; is RingerIntent -> DeviceControlReference.RINGER
-                else -> old?.lastDeviceControl },
-            lastContactCandidates = old?.lastContactCandidates.orEmpty(),
-            lastSemanticOperation = SemanticOperationReference(intent, intent is VolumeIntent || intent is BrightnessIntent ||
-                intent is RingerIntent || intent == PauseIntent || intent is NativeTargetMediaIntent), foregroundApp = old?.foregroundApp, createdAt = now())
-    }
-    @Synchronized fun resolve(text: String): ReferenceResolution {
-        val current = context ?: return ReferenceResolution.Missing("What should I use for this action?")
-        if (java.time.Duration.between(current.createdAt, now()).seconds !in 0 until ttlSeconds) {
-            clear(); return ReferenceResolution.Expired("That reference expired. Please name the app or control.")
+        val target = when (val intent = context?.intent) {
+            is NativeOpenApplicationIntent -> intent.application
+            is NativeTargetMediaIntent -> intent.application
+            else -> null
         }
-        val result: Intent? = when (text.lowercase()) {
-            "open it", "open that app" -> current.lastApplication?.let { NativeOpenApplicationIntent(it.name) }
-            "pause it" -> current.lastApplication?.let { NativeTargetMediaIntent("pause", it.name) } ?: if (current.lastMediaTarget != null) PauseIntent else null
-            "turn it down" -> if (current.lastMediaTarget != null || current.lastApplication != null || current.lastDeviceControl == DeviceControlReference.VOLUME) VolumeIntent(direction = "down") else null
-            "turn it up" -> if (current.lastMediaTarget != null || current.lastApplication != null || current.lastDeviceControl == DeviceControlReference.VOLUME) VolumeIntent(direction = "up") else null
-            "go back" -> NativeAppActionIntent("navigate_back")
-            "again", "do that again" -> current.lastSemanticOperation?.takeIf { it.safeToRepeat }?.intent
-            else -> Regex("^(?:make it|set it to) (\\d{1,3})(?: percent|%)?$").matchEntire(text.lowercase())?.let {
-                val percent = it.groupValues[1].toInt()
-                if (percent !in 0..100) null else when (current.lastDeviceControl) {
-                    DeviceControlReference.VOLUME -> VolumeIntent(percent = percent)
-                    DeviceControlReference.BRIGHTNESS -> BrightnessIntent(percent)
+        if (target != null && observedForeground != null && observedForeground != app?.packageName &&
+            !target.equals(app?.name, ignoreCase = true) && !target.equals(app?.packageName, ignoreCase = true)) clear()
+        observedForeground = app?.packageName
+    }
+
+    @Synchronized fun begin(conversationId: String?): Long {
+        context = Context(conversationId, now())
+        return ++generation
+    }
+
+    @Synchronized fun remember(intent: Intent, generation: Long, confirmed: Boolean) {
+        if (generation != this.generation) return
+        val referent = when (intent) {
+            is NativeOpenApplicationIntent, is NativeTargetMediaIntent,
+            is VolumeIntent, is BrightnessIntent, is RingerIntent, PlayIntent, PauseIntent -> intent
+            else -> null
+        }
+        context = context?.copy(intent = referent, confirmed = confirmed)
+    }
+
+    @Synchronized fun resolve(text: String, conversationId: String?): ReferenceResolution {
+        val current = context?.takeIf { it.conversationId == conversationId }
+            ?: return ReferenceResolution.Missing("What should I use for this action?")
+        if (Duration.between(current.createdAt, now()).seconds !in 0 until ttlSeconds) {
+            clear()
+            return ReferenceResolution.Expired("That reference expired. Please name the app or control.")
+        }
+
+        val previous = current.intent
+        val targetApp = when (previous) {
+            is NativeOpenApplicationIntent -> previous.application
+            is NativeTargetMediaIntent -> previous.application
+            else -> null
+        }
+        val command = ConversationSemantics.commandText(text).lowercase()
+        val result = when (command) {
+            "open it", "open that app" -> targetApp?.let(::NativeOpenApplicationIntent)
+            "pause it" -> targetApp?.let { NativeTargetMediaIntent("pause", it) }
+                ?: PauseIntent.takeIf { previous == PlayIntent || previous == PauseIntent }
+            "turn it down", "turn it up" -> VolumeIntent(direction = command.substringAfterLast(' '))
+                .takeIf { previous is VolumeIntent || previous is NativeTargetMediaIntent ||
+                    previous == PlayIntent || previous == PauseIntent }
+            "again", "do that again" -> previous.takeIf { current.confirmed && when (it) {
+                is VolumeIntent, is BrightnessIntent, is RingerIntent, PauseIntent -> true
+                is NativeTargetMediaIntent -> it.action == "pause"
+                else -> false
+            } }
+            else -> absoluteControl.matchEntire(command)?.groupValues?.get(1)?.toInt()?.let { percent ->
+                when (previous) {
+                    is VolumeIntent -> VolumeIntent(percent = percent).takeIf { percent in 0..100 }
+                    is BrightnessIntent -> BrightnessIntent(percent).takeIf { percent in 1..100 }
                     else -> null
                 }
             }
         }
-        return result?.let { ReferenceResolution.Resolved(it) } ?: ReferenceResolution.Ambiguous("Please name the target and action; I cannot safely repeat that.")
+        return if (result != null) ReferenceResolution.Resolved(result)
+        else ReferenceResolution.Ambiguous("Please name the target and action.")
+    }
+
+    private companion object {
+        val absoluteControl = Regex("^(?:make it|set it to) (\\d{1,3})(?: percent|%)?$")
     }
 }

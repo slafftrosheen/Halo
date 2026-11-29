@@ -57,8 +57,13 @@ class SpeechRule(
         val consumedTokens = transcript.tokenCount()
 
         // Explicit model-only language and explanations take precedence over command words.
-        if (com.halo.cognition.language.ConversationSemantics.answerFromModel(transcript) ||
-            com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
+        if (com.halo.cognition.language.ConversationSemantics.answerFromModel(transcript))
+            return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
+                consumedTokens = consumedTokens, diagnostics = "Conversational response")
+        val native = com.halo.cognition.language.NativeCommandParser.parse(transcript)
+        val opensCapabilityList = native is com.halo.cognition.language.NativeAppActionIntent &&
+            native.action == "inspect_capabilities"
+        if (!opensCapabilityList && com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
         val actionReason = com.halo.cognition.language.ConversationSemantics.actionReason(transcript)
@@ -71,7 +76,6 @@ class SpeechRule(
         if (actionReason == com.halo.cognition.language.ToolActionReason.WEB_LOOKUP)
             return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
                 consumedTokens = consumedTokens, diagnostics = "Explicit live web lookup")
-        val native = com.halo.cognition.language.NativeCommandParser.parse(transcript)
         native?.takeUnless { it is com.halo.cognition.language.NativeOpenApplicationIntent }?.let { intent ->
             return RuleMatch(confidence = 0.99f, intent = intent, consumedTokens = consumedTokens,
                 diagnostics = "Resolved native command slots")

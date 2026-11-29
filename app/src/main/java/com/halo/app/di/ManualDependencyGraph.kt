@@ -2111,14 +2111,18 @@ object ManualDependencyGraph {
             coordinator = agentRunCoordinator)
     }
     val nativeCapabilityDispatcher: com.halo.runtime.cognition.native.NativeCapabilityDispatcher by lazy {
+        val contacts = com.halo.host.android.resolver.AndroidContactResolver(applicationContext)
+        suspend fun resolveRecipient(name: String, exactName: Boolean): com.halo.runtime.cognition.apps.MessageRecipientResolution =
+            when (val result = contacts.resolve(name, exactName)) {
+                is com.halo.host.android.resolver.ContactResolveResult.Found -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Found(result.number)
+                is com.halo.host.android.resolver.ContactResolveResult.MultipleMatches -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Choices(result.candidateNames)
+                else -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Missing
+            }
         com.halo.runtime.cognition.native.NativeCapabilityDispatcher(skillExecutionService, agentRunCoordinator, agentRunStore,
-            messageDrafts = com.halo.runtime.cognition.apps.MessageDraftResolver({ name ->
-                when (val result = com.halo.host.android.resolver.AndroidContactResolver(applicationContext).resolve(name)) {
-                    is com.halo.host.android.resolver.ContactResolveResult.Found -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Found(result.number)
-                    is com.halo.host.android.resolver.ContactResolveResult.MultipleMatches -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Choices(result.candidateNames)
-                    else -> com.halo.runtime.cognition.apps.MessageRecipientResolution.Missing
-                }
-            }), stopSpeech = {
+            messageDrafts = com.halo.runtime.cognition.apps.MessageDraftResolver(
+                resolve = { resolveRecipient(it, exactName = false) },
+                resolveChoice = { resolveRecipient(it, exactName = true) },
+            ), stopSpeech = {
                 com.halo.app.nativeactions.NativeActivityRequests.cancelAll()
                 haloSpeechOutputCoordinator.stop("User requested stop")
             },

@@ -23,7 +23,7 @@ sealed interface ContactResolveResult {
 
 class AndroidContactResolver(private val context: Context) {
 
-    suspend fun resolve(query: String): ContactResolveResult = withContext(Dispatchers.IO) {
+    suspend fun resolve(query: String, exactName: Boolean = false): ContactResolveResult = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext ContactResolveResult.NotFound
 
@@ -58,7 +58,7 @@ class AndroidContactResolver(private val context: Context) {
                 while (it.moveToNext()) {
                     val name = if (nameIdx >= 0) it.getString(nameIdx) else ""
                     val number = if (numberIdx >= 0) it.getString(numberIdx) else ""
-                    if (number.isNotBlank()) {
+                    if (number.isNotBlank() && (!exactName || name.equals(trimmed, ignoreCase = true))) {
                         matches.add(name to number)
                     }
                 }
@@ -67,17 +67,14 @@ class AndroidContactResolver(private val context: Context) {
             return@withContext ContactResolveResult.NotFound
         }
 
+        val unique = matches.distinctBy { it.first.lowercase() to it.second }
+        val match = unique.singleOrNull()
         when {
-            matches.isEmpty() -> ContactResolveResult.NotFound
-            matches.size == 1 -> ContactResolveResult.Found(matches[0].first, matches[0].second)
-            else -> {
-                val distinctNames = matches.map { it.first }.distinct()
-                if (distinctNames.size == 1) {
-                    ContactResolveResult.Found(matches[0].first, matches[0].second)
-                } else {
-                    ContactResolveResult.MultipleMatches(distinctNames.take(MAX_CLARIFY_CANDIDATES))
-                }
-            }
+            unique.isEmpty() -> ContactResolveResult.NotFound
+            match != null -> ContactResolveResult.Found(match.first, match.second)
+            else -> ContactResolveResult.MultipleMatches(
+                unique.map { it.first }.distinctBy { it.lowercase() }.take(MAX_CLARIFY_CANDIDATES)
+            )
         }
     }
 

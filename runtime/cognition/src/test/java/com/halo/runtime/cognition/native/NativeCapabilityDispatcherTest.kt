@@ -2,6 +2,8 @@ package com.halo.runtime.cognition.native
 
 import com.halo.cognition.language.*
 import com.halo.runtime.cognition.agent.*
+import com.halo.runtime.cognition.apps.MessageDraftResolver
+import com.halo.runtime.cognition.apps.MessageRecipientResolution
 import com.halo.runtime.cognition.blackboard.Interpretation
 import com.halo.runtime.cognition.skills.*
 import com.halo.runtime.cognition.tools.*
@@ -39,8 +41,9 @@ class NativeCapabilityDispatcherTest {
         val calls = mutableListOf<ToolCall>()
         var blocking: CompletableDeferred<Unit>? = null
         val entered = CompletableDeferred<Unit>()
+        val toolIds = commands.values.toSet() + "halo_compose_sms"
         val executor = object : ToolExecutor {
-            override fun definitions() = commands.values.distinct().map { ToolDefinition(it, it, "Native test action") }
+            override fun definitions() = toolIds.map { ToolDefinition(it, it, "Native test action") }
             override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
                 calls += toolCall
                 blocking?.let { entered.complete(Unit); it.await() }
@@ -52,7 +55,7 @@ class NativeCapabilityDispatcherTest {
                 ConfirmationPolicy.NONE, ReplaySafety.NEVER_REPLAY) else ToolSecurityPolicy.READ_ONLY
             ToolDescriptor(ToolId(it.id), it, ToolCategory.HOST_CONTROL, security = security)
         } + WorkflowPlanTool.descriptor())
-        val skills = DefaultSkillRegistry(storage, listOf(SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = commands.values.toSet())))
+        val skills = DefaultSkillRegistry(storage, listOf(SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = toolIds)))
         val authorizer = object : ToolAuthorizer { override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall) }
         val published = mutableListOf<HaloEvent>()
         val bus = object : EventBus {
@@ -63,7 +66,15 @@ class NativeCapabilityDispatcherTest {
         val delegate = DefaultToolTurnExecutor(registry, authorizer, null, coordinator, store, bus)
         var locked = false
         val service = SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), delegate, isLocked = { locked }, coordinator = coordinator)
-        val dispatcher = NativeCapabilityDispatcher(service, coordinator, store)
+        val contactLookups = mutableListOf<String>()
+        val dispatcher = NativeCapabilityDispatcher(service, coordinator, store, messageDrafts = MessageDraftResolver({ query ->
+            contactLookups += query
+            when (query) {
+                "John" -> MessageRecipientResolution.Choices(listOf("John Smith", "John Brown"))
+                "John Brown" -> MessageRecipientResolution.Found("+37120000002")
+                else -> MessageRecipientResolution.Missing
+            }
+        }))
         NativeHaloScreenDestination.entries.forEach { destination ->
             val intent = NativeHaloScreenIntent(destination.wireId)
             val typed = dispatcher.requestFor(Interpretation("navigation", intent = intent, confidence = 1f, source = Source.USER))
@@ -108,6 +119,46 @@ class NativeCapabilityDispatcherTest {
         dispatcher.dispatch(Interpretation("Set volume to 50 percent", intent = VolumeIntent(percent = 50), confidence = 1f))
         dispatcher.dispatch(Interpretation("Make it 20", intent = NativeReferenceIntent("make it 20"), confidence = 1f))
         assertEquals(20, calls.last().arguments["percent"])
+
+        val originalChat = mapOf("conversationId" to "origin")
+        val otherChat = mapOf("conversationId" to "other")
+        dispatcher.dispatch(Interpretation("Set volume to 50 percent", intent = VolumeIntent(percent = 50),
+            confidence = 1f, metadata = originalChat))
+        val beforeWrongChat = calls.size
+        dispatcher.dispatch(Interpretation("Make it 20", intent = NativeReferenceIntent("make it 20"),
+            confidence = 1f, metadata = otherChat))
+        assertEquals(beforeWrongChat, calls.size)
+        dispatcher.dispatch(Interpretation("Make it 20", intent = NativeReferenceIntent("make it 20"),
+            confidence = 1f, source = Source.MICROPHONE, metadata = originalChat))
+        assertEquals(20, calls.last().arguments["percent"])
+
+        val draft = NativeMessageIntent("John", "I'll be late.", "sms")
+        val draftResult = requireNotNull(dispatcher.dispatch(Interpretation("Text John that I'll be late",
+            intent = draft, confidence = 1f, metadata = originalChat)))
+        assertEquals(NativeActionOutcome.WAITING_FOR_INPUT, draftResult.outcome)
+        val choice = Interpretation("Choose John Brown", intent = NativeReferenceIntent("Choose John Brown"),
+            confidence = 1f, source = Source.MICROPHONE, metadata = originalChat)
+        assertFalse(dispatcher.matchesNamedContactChoice(choice.transcript, "other"))
+        assertTrue(dispatcher.matchesNamedContactChoice(choice.transcript, "origin"))
+        val beforeChoice = calls.size
+        dispatcher.dispatch(choice.copy(metadata = otherChat))
+        dispatcher.dispatch(choice.copy(confidence = 0.79f))
+        assertEquals(beforeChoice, calls.size)
+        dispatcher.dispatch(choice)
+        assertEquals(beforeChoice + 1, calls.size)
+        assertEquals("halo_compose_sms", calls.last().functionName)
+        assertEquals(mapOf("recipient" to "+37120000002", "body" to draft.body), calls.last().arguments)
+        assertEquals(listOf("John", "John Brown"), contactLookups)
+
+        val suspended = coordinator.start(AgentRequest(InteractionId("pending"), "Native screen control",
+            kind = AgentRunKind.NATIVE, conversationId = "origin"))
+        coordinator.transition(suspended, AgentRunState.EXECUTING)
+        coordinator.transition(suspended, AgentRunState.SUSPENDED)
+        val continued = dispatcher.dispatch(Interpretation("Continue", intent = NativeContinueIntent,
+            confidence = 1f, metadata = otherChat))
+        assertEquals("There is no pending native task to continue.", continued?.responseText())
+        assertEquals(AgentRunState.SUSPENDED, store.get(suspended)?.state)
+        coordinator.cancel(suspended, "End of test")
         assertFalse(store.rows.value.any { run -> run.steps.any { it is AgentStep.ProviderTurnStarted } })
         val before = calls.size
         service.check(SkillId("native")); SkillRuntimeAudit(skills, registry, service).inspect()

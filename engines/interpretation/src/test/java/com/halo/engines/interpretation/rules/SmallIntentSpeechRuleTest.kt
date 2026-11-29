@@ -1,5 +1,6 @@
 package com.halo.engines.interpretation.rules
 
+import com.halo.cognition.language.NativeAppActionIntent
 import com.halo.cognition.language.ToolActionIntent
 import com.halo.cognition.language.ToolActionReason
 import com.halo.engines.interpretation.api.InterpretationContext
@@ -84,6 +85,14 @@ class SmallIntentSpeechRuleTest {
         val rule = SpeechRule { called = true; ModelIntentDecision.ANSWER }
         assertEquals(com.halo.cognition.language.FlashlightIntent(true),
             rule.match(context("turn on flashlight"))?.intent)
+        assertFalse(called)
+    }
+
+    @Test fun currentAppCapabilitiesQuestionUsesTheHostObservation() = runBlocking {
+        var called = false
+        val rule = SpeechRule { called = true; ModelIntentDecision.ANSWER }
+        assertEquals(NativeAppActionIntent("inspect_capabilities"), rule.match(context("What can I do here?"))?.intent)
+        assertEquals(QuestionIntent, rule.match(context("What can I do here on holiday?"))?.intent)
         assertFalse(called)
     }
 
