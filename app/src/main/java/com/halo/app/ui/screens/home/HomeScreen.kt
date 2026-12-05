@@ -913,6 +913,10 @@ fun HomeScreen(
                             providerId = turn.metadata["providerId"],
                             modelId = homeReplyModel(turn.metadata),
                             structured = com.halo.runtime.cognition.interaction.PresentationMetadata.decode(turn.metadata)) }
+                        val photoTarget = uiState.photoHistory[turn.id]?.takeIf { it.conversationId == turn.conversationId }
+                        val photoReply: (@Composable () -> Unit)? = if (photoTarget != null) {
+                            { HomePhotoReply(photoTarget, turn.assistantText, viewModel, onOpenCapture) }
+                        } else null
                         HomeTranscriptMessage(
                         "${turn.id}:assistant", turn.assistantText, user = false,
                         onSave = if (canEditMessage) ({ viewModel.saveResponse(storedResponse) }) else null,
@@ -925,7 +929,7 @@ fun HomeScreen(
                         answerCards = {
                             HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId, viewModel,
                                 canEditMessage, ::prepareEarlierQuestion)
-                        })
+                        }, photoReply = photoReply)
                     }
                 }
             }
@@ -1018,6 +1022,10 @@ fun HomeScreen(
                             ::prepareEarlierQuestion, delayEntry = true)
                     }
                 } else null
+                val photoTarget = uiState.nativePhotoTarget
+                val photoReply: (@Composable () -> Unit)? = if (photoTarget != null) {
+                    { HomePhotoReply(photoTarget, responseText, viewModel, onOpenCapture) }
+                } else null
                 HomeResponseCard(uiState, responseText, isActiveSession,
                     origin = homeAnswerOrigin(answerProvider?.location, walkedNativePath = identity?.providerId == "native"),
                     providerName = answerProvider?.displayName,
@@ -1025,7 +1033,7 @@ fun HomeScreen(
                     onSave = { uiState.presentedIdentity?.let(viewModel::saveResponse) },
                     onEdit = if (canEditMessage) originalQuestion?.takeIf(String::isNotBlank)
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
-                    answerCards = answerCards, onOpenCapture = onOpenCapture)
+                    answerCards = answerCards, photoReply = photoReply)
             } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
                 !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && !keyboardVisible) {
                 HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })

@@ -72,7 +72,7 @@ internal object NativeActivityRequests {
 
     @Synchronized fun latestPhoto(conversationId: String): PhotoResult {
         val id = latestPhotoIds[conversationId] ?: return PhotoResult(NativePhotoStatus.UNKNOWN)
-        return photo(id, conversationId)
+        return photo(id, conversationId).copy(requestId = id)
     }
 
     /** A lost newest request must never make an older photo look like the answer. */

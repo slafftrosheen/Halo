@@ -39,6 +39,7 @@ class NativePhotoRequestTest {
         NativeActivityRequests.cancel(latest)
         NativeActivityRequests.complete(latest, NativeActivityRequests.Receipt(true, "Late callback", "inbox:latest"))
         assertEquals(NativePhotoStatus.UNKNOWN, NativeActivityRequests.latestPhoto(chat).status)
+        assertEquals(latest, NativeActivityRequests.latestPhoto(chat).requestId)
         assertNull(NativeActivityRequests.latestPhoto(chat).objectId)
         assertEquals("inbox:older", NativeActivityRequests.photo(older, chat, "older").objectId)
 

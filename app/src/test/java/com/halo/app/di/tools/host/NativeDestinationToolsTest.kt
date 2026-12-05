@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.halo.cognition.language.NativeDestination
 import com.halo.app.nativeactions.NativeActivityRequests
+import com.halo.app.nativeactions.SavedPhonePhoto
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.ToolCall
@@ -142,5 +143,32 @@ class NativeDestinationToolsTest {
         } finally {
             NativeActivityRequests.cancel(second)
         }
+    }
+
+    @Test fun `archived camera result stays scoped and refreshes the exact request`() = runTest {
+        val chat = java.util.UUID.randomUUID().toString()
+        val old = java.util.UUID.randomUUID().toString()
+        val lookups = mutableListOf<Pair<String, String?>>()
+        val tools = NativeDestinationTools(context, { true }) { scope, request ->
+            lookups += scope to request
+            SavedPhonePhoto(old, "inbox:archived").takeIf { scope == chat && (request == null || request == old) }
+        }
+        val latestPhoto = ToolCall("latest", "halo_native_result", mapOf("latestPhoto" to true))
+        val access = ToolExecutionContext(conversationId = chat)
+        val saved = tools.execute(latestPhoto, access) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.CONFIRMED, saved.actionTruth)
+        assertEquals("inbox:archived", JSONObject(saved.output).getString("objectId"))
+        val remote = kotlinx.coroutines.withContext(RunToolScope(com.halo.runtime.cognition.agent.AgentRunId("remote"), false)) {
+            tools.execute(latestPhoto, access) as ToolExecutionResult.Success
+        }
+        assertTrue(JSONObject(remote.output).isNull("objectId"))
+        val other = tools.execute(latestPhoto, access.copy(conversationId = "other-chat")) as ToolExecutionResult.Success
+        assertEquals("UNKNOWN", JSONObject(other.output).getString("photoStatus"))
+        val (newer, _) = NativeActivityRequests.create(photoOwner = NativeActivityRequests.PhotoOwner(chat, "new"))
+        NativeActivityRequests.cancel(newer)
+        val unknown = tools.execute(latestPhoto, access) as ToolExecutionResult.Success
+        assertEquals(chat to newer, lookups.last())
+        assertEquals("UNKNOWN", JSONObject(unknown.output).getString("photoStatus"))
+        assertTrue(JSONObject(unknown.output).isNull("objectId"))
     }
 }

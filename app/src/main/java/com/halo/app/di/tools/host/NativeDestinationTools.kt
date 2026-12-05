@@ -9,6 +9,7 @@ import com.halo.cognition.language.NativeDestination
 import com.halo.cognition.language.NativePhotoStatus
 import com.halo.app.nativeactions.NativeActivityRequests
 import com.halo.app.nativeactions.NativeResultActivity
+import com.halo.app.nativeactions.SavedPhonePhoto
 import com.halo.host.android.camera.AndroidPhoneCamera
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
@@ -19,7 +20,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import org.json.JSONObject
 
 /** Fixed public contracts, not an arbitrary Intent/deep-link executor. */
-class NativeDestinationTools(context: Context, private val isForeground: () -> Boolean = { true }) : ToolExecutor {
+class NativeDestinationTools internal constructor(
+    context: Context,
+    private val isForeground: () -> Boolean,
+    private val recoverSavedPhoto: suspend (conversationId: String, requestId: String?) -> SavedPhonePhoto?,
+) : ToolExecutor {
+    constructor(context: Context, isForeground: () -> Boolean = { true }) : this(context, isForeground, { _, _ -> null })
+
     private val androidContext = context
 
     override fun definitions() = listOf(ToolDefinition("halo_native_destination", "halo_native_destination",
@@ -77,6 +84,11 @@ class NativeDestinationTools(context: Context, private val isForeground: () -> B
             val chat = context.conversationId?.takeIf(String::isNotBlank)
             val localResult = currentCoroutineContext()[RunToolScope]?.targetIsLocal != false &&
                 RemoteDispatchContext.provenance.get() == null
+            suspend fun archived(id: String?): NativeActivityRequests.PhotoResult? {
+                if (chat == null) return null
+                val saved = recoverSavedPhoto(chat, id) ?: return null
+                return NativeActivityRequests.PhotoResult(NativePhotoStatus.SAVED, saved.requestId, saved.objectId)
+            }
             fun reportPhoto(photo: NativeActivityRequests.PhotoResult): ToolExecutionResult {
                 val truth = when (photo.status) {
                     NativePhotoStatus.SAVED -> ActionTruth.CONFIRMED
@@ -87,8 +99,9 @@ class NativeDestinationTools(context: Context, private val isForeground: () -> B
                     photo.objectId.takeIf { localResult }, photo.status)
             }
             if (toolCall.arguments == mapOf("latestPhoto" to true)) {
-                return reportPhoto(chat?.let(NativeActivityRequests::latestPhoto)
-                    ?: NativeActivityRequests.PhotoResult(NativePhotoStatus.UNKNOWN))
+                val live = chat?.let(NativeActivityRequests::latestPhoto)
+                    ?: NativeActivityRequests.PhotoResult(NativePhotoStatus.UNKNOWN)
+                return reportPhoto(if (live.status == NativePhotoStatus.UNKNOWN) archived(live.requestId) ?: live else live)
             }
             val id = (toolCall.arguments["requestId"] as? String)?.takeIf { it.length == 36 && toolCall.arguments.keys == setOf("requestId") }
                 ?: return reject("Exact requestId required", ToolRejectionKind.INVALID_ARGUMENTS)
@@ -96,7 +109,8 @@ class NativeDestinationTools(context: Context, private val isForeground: () -> B
             if (owner != null) {
                 // Reply with the same unknown result as an absent ID across a chat boundary.
                 if (chat == null || chat != owner.conversationId) return report(ActionTruth.UNKNOWN, "Result unknown or expired; do not repeat automatically", id)
-                return reportPhoto(NativeActivityRequests.photo(id, chat))
+                val live = NativeActivityRequests.photo(id, chat)
+                return reportPhoto(if (live.status == NativePhotoStatus.UNKNOWN) archived(id) ?: live else live)
             }
             val (receipt, pending) = NativeActivityRequests.observe(id)
             if (receipt != null) {
@@ -105,6 +119,7 @@ class NativeDestinationTools(context: Context, private val isForeground: () -> B
                 return report(ActionTruth.CONFIRMED, receipt.details, id, receipt.objectId.takeIf { localResult })
             }
             if (pending) return report(ActionTruth.DISPATCHED, "Waiting for user result", id)
+            archived(id)?.let { return reportPhoto(it) }
             return report(ActionTruth.UNKNOWN, "Result unknown or expired; do not repeat automatically", id)
         }
         if (toolCall.functionName != "halo_native_destination") return reject("Unknown tool", ToolRejectionKind.TOOL_UNKNOWN)
@@ -188,7 +203,7 @@ class NativeDestinationTools(context: Context, private val isForeground: () -> B
                     "objectId" to mapOf("type" to listOf("string", "null")),
                     "photoStatus" to mapOf("type" to "string", "enum" to NativePhotoStatus.entries.map { it.name }))),
             limitations = setOf("A dispatch opens the Android UI. Only a completed import confirms a saved photo.",
-                "Requests expire and never replay after process death. Receipts contain no photo bytes."),
+                "Requests expire and never replay after process death. An exact saved photo can be read from its local journal and Inbox evidence. Receipts contain no photo bytes."),
         )
     }
 }

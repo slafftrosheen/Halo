@@ -14,6 +14,8 @@ import com.halo.sdk.host.ObservationSource
 import com.halo.sdk.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -22,6 +24,11 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
     private val notebook: NotebookRepository, private val events: EventBus) {
 
     data class PendingCapture(val file: File, val uri: Uri)
+
+    internal fun observeSavedPhonePhoto(requestId: String) =
+        db.workspaceContextDao().observeActivePhoneCapture(requestId)
+            .map { it.singleOrNull() }
+            .distinctUntilChanged()
 
     suspend fun preparePhoneCapture(): PendingCapture = withContext(Dispatchers.IO) {
         val file = File(context.filesDir, "captures/images/${UUID.randomUUID()}.jpg")

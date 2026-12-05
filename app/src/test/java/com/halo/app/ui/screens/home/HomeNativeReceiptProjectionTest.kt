@@ -1,6 +1,8 @@
 package com.halo.app.ui.screens.home
 
 import com.halo.cognition.language.InteractionId
+import com.halo.cognition.language.NativePhotoStatus
+import com.halo.app.nativeactions.NativeActivityRequests.PhotoResult
 import com.halo.runtime.cognition.agent.*
 import com.halo.runtime.cognition.conversation.ConversationTurn
 import com.halo.runtime.cognition.tools.ToolResultEnvelope
@@ -76,6 +78,27 @@ class HomeNativeReceiptProjectionTest {
             projectHomeNativeReceipt(response, listOf(turn), listOf(lookupRun))?.photo)
         val guessed = lookupRun.copy(steps = listOf(prepared, lookup, lookedUp.copy(output = "A photo was saved")))
         assertNull(projectHomeNativeReceipt(response, listOf(turn), listOf(guessed)))
+    }
+
+    @Test fun historyKeepsTheOriginalPhotoAfterAnotherReplyAndAcrossReopen() {
+        val requestId = "42fda246-7db8-4efb-871f-bf9fed3d7c37"
+        val camera = invocation.copy(toolId = "halo_native_destination", argumentsJson = """{"destination":"photo_capture"}""")
+        val dispatch = receipt.copy(toolId = camera.toolId, output = """{"requestId":"$requestId"}""")
+        val photoRun = run.copy(steps = listOf(prepared, camera, dispatch))
+        val later = turn.copy(id = "later", metadata = turn.metadata + ("interactionId" to "later"))
+        val differentChat = turn.copy(id = "other", conversationId = "different")
+        val history = projectHomePhotoHistory("conversation", listOf(turn, later, differentChat), listOf(photoRun))
+        assertEquals(setOf(turn.id), history.keys)
+        val target = requireNotNull(history[turn.id])
+        val noMemory = PhotoResult(NativePhotoStatus.UNKNOWN)
+        assertEquals(PhotoResult(NativePhotoStatus.SAVED, requestId, "inbox:photo"),
+            availableHomePhoto(target, noMemory, "inbox:photo"))
+        assertNull(availableHomePhoto(target, noMemory, null).objectId)
+        val saved = PhotoResult(NativePhotoStatus.SAVED, requestId, "inbox:photo")
+        assertNull(availableHomePhoto(target, saved, null).objectId)
+        assertNull(availableHomePhoto(target, saved, "inbox:different").objectId)
+        assertNull(availableHomePhoto(target, saved.copy(requestId = "other"), "inbox:photo").objectId)
+        assertTrue(projectHomePhotoHistory("different", listOf(differentChat), listOf(photoRun)).isEmpty())
     }
 
     @Test fun confirmedDetailsAndScreenSettingsWorkflowBranchesKeepOriginalPresentation() {

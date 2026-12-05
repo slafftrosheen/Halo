@@ -65,6 +65,15 @@ interface WorkspaceContextDao {
     @Query("SELECT objectId FROM object_provenance WHERE sourceId = :sourceId AND revision = :captureId LIMIT 1")
     suspend fun captureObject(sourceId: String, captureId: String): String?
 
+    @Query("""SELECT p.objectId FROM object_provenance p JOIN workspace_objects w ON w.id = p.objectId
+        JOIN notes ON notes.objectId = w.id
+        WHERE p.sourceId = 'phone' AND p.revision = :requestId
+        AND w.type = 'NOTE' AND w.source = 'DEVICE_CAPTURE' AND w.lifecycle = 'ACTIVE'
+        AND EXISTS (SELECT 1 FROM note_attachments n JOIN workspace_assets a ON a.id = n.assetId
+            WHERE n.noteId = w.id AND a.objectId = w.id AND a.type = 'IMAGE' AND a.storageType = 'APP_OWNED')
+        ORDER BY p.objectId LIMIT 2""")
+    fun observeActivePhoneCapture(requestId: String): Flow<List<String>>
+
     /** Raw provenance metadata for one object; used to restore a saved structured answer (P2). */
     @Query("SELECT metadata FROM object_provenance WHERE objectId = :id LIMIT 1")
     suspend fun provenanceMetadata(id: String): String?

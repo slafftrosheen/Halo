@@ -81,6 +81,7 @@ data class HomeUiState(
     val presentedIdentity: PresentedAssistantResponse? = null,
     val nativeReceiptCopy: HomeNativeReceiptCopy? = null,
     val nativePhotoTarget: HomePhotoTarget? = null,
+    val photoHistory: Map<String, HomePhotoTarget> = emptyMap(),
     val conversationId: String? = null,
     /**
      * MINING-P2-001: committed structured presentation for the current answer, when the turn carried
@@ -409,6 +410,13 @@ class HomeViewModel(
     val conversationTurns get() = conversations?.turns ?: MutableStateFlow(emptyList<ConversationTurn>())
     val savedConversations = conversations?.conversations
         ?: MutableStateFlow(emptyList<com.halo.app.data.PersistedConversation>())
+
+    internal fun observePhoto(target: HomePhotoTarget) = combine(
+        com.halo.app.nativeactions.NativeActivityRequests.watchPhoto(
+            target.requestId, target.conversationId, target.captureInteractionId),
+        captures?.observeSavedPhonePhoto(target.requestId) ?: kotlinx.coroutines.flow.flowOf(null),
+    ) { live, savedObjectId -> availableHomePhoto(target, live, savedObjectId) }
+
     private var lastProjectedResponseKey: String? = null
     val selectedMode = MutableStateFlow(CognitiveOperatingMode.AUTO)
 
@@ -526,6 +534,7 @@ class HomeViewModel(
                 presentedIdentity = presented,
                 nativeReceiptCopy = nativeReceipt?.copy,
                 nativePhotoTarget = nativeReceipt?.photo,
+                photoHistory = projectHomePhotoHistory(activeConversationId, turns, runs),
                 conversationId = activeConversationId,
                 structuredPresentation = presented?.structured,
                 speechReady = speechReady,

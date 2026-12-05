@@ -1532,6 +1532,13 @@ object ManualDependencyGraph {
                     it.route in setOf(com.halo.runtime.cognition.apps.AppOperationRoute.APP_FUNCTION, com.halo.runtime.cognition.apps.AppOperationRoute.DIRECT_ACTION) }
                 )
             },
+            recoverSavedPhonePhoto = recover@{ conversationId, requestId ->
+                val runs = agentRunStore.phonePhotoRuns(conversationId)
+                val exactId = com.halo.app.nativeactions.archivedPhonePhotoRequest(runs, conversationId, requestId)
+                    ?: return@recover null
+                captures.observeSavedPhonePhoto(exactId).first()
+                    ?.let { com.halo.app.nativeactions.SavedPhonePhoto(exactId, it) }
+            },
         )
         // AGENTIC-001: skill loading must be a real registered tool, otherwise the
         // agent loop can never widen its own exposure.

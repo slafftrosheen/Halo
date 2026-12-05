@@ -28,6 +28,8 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
     private val dao get() = db.agentRunDao()
     override fun observeRuns() = dao.observeRuns().map { rows -> rows.map { it.toDomain() } }
     override suspend fun get(runId: AgentRunId) = dao.get(runId.value)?.toDomain()
+    internal suspend fun phonePhotoRuns(conversationId: String): List<AgentRun> =
+        dao.phonePhotoRuns("\"conversationId\":${JSONObject.quote(conversationId)}").map { it.toDomain() }
     override suspend fun children(parent: AgentRunId) = dao.children(parent.value).map { it.toDomain() }
     override suspend fun createChildIfAllowed(parent: AgentRunId, child: AgentRun, maxChildren: Int): Boolean = db.withTransaction {
         val root = get(parent) ?: return@withTransaction false

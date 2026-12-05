@@ -39,6 +39,13 @@ interface AgentRunDao {
     @Query("SELECT * FROM agent_runs WHERE id = :id")
     suspend fun get(id: String): AgentRunWithSteps?
     @Transaction
+    @Query("""SELECT r.* FROM agent_runs r
+        WHERE EXISTS (SELECT 1 FROM agent_steps s WHERE s.runId = r.id
+            AND s.type IN ('RunPrepared', 'ContinuityBound') AND instr(s.payloadJson, :binding) > 0)
+        AND EXISTS (SELECT 1 FROM agent_steps p WHERE p.runId = r.id AND p.type = 'ToolInvocationPrepared'
+            AND instr(p.payloadJson, '"halo_native_destination"') > 0 AND instr(p.payloadJson, 'photo_capture') > 0)""")
+    suspend fun phonePhotoRuns(binding: String): List<AgentRunWithSteps>
+    @Transaction
     @Query("SELECT * FROM agent_runs WHERE state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED')")
     suspend fun nonTerminalRuns(): List<AgentRunWithSteps>
     @Transaction
