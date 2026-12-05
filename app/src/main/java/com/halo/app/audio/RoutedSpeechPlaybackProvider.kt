@@ -361,15 +361,9 @@ class RoutedSpeechPlaybackProvider(context: Context, private val ttsProvider: co
                 }
 
                 val current = requireNotNull(track)
-                // Model-produced ranges in separate text segments have segment-local
-                // offsets. Until the segmenter supplies absolute text offsets, do not
-                // misreport those ranges as full-response highlighting positions.
-                if (!segmented) {
-                    val offsetFrames = expectedFrames - silenceFrames
-                    pcm.ranges.filter { it.start >= 0 && it.end > it.start &&
-                        it.end <= request.text.length && it.frame >= 0 }.forEach {
-                        playbackRanges += it.copy(frame = it.frame + offsetFrames)
-                    }
+                val offsetFrames = expectedFrames - silenceFrames
+                pcm.rangesForPlayback(request, segmented).forEach {
+                    playbackRanges += it.copy(frame = it.frame + offsetFrames)
                 }
                 for (chunk in pcm.chunks) {
                     // Mark the first actual speech buffer before queuing it: a long

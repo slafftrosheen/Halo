@@ -4,36 +4,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeAutoReadTrackerTest {
-    @Test fun restoredAndDelayedHistoryNeverSpeaks() {
-        val tracker = HomeAutoReadTracker()
-        assertFalse(tracker.observe("one", null, false, false))
-        assertFalse(tracker.observe("one", "saved", false, true))
-        assertFalse(tracker.observe("two", "other", false, true))
+    private val answer = PresentedAssistantResponse("chat", "turn", "typed", "request", "Reply",
+        ResponsePresentationSource.COMMITTED_CONVERSATION)
+    private val typed = TextSubmissionState(TextSubmissionPhase.COMPLETED, "typed", "chat", requestId = "request")
+
+    @Test fun restoredAndDelayedHistoryAreSilent() {
+        assertNull(HomeAutoReadTracker().take("chat", answer, typed, busy = false))
+        val tracker = fresh()
+        assertNull(tracker.take("chat", answer, TextSubmissionState(), busy = false))
+        assertNull(tracker.take("other", answer.copy(conversationId = "other"), typed, busy = false))
+        val returning = HomeAutoReadTracker()
+        returning.take("chat", null, typed, busy = false)
+        assertNull(returning.take("chat", answer, typed, busy = false))
     }
 
-    @Test fun newlyCompletedAnswerSpeaksOnlyOnceAfterObservedWork() {
-        val tracker = HomeAutoReadTracker()
-        tracker.observe("one", "old", false, true)
-        assertFalse(tracker.observe("one", "old", true, true))
-        assertFalse(tracker.observe("one", "old", false, true))
-        assertTrue(tracker.observe("one", "new", false, true))
-        assertFalse(tracker.observe("one", "new", false, true))
+    @Test fun completedTextAnswerReadsOnceWithoutAnObservableBusyFrame() {
+        val tracker = fresh()
+        assertEquals(answer, tracker.take("chat", answer, typed, busy = false))
+        assertNull(tracker.take("chat", answer, typed, busy = false))
+        assertNull(tracker.take("chat", answer.copy(turnId = "duplicate"), typed, busy = false))
     }
 
-    @Test fun aCommittedTextSubmissionCanArriveWithoutAnObservableBusyFrame() {
-        val tracker = HomeAutoReadTracker()
-        tracker.observe("one", "old", false, true)
-        assertTrue(tracker.observe("one", "new", false, true, completedSubmission = true))
-        assertFalse(tracker.observe("one", "new", false, true, completedSubmission = true))
-        assertFalse(HomeAutoReadTracker().observe("one", "restored", false, true, completedSubmission = true))
+    @Test fun microphoneAnswerIsNotReadAgainAfterSpeechOrAFormerTypedTurn() {
+        val tracker = fresh()
+        val voiceAnswer = answer.copy(interactionId = "microphone", requestId = "voice")
+        assertNull(tracker.take("chat", voiceAnswer, typed, busy = true))
+        assertNull(tracker.take("chat", voiceAnswer, typed, busy = false))
     }
 
-    @Test fun switchingOrFailureDisarmsThePreviousGeneration() {
-        val tracker = HomeAutoReadTracker()
-        tracker.observe("one", "old", true, true)
-        assertFalse(tracker.observe("two", "saved", false, true))
-        tracker.observe("two", "saved", true, true)
-        assertFalse(tracker.observe("two", "failed", false, true, failed = true))
-        assertFalse(tracker.observe("two", "late", false, true))
+    @Test fun waitsForMatchingTextReceiptEvenWhenChatCommitsFirst() {
+        val tracker = fresh()
+        assertNull(tracker.take("chat", answer, typed.copy(phase = TextSubmissionPhase.WAITING_FOR_INPUT), busy = false))
+        assertNull(tracker.take("chat", answer, typed.copy(requestId = "earlier"), busy = false))
+        assertEquals(answer, tracker.take("chat", answer, typed, busy = false))
+    }
+
+    @Test fun failedTextOrSwitchingChatsDoesNotTriggerReading() {
+        assertNull(fresh().take("chat", answer, typed.copy(phase = TextSubmissionPhase.FAILED), busy = false))
+        val tracker = fresh()
+        tracker.take("chat", answer, typed, busy = true)
+        assertNull(tracker.take("other", null, typed, busy = false))
+        assertNull(tracker.take("chat", answer, typed, busy = false))
+    }
+
+    private fun fresh() = HomeAutoReadTracker().also {
+        it.take("chat", null, TextSubmissionState(), busy = false)
     }
 }

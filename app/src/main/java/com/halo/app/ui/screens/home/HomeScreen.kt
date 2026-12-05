@@ -1010,7 +1010,7 @@ fun HomeScreen(
             }
             if (homeShouldShowThinkingSkeleton(uiState.sessionState, if (priorSavedReply) "" else responseText,
                     presentation.needsReview)) HomeThinkingSkeleton()
-            HomeAutoReadAnswers(uiState, responseText, isActiveSession, submission)
+            HomeAutoReadAnswers(uiState, isActiveSession || isListening || isSpeechProcessing || isSpeaking, submission)
             if (responseText.isNotBlank() && !priorSavedReply) {
                 val identity = uiState.presentedIdentity
                 val answerProvider = providerRows.firstOrNull { it.descriptor.providerId == identity?.providerId }?.descriptor
@@ -1033,7 +1033,7 @@ fun HomeScreen(
                     onSave = { uiState.presentedIdentity?.let(viewModel::saveResponse) },
                     onEdit = if (canEditMessage) originalQuestion?.takeIf(String::isNotBlank)
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
-                    answerCards = answerCards, photoReply = photoReply)
+                    answerCards = answerCards, photoReply = photoReply, voiceReadAlong = viewModel.voiceReadAlong)
             } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
                 !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && !keyboardVisible) {
                 HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })

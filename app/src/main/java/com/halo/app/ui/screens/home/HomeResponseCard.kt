@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.luminance
 import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.glass.components.HaloMarkdownText
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -25,10 +26,11 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
     cloudReply: Boolean = false, onCopy: () -> Unit, onSave: () -> Unit, onEdit: (() -> Unit)? = null,
     origin: HomeAnswerOrigin = if (cloudReply) HomeAnswerOrigin.ONLINE else HomeAnswerOrigin.UNKNOWN,
     answerCards: (@Composable () -> Unit)? = null, providerName: String? = null,
-    photoReply: (@Composable () -> Unit)? = null) {
+    photoReply: (@Composable () -> Unit)? = null, voiceReadAlong: StateFlow<HomeVoiceReadAlongState?>? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val displayedText = uiState.nativeReceiptCopy?.let { uiText(it.english) } ?: responseText
-    val identityKey = uiState.conversationId to (uiState.presentedIdentity?.turnId ?: uiState.presentedIdentity?.requestId)
+    val answer = uiState.presentedIdentity
+    val identityKey = uiState.conversationId to (answer?.turnId ?: answer?.requestId)
     var readRequest by remember(identityKey) { mutableLongStateOf(0) }
     var shareFailed by remember(identityKey) { mutableStateOf(false) }
     var shareReview by remember(identityKey) { mutableStateOf(false) }
@@ -62,7 +64,6 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                val answer = uiState.presentedIdentity
                 HomeAnswerOriginChip(origin, providerName ?: answer?.providerId, answer?.modelId,
                     answer?.turnId?.let(uiState.replyActions::get).orEmpty())
 
@@ -107,6 +108,7 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                     com.halo.app.interaction.StructuredPresentationRenderer(presentation, Modifier.fillMaxWidth())
                 }
             }
+            if (answer != null && voiceReadAlong != null) HomeVoiceReadAlong(answer, voiceReadAlong)
         }
     }
     if (shareReview && canAct) HomeShareReview({ shareReview = false }) {

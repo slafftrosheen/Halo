@@ -142,7 +142,8 @@ class AndroidTTSProvider(
             AudioFormat.ENCODING_PCM_FLOAT -> com.halo.sdk.provider.PcmEncoding.FLOAT_32_LE
             else -> return null
         }
-        return com.halo.sdk.provider.PcmSpeech(pcm.sampleRate, pcm.channelCount, encoding, pcm.chunks, pcm.ranges)
+        return com.halo.sdk.provider.PcmSpeech(pcm.sampleRate, pcm.channelCount, encoding, pcm.chunks, pcm.ranges,
+            rangeSourceDigest = if (pcm.ranges.isEmpty()) null else com.halo.sdk.provider.speechRangeSourceDigest(request.text))
     }
 
     private suspend fun synthesizeLegacyPcm(request: SpeechRequest): PcmSynthesis? = withContext(Dispatchers.IO) {

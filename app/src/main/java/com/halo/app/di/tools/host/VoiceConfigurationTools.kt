@@ -50,6 +50,8 @@ class VoiceConfigurationTools(
             "resetCustomControls", "followWords", "autoReadAnswers")
         private val controls = setOf("SystemDefault", "StopSpeaking", "RepeatLastAnswer", "DoNothing")
         private val fields: Map<String, Any> = booleanFields.associateWith { mapOf("type" to "boolean") } + mapOf(
+            "autoReadAnswers" to mapOf("type" to "boolean", "description" to "Automatically read newly completed typed chat replies aloud."),
+            "followWords" to mapOf("type" to "boolean", "description" to "Show selectable reading text with spoken-word highlighting when verified playback timing is available."),
             "revision" to mapOf("type" to "integer", "minimum" to 0),
             "snapshot" to mapOf("type" to "string", "pattern" to "^[a-f0-9]{64}$"),
             "locale" to mapOf("type" to "string", "minLength" to 2, "maxLength" to 16),

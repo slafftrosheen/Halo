@@ -396,6 +396,8 @@ class HomeViewModel(
     private val _lastVoiceResponseConversation = MutableStateFlow<String?>(null)
     val lastVoiceResponseConversation: StateFlow<String?> = _lastVoiceResponseConversation.asStateFlow()
     @Volatile private var lastVoiceResponseRequest: TtsRequested? = null
+    private val _voiceReadAlong = MutableStateFlow<HomeVoiceReadAlongState?>(null)
+    internal val voiceReadAlong = _voiceReadAlong.asStateFlow()
     private val voiceModeLock = Any()
     private var voiceModeConversationId: String? = null
     private var voiceModeCaptureId: String? = null
@@ -577,6 +579,7 @@ class HomeViewModel(
         } }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events().collect { event ->
+                _voiceReadAlong.value = advanceHomeVoiceReadAlong(_voiceReadAlong.value, event)
                 when (event) {
                     is com.halo.engines.speech.ListeningStarted -> synchronized(voiceModeLock) {
                         if (_voiceModeActive.value) {

@@ -450,7 +450,7 @@ class HaloSpeechOutputCoordinator(
                     modelId=previewIdentity?.modelId,voiceId=previewIdentity?.voiceId,
                     voiceSettings=mapOf("speed" to event.speechRate.coerceIn(0.6,1.5)),
                     remoteProvenance = remoteProvenance,
-                    onPlaybackRange=if(sanitized == event.text) { start,end ->
+                    onPlaybackRange=if (streamResponse == null && !event.readAloudInSegments && sanitized == event.text) { start,end ->
                         if(activeTransactionId == event.transactionId) scope.launch {
                             eventBus.publish(TtsRangeStarted(event.transactionId,start,end))
                         }
