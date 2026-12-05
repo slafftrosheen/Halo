@@ -233,6 +233,7 @@ class HomeViewModel(
     private val captureProjection: com.halo.app.continuity.RecentCaptureProjection? = null,
     private val homeSources: HomeSourceDependencies? = null,
     private val composerDraftStore: ComposerDraftStore? = null,
+    private val answerReplay: com.halo.app.controls.CompletedAnswerReplay? = null,
 ) : ViewModel() {
     private val transientComposerDrafts = MutableStateFlow<Map<String, ComposerDraftState>>(emptyMap())
     val composerDrafts: StateFlow<Map<String, ComposerDraftState>> = composerDraftStore?.states ?: transientComposerDrafts
@@ -393,9 +394,7 @@ class HomeViewModel(
     val voiceModeStartRequested: StateFlow<Boolean> = _voiceModeStartRequested.asStateFlow()
     private val _voiceModeStartRequestId = MutableStateFlow(0L)
     val voiceModeStartRequestId: StateFlow<Long> = _voiceModeStartRequestId.asStateFlow()
-    private val _lastVoiceResponseConversation = MutableStateFlow<String?>(null)
-    val lastVoiceResponseConversation: StateFlow<String?> = _lastVoiceResponseConversation.asStateFlow()
-    @Volatile private var lastVoiceResponseRequest: TtsRequested? = null
+    val lastVoiceResponseConversation: StateFlow<String?> = answerReplay?.availableConversation ?: MutableStateFlow(null)
     private val _voiceReadAlong = MutableStateFlow<HomeVoiceReadAlongState?>(null)
     internal val voiceReadAlong = _voiceReadAlong.asStateFlow()
     private val voiceModeLock = Any()
@@ -595,15 +594,6 @@ class HomeViewModel(
                         event.sourceCaptureId?.let { captureId -> synchronized(voiceModeLock) {
                             rememberVoiceResponse(interactionId, captureId)
                         } }
-                        val sourceTurn = speechInput.value.turn?.takeIf { it.captureId == event.sourceCaptureId }
-                        val modeConversation = synchronized(voiceModeLock) {
-                            voiceModeConversationId?.takeIf { _voiceModeActive.value && voiceModeCaptureId == event.sourceCaptureId }
-                        }
-                        val sourceConversation = modeConversation ?: sourceTurn?.conversationId
-                        if (event.sourceCaptureId != null && event.text.isNotBlank() && sourceConversation != null) {
-                            lastVoiceResponseRequest = event
-                            _lastVoiceResponseConversation.value = sourceConversation
-                        }
                     }
                     is TtsStarted -> armVoiceModeReplyCapture(event)
                     is CognitiveFailed -> {
@@ -1279,8 +1269,7 @@ class HomeViewModel(
                 conversationNavigationMutex.withLock {
                     val previous = conversations?.activeConversationId()
                     stopInputForConversationChange()
-                    lastVoiceResponseRequest = null
-                    _lastVoiceResponseConversation.value = null
+                    answerReplay?.invalidate(previous)
                     _sessionPresentationEnabled.value = false
                     cancelVisibleSubmission(stopActiveText = true)
                     previous?.let { ManualDependencyGraph.interactionContext.clearConversation(it) }
@@ -1314,8 +1303,7 @@ class HomeViewModel(
                     if (id == store.activeConversationId()) return@withLock
                     val previous = store.activeConversationId()
                     stopInputForConversationChange()
-                    lastVoiceResponseRequest = null
-                    _lastVoiceResponseConversation.value = null
+                    answerReplay?.invalidate(previous)
                     _sessionPresentationEnabled.value = false
                     cancelVisibleSubmission(stopActiveText = true)
                     previous?.let { ManualDependencyGraph.interactionContext.clearConversation(it) }
@@ -1364,8 +1352,7 @@ class HomeViewModel(
                     cancelVisibleSubmission()
                     store.clear(expectedConversationId)
                     updateComposerDraft(expectedConversationId, "")
-                    lastVoiceResponseRequest = null
-                    _lastVoiceResponseConversation.value = null
+                    answerReplay?.invalidate(expectedConversationId)
                     _sessionPresentationEnabled.value = false
                     _publishedResponse.value = null
                     saveReview.value = null
@@ -1650,16 +1637,10 @@ class HomeViewModel(
 
     /** Replays a prior voice reply only in its originating conversation and audio route. */
     fun repeatLastVoiceResponse() {
-        val source = lastVoiceResponseRequest ?: return
         val conversation = conversations?.activeConversationId() ?: return
-        if (_lastVoiceResponseConversation.value != conversation || source.text.isBlank()) return
-        val replay = source.copy(
-            id = UUID.randomUUID().toString(),
-            timestamp = System.currentTimeMillis(),
-            transactionId = UUID.randomUUID().toString(),
-            sourceCaptureId = null,
-            interactionId = UUID.randomUUID().toString(),
-        )
+        val owner = answerReplay ?: return
+        val plan = owner.prepare(conversation) ?: return
+        val replay = plan.playback
         val (pauseCapture, ticket) = synchronized(voiceModeLock) {
             if (voiceModeReplay?.let { voiceInputCommands.isCurrent(it.ticket) } == true) return
             val ticket = voiceInputCommands.supersede()
@@ -1671,8 +1652,7 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             voiceInputCommands.runIfCurrent(ticket, allowed = {
-                !_conversationChanging.value && conversations?.activeConversationId() == conversation &&
-                    _lastVoiceResponseConversation.value == conversation && lastVoiceResponseRequest === source
+                !_conversationChanging.value && conversations?.activeConversationId() == conversation
             }, onDenied = {
                 if (pauseCapture) {
                     clearVoiceModeReplay(replay.transactionId)
@@ -1690,18 +1670,12 @@ class HomeViewModel(
                     }
                 }
                 // Stopping capture can suspend. A later stop/conversation change owns the next action.
-                if (!voiceInputCommands.isCurrent(ticket) || conversations?.activeConversationId() != conversation ||
-                    _lastVoiceResponseConversation.value != conversation || lastVoiceResponseRequest !== source) {
+                if (!voiceInputCommands.isCurrent(ticket) || _conversationChanging.value ||
+                    conversations?.activeConversationId() != conversation) {
                     clearVoiceModeReplay(replay.transactionId)
                     return@runIfCurrent
                 }
-                stopSpeechOutput()
-                runCatching { eventBus.publish(replay) }
-                    .onFailure {
-                        clearVoiceModeReplay(replay.transactionId)
-                        if (it is kotlinx.coroutines.CancellationException) throw it
-                        Log.e("HomeViewModel", "Failed to repeat the last voice response", it)
-                    }
+                if (!owner.dispatch(plan)) resumeVoiceModeAfterReplay(replay.transactionId)
             }
         }
     }

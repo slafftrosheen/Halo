@@ -10,18 +10,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 class ExistingAccessoryActionOwners {
     private val navigation = Channel<String>(Channel.RENDEZVOUS)
     val navigationEvents = navigation.receiveAsFlow()
-    private val replay by lazy { CompletedAnswerReplay(Graph.eventBus, Graph.infra.scope) { event ->
-        if (event.target != com.halo.sdk.runtime.SpeechOutputTarget.HostDefault) event.target
-        else {
-            val state = Graph.haloSpeechOutputCoordinator.session.state.value as? com.halo.app.audio.HaloAudioSessionState.Speaking
-            if (state?.transactionId != event.transactionId) null
-            else Graph.audioAccessoryRegistry.accessories.value.firstOrNull {
-                state.route.androidDeviceId != null && (state.route.androidDeviceId == it.outputDeviceId || state.route.androidDeviceId == it.communicationDeviceId)
-            }?.let { com.halo.sdk.runtime.SpeechOutputTarget.Device(it.id, state.route.androidDeviceId, it.label, it.kind) }
-                ?: com.halo.sdk.runtime.SpeechOutputTarget.Phone.takeIf { state.route.androidDeviceType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-        }
-    } }
-    fun start() { replay }
     suspend fun execute(selection: AccessoryActionSelection, endpoint: ControlEndpoint): AccessoryActionResult {
         fun result(outcome: AccessoryActionOutcome, message: String) = AccessoryActionResult(outcome, message)
         suspend fun open(route: String): AccessoryActionResult {
@@ -31,7 +19,7 @@ class ExistingAccessoryActionOwners {
         }
         return when (selection.action) {
             AccessoryAction.StopSpeaking -> { Graph.haloSpeechOutputCoordinator.stop("Accessory control"); result(AccessoryActionOutcome.EXECUTED, "Speech stopped") }
-            AccessoryAction.RepeatLastAnswer -> replay.repeat()
+            AccessoryAction.RepeatLastAnswer -> Graph.answerReplay.repeat()
             AccessoryAction.CreateNote -> open("notebook").also {
                 if (it.outcome == AccessoryActionOutcome.OPENED_FOR_REVIEW) Graph.notebookViewModel.createNote()
             }

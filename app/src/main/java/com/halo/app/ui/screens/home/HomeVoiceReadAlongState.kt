@@ -16,15 +16,18 @@ internal data class HomeVoiceReadAlongState(
     val text: String,
     val playing: Boolean = false,
     val range: IntRange? = null,
+    val replayOfTransactionId: String? = null,
 )
 
 internal fun advanceHomeVoiceReadAlong(current: HomeVoiceReadAlongState?, event: HaloEvent): HomeVoiceReadAlongState? {
     if (event is TtsRequested) {
         val conversation = event.conversationId?.takeIf(String::isNotBlank) ?: return current
         val interaction = event.interactionId?.takeIf(String::isNotBlank) ?: return current
-        if (event.transactionId == current?.transactionId || event.sourceCaptureId.isNullOrBlank() ||
+        if (event.transactionId == current?.transactionId ||
+            (event.sourceCaptureId.isNullOrBlank() && event.replayOfTransactionId.isNullOrBlank()) ||
             event.text.isBlank() || event.readAloudInSegments) return current
-        return HomeVoiceReadAlongState(conversation, interaction, event.transactionId, event.text)
+        return HomeVoiceReadAlongState(conversation, interaction, event.transactionId, event.text,
+            replayOfTransactionId = event.replayOfTransactionId)
     }
     if (current == null) return null
     return when (event) {
@@ -49,8 +52,10 @@ internal data class HomeVoiceExcerpt(val text: String, val highlight: IntRange)
 
 internal fun homeVoiceExcerpt(reply: PresentedAssistantResponse, playback: HomeVoiceReadAlongState?): HomeVoiceExcerpt? {
     if (playback == null || !playback.playing || reply.source != ResponsePresentationSource.COMMITTED_CONVERSATION ||
-        reply.conversationId != playback.conversationId || reply.interactionId != playback.interactionId ||
-        reply.requestId != playback.transactionId) return null
+        reply.conversationId != playback.conversationId) return null
+    if (playback.replayOfTransactionId == null) {
+        if (reply.interactionId != playback.interactionId || reply.requestId != playback.transactionId) return null
+    } else if (reply.requestId != playback.replayOfTransactionId) return null
     val range = playback.range ?: return null
     val text = playback.text
     val visibleStart = (range.first - 72).coerceAtLeast(0).let { if (text.isCharacterBoundary(it)) it else it - 1 }

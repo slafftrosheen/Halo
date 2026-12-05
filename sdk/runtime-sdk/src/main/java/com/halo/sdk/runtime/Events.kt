@@ -115,6 +115,8 @@ data class TtsRequested(
     val remoteDataCategories: Set<String>? = null,
     val remoteDispatchRevision: Long? = null,
     val conversationId: String? = null,
+    /** Transaction of a committed spoken answer when the user explicitly repeats it. */
+    val replayOfTransactionId: String? = null,
 ) : HaloEvent
 
 data class TtsRangeStarted(val transactionId: String, val start: Int, val end: Int,

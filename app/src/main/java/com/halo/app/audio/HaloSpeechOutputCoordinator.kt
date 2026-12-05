@@ -57,6 +57,7 @@ class HaloSpeechOutputCoordinator(
     private val defaultLanguage: () -> String? = { null },
     private val allowOutput: () -> Boolean = { true },
     private val reserveConversationOutput: suspend (String) -> ConversationExecutionLease = { ConversationExecutionLease { } },
+    private val replaySourceAllowed: (conversationId: String, requestId: String) -> Boolean = { _, _ -> false },
 ) {
     val session = HaloAudioSessionCoordinator(
         requireNotNull(resourceLeaseManager) {
@@ -196,6 +197,13 @@ class HaloSpeechOutputCoordinator(
     }
     @Synchronized private fun finalSpeech(event: TtsRequested) {
         if (isStopped(event.transactionId) || !claimReceipt(finalSpeechReceipts, event.transactionId)) return
+        if (!replaySourceIsCurrent(event)) {
+            scope.launch {
+                eventBus.publish(TtsCancelled(transactionId = event.transactionId, target = event.target,
+                    interactionId = event.interactionId))
+            }
+            return
+        }
         val response = streaming?.takeIf { it.prepared.requestId == event.transactionId }
         if (response == null) { stop("New spoken response"); speak(event); return }
         when (response.finish(event.text)) {
@@ -219,6 +227,12 @@ class HaloSpeechOutputCoordinator(
             }
             StreamingVoiceResponse.Finish.STOP -> Unit
         }
+    }
+
+    private fun replaySourceIsCurrent(event: TtsRequested): Boolean {
+        val source = event.replayOfTransactionId ?: return true
+        val conversation = event.conversationId?.takeIf(String::isNotBlank) ?: return false
+        return replaySourceAllowed(conversation, source)
     }
 
     fun start() {
@@ -352,6 +366,7 @@ class HaloSpeechOutputCoordinator(
                 }
                 playbackMutex.lock()
                 locked = true
+                if (!replaySourceIsCurrent(event)) throw CancellationException("Repeated reply is no longer current")
                 outputLease = session.acquireOutput(
                     interactionId = event.transactionId,
                     deviceId = (event.target as? SpeechOutputTarget.Device)?.deviceId,
@@ -363,6 +378,7 @@ class HaloSpeechOutputCoordinator(
                     },
                 ).getOrThrow()
                 releaseForeground = acquireForeground()
+                if (!replaySourceIsCurrent(event)) throw CancellationException("Repeated reply is no longer current")
                 // 1. Prepare the requested route.
                 var routePreparation = routeController.prepareRoute(
                     SpeechRouteRequest(
@@ -442,6 +458,7 @@ class HaloSpeechOutputCoordinator(
                         return@launch
                     }
                 }
+                if (!replaySourceIsCurrent(event)) throw CancellationException("Repeated reply is no longer current")
                 // 2. Synthesize with onStarted callback to publish TtsStarted when audible playback actually begins
                 val sanitized = com.halo.runtime.cognition.turn.TtsSanitizer.sanitize(event.text)
                 check(sanitized.isNotBlank()) { "No speakable response" }
@@ -523,6 +540,7 @@ class HaloSpeechOutputCoordinator(
                 when (val routed = playback.synthesizeRoutedRequests(request,speechChunks,evidence,
                     onStarted,playbackTarget,acquireFocus = {
                         if (!focusGranted) focusGranted = activeTransactionId == event.transactionId &&
+                            replaySourceIsCurrent(event) &&
                             audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                         focusGranted
                     }, provider=measuredProvider, onRouteVerified={ actual ->

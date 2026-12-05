@@ -199,10 +199,11 @@ class DefaultCognitiveResponseCommitter(
             )
         )
         
+        val publishedConversationId = turn?.conversationId?.takeIf(String::isNotBlank) ?: commit.conversationId
         eventBus.publish(
             AssistantResponsePublished(
                 text = response.text,
-                conversationId = commit.conversationId,
+                conversationId = publishedConversationId,
                 transactionId = requestId,
                 delivery = resolvedDelivery.delivery,
                 interactionId = interactionId.value,
@@ -225,7 +226,7 @@ class DefaultCognitiveResponseCommitter(
                         timestamp = System.currentTimeMillis(),
                         remoteDataCategories = commit.remoteProvenance?.categories?.map { it.name }?.toSet(),
                         remoteDispatchRevision = commit.remoteProvenance?.revision,
-                        conversationId = turn?.conversationId ?: commit.conversationId,
+                        conversationId = publishedConversationId,
                     )
                 )
             }

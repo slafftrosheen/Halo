@@ -239,6 +239,8 @@ class SpeechPlaybackLifecycleTest {
     }
     private class Fixture(val block: CompletableDeferred<Unit>? = null, val systemDefault: Boolean = false, val unavailable: Boolean = false) {
         val bus = Bus(); val selector = Selector(); val first = Provider("first"); val second = Provider("second")
+        var activeConversation = "chat"
+        var currentReplyId: String? = "request"
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build()
         val requests = mutableListOf<SpeechRouteRequest>()
         val playbackEvidence = mutableListOf<SpeechRouteEvidence>()
@@ -261,7 +263,8 @@ class SpeechPlaybackLifecycleTest {
                     return SpeechRoutePreparation.Ready(request.target, if (systemDefault) SpeechRouteEvidence(false, null, null, null, mode = com.halo.sdk.runtime.SpeechRouteMode.SYSTEM_DEFAULT) else SpeechRouteEvidence(false, 2, "Phone speaker", null, androidDeviceId = 1))
                 }
             }, first, SpeechSynthesisRegistry(listOf(first, second, Provider("provider.android.tts")), selector, storage), player,
-            resourceLeaseManager = DefaultResourceLeaseManager(), playbackScope = scope, acquireForeground = { {} })
+            resourceLeaseManager = DefaultResourceLeaseManager(), playbackScope = scope, acquireForeground = { {} },
+            replaySourceAllowed = { conversation, reply -> conversation == activeConversation && reply == currentReplyId })
         suspend fun prepare() { owner.start(); bus.publish(StreamingSpeechPrepared("request", "interaction", SpeechOutputTarget.Phone, SpeechOutputFallback.ALLOW_PHONE, "capture")) }
         suspend fun token(text: String) { bus.publish(CognitiveTokenReceived(requestId = "request", token = text, interactionId = "interaction")) }
         suspend fun finish(text: String) { bus.publish(TtsRequested(text = text, transactionId = "request", interactionId = "interaction")) }
@@ -279,6 +282,23 @@ class SpeechPlaybackLifecycleTest {
             f.block!!.complete(Unit)
             assertEquals(1, f.terminals().size)
             assertTrue(f.terminals().single() is TtsCompleted)
+        } finally { f.close() }
+    }
+
+    @Test fun replayFromAnotherChatCannotReplaceCurrentPlayback() = runBlocking {
+        val f = Fixture(CompletableDeferred())
+        try {
+            f.owner.start()
+            f.finish("Current answer.")
+            f.bus.publish(TtsRequested(text = "Old answer", transactionId = "repeat",
+                conversationId = "previous-chat", replayOfTransactionId = "previous-request"))
+            f.currentReplyId = null
+            f.bus.publish(TtsRequested(text = "Cleared answer", transactionId = "repeat-cleared",
+                conversationId = "chat", replayOfTransactionId = "request"))
+            assertEquals(listOf("Current answer."), f.first.spoken)
+            assertEquals(listOf("repeat", "repeat-cleared"), f.terminals().filterIsInstance<TtsCancelled>().map { it.transactionId })
+            requireNotNull(f.block).complete(Unit)
+            assertEquals("request", (f.terminals().last() as TtsCompleted).transactionId)
         } finally { f.close() }
     }
 

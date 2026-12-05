@@ -29,6 +29,9 @@ class CognitiveResponseCommitterLifecycleTest {
             remoteProvenance = com.halo.sdk.provider.RemoteDispatchProvenance(
                 setOf(com.halo.sdk.provider.RemoteDataCategory.WORKSPACE, com.halo.sdk.provider.RemoteDataCategory.SCREEN), 47)))
         val spoken = bus.events.filterIsInstance<TtsRequested>().single()
+        val visible = bus.events.filterIsInstance<AssistantResponsePublished>().single()
+        assertEquals(store.turns.value.single().conversationId, visible.conversationId)
+        assertEquals(visible.conversationId, spoken.conversationId)
         assertEquals(setOf("WORKSPACE", "SCREEN"), spoken.remoteDataCategories)
         assertEquals(47L, spoken.remoteDispatchRevision)
         assertEquals("SCREEN,WORKSPACE", store.turns.value.single().metadata["speechRemoteCategories"])

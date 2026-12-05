@@ -130,7 +130,40 @@ object ManualDependencyGraph {
     fun stopRemoteInkOnBackground() {
         if (crossDeviceInkOwner.isInitialized()) infra.scope.launch { crossDeviceInkOwner.value.disconnectHosts() }
     }
-    val accessoryActionOwners by lazy { com.halo.app.controls.ExistingAccessoryActionOwners().also { it.start() } }
+    private fun currentReplayTurn(conversationId: String?): com.halo.runtime.cognition.conversation.ConversationTurn? {
+        if (conversationId == null || conversationStore.activeConversationId() != conversationId) return null
+        return conversationStore.turns.value.lastOrNull {
+            it.conversationId == conversationId && it.assistantText.isNotBlank()
+        }
+    }
+
+    val answerReplay by lazy {
+        com.halo.app.controls.CompletedAnswerReplay(eventBus, infra.scope, conversationStore::activeConversationId,
+            isCurrentAnswer = { answer ->
+                !isHaloPaused() && currentReplayTurn(answer.conversationId)?.let {
+                    it.metadata["requestId"] == answer.transactionId && it.metadata["interactionId"] == answer.interactionId &&
+                        it.assistantText == answer.text
+                } == true
+            },
+            actualTarget = { event ->
+                if (event.target != com.halo.sdk.runtime.SpeechOutputTarget.HostDefault) event.target
+                else {
+                    val speaking = haloSpeechOutputCoordinator.session.state.value as? com.halo.app.audio.HaloAudioSessionState.Speaking
+                    speaking?.takeIf { it.transactionId == event.transactionId }?.route?.let { route ->
+                        if (route.androidDeviceType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                            com.halo.sdk.runtime.SpeechOutputTarget.Phone
+                        } else audioAccessoryRegistry.accessories.value.firstOrNull {
+                            route.androidDeviceId != null &&
+                                (route.androidDeviceId == it.outputDeviceId || route.androidDeviceId == it.communicationDeviceId)
+                        }?.let {
+                            com.halo.sdk.runtime.SpeechOutputTarget.Device(it.id, route.androidDeviceId, it.label, it.kind)
+                        }
+                    }
+                }
+            },
+        )
+    }
+    val accessoryActionOwners by lazy { com.halo.app.controls.ExistingAccessoryActionOwners().also { answerReplay } }
     val accessoryControls by lazy {
         com.halo.app.controls.AccessoryControls(storage, infra.scope,
             com.halo.app.controls.AccessoryActionDispatcher(accessoryActionOwners::execute))
@@ -2240,6 +2273,7 @@ object ManualDependencyGraph {
                 stopSpeechOutput = { haloSpeechOutputCoordinator.stop("User stop") },
                 pauseSpeechOutput = haloSpeechOutputCoordinator::pauseCurrent,
                 resumeSpeechOutput = haloSpeechOutputCoordinator::resumeCurrent,
+                answerReplay = answerReplay,
                 speechOutputPaused = haloSpeechOutputCoordinator.playbackPaused,
                 aiProviderRouter = aiProviderRouter,
                 speechAvailability = speechRecognitionAvailability,
@@ -2618,6 +2652,9 @@ object ManualDependencyGraph {
             allowOutput = { !isHaloPaused() },
             cancelGeneration = { cognitiveSession.cancel() },
             reserveConversationOutput = conversationStore::reserveConversationExecution,
+            replaySourceAllowed = { conversationId, requestId ->
+                currentReplayTurn(conversationId)?.metadata?.get("requestId") == requestId
+            },
         )
     }
     val haloSpeechOutputCoordinator: HaloSpeechOutputCoordinator get() = speechOutputCoordinatorDelegate.value

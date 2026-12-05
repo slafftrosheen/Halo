@@ -51,6 +51,18 @@ class HomeVoiceReadAlongStateTest {
         assertEquals(playing, advanceHomeVoiceReadAlong(playing, TtsCancelled(transactionId = "old")))
     }
 
+    @Test fun verifiedReplayUsesTheOriginalReplyCardAndItsOwnPlaybackOffsets() {
+        val replay = request.copy(sourceCaptureId = null, transactionId = "repeat", interactionId = "repeat-input",
+            replayOfTransactionId = "request")
+        val pending = advanceHomeVoiceReadAlong(null, replay)
+        val playing = advanceHomeVoiceReadAlong(pending, verified.copy(transactionId = "repeat", interactionId = "repeat-input"))
+        assertNull(homeVoiceExcerpt(reply, advanceHomeVoiceReadAlong(playing, range)))
+        val highlighted = advanceHomeVoiceReadAlong(playing, range.copy(transactionId = "repeat"))
+        assertNotNull(homeVoiceExcerpt(reply, highlighted))
+        assertNull(homeVoiceExcerpt(reply.copy(conversationId = "other"), highlighted))
+        assertNull(homeVoiceExcerpt(reply.copy(requestId = "another-reply"), highlighted))
+    }
+
     @Test fun longSpokenTextIsBoundedAndSurrogatePairsStayIntact() {
         val text = "a".repeat(150) + "🙂" + "b".repeat(150)
         val playback = started(request.copy(text = text))

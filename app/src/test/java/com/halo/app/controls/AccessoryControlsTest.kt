@@ -119,34 +119,6 @@ class AccessoryControlsTest {
         assertEquals(AccessoryActionOutcome.OPENED_FOR_REVIEW, dispatcher.dispatch(AccessoryActionSelection(AccessoryAction.OpenStudy), endpoint).outcome)
         assertFalse(AccessoryAction.entries.any { it.name.contains("Approve") || it.name.contains("ExecuteRoutine") || it.name.contains("Shell") })
     }
-    private class Events : EventBus {
-        val flow = MutableSharedFlow<HaloEvent>(); val published = mutableListOf<HaloEvent>()
-        override fun events(): Flow<HaloEvent> = flow
-        override suspend fun publish(event: HaloEvent) {
-            published += event; flow.emit(event)
-            if (event is TtsRequested && event.transactionId !in setOf("completed", "stream", "old"))
-                flow.emit(TtsCompleted(transactionId = event.transactionId, target = event.target))
-        }
-        override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
-    }
-    @Test fun repeatUsesOnlyCompletedVisibleTextAndExactSpeechPolicy() = runTest {
-        val events = Events(); val replay = CompletedAnswerReplay(events, backgroundScope)
-        events.publish(AssistantResponsePublished(text = "Completed answer", delivery = ResponseDelivery.SPEECH_AND_VISUAL, transactionId = "completed")); runCurrent()
-        val target = SpeechOutputTarget.Device("exact", 9, "Device", AudioDeviceKind.WEARABLE)
-        events.publish(TtsRequested(text = "Completed answer", transactionId = "completed", target = target, fallback = SpeechOutputFallback.DISALLOW_PHONE)); runCurrent()
-        events.published.clear(); replay.repeat(); runCurrent()
-        val repeated = events.published.single() as TtsRequested
-        assertEquals(target, repeated.target); assertEquals(SpeechOutputFallback.DISALLOW_PHONE, repeated.fallback)
-        assertEquals("Completed answer", repeated.text); assertNotEquals("completed", repeated.transactionId)
-    }
-    @Test fun partialAndSupersededSpeechCannotBeReplayed() = runTest {
-        val events = Events(); val replay = CompletedAnswerReplay(events, backgroundScope)
-        events.publish(TtsRequested(text = "partial", transactionId = "stream")); runCurrent()
-        assertEquals(AccessoryActionOutcome.UNAVAILABLE, replay.repeat().outcome)
-        events.publish(AssistantResponsePublished(text = "Visual only", delivery = ResponseDelivery.VISUAL_ONLY, transactionId = "new")); runCurrent()
-        events.publish(TtsRequested(text = "old", transactionId = "old")); runCurrent()
-        assertEquals(AccessoryActionOutcome.UNAVAILABLE, replay.repeat().outcome)
-    }
     @Test fun idleMediaHasNoSessionEvenWithCustomMapping() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {
