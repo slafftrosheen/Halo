@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_saved_widgets">Saved widgets</string>
+    <string name="today_create_widget">Create widget</string>
+    <string name="today_manage_widgets">Manage widgets</string>
+    <string name="today_widget_draft">Review your Today widget</string>
+    <string name="today_widget_request">Which blocks should it show?</string>
+    <string name="today_widget_choose_blocks">Choose blocks</string>
+    <string name="today_widget_save">Save to Today</string>
+    <string name="today_widget_add_to_launcher">Add to Android home screen</string>
+    <string name="today_widget_review_requested">I sent the draft to Today. Review the blocks and save it there.</string>
+</resources>

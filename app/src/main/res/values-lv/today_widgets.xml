@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_saved_widgets">Saglabātie logrīki</string>
+    <string name="today_create_widget">Izveidot logrīku</string>
+    <string name="today_manage_widgets">Pārvaldīt logrīkus</string>
+    <string name="today_widget_draft">Pārskati savu šodienas logrīku</string>
+    <string name="today_widget_request">Kurus blokus rādīt?</string>
+    <string name="today_widget_choose_blocks">Izvēlēties blokus</string>
+    <string name="today_widget_save">Saglabāt sadaļā Šodien</string>
+    <string name="today_widget_add_to_launcher">Pievienot Android sākuma ekrānam</string>
+    <string name="today_widget_review_requested">Nosūtīju melnrakstu uz sadaļu Šodien. Pārskati blokus un saglabā to tur.</string>
+</resources>

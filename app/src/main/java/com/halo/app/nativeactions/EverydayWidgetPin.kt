@@ -10,6 +10,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import com.halo.app.HaloApplication
+import com.halo.app.data.workspace.AdaptivePageRef
+import com.halo.app.data.workspace.AdaptivePageStore
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.everyday.presentation.EverydayCardConfig
 import com.halo.app.everyday.presentation.EverydayCardKind
@@ -29,9 +31,11 @@ internal object EverydayWidgetPin {
     internal const val CREATED_AT = "com.halo.app.extra.WIDGET_PIN_CREATED_AT"
     internal const val ADULT_REVISION = "com.halo.app.extra.WIDGET_PIN_ADULT_REVISION"
     internal const val PAUSE_VERSION = "com.halo.app.extra.WIDGET_PIN_PAUSE_VERSION"
+    internal const val PAGE_ID = "com.halo.app.extra.WIDGET_PIN_PAGE_ID"
+    internal const val PAGE_REVISION = "com.halo.app.extra.WIDGET_PIN_PAGE_REVISION"
     internal const val MAX_AGE = 5 * 60_000L
 
-    fun request(context: Context, config: EverydayCardConfig, snapshot: EverydaySnapshot): Boolean {
+    fun request(context: Context, config: EverydayCardConfig, snapshot: EverydaySnapshot, source: AdaptivePageRef? = null): Boolean {
         val manager = AppWidgetManager.getInstance(context)
         if (!manager.isRequestPinAppWidgetSupported) return false
         val provider = EverydayWidgetProviders.kinds.entries.single { it.value == config.kind }.key
@@ -44,6 +48,11 @@ internal object EverydayWidgetPin {
             check(!snapshot.kids && context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false)
             Graph.haloPause.requireActive()
         }
+        require(source == null || config.adaptiveDashboard)
+        val size = config.widgetSize ?: EverydayToolkitWidgets.defaultSize(config.kind)
+        val preview = EverydayWidgetViews.render(context, EverydayWidgetInstance(0, 0, config), snapshot,
+            size.widthDp, EverydayToolkitWidgets.previewHeight(config), preview = true)
+        val extras = Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, preview) }
         val callback = PendingIntent.getBroadcast(context, 0,
             Intent(context, EverydayWidgetPinReceiver::class.java).setAction(REQUEST)
                 .setData(Uri.Builder().scheme("halo").authority("widget-pin").appendPath(UUID.randomUUID().toString()).build())
@@ -51,22 +60,25 @@ internal object EverydayWidgetPin {
                 .putExtra(EXISTING_IDS, manager.getAppWidgetIds(component))
                 .putExtra(CREATED_AT, System.currentTimeMillis())
                 .putExtra(ADULT_REVISION, revision)
-                .putExtra(PAUSE_VERSION, pauseVersion),
+                .putExtra(PAUSE_VERSION, pauseVersion)
+                .apply {
+                    if (source != null) putExtra(PAGE_ID, source.id).putExtra(PAGE_REVISION, source.revision)
+                },
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
-        val size = config.widgetSize ?: EverydayToolkitWidgets.defaultSize(config.kind)
-        val preview = EverydayWidgetViews.render(context, EverydayWidgetInstance(0, 0, config), snapshot,
-            size.widthDp, EverydayToolkitWidgets.previewHeight(config), preview = true)
-        val extras = Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, preview) }
-        return try {
+        fun dispatch(): Boolean {
             Graph.kidsPreferences.requireAdultAction(revision)
             if (config.adaptiveDashboard) {
                 Graph.haloPause.requireActive()
                 check(Graph.haloPause.state.value.version == pauseVersion &&
                     context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false)
             }
-            manager.requestPinAppWidget(component, extras, callback).also { requested ->
-                if (!requested) callback.cancel()
-            }
+            return manager.requestPinAppWidget(component, extras, callback)
+        }
+        return try {
+            val requested = if (source == null) dispatch()
+                else AdaptivePageStore(context).withCurrentPage(source, ::dispatch)
+            if (!requested) callback.cancel()
+            requested
         } catch (error: Exception) {
             callback.cancel()
             throw error
@@ -85,6 +97,11 @@ class EverydayWidgetPinReceiver : BroadcastReceiver() {
         val draft = intent.getStringExtra(EverydayWidgetPin.DRAFT)?.takeIf { it.length <= 4096 } ?: return
         val revision = intent.getLongExtra(EverydayWidgetPin.ADULT_REVISION, -1)
         val pauseVersion = intent.getStringExtra(EverydayWidgetPin.PAUSE_VERSION)
+        val source = if (intent.hasExtra(EverydayWidgetPin.PAGE_ID) || intent.hasExtra(EverydayWidgetPin.PAGE_REVISION)) {
+            val pageId = intent.getStringExtra(EverydayWidgetPin.PAGE_ID) ?: return
+            val pageRevision = intent.getLongExtra(EverydayWidgetPin.PAGE_REVISION, -1)
+            runCatching { AdaptivePageRef(pageId, pageRevision) }.getOrNull() ?: return
+        } else null
         val pending = goAsync()
         val app = context.applicationContext
         scope.launch {
@@ -94,8 +111,10 @@ class EverydayWidgetPinReceiver : BroadcastReceiver() {
                 val kind = EverydayWidgetProviders.kind(app, id) ?: return@launch
                 val fields = JSONObject(draft)
                 val config = EverydayCardConfig.from(fields.keys().asSequence().associateWith(fields::getString), kind)
-                val store = EverydayWidgetStore(app)
-                if (kind == config.kind && store.get(id) == null) {
+                require(source == null || config.adaptiveDashboard)
+                fun applyReviewedConfig(): Boolean {
+                    val store = EverydayWidgetStore(app)
+                    if (kind != config.kind || store.get(id) != null) return false
                     store.save(id, null, config) {
                         Graph.kidsPreferences.requireAdultAction(revision)
                         com.halo.app.ui.theme.HaloLayoutLock.get(app).requireUnlocked()
@@ -104,8 +123,11 @@ class EverydayWidgetPinReceiver : BroadcastReceiver() {
                                 app.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false)
                         }
                     }
-                    EverydayWidgetUpdates.maintain(app)
+                    return true
                 }
+                val applied = if (source == null) applyReviewedConfig()
+                    else AdaptivePageStore(app).withCurrentPage(source, ::applyReviewedConfig)
+                if (applied) EverydayWidgetUpdates.maintain(app)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

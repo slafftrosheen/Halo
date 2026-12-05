@@ -92,6 +92,12 @@ internal class AdaptivePageStore(context: Context) {
     fun requirePage(ref: AdaptivePageRef): SavedAdaptivePage =
         pages().find { it.ref == ref } ?: throw AdaptivePageChanged()
 
+    /** Keep a reviewed revision current through a dependent widget operation. */
+    fun <T> withCurrentPage(ref: AdaptivePageRef, action: () -> T): T = synchronized(disk) {
+        requirePage(ref)
+        action()
+    }
+
     fun hidden(): Set<AdaptiveSlot> = disk.getStringSet("hidden", null).orEmpty()
         .mapNotNullTo(mutableSetOf()) { key -> AdaptiveSlot.entries.firstOrNull { it.name == key } }
 

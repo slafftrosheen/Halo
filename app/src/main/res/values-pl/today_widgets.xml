@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_saved_widgets">Zapisane widżety</string>
+    <string name="today_create_widget">Utwórz widżet</string>
+    <string name="today_manage_widgets">Zarządzaj widżetami</string>
+    <string name="today_widget_draft">Sprawdź widżet ekranu Dzisiaj</string>
+    <string name="today_widget_request">Które bloki wyświetlić?</string>
+    <string name="today_widget_choose_blocks">Dobierz bloki</string>
+    <string name="today_widget_save">Zapisz w sekcji Dzisiaj</string>
+    <string name="today_widget_add_to_launcher">Dodaj do ekranu głównego Androida</string>
+    <string name="today_widget_review_requested">Wersja robocza została wysłana do sekcji Dzisiaj. Sprawdź bloki i zapisz tam widżet.</string>
+</resources>

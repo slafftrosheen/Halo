@@ -1366,6 +1366,17 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.ReplyReplayTools({ foregroundUnlocked() && !isHaloPaused() }) { conversationId, interactionId ->
                     homeViewModel.requestReplyReplay(conversationId, interactionId)
                 },
+                com.halo.app.di.tools.host.AdaptiveWidgetDraftTools(adultRevision = {
+                    if (foregroundUnlocked() && !isHaloPaused())
+                        runCatching { kidsPreferences.adultActionRevision() }.getOrNull()
+                    else null
+                }) { draft ->
+                    withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        foregroundUnlocked() && !isHaloPaused() &&
+                            runCatching { kidsPreferences.requireAdultAction(draft.familyRevision) }.isSuccess &&
+                            requestedHaloScreen.compareAndSet(null, com.halo.app.ui.shell.HaloDeepLinks.PREFIX + draft.route())
+                    }
+                },
                 com.halo.app.di.tools.host.AlbumFindTools {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },

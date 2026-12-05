@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
 import com.halo.app.data.workspace.*
 import com.halo.app.di.ManualDependencyGraph as Graph
@@ -84,26 +85,44 @@ private val draftSaver = Saver<AdaptiveDraft, String>(
 )
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun SavedTodayWidgets(open: (String) -> Unit, feed: @Composable () -> Map<AdaptiveSlot, AdaptiveBlock>) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val store = remember(context) { AdaptivePageStore(context) }
-    var pages by remember { mutableStateOf(emptyList<SavedAdaptivePage>()) }
+    val paused by Graph.haloPause.state.collectAsStateWithLifecycle()
+    var pages by remember { mutableStateOf<List<SavedAdaptivePage>?>(null) }
     LaunchedEffect(store) {
         store.changes().collect {
             pages = withContext(Dispatchers.IO) {
                 runCatching {
                     val revision = Graph.kidsPreferences.adultActionRevision()
                     store.pages().also { Graph.kidsPreferences.requireAdultAction(revision) }
-                }.getOrDefault(emptyList())
+                }.getOrNull()
             }
         }
     }
-    if (pages.isEmpty()) return
-    val blocks = feed()
+    if (paused.paused || runCatching { Graph.kidsPreferences.adultActionRevision() }.isFailure) return
+    val previews = pages.orEmpty().filter { it.layout.slots.isNotEmpty() }.take(3)
+    val blocks = if (previews.isEmpty()) emptyMap() else feed()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(uiText("Saved widgets"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        pages.asSequence().filter { it.layout.slots.isNotEmpty() }.take(3).toList().forEach { page ->
+        Text(stringResource(R.string.today_saved_widgets), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = {
+                runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull()?.let { revision ->
+                    open(AdaptiveWidgetDraftEntry(emptyList(), revision).route())
+                }
+            }, modifier = Modifier.heightIn(min = 48.dp)) {
+                HaloIcon(HaloGlyph.TOOL, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.today_create_widget))
+            }
+            TextButton(onClick = { open(AdaptivePageEntry.ROOT) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.today_manage_widgets))
+            }
+        }
+        previews.forEach { page ->
             key(page.ref.id) {
                 val first = page.layout.slots.first()
                 val block = blocks[first]
@@ -122,7 +141,8 @@ internal fun SavedTodayWidgets(open: (String) -> Unit, feed: @Composable () -> M
                         HaloIcon(first.glyph, null, Modifier.size(24.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(page.title.ifBlank { stringResource(R.string.adaptive_pages_you_made) },
-                                style = MaterialTheme.typography.titleMedium)
+                                style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             block?.takeIf { it.state == AdaptiveBlockState.READY }?.let {
                                 Text(it.value, style = if (spotlight) MaterialTheme.typography.headlineSmall
                                     else MaterialTheme.typography.bodyLarge, maxLines = 2,
@@ -149,7 +169,7 @@ internal fun AdaptiveTodayPage(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     initialPage: SavedAdaptivePage? = null,
-    readOnly: Boolean = false,
+    widgetDraft: AdaptiveWidgetDraftEntry? = null,
 ) {
     val context = LocalContext.current
     val store = remember(context) { AdaptivePageStore(context) }
@@ -173,11 +193,11 @@ internal fun AdaptiveTodayPage(
     var draft by rememberSaveable(stateSaver = draftSaver) {
         mutableStateOf(initialPage?.let {
             AdaptiveDraft(it.layout, page = it.ref, title = it.title, checkpoint = it.layout)
-        } ?: AdaptiveDraft())
+        } ?: AdaptiveDraft(original = AdaptiveLayout(widgetDraft?.sections.orEmpty())))
     }
     var editing by rememberSaveable { mutableStateOf(false) }
     var showLibrary by rememberSaveable { mutableStateOf(showSaved && initialPage == null) }
-    var backToLibrary by rememberSaveable { mutableStateOf(initialPage != null && !readOnly) }
+    var backToLibrary by rememberSaveable { mutableStateOf(false) }
     var request by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(emptyList<SavedAdaptivePage>()) }
     var hidden by remember { mutableStateOf(emptySet<AdaptiveSlot>()) }
@@ -341,15 +361,17 @@ internal fun AdaptiveTodayPage(
         val wide = maxWidth >= 680.dp
         Column(Modifier.fillMaxSize().verticalScroll(pageScroll)
             .padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = ::back, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(uiText("Back"))
                 }
-                if (!readOnly) TextButton(onClick = { showLibrary = !showLibrary }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { showLibrary = !showLibrary }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (showLibrary) stringResource(R.string.adaptive_page_editor) else savedTitle)
                 }
             }
-            Text(if (showLibrary) savedTitle else draft.title.ifBlank { newTitle },
+            Text(if (showLibrary) savedTitle else draft.title.ifBlank {
+                if (widgetDraft != null) stringResource(R.string.today_widget_draft) else newTitle
+            },
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             if (!showLibrary && animatePlan && !editing) key(generation) {
                 com.halo.app.ui.theme.v13.Halo13Animation(com.halo.app.ui.theme.v13.Halo13Motion.PAGE_ASSEMBLES,
@@ -378,16 +400,18 @@ internal fun AdaptiveTodayPage(
                     }
                 }
             } else {
-                if (!readOnly && (layout.slots.isEmpty() || alternates)) {
+                if (layout.slots.isEmpty() || alternates) {
                     HaloTextField(request, { request = it.take(280); alternates = false }, VoiceFieldKind.TEXT,
-                        label = { Text(stringResource(R.string.adaptive_page_request)) }, modifier = Modifier.fillMaxWidth(), maxChars = 280,
+                        label = { Text(stringResource(if (widgetDraft == null) R.string.adaptive_page_request
+                            else R.string.today_widget_request)) }, modifier = Modifier.fillMaxWidth(), maxChars = 280,
                         singleLine = true, enabled = !busy, onFinalSpeech = {
                             request = it.take(280)
                             assemble(request)
                         })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { assemble(request) }, enabled = request.isNotBlank() && !busy,
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.adaptive_page_make)) }
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (widgetDraft == null)
+                                R.string.adaptive_page_make else R.string.today_widget_choose_blocks)) }
                         if (layout.slots.isEmpty() && draft.undo.isEmpty())
                             TextButton(onClick = { chooseBlock = true }, enabled = !busy,
                                 modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Add block")) }
@@ -406,7 +430,7 @@ internal fun AdaptiveTodayPage(
                         Text(stringResource(R.string.adaptive_standard_layout))
                     }
                 }
-                if (!readOnly && (layout.slots.isNotEmpty() || draft.undo.isNotEmpty())) {
+                if (layout.slots.isNotEmpty() || draft.undo.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(onClick = { editing = !editing }, enabled = layout.slots.isNotEmpty() && !busy,
                             modifier = Modifier.heightIn(min = 48.dp)) {
@@ -420,7 +444,7 @@ internal fun AdaptiveTodayPage(
                         Button(onClick = { startSave(false) }, enabled = layout.slots.isNotEmpty() && !busy,
                             modifier = Modifier.heightIn(min = 48.dp)) {
                             val label = when {
-                                draft.page == null -> R.string.adaptive_pin_page
+                                draft.page == null -> if (widgetDraft == null) R.string.adaptive_pin_page else R.string.today_widget_save
                                 draft.dirty -> R.string.adaptive_page_save_changes
                                 else -> R.string.adaptive_page_rename
                             }
@@ -480,7 +504,7 @@ internal fun AdaptiveTodayPage(
                                             layout.spotlight(slot), explanation == slot.name, editing, busy,
                                             canMoveUp = layout.slots.firstOrNull() != slot, canMoveDown = layout.slots.lastOrNull() != slot,
                                             canSwap = blocks.keys.any { it !in layout.slots },
-                                            onEdit = if (readOnly) null else ({ editing = true }),
+                                            onEdit = { editing = true },
                                             onRowOpen = ::openBlock,
                                             onOpen = block.target?.let { target -> { openBlock(target) } },
                                             onWhy = { explanation = slot.name.takeUnless { it == explanation } },
@@ -505,12 +529,14 @@ internal fun AdaptiveTodayPage(
 
     if (showWidgetReview && widgetExport.available.isNotEmpty()) {
         EverydayWidgetPicker(adaptiveReview = AdaptiveWidgetReview(widgetExport,
-            widgetExport.unsupported.map { it.localizedLabel(resources) })) { showWidgetReview = false }
+            widgetExport.unsupported.map { it.localizedLabel(resources) }, draft.page.takeUnless { draft.dirty })) {
+            showWidgetReview = false
+        }
     }
     if (askName) AlertDialog(onDismissRequest = { askName = false },
         title = { Text(stringResource(when {
             copyPage -> R.string.adaptive_page_save_copy
-            draft.page == null -> R.string.adaptive_pin_page
+            draft.page == null -> if (widgetDraft == null) R.string.adaptive_pin_page else R.string.today_widget_save
             draft.dirty -> R.string.adaptive_page_save_changes
             else -> R.string.adaptive_page_rename
         })) },

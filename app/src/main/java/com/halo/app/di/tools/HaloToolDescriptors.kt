@@ -844,6 +844,7 @@ object HaloToolDescriptors {
             external(ReplaySafety.NEVER_REPLAY), keywords = setOf("speech", "read aloud", "voice"),
             presentation = ToolPresentation(title = "Read text aloud", actionVerb = "Read", sensitiveArguments = setOf("text")))
         com.halo.cognition.language.NativeRepeatReplyIntent.TOOL -> com.halo.app.di.tools.host.ReplyReplayTools.descriptor(definition)
+        com.halo.cognition.language.NativeTodayWidgetIntent.TOOL -> com.halo.app.di.tools.host.AdaptiveWidgetDraftTools.descriptor(definition)
         "halo_list_app_actions" -> descriptor(definition.name, definition, ToolCategory.INFORMATION,
             readWithConsent(definition.name), keywords = setOf("native", "assistant", "app actions"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.assistant.native"))))

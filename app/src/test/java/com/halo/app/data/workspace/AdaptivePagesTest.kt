@@ -58,6 +58,21 @@ class AdaptivePagesTest {
         assertEquals(AdaptiveWidgetStyle.CARDS, AdaptiveLayout.read(JSONObject().put("slots", "WEATHER")).style)
     }
 
+    @Test fun launcherReviewRequiresTheSameSavedRevisionAfterAnEditOrRemoval() = runBlocking {
+        val store = AdaptivePageStore(context)
+        val first = store.save(null, "Morning", AdaptiveLayout(listOf(WEATHER))) {}
+        assertTrue(store.withCurrentPage(first.ref) { true })
+        val edited = store.save(first.ref, "Morning", AdaptiveLayout(listOf(WEATHER, TASKS))) {}
+        assertThrows(AdaptivePageChanged::class.java) {
+            store.withCurrentPage(first.ref) { error("Stale launcher configuration accepted") }
+        }
+        store.delete(edited.ref) {}
+        assertThrows(AdaptivePageChanged::class.java) {
+            store.withCurrentPage(edited.ref) { error("Removed launcher configuration accepted") }
+        }
+        assertTrue(store.pages().isEmpty())
+    }
+
     @Test fun launcherExportKeepsPageOrderAndReportsUnsupportedBlocks() {
         val plan = AdaptiveWidgetExport.from(AdaptiveLayout(listOf(LIBRARY, REMINDERS, WEATHER, WIND_DOWN, CLOCK, TASKS)))
         assertEquals(listOf(LIBRARY, WIND_DOWN), plan.unsupported)

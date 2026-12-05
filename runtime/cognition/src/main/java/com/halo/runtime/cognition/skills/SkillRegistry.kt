@@ -245,6 +245,7 @@ class DefaultSkillRegistry(
                 "halo_maps_saved_places", "halo_maps_leave_by", "halo_maps_arrived", "halo_page_plan_sections",
                 "halo_page_list", "halo_page_widget_preview", "halo_page_routine_preview")
             val changes = setOf("halo_maps_keep_place", "halo_maps_go_home", "halo_page_open_saved",
+                com.halo.cognition.language.NativeTodayWidgetIntent.TOOL,
                 "halo_page_open_widget_review", "halo_page_open_routine_review", "halo_page_save", "halo_page_remove")
             return configurationSkill("halo.instruments", "Workspace instruments", "Calculate, convert units, measure room outlines, read an open scan, find saved places and work with Today pages.",
                 reads + changes, reads, destructive = setOf("halo_page_remove")).copy(risk = SkillRisk.DESTRUCTIVE)

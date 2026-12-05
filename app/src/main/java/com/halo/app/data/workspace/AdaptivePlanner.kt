@@ -6,7 +6,7 @@ import java.util.Locale
 /** First-party adaptive block IDs. Layouts carry these IDs rather than content or routes. */
 internal enum class AdaptiveSlot(vararg terms: String) {
     PLANNER("plan", "agenda", "calendar", "schedule", "appointment*", "event*", "календар*", "расписан*", "встреч*", "kalendār*", "kalendar*"),
-    WEATHER("weather", "rain", "temperature", "forecast", "погод*", "дожд*", "laikapstāk*", "pogod*"),
+    WEATHER("weather", "rain", "temperature", "forecast", "погод*", "дожд*", "laikapstākl*", "pogod*"),
     STUDY("study", "lesson*", "learn", "learning", "exam*", "practice", "учёб*", "урок*", "экзамен*", "mācīb*", "nauk*"),
     READS("read", "reading", "news", "headline*", "article*", "новост*", "стать*", "ziņ*", "wiadomoś*"),
     LIBRARY("library", "note*", "file*", "библиотек*", "замет*", "bibliotēk*", "bibliotek*"),
@@ -15,7 +15,7 @@ internal enum class AdaptiveSlot(vararg terms: String) {
     TASKS("task*", "to do", "checklist*", "chores", "задач*", "дела", "uzdevum*", "zadani*"),
     REMINDERS("remind*", "напоминан*", "atgādinājum*", "przypomnieni*"),
     ALARMS_TIMERS("alarm*", "timer*", "countdown", "будильник*", "таймер*", "modinātāj*", "taimer*", "budzik*"),
-    CLOCK("clock", "world time", "time zone", "date", "часы", "время", "часовой пояс", "pulksten*", "zegar*"),
+    CLOCK("clock", "world time", "time zone", "date", "часы", "часам", "часами", "время", "временем", "часовой пояс", "pulksten*", "zegar*", "godzin*"),
     BRIEF("brief", "briefing", "summary", "overview", "сводк*", "итог*", "kopsavilkum*", "podsumowani*"),
     DEVICE("battery", "charging", "device*", "заряд*", "батаре*", "ierīc*", "bateri*"),
     ;
@@ -32,7 +32,8 @@ internal enum class AdaptiveSlot(vararg terms: String) {
 private val marks = Regex("\\p{M}+")
 private val separators = Regex("[^\\p{L}\\p{N}]+")
 private fun adaptiveText(value: String): String =
-    Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(marks, "").replace(separators, " ").trim()
+    Normalizer.normalize(value.lowercase(Locale.ROOT).replace('ł', 'l'), Normalizer.Form.NFD)
+        .replace(marks, "").replace(separators, " ").trim()
 
 internal object AdaptivePlanner {
     private val everyday = listOf(AdaptiveSlot.PLANNER, AdaptiveSlot.TASKS, AdaptiveSlot.WEATHER,

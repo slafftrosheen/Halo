@@ -63,6 +63,7 @@ import com.halo.app.R
 import com.halo.app.data.notebook.WorkspaceObjectType
 import com.halo.app.data.workspace.AdaptiveSlot
 import com.halo.app.data.workspace.SavedAdaptivePage
+import com.halo.app.data.workspace.AdaptiveWidgetDraftEntry
 import com.halo.app.data.workspace.WorkspaceQuery
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.everyday.briefing.DayReportSettings
@@ -164,7 +165,7 @@ internal fun rememberHaloBlockChoices(page: String): HaloBlockChoices {
 
 @Composable
 internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false, onBack: () -> Unit = {},
-    initialPage: SavedAdaptivePage? = null, readOnlyWidget: Boolean = false) {
+    initialPage: SavedAdaptivePage? = null, widgetDraft: AdaptiveWidgetDraftEntry? = null) {
     val context = LocalContext.current
     val choices = rememberHaloBlockChoices("today")
     val pinned = choices.pinned
@@ -289,8 +290,8 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
         var refresh by remember { mutableIntStateOf(0) }
         val blocks = adaptiveTodayFeed(refresh, now, upcoming, permittedPhoneEvents, local,
             weatherSource?.source?.id)
-        AdaptiveTodayPage(blocks, open, showSaved = !readOnlyWidget,
-            onBack = onBack, onRefresh = { refresh++ }, initialPage = initialPage, readOnly = readOnlyWidget)
+        AdaptiveTodayPage(blocks, open, showSaved = widgetDraft == null,
+            onBack = onBack, onRefresh = { refresh++ }, initialPage = initialPage, widgetDraft = widgetDraft)
         return
     }
     val article = activeSources.asSequence().filter { it.source.kind == CollectorKind.FEED }.flatMap { state ->

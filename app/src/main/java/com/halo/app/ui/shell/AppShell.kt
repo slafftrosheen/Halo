@@ -812,6 +812,15 @@ fun AppShell(
                     if (kidsReady && !kidsMode) com.halo.app.ui.screens.home.HaloTodayScreen(::navigateSafely,
                         savedPages = true, onBack = { navController.popBackStack() })
                 }
+                composable(com.halo.app.data.workspace.AdaptiveWidgetDraftEntry.PATTERN) { entry ->
+                    if (kidsReady && !kidsMode) {
+                        val draft = com.halo.app.data.workspace.AdaptiveWidgetDraftEntry.fromArguments(
+                            entry.arguments?.getString("sections"), entry.arguments?.getString("familyRevision"))
+                        if (draft != null) com.halo.app.ui.adaptive.AdaptiveWidgetDraftScreen(draft, ::navigateSafely) {
+                            navController.popBackStack()
+                        }
+                    }
+                }
                 composable("settings/widgets/pages") {
                     if (kidsReady && !kidsMode) com.halo.app.ui.screens.home.HaloTodayScreen(::navigateSafely,
                         savedPages = true, onBack = { navController.popBackStack() })

@@ -21,6 +21,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeCapabilityDispatcherTest {
+    @Test fun widgetDraftDispatchRequiresExactLocalAuthorityAndReturnsReviewCopy() = runTest {
+        val name = NativeTodayWidgetIntent.TOOL
+        val store = Store()
+        val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
+        val definition = ToolDefinition(name, name, "Open a draft for review")
+        val executor = object : ToolExecutor {
+            override fun definitions() = listOf(definition)
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Expected direct user authority")
+            override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
+                assertTrue(context.directUserAuthority)
+                assertEquals(mapOf("request" to "weather and tasks"), toolCall.arguments)
+                assertEquals(true, kotlin.coroutines.coroutineContext[RunToolScope]?.targetIsLocal)
+                return ToolExecutionResult.Success(toolCall.id, name, """{"status":"REVIEW_REQUESTED"}""", ActionTruth.DISPATCHED)
+            }
+        }
+        val registry = ToolRegistry(listOf(executor), listOf(ToolDescriptor(ToolId(name), definition, ToolCategory.HOST_CONTROL,
+            security = ToolSecurityPolicy(ToolRiskClass.REVERSIBLE, ConfirmationPolicy.USER_POLICY, ReplaySafety.NEVER_REPLAY))))
+        val skills = DefaultSkillRegistry(MemoryStorage(), listOf(
+            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = setOf(name))))
+        val authorizer = object : ToolAuthorizer {
+            override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall)
+        }
+        val bus = object : EventBus {
+            override suspend fun publish(event: HaloEvent) = Unit
+            override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
+            override fun events(): Flow<HaloEvent> = emptyFlow()
+        }
+        val execution = DefaultToolTurnExecutor(registry, authorizer, null, coordinator, store, bus)
+        val dispatcher = NativeCapabilityDispatcher(
+            SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), execution, coordinator = coordinator),
+            coordinator, store)
+        val command = "Create a widget with weather and tasks"
+        for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val result = requireNotNull(dispatcher.dispatch(Interpretation(command,
+                intent = requireNotNull(NativeCommandParser.parse(command)), confidence = 1f, source = source,
+                metadata = mapOf("conversationId" to "widget-chat"))))
+            assertEquals(name, result.request.operation)
+            assertEquals(CapabilityId("workspace.read"), result.request.capability)
+            assertEquals(NativeActionOutcome.DISPATCHED, result.outcome)
+            assertEquals(NativeTodayWidgetIntent.REVIEW_REQUESTED, result.responseText())
+            assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+        }
+    }
+
     @Test fun repeatUsesDirectAuthorityAndBoundChatForTypedAndFinalizedVoiceCommands() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)

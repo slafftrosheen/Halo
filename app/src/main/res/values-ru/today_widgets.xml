@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_saved_widgets">Сохранённые виджеты</string>
+    <string name="today_create_widget">Создать виджет</string>
+    <string name="today_manage_widgets">Управлять виджетами</string>
+    <string name="today_widget_draft">Проверьте виджет для экрана «Сегодня»</string>
+    <string name="today_widget_request">Какие блоки показать?</string>
+    <string name="today_widget_choose_blocks">Подобрать блоки</string>
+    <string name="today_widget_save">Сохранить на экране «Сегодня»</string>
+    <string name="today_widget_add_to_launcher">Добавить на главный экран Android</string>
+    <string name="today_widget_review_requested">Я отправил черновик на экран «Сегодня». Проверьте блоки и сохраните виджет там.</string>
+</resources>

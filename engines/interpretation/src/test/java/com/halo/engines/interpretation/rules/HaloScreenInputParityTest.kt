@@ -3,6 +3,7 @@ package com.halo.engines.interpretation.rules
 import com.halo.cognition.language.NativeHaloScreenDestination
 import com.halo.cognition.language.NativeHaloScreenIntent
 import com.halo.cognition.language.NativeRepeatReplyIntent
+import com.halo.cognition.language.NativeTodayWidgetIntent
 import com.halo.engines.interpretation.api.InterpretationContext
 import com.halo.engines.speech.SpeechRecognizedPayload
 import com.halo.runtime.cognition.workingmemory.WorkingMemorySnapshot
@@ -13,6 +14,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HaloScreenInputParityTest {
+    @Test fun widgetDraftUsesTheSameLocalIntentForTypedAndFinalSpeech() = runBlocking {
+        val rule = SpeechRule { error("A Today widget draft must not require a model") }
+        val cases = mapOf("Create a widget with weather and tasks" to "weather and tasks",
+            "Создай виджет с погодой и задачами" to "погодой и задачами",
+            "Izveido logrīku ar laikapstākļiem un uzdevumiem" to "laikapstākļiem un uzdevumiem",
+            "Utwórz widżet z pogodą i zadaniami" to "pogodą i zadaniami")
+        for ((phrase, details) in cases) for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val context = InterpretationContext(observation = Observation(id = ObservationId("widget-parity"),
+                modality = if (source == Source.USER) Modality.TEXT else Modality.AUDIO,
+                source = source, payload = SpeechRecognizedPayload(transcript = phrase, language = "und"),
+                timestamp = System.currentTimeMillis()),
+                workingMemory = WorkingMemorySnapshot(currentGoal = null, activeTask = null, latestObservation = null,
+                    latestInterpretation = null, focusedPerson = null, currentLocation = null),
+                goals = emptyList(), tasks = emptyList(), timestamp = Clock.System.now())
+            assertEquals("$source: $phrase", NativeTodayWidgetIntent(details), rule.match(context)?.intent)
+        }
+    }
+
     @Test fun repeatReplyUsesTheSameExactRouteForTextAndFinalSpeech() = runBlocking {
         val rule = SpeechRule { error("Repeat reply must not need a model") }
         listOf("Repeat your last answer.", "Повтори ответ.", "Atkārto atbildi.", "Powtórz odpowiedź.")

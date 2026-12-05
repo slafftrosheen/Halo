@@ -16,7 +16,7 @@ class HaloLocalInstrumentsTest {
         val skill = com.halo.runtime.cognition.skills.DefaultSkillRegistry.defaultBuiltInSkills()
             .single { it.id.value == "halo.instruments" }
         val instruments = HaloLocalInstrumentTools().definitions().map { it.name }.toSet() +
-            com.halo.app.di.tools.host.ScanPaperTextTools.NAMES
+            com.halo.app.di.tools.host.ScanPaperTextTools.NAMES + com.halo.cognition.language.NativeTodayWidgetIntent.TOOL
         assertEquals(instruments, skill.tools)
         assertEquals(com.halo.sdk.runtime.skills.SkillRisk.DESTRUCTIVE,
             skill.toolDefinitions.single { it.toolId == "halo_page_remove" }.risk)

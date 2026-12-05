@@ -1,6 +1,7 @@
 package com.halo.app.ui.screens.home
 
 import com.halo.cognition.language.NativePhotoStatus
+import com.halo.cognition.language.NativeTodayWidgetIntent
 import com.halo.app.nativeactions.NativeActivityRequests.PhotoResult
 import com.halo.app.nativeactions.isPhonePhotoDispatch
 import com.halo.app.nativeactions.phonePhotoRequestId
@@ -78,7 +79,9 @@ private fun projectNativeRun(turn: ConversationTurn, run: AgentRun): HomeNativeR
     val plans = run.steps.filterIsInstance<AgentStep.PlanCreated>()
     if (plans.size > 1 || plans.any { it.planId != "native-operation:${run.id.value}" ||
             it.steps != listOf(invocation.toolId) }) return null
-    if (invocation.toolId.startsWith("halo_ui_") || invocation.toolId in setOf("halo_find_on_screen", "halo_open_settings")) return null
+    // The widget dispatch already has dedicated copy that explains where the draft was sent and how to save it.
+    if (invocation.toolId.startsWith("halo_ui_") ||
+        invocation.toolId in setOf("halo_find_on_screen", "halo_open_settings", NativeTodayWidgetIntent.TOOL)) return null
     val receipt = run.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().singleOrNull() ?: return null
     if (receipt.invocationId != invocation.invocationId || receipt.toolCallId != invocation.toolCallId ||
         receipt.toolId != invocation.toolId || !receipt.success) return null

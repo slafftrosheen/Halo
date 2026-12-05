@@ -54,6 +54,7 @@ object NativeCommandParser {
             "czy moje zdjęcie zostało zapisane", "czy zdjęcie się zapisało" -> return NativePhotoResultIntent
         }
         if (ConversationSemantics.isExplanation(raw)) return null
+        if (raw.none(Char::isISOControl)) NativeTodayWidgetIntent.parse(command)?.let { return it }
         NativeDestination.parse(command)?.let { return NativeDestinationIntent(it) }
         NativeGlobalAction.entries.firstOrNull { command in it.phrases }?.let { return NativeGlobalIntent(it) }
         NativeObservationKind.entries.firstOrNull { command in it.phrases }?.let { return NativeObservationIntent(it) }

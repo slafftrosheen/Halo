@@ -51,7 +51,11 @@ import com.halo.app.wallpaper.wallpaperAt
 import com.halo.app.wallpaper.wallpaperPeriod
 import kotlinx.coroutines.CancellationException
 
-internal data class AdaptiveWidgetReview(val export: AdaptiveWidgetExport, val omittedLabels: List<String>)
+internal data class AdaptiveWidgetReview(
+    val export: AdaptiveWidgetExport,
+    val omittedLabels: List<String>,
+    val source: com.halo.app.data.workspace.AdaptivePageRef? = null,
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -182,12 +186,15 @@ internal fun EverydayWidgetPicker(initialKind: EverydayCardKind = EverydayCardKi
             Button(onClick = {
                 val reviewed = reviewedSnapshot ?: return@Button
                 notice = try {
-                    if (EverydayWidgetPin.request(context, config, reviewed)) R.string.alive_widget_pin_requested
+                    if (EverydayWidgetPin.request(context, config, reviewed, adaptiveReview?.source)) R.string.alive_widget_pin_requested
                     else R.string.alive_widget_pin_unavailable
+                } catch (_: com.halo.app.data.workspace.AdaptivePageChanged) {
+                    R.string.adaptive_widget_changed
                 } catch (_: Exception) { R.string.alive_widget_pin_unavailable }
-            }, enabled = reviewedSnapshot != null && supportsPin && !layoutLocked && notice != R.string.alive_widget_pin_requested,
+            }, enabled = reviewedSnapshot != null && supportsPin && !layoutLocked &&
+                notice !in setOf(R.string.alive_widget_pin_requested, R.string.adaptive_widget_changed),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Text(stringResource(R.string.alive_widget_title))
+                Text(stringResource(if (adaptiveReview == null) R.string.alive_widget_title else R.string.today_widget_add_to_launcher))
             }
             if (!supportsPin) Text(stringResource(R.string.alive_widget_pin_unavailable))
             else if (layoutLocked) Text(stringResource(R.string.adaptive_widget_layout_locked))

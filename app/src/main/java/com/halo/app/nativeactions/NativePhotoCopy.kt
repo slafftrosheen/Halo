@@ -5,6 +5,7 @@ import com.halo.app.R
 import com.halo.app.di.ManualDependencyGraph
 import com.halo.cognition.language.NativePhotoStatus
 import com.halo.cognition.language.NativeRepeatReplyFeedback
+import com.halo.cognition.language.NativeTodayWidgetIntent
 import java.util.Locale
 
 internal val NativePhotoStatus.stringRes: Int
@@ -19,6 +20,7 @@ internal fun localizeNativeReply(text: String): String {
     val resource = when (text) {
         NativeRepeatReplyFeedback.QUEUED.reply -> R.string.halo_repeat_reply_queued
         NativeRepeatReplyFeedback.UNAVAILABLE.reply -> R.string.halo_repeat_reply_unavailable
+        NativeTodayWidgetIntent.REVIEW_REQUESTED -> R.string.today_widget_review_requested
         else -> NativePhotoStatus.entries.firstOrNull { it.reply == text }?.stringRes ?: return text
     }
     val graph = ManualDependencyGraph

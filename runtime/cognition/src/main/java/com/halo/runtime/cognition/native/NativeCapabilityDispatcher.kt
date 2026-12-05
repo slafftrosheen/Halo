@@ -93,6 +93,8 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
                 else -> Unit
             }
         }
+        if (request.operation == NativeTodayWidgetIntent.TOOL && outcome == NativeActionOutcome.DISPATCHED)
+            return NativeTodayWidgetIntent.REVIEW_REQUESTED
         if (workflowIncomplete)
             return "This step finished, but the remaining phone workflow was not resumed. Check the app and request the remaining steps."
         if (request.operation.startsWith("halo_ui_") || request.operation == "halo_find_on_screen") {
@@ -344,6 +346,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         is RingerIntent,
         is OpenSettingsIntent,
         NativeRepeatReplyIntent,
+        is NativeTodayWidgetIntent,
         DeviceInfoIntent,
         BatteryStatusIntent,
         NetworkStatusIntent,
@@ -443,6 +446,12 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 tool = NativeRepeatReplyIntent.TOOL
                 capability = NativeRepeatReplyIntent.CAPABILITY
                 args = emptyMap()
+            }
+            is NativeTodayWidgetIntent -> {
+                if (interpretation.metadata["nativeSequence"] == "true") return null
+                tool = NativeTodayWidgetIntent.TOOL
+                capability = NativeTodayWidgetIntent.CAPABILITY
+                args = mapOf("request" to intent.request)
             }
             is TimerIntent -> { tool = "halo_timer"; capability = "host.timer.set"; args = mapOf("seconds" to intent.seconds) }
             is VolumeIntent -> { tool = "halo_volume"; capability = "host.volume.control"; args = intent.percent?.let { mapOf("percent" to it) } ?: mapOf("direction" to (intent.direction ?: return null)) }
