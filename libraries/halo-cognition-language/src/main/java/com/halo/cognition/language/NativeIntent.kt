@@ -23,6 +23,15 @@ data class ClipboardWriteIntent(val text: String) : NativeControlIntent
 data object DeviceInfoIntent : NativeControlIntent
 data object BatteryStatusIntent : NativeControlIntent
 data object NetworkStatusIntent : NativeControlIntent
+data object NativeRepeatReplyIntent : NativeControlIntent {
+    const val TOOL = "halo_repeat_last_reply"
+    const val CAPABILITY = "host.assistant.reply_replay"
+}
+
+enum class NativeRepeatReplyFeedback(val reply: String) {
+    QUEUED("Repeat queued."),
+    UNAVAILABLE("There’s no spoken reply available to repeat in this chat."),
+}
 
 object NativeCommandParser {
     fun parse(text: String): NativeControlIntent? {
@@ -31,6 +40,11 @@ object NativeCommandParser {
         if (ConversationSemantics.answerFromModel(raw)) return null
         // These exact questions name a device read. Longer explanatory questions keep the chat route.
         when (command) {
+            "repeat that", "repeat the reply", "repeat your last answer", "repeat your last reply", "say that again",
+            "can you repeat that", "can you repeat your last answer",
+            "повтори ответ", "повтори последний ответ", "повтори свой ответ", "скажи ещё раз", "скажи еще раз",
+            "atkārto atbildi", "atkārto pēdējo atbildi", "pasaki vēlreiz",
+            "powtórz odpowiedź", "powtórz ostatnią odpowiedź", "powiedz to jeszcze raz" -> return NativeRepeatReplyIntent
             "what can i do here", "current app capabilities" -> return NativeAppActionIntent("inspect_capabilities")
             "what is on my clipboard", "what's on my clipboard", "what’s on my clipboard" -> return ClipboardReadIntent
             "what is my battery level", "what's my battery level", "what’s my battery level" -> return BatteryStatusIntent

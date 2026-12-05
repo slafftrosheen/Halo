@@ -32,6 +32,10 @@ class HomeAutoReadTrackerTest {
         assertNull(tracker.take("chat", voiceAnswer, typed, busy = false))
     }
 
+    @Test fun aTypedReplayAcknowledgementDoesNotTriggerAnotherReadAloud() {
+        assertNull(fresh().take("chat", answer.copy(playbackControl = true), typed, busy = false))
+    }
+
     @Test fun waitsForMatchingTextReceiptEvenWhenChatCommitsFirst() {
         val tracker = fresh()
         assertNull(tracker.take("chat", answer, typed.copy(phase = TextSubmissionPhase.WAITING_FOR_INPUT), busy = false))

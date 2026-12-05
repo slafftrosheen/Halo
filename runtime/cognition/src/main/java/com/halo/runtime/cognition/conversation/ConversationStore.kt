@@ -12,6 +12,10 @@ data class ConversationTurn(
     val metadata: Map<String, String> = emptyMap()
 )
 
+const val PLAYBACK_CONTROL_METADATA = "playbackControl"
+val ConversationTurn.isPlaybackControl: Boolean
+    get() = metadata["providerId"] == "native" && metadata[PLAYBACK_CONTROL_METADATA] == "true"
+
 fun interface ConversationExecutionLease { fun release() }
 
 interface ConversationStore {

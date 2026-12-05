@@ -86,6 +86,13 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
     val details: String = "", val workflowIncomplete: Boolean = false) {
     /** UI tool output is untrusted third-party screen data, never conversational or TTS copy. */
     fun responseText(): String {
+        if (request.operation == NativeRepeatReplyIntent.TOOL) {
+            when (outcome) {
+                NativeActionOutcome.DISPATCHED -> return NativeRepeatReplyFeedback.QUEUED.reply
+                NativeActionOutcome.REJECTED -> if (details == NativeRepeatReplyFeedback.UNAVAILABLE.reply) return details
+                else -> Unit
+            }
+        }
         if (workflowIncomplete)
             return "This step finished, but the remaining phone workflow was not resumed. Check the app and request the remaining steps."
         if (request.operation.startsWith("halo_ui_") || request.operation == "halo_find_on_screen") {
@@ -336,6 +343,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         is BrightnessIntent,
         is RingerIntent,
         is OpenSettingsIntent,
+        NativeRepeatReplyIntent,
         DeviceInfoIntent,
         BatteryStatusIntent,
         NetworkStatusIntent,
@@ -429,6 +437,12 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 tool = "halo_native_result"
                 capability = "host.native.destination"
                 args = mapOf("latestPhoto" to true)
+            }
+            NativeRepeatReplyIntent -> {
+                if (interpretation.metadata["nativeSequence"] == "true") return null
+                tool = NativeRepeatReplyIntent.TOOL
+                capability = NativeRepeatReplyIntent.CAPABILITY
+                args = emptyMap()
             }
             is TimerIntent -> { tool = "halo_timer"; capability = "host.timer.set"; args = mapOf("seconds" to intent.seconds) }
             is VolumeIntent -> { tool = "halo_volume"; capability = "host.volume.control"; args = intent.percent?.let { mapOf("percent" to it) } ?: mapOf("direction" to (intent.direction ?: return null)) }

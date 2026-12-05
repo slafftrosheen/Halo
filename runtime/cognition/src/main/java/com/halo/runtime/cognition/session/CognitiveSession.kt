@@ -348,7 +348,8 @@ class CognitiveSession(
                                     bound, responseDelivery, result?.request?.interactionId ?: identity.value,
                                     terminal = terminal, boundRunId = result?.runId,
                                     requestId = requestId, requestAlreadyStarted = true,
-                                    reservedConversationId = bound.metadata["conversationId"])
+                                    reservedConversationId = bound.metadata["conversationId"],
+                                    playbackControl = intent == com.halo.cognition.language.NativeRepeatReplyIntent)
                                 // A waiting run is not a completed action. The response can be
                                 // presented or spoken while Activity retains its pending task.
                                 if (terminal) eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Completed(identity.value)))
@@ -466,6 +467,7 @@ class CognitiveSession(
         requestId: String? = null,
         requestAlreadyStarted: Boolean = false,
         reservedConversationId: String? = null,
+        playbackControl: Boolean = false,
     ) {
         conversationStore.awaitReady()
         val run = boundRunId?.let { agentRecoveryExecutor.loadRun(it) }
@@ -482,9 +484,9 @@ class CognitiveSession(
             responseCommitter.commit(CognitiveResponseCommit(boundRunId, identity, responseRequestId, interpretation.transcript,
                 AiResponse(text, providerId = "native"), route.delivery, route.target, route.fallback, interpretation.origin?.captureId,
                 mapOf("inputSurface" to if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) "WEARABLE" else "PHONE"),
-                conversationId = conversation, terminal = terminal))
+                conversationId = conversation, terminal = terminal, playbackControl = playbackControl))
             // Pending work can present a requirement without completing the tool run.
-            if (!terminal && route.delivery == ResponseDelivery.SPEECH_AND_VISUAL) {
+            if (!terminal && !playbackControl && route.delivery == ResponseDelivery.SPEECH_AND_VISUAL) {
                 val spoken = TtsSanitizer.sanitize(text)
                 if (spoken.isNotBlank()) eventBus.publish(TtsRequested(
                     text = spoken, transactionId = responseRequestId, target = route.target,
@@ -678,7 +680,8 @@ class CognitiveSession(
                     publishRouteResponse(localizeNativeReply(nativeResult.responseText()), interpretation,
                         if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) ResponseDelivery.SPEECH_AND_VISUAL else responseDelivery,
                         nativeResult.request.interactionId, terminal = nativeResult.result is ToolTurnResult.Completed || nativeResult.result is ToolTurnResult.RunStopped,
-                        boundRunId = nativeResult.runId, reservedConversationId = bound)
+                        boundRunId = nativeResult.runId, reservedConversationId = bound,
+                        playbackControl = nativeResult.request.operation == com.halo.cognition.language.NativeRepeatReplyIntent.TOOL)
                     return@launch
                 }
                 when (val result = agentRecoveryExecutor.executeRecovery(runId)) {

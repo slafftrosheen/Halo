@@ -11,7 +11,7 @@ internal class HomeAutoReadTracker {
         busy: Boolean): PresentedAssistantResponse? {
         val committed = reply?.takeIf {
             it.conversationId == conversationId && it.source == ResponsePresentationSource.COMMITTED_CONVERSATION &&
-                it.turnId != null && it.text.isNotBlank()
+                it.turnId != null && it.text.isNotBlank() && !it.playbackControl
         }
         val turnId = committed?.turnId
         if (conversationId != conversation) {

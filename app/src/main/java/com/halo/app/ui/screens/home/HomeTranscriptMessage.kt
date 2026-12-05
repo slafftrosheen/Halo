@@ -32,7 +32,8 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
     onEdit: (() -> Unit)? = null, onSave: (() -> Unit)? = null, canRead: Boolean = false,
     origin: HomeAnswerOrigin = HomeAnswerOrigin.UNKNOWN, answerCards: (@Composable () -> Unit)? = null,
     providerName: String? = null, modelId: String? = null, actions: List<HomeReplyAction> = emptyList(),
-    photoReply: (@Composable () -> Unit)? = null) {
+    photoReply: (@Composable () -> Unit)? = null, voiceReadAlong: (@Composable () -> Unit)? = null,
+    playbackControl: Boolean = false) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var readRequest by remember(identity) { mutableLongStateOf(0) }
@@ -53,7 +54,7 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
                     Text(uiText(if (user) "You" else "halo"), Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (user) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (photoReply == null) HomeMessageActions(
+                    if (photoReply == null && !playbackControl) HomeMessageActions(
                         onCopy = { clipboard.setText(AnnotatedString(text)) },
                         onShare = { shareReview = true },
                         onSave = onSave, onRead = if (!user && canRead) ({ readRequest++ }) else null,
@@ -76,6 +77,7 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
                     }
                 }
                 if (photoReply == null && !showFullReply) answerCards?.invoke()
+                voiceReadAlong?.invoke()
             }
         }
         if (shareReview) HomeShareReview({ shareReview = false }) {

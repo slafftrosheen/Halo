@@ -6,6 +6,7 @@ import com.halo.runtime.cognition.agent.AgentRunId
 import com.halo.runtime.cognition.agent.AgentStep
 import com.halo.runtime.cognition.agent.AgentStepId
 import com.halo.runtime.cognition.conversation.ConversationStore
+import com.halo.runtime.cognition.conversation.PLAYBACK_CONTROL_METADATA
 import com.halo.runtime.cognition.interaction.PresentationCommitRegistry
 import com.halo.runtime.cognition.interaction.PresentationMetadata
 import com.halo.sdk.provider.AiResponse
@@ -38,6 +39,7 @@ data class CognitiveResponseCommit(
     val conversationId: String? = null,
     val terminal: Boolean = true,
     val remoteProvenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null,
+    val playbackControl: Boolean = false,
 )
 
 interface CognitiveResponseCommitter {
@@ -129,7 +131,8 @@ class DefaultCognitiveResponseCommitter(
                 ) + mapOf("inputSurface" to (commit.metadata["inputSurface"] ?: if (commit.outputTarget is SpeechOutputTarget.Device) "WEARABLE" else "PHONE")) + presentationMetadata +
                     commit.remoteProvenance?.let { mapOf(
                         "speechRemoteCategories" to it.categories.map { category -> category.name }.sorted().joinToString(","),
-                        "speechRemoteRevision" to it.revision.toString()) }.orEmpty()
+                        "speechRemoteRevision" to it.revision.toString()) }.orEmpty() +
+                    if (commit.playbackControl) mapOf(PLAYBACK_CONTROL_METADATA to "true") else emptyMap()
             )
         } else null
 
@@ -205,14 +208,16 @@ class DefaultCognitiveResponseCommitter(
                 text = response.text,
                 conversationId = publishedConversationId,
                 transactionId = requestId,
-                delivery = resolvedDelivery.delivery,
+                delivery = if (commit.playbackControl) ResponseDelivery.VISUAL_ONLY else resolvedDelivery.delivery,
                 interactionId = interactionId.value,
                 continuationPending = !commit.terminal,
+                playbackControl = commit.playbackControl,
                 timestamp = System.currentTimeMillis()
             )
         )
 
-        if (!isHandoff && resolvedDelivery.delivery == ResponseDelivery.SPEECH_AND_VISUAL && response.text.isNotBlank()) {
+        if (!isHandoff && !commit.playbackControl && resolvedDelivery.delivery == ResponseDelivery.SPEECH_AND_VISUAL &&
+            response.text.isNotBlank()) {
             val spokenText = TtsSanitizer.sanitize(response.text)
             if (spokenText.isNotBlank()) {
                 eventBus.publish(

@@ -1,6 +1,7 @@
 package com.halo.app.ui.screens.home
 
 import com.halo.runtime.cognition.conversation.ConversationTurn
+import com.halo.runtime.cognition.conversation.isPlaybackControl
 import com.halo.runtime.cognition.interaction.PresentationMetadata
 import com.halo.runtime.cognition.interaction.StructuredPresentation
 import com.halo.sdk.provider.CognitiveSessionState
@@ -27,6 +28,7 @@ data class PresentedAssistantResponse(
     val structured: StructuredPresentation? = null,
     val remoteSpeechProvenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null,
     val modelId: String? = null,
+    val playbackControl: Boolean = false,
 )
 
 /** Pure projection of Home's answer from transient session state and durable conversation truth. */
@@ -84,7 +86,7 @@ object HomeResponseProjector {
                     text = committed.assistantText, source = ResponsePresentationSource.COMMITTED_CONVERSATION,
                     providerId = committed.metadata["providerId"]?.takeIf(String::isNotBlank),
                     structured = committedStructured, remoteSpeechProvenance = committedSpeech,
-                    modelId = homeReplyModel(committed.metadata))
+                    modelId = homeReplyModel(committed.metadata), playbackControl = committed.isPlaybackControl)
                 PresentedAssistantResponse(
                     conversationId = activeConversationId,
                     text = text,
@@ -106,6 +108,7 @@ object HomeResponseProjector {
                 structured = committedStructured,
                 remoteSpeechProvenance = committedSpeech,
                 modelId = homeReplyModel(turn.metadata),
+                playbackControl = turn.isPlaybackControl,
             )
         } ?: publishedResponse?.takeIf {
             it.conversationId == activeConversationId && it.text.isNotBlank()

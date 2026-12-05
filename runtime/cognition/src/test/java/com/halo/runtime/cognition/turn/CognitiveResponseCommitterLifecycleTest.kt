@@ -2,6 +2,7 @@ package com.halo.runtime.cognition.turn
 
 import com.halo.cognition.language.InteractionId
 import com.halo.runtime.cognition.conversation.InMemoryConversationStore
+import com.halo.runtime.cognition.conversation.isPlaybackControl
 import com.halo.sdk.provider.AiResponse
 import com.halo.sdk.runtime.*
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,20 @@ class CognitiveResponseCommitterLifecycleTest {
         override suspend fun publish(event: HaloEvent) { events += event }
         override fun events(): Flow<HaloEvent> = flow {}
         override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = flow {}
+    }
+
+    @Test fun repeatReceiptCommitsVisuallyAndNeverQueuesAnAcknowledgement() = runTest {
+        val bus = RecordingBus()
+        val store = InMemoryConversationStore()
+        val committer = DefaultCognitiveResponseCommitter(store, null, bus)
+        committer.commit(CognitiveResponseCommit(null, InteractionId("repeat"), "repeat", "Repeat your last answer.",
+            AiResponse("Repeat queued.", providerId = "native"), ResponseDelivery.SPEECH_AND_VISUAL,
+            SpeechOutputTarget.Phone, SpeechOutputFallback.DISALLOW_PHONE, "mic", emptyMap(), playbackControl = true))
+        val visible = bus.events.filterIsInstance<AssistantResponsePublished>().single()
+        assertTrue(visible.playbackControl)
+        assertEquals(ResponseDelivery.VISUAL_ONLY, visible.delivery)
+        assertTrue(store.turns.value.single().isPlaybackControl)
+        assertTrue(bus.events.none { it is TtsRequested })
     }
 
     @Test fun spokenModelAnswerRetainsAdmittedCategoriesAndOriginalSharingRevision() = runTest {

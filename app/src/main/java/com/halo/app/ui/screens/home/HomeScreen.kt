@@ -14,6 +14,7 @@ import com.halo.app.ui.fx.HaloLight
 import com.halo.app.ui.fx.haloEdgeGlow
 
 import com.halo.app.language.uiText
+import com.halo.runtime.cognition.conversation.isPlaybackControl
 import com.halo.app.ui.components.HaloActionButton
 import com.halo.app.ui.components.HaloActionStyle
 import com.halo.app.ui.design.HaloFocusAction
@@ -901,6 +902,7 @@ fun HomeScreen(
                 visibleTurnCount = (visibleTurnCount + 20).coerceAtMost(currentTurns.size)
             }) { Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_load_earlier)) }
             val canEditMessage = !isActiveSession && !isListening && !isSpeechProcessing && !isSpeaking
+            val lastAnswer = currentTurns.lastOrNull { !it.isPlaybackControl && it.assistantText.isNotBlank() }
             currentTurns.takeLast(visibleTurnCount).forEach { turn ->
                 androidx.compose.runtime.key(turn.id) {
                     if (turn.userText.isNotBlank()) HomeTranscriptMessage("${turn.id}:user", turn.userText, user = true,
@@ -912,10 +914,20 @@ fun HomeScreen(
                             turn.assistantText, ResponsePresentationSource.COMMITTED_CONVERSATION,
                             providerId = turn.metadata["providerId"],
                             modelId = homeReplyModel(turn.metadata),
-                            structured = com.halo.runtime.cognition.interaction.PresentationMetadata.decode(turn.metadata)) }
+                            structured = com.halo.runtime.cognition.interaction.PresentationMetadata.decode(turn.metadata),
+                            playbackControl = turn.isPlaybackControl) }
                         val photoTarget = uiState.photoHistory[turn.id]?.takeIf { it.conversationId == turn.conversationId }
                         val photoReply: (@Composable () -> Unit)? = if (photoTarget != null) {
                             { HomePhotoReply(photoTarget, turn.assistantText, viewModel, onOpenCapture) }
+                        } else null
+                        val readAlong: (@Composable () -> Unit)? = if (turn.id == lastAnswer?.id) {
+                            { HomeVoiceReadAlong(storedResponse, viewModel.voiceReadAlong) }
+                        } else null
+                        val cards: (@Composable () -> Unit)? = if (!storedResponse.playbackControl) {
+                            {
+                                HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId,
+                                    viewModel, canEditMessage, ::prepareEarlierQuestion)
+                            }
                         } else null
                         HomeTranscriptMessage(
                         "${turn.id}:assistant", turn.assistantText, user = false,
@@ -926,10 +938,8 @@ fun HomeScreen(
                         providerName = storedProvider?.displayName ?: storedResponse.providerId,
                         modelId = storedResponse.modelId,
                         actions = uiState.replyActions[turn.id].orEmpty(),
-                        answerCards = {
-                            HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId, viewModel,
-                                canEditMessage, ::prepareEarlierQuestion)
-                        }, photoReply = photoReply)
+                        answerCards = cards, photoReply = photoReply, voiceReadAlong = readAlong,
+                        playbackControl = storedResponse.playbackControl)
                     }
                 }
             }
@@ -1015,7 +1025,7 @@ fun HomeScreen(
                 val identity = uiState.presentedIdentity
                 val answerProvider = providerRows.firstOrNull { it.descriptor.providerId == identity?.providerId }?.descriptor
                 val originalQuestion = currentTurns.firstOrNull { it.id == identity?.turnId }?.userText
-                val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null &&
+                val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null && !identity.playbackControl &&
                     uiState.nativeReceiptCopy == null && uiState.nativePhotoTarget == null) {
                     {
                         HomeAnswerCards(identity, originalQuestion, answerProvider?.displayName ?: identity.providerId, viewModel, canEditMessage,

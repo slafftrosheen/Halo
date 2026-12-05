@@ -35,7 +35,8 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
     var shareFailed by remember(identityKey) { mutableStateOf(false) }
     var shareReview by remember(identityKey) { mutableStateOf(false) }
     var showFullReply by remember(identityKey) { mutableStateOf(false) }
-    val canAct = photoReply == null && !isActiveSession && uiState.sessionState !is CognitiveSessionState.Failed &&
+    val canAct = photoReply == null && answer?.playbackControl != true &&
+        !isActiveSession && uiState.sessionState !is CognitiveSessionState.Failed &&
         uiState.presentedIdentity?.turnId != null
     Surface(
         modifier = Modifier

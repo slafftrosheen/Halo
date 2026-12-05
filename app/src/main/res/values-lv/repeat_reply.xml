@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="halo_repeat_reply_queued">Atbildes atkārtošana ir pieprasīta.</string>
+    <string name="halo_repeat_reply_unavailable">Šajā sarunā nav balss atbildes, ko atkārtot.</string>
+</resources>

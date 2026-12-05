@@ -77,6 +77,8 @@ class DefaultToolExposureGate(
 
         // 3. Cloud privacy checks
         if (!context.isLocalTarget) {
+            if (toolName == com.halo.cognition.language.NativeRepeatReplyIntent.TOOL)
+                return ToolExposureDecision.Deny(ToolExposureDenyReason.POLICY_DENIED)
             if (toolName in PersonalConfigurationToolAccess.savedChats && !context.policy.includeConversation)
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.POLICY_DENIED)
             // Screen tool output contains third-party UI text and accessible controls.

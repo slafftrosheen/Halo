@@ -101,6 +101,19 @@ class CompletedAnswerReplayTest {
         assertNull(fixture.replay.prepare("chat"))
     }
 
+    @Test fun visualRepeatReceiptLeavesTheOriginalAnswerAvailable() = runTest {
+        val fixture = Fixture(backgroundScope, finishPlayback = true)
+        fixture.send(answer, request, audible)
+        runCurrent()
+        assertEquals(AccessoryActionOutcome.EXECUTED, fixture.replay.repeat().outcome)
+        fixture.send(answer.copy(transactionId = "repeat-control", interactionId = "repeat-tap", text = "Repeat queued.",
+            delivery = ResponseDelivery.VISUAL_ONLY, playbackControl = true))
+        runCurrent()
+        val next = requireNotNull(fixture.replay.prepare("chat"))
+        assertEquals(request.transactionId, next.playback.replayOfTransactionId)
+        assertEquals(request.text, next.playback.text)
+    }
+
     private class Fixture(scope: CoroutineScope, finishPlayback: Boolean = false) {
         var chat = "chat"
         var turnExists = true

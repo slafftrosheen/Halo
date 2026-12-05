@@ -5,6 +5,7 @@ import com.halo.app.everyday.presentation.route
 import kotlinx.coroutines.flow.stateIn
 import com.halo.sdk.provider.withRemoteDispatchPolicy
 import com.halo.runtime.cognition.blackboard.toObservationOrigin
+import com.halo.runtime.cognition.conversation.isPlaybackControl
 import kotlinx.coroutines.flow.map
 import com.halo.runtime.cognition.ui.observation
 
@@ -133,7 +134,7 @@ object ManualDependencyGraph {
     private fun currentReplayTurn(conversationId: String?): com.halo.runtime.cognition.conversation.ConversationTurn? {
         if (conversationId == null || conversationStore.activeConversationId() != conversationId) return null
         return conversationStore.turns.value.lastOrNull {
-            it.conversationId == conversationId && it.assistantText.isNotBlank()
+            it.conversationId == conversationId && !it.isPlaybackControl && it.assistantText.isNotBlank()
         }
     }
 
@@ -1362,6 +1363,9 @@ object ManualDependencyGraph {
                     }) {
                         foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                     }),
+                com.halo.app.di.tools.host.ReplyReplayTools({ foregroundUnlocked() && !isHaloPaused() }) { conversationId, interactionId ->
+                    homeViewModel.requestReplyReplay(conversationId, interactionId)
+                },
                 com.halo.app.di.tools.host.AlbumFindTools {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
@@ -2211,7 +2215,7 @@ object ManualDependencyGraph {
             responseCommitter = cognitiveResponseCommitter,
             nativeDispatcher = nativeCapabilityDispatcher,
             interactionMediaBinder = interactionMediaBinder,
-            localizeNativeReply = { com.halo.app.nativeactions.localizeNativePhotoReply(it) },
+            localizeNativeReply = { com.halo.app.nativeactions.localizeNativeReply(it) },
         )
     }
 

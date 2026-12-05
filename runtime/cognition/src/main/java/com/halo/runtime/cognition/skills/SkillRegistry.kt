@@ -437,9 +437,9 @@ class DefaultSkillRegistry(
             ),
             SkillDescriptor(
                 id = SkillId("halo.assistant"), name = "Halo assistant controls",
-                description = "Halo pages, local app preferences and saved mode profiles, plus read-aloud playback.",
+                description = "Halo pages, local app preferences and saved mode profiles, plus read-aloud and repeat playback.",
                 category = SkillCategory.DEVICE,
-                tools = setOf("halo_current_screen", "halo_list_screens", "halo_open_screen", "halo_get_preferences", "halo_set_preferences", "halo_get_mode_profile", "halo_edit_mode_profile", "halo_read_aloud", "halo_stop_reading", "halo_list_app_actions", "halo_perform_app_action"),
+                tools = setOf("halo_current_screen", "halo_list_screens", "halo_open_screen", "halo_get_preferences", "halo_set_preferences", "halo_get_mode_profile", "halo_edit_mode_profile", "halo_read_aloud", "halo_repeat_last_reply", "halo_stop_reading", "halo_list_app_actions", "halo_perform_app_action"),
                 risk = SkillRisk.SENSITIVE,
                 toolDefinitions = listOf(
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_current_screen", SkillRisk.READ_ONLY),
@@ -450,6 +450,7 @@ class DefaultSkillRegistry(
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_get_mode_profile", SkillRisk.READ_ONLY),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_edit_mode_profile", SkillRisk.SENSITIVE),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_read_aloud", SkillRisk.EXTERNAL_SIDE_EFFECT),
+                    com.halo.sdk.runtime.skills.SkillToolDefinition("halo_repeat_last_reply", SkillRisk.EXTERNAL_SIDE_EFFECT),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_stop_reading", SkillRisk.REVERSIBLE),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_list_app_actions", SkillRisk.READ_ONLY),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_perform_app_action", SkillRisk.SENSITIVE)

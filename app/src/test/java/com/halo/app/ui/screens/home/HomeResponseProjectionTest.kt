@@ -1,10 +1,12 @@
 package com.halo.app.ui.screens.home
 
 import com.halo.runtime.cognition.conversation.ConversationTurn
+import com.halo.runtime.cognition.conversation.PLAYBACK_CONTROL_METADATA
 import com.halo.sdk.provider.AiResponse
 import com.halo.sdk.provider.CognitiveSessionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeResponseProjectionTest {
@@ -52,6 +54,17 @@ class HomeResponseProjectionTest {
         assertEquals(ResponsePresentationSource.COMMITTED_CONVERSATION, result?.source)
         assertEquals("durable answer", result?.text)
         assertEquals("request-1", result?.requestId)
+    }
+
+    @Test fun committedPlaybackControlStaysVisualAfterHomeRestoresTheChat() {
+        val receipt = committed.copy(id = "receipt", timestamp = 2L, assistantText = "Repeat queued.",
+            metadata = mapOf("providerId" to "native", PLAYBACK_CONTROL_METADATA to "true"))
+        for (state in listOf(CognitiveSessionState.Idle,
+            CognitiveSessionState.Completed(AiResponse(receipt.assistantText, providerId = "native")))) {
+            val result = HomeResponseProjector.project("active", state, null, listOf(committed, receipt))
+            assertEquals(receipt.id, result?.turnId)
+            assertTrue(result?.playbackControl == true)
+        }
     }
 
     @Test fun activityNavigationRoundTripUsesSameDurableTurn() {

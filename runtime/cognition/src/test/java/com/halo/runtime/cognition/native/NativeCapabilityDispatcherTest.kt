@@ -21,6 +21,53 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeCapabilityDispatcherTest {
+    @Test fun repeatUsesDirectAuthorityAndBoundChatForTypedAndFinalizedVoiceCommands() = runTest {
+        val store = Store()
+        val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
+        val tool = NativeRepeatReplyIntent.TOOL
+        val definition = ToolDefinition(tool, tool, "Repeat the verified reply in this chat")
+        val calls = mutableListOf<ToolExecutionContext>()
+        val executor = object : ToolExecutor {
+            override fun definitions() = listOf(definition)
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Conversation authority is required")
+            override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
+                calls += context
+                assertTrue(toolCall.arguments.isEmpty())
+                return ToolExecutionResult.Success(toolCall.id, tool, """{"status":"QUEUED"}""", ActionTruth.DISPATCHED)
+            }
+        }
+        val registry = ToolRegistry(listOf(executor), listOf(ToolDescriptor(ToolId(tool), definition, ToolCategory.MEDIA,
+            security = ToolSecurityPolicy(ToolRiskClass.EXTERNAL_SIDE_EFFECT, ConfirmationPolicy.USER_POLICY, ReplaySafety.NEVER_REPLAY))))
+        val skills = DefaultSkillRegistry(MemoryStorage(), listOf(
+            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = setOf(tool))))
+        val authorizer = object : ToolAuthorizer {
+            override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall)
+        }
+        val bus = object : EventBus {
+            override suspend fun publish(event: HaloEvent) = Unit
+            override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
+            override fun events(): Flow<HaloEvent> = emptyFlow()
+        }
+        val executorOwner = DefaultToolTurnExecutor(registry, authorizer, null, coordinator, store, bus)
+        val dispatcher = NativeCapabilityDispatcher(
+            SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), executorOwner, coordinator = coordinator),
+            coordinator, store)
+        listOf(Source.USER, Source.MICROPHONE).forEachIndexed { index, source ->
+            val chat = "chat-$index"
+            val command = "Repeat your last answer."
+            val result = requireNotNull(dispatcher.dispatch(Interpretation(command,
+                intent = requireNotNull(NativeCommandParser.parse(command)), confidence = 1f, source = source,
+                metadata = mapOf("conversationId" to chat))))
+            assertEquals(tool, result.request.operation)
+            assertEquals(NativeActionOutcome.DISPATCHED, result.outcome)
+            assertEquals(NativeRepeatReplyFeedback.QUEUED.reply, result.responseText())
+            assertTrue(calls.last().directUserAuthority)
+            assertEquals(chat, calls.last().conversationId)
+            assertEquals(result.request.interactionId, calls.last().interactionId)
+            assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+        }
+    }
+
     @Test fun photoFollowUpsUseTheBoundChatForBothTextAndFinalSpeech() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)

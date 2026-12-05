@@ -26,7 +26,8 @@ internal fun projectHomeNativeReceipt(
     turns: List<ConversationTurn>,
     runs: List<AgentRun>,
 ): HomeNativeReceipt? {
-    if (response?.source != ResponsePresentationSource.COMMITTED_CONVERSATION || response.providerId != "native") return null
+    if (response?.source != ResponsePresentationSource.COMMITTED_CONVERSATION || response.providerId != "native" ||
+        response.playbackControl) return null
     val turn = turns.singleOrNull { it.id == response.turnId && it.conversationId == response.conversationId } ?: return null
     if (response.text != turn.assistantText) return null
     if (turn.metadata["providerId"] != "native" || turn.metadata["interactionId"].isNullOrBlank() ||

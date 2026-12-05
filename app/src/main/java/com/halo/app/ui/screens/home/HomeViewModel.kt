@@ -757,6 +757,7 @@ class HomeViewModel(
                     text = response.text,
                     source = ResponsePresentationSource.SESSION_COMPLETED,
                     continuationPending = response.continuationPending,
+                    playbackControl = response.playbackControl,
                 )
             }
         }
@@ -1638,11 +1639,15 @@ class HomeViewModel(
     /** Replays a prior voice reply only in its originating conversation and audio route. */
     fun repeatLastVoiceResponse() {
         val conversation = conversations?.activeConversationId() ?: return
-        val owner = answerReplay ?: return
-        val plan = owner.prepare(conversation) ?: return
+        viewModelScope.launch { requestReplyReplay(conversation) }
+    }
+
+    internal suspend fun requestReplyReplay(conversation: String, commandInteractionId: String? = null): String? {
+        val owner = answerReplay ?: return null
+        val plan = owner.prepare(conversation) ?: return null
         val replay = plan.playback
         val (pauseCapture, ticket) = synchronized(voiceModeLock) {
-            if (voiceModeReplay?.let { voiceInputCommands.isCurrent(it.ticket) } == true) return
+            if (voiceModeReplay?.let { voiceInputCommands.isCurrent(it.ticket) } == true) return null
             val ticket = voiceInputCommands.supersede()
             if (_voiceModeActive.value && !_voiceModeListeningPaused.value) {
                 _voiceModeListeningPaused.value = true
@@ -1650,7 +1655,8 @@ class HomeViewModel(
                 true to ticket
             } else false to ticket
         }
-        viewModelScope.launch {
+        var queued = false
+        try {
             voiceInputCommands.runIfCurrent(ticket, allowed = {
                 !_conversationChanging.value && conversations?.activeConversationId() == conversation
             }, onDenied = {
@@ -1661,7 +1667,12 @@ class HomeViewModel(
             }) {
                 if (pauseCapture) {
                     _listeningRequested.value = false
-                    val stopped = runCatching { cancelVoiceModeCapture() }
+                    val stopped = runCatching {
+                        // A finalized voice command can still own the recognition callback.
+                        // Cancel only a separate live capture, such as a barge-in listener.
+                        val input = speechInput.value
+                        if (input.capturing && input.turn?.captureId != commandInteractionId) cancelVoiceModeCapture()
+                    }
                     stopped.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
                     if (stopped.isFailure) {
                         Log.e("HomeViewModel", "Failed to stop listening before repeating a reply", stopped.exceptionOrNull())
@@ -1675,9 +1686,13 @@ class HomeViewModel(
                     clearVoiceModeReplay(replay.transactionId)
                     return@runIfCurrent
                 }
-                if (!owner.dispatch(plan)) resumeVoiceModeAfterReplay(replay.transactionId)
+                queued = owner.dispatch(plan)
+                if (!queued) resumeVoiceModeAfterReplay(replay.transactionId)
             }
+        } finally {
+            if (!queued) clearVoiceModeReplay(replay.transactionId)
         }
+        return replay.transactionId.takeIf { queued }
     }
 
     /** A foreground Voice Mode does not keep the microphone when Home is no longer visible. */

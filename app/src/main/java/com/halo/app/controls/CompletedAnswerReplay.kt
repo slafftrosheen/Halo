@@ -116,7 +116,8 @@ class CompletedAnswerReplay(
 
     private fun observe(event: HaloEvent) {
         when (event) {
-            is AssistantResponsePublished -> if (!event.conversationId.isNullOrBlank() && event.conversationId == activeConversation()) {
+            is AssistantResponsePublished -> if (!event.playbackControl && !event.conversationId.isNullOrBlank() &&
+                event.conversationId == activeConversation()) {
                 visible = event.takeIf { !it.continuationPending && it.delivery == ResponseDelivery.SPEECH_AND_VISUAL }
             }
             is TtsRequested -> if (!event.conversationId.isNullOrBlank() && event.conversationId == activeConversation() &&

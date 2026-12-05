@@ -29,4 +29,6 @@ data class AssistantResponsePublished(
     val conversationId: String? = null,
     /** Text was delivered but a durable tool run still waits for review or input. */
     val continuationPending: Boolean = false,
+    /** A visual playback receipt that leaves the source of the spoken reply intact. */
+    val playbackControl: Boolean = false,
 ) : HaloEvent
