@@ -82,6 +82,42 @@ class PhoneCommandsRuleTest {
     }
 
     @Test
+    fun localClockAndNativeRequestsResolveWithoutAClassifierAcrossTextAndFinalSpeech() = runBlocking {
+        var classifierCalls = 0
+        val pipeline = com.halo.engines.interpretation.internal.RulePipeline(
+            com.halo.engines.interpretation.internal.RuleRegistry().apply {
+                registerContextRule(ContactRule())
+                registerContextRule(ReminderRule())
+                registerContextRule(TimeRule())
+                registerContextRule(SpeechRule { classifierCalls++; null })
+            })
+        val time = com.halo.cognition.language.CurrentTimeIntent
+        val date = com.halo.cognition.language.CurrentDateIntent
+        val cases = mapOf(
+            "What time is it?" to time,
+            "What’s the date?" to date,
+            "Cik pulkstenis?" to time,
+            "Kāds šodien ir datums?" to date,
+            "Который час?" to time,
+            "Какое сегодня число?" to date,
+            "Która jest godzina?" to time,
+            "Jaka jest dzisiaj data?" to date,
+            "Create a widget with weather and tasks." to com.halo.cognition.language.NativeTodayWidgetIntent("weather and tasks"),
+            "Set a timer for 120 seconds." to com.halo.cognition.language.TimerIntent(120),
+            "Did my photo save?" to com.halo.cognition.language.NativePhotoResultIntent,
+            "Check battery." to com.halo.cognition.language.BatteryStatusIntent,
+        )
+        for ((request, expected) in cases) for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val base = createContext(request)
+            val observation = base.observation.copy(source = source, modality = if (source == Source.USER) Modality.TEXT else Modality.AUDIO)
+            assertEquals("$source $request", expected, pipeline.execute(base.copy(observation = observation)).interpretation.intent)
+        }
+        assertEquals(0, classifierCalls)
+        val ambiguous = "What date is printed in this photo?"
+        assertEquals(QuestionIntent, pipeline.execute(createContext(ambiguous)).interpretation.intent)
+    }
+
+    @Test
     fun clockLifecyclePhrasesStayDeterministic() = runBlocking {
         val cases = mapOf(
             "Open timers" to "show_timers",

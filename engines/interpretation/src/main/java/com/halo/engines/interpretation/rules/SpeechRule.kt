@@ -3,6 +3,8 @@ package com.halo.engines.interpretation.rules
 import com.halo.cognition.language.CancelWatchIntent
 import com.halo.cognition.language.DayPartKind
 import com.halo.cognition.language.ListWatchesIntent
+import com.halo.cognition.language.LocalClockQuery
+import com.halo.cognition.language.NativeCommandParser
 import com.halo.cognition.language.NotifyWhenAppStartedIntent
 import com.halo.cognition.language.NotifyWhenBatteryBelowIntent
 import com.halo.cognition.language.NotifyWhenDeviceConnectedIntent
@@ -51,6 +53,7 @@ class SpeechRule(
 
     private suspend fun matchRules(context: InterpretationContext, final: Boolean): RuleMatch? {
         val originalTranscript = transcript(context) ?: return null
+        if (LocalClockQuery.parse(originalTranscript) != null) return null // TimeRule owns exact facts.
         val transcript = com.halo.cognition.language.ConversationSemantics.commandText(originalTranscript)
         val normalized = transcript.lowercase()
         val confidence = context.observation.confidence
@@ -60,21 +63,17 @@ class SpeechRule(
         if (com.halo.cognition.language.ConversationSemantics.answerFromModel(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
-        val native = com.halo.cognition.language.NativeCommandParser.parse(transcript)
+        val command = NativeCommandParser.match(originalTranscript)
+        val native = command.intent
         if (native == null && com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
-        val actionReason = com.halo.cognition.language.ConversationSemantics.actionReason(transcript)
-        if (actionReason == com.halo.cognition.language.ToolActionReason.EXPLICIT_TOOL_REQUEST)
-            return RuleMatch(confidence = 0.99f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
-                consumedTokens = consumedTokens, diagnostics = "Explicit request for a Halo tool")
-        if (actionReason == com.halo.cognition.language.ToolActionReason.SOURCE_LOOKUP)
-            return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
-                consumedTokens = consumedTokens, diagnostics = "Saved sources require source reads")
-        if (actionReason == com.halo.cognition.language.ToolActionReason.WEB_LOOKUP)
-            return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
-                consumedTokens = consumedTokens, diagnostics = "Explicit live web lookup")
-        native?.takeUnless { it is com.halo.cognition.language.NativeOpenApplicationIntent }?.let { intent ->
+        val actionReason = command.actionReason
+        command.priorityToolAction?.let { reason ->
+            return RuleMatch(confidence = if (reason == com.halo.cognition.language.ToolActionReason.EXPLICIT_TOOL_REQUEST) 0.99f else 0.95f,
+                intent = com.halo.cognition.language.ToolActionIntent(reason), consumedTokens = consumedTokens, diagnostics = reason.name)
+        }
+        command.deterministicIntent?.let { intent ->
             return RuleMatch(confidence = 0.99f, intent = intent, consumedTokens = consumedTokens,
                 diagnostics = "Resolved native command slots")
         }

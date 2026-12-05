@@ -2197,6 +2197,8 @@ object ManualDependencyGraph {
     val cognitiveSession by lazy {
         CognitiveSession(
             voicePolicy = { voiceExperienceSettings.state.value.responsePolicy() },
+            factResolver = com.halo.runtime.cognition.facts.DefaultRuntimeFactResolver(
+                locale = { java.util.Locale.forLanguageTag(appLanguagePreferences.language.value.tag) }),
             selectedContext = { id -> id?.let { interactionContext.owner.current(it).filter { focus -> focus.category != com.halo.runtime.cognition.context.ContextCategory.STUDY && focus.category != com.halo.runtime.cognition.context.ContextCategory.RESULT }.map { focus -> focus.reference } }.orEmpty() },
             eventBus = eventBus,
             conversationStore = conversationStore,

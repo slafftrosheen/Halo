@@ -9,13 +9,13 @@ class HomeRecoveryActionsTest {
         homeRecoveryActions(options, { calls += "activity" }, { calls += "retry" },
             { calls += "answers" }, { calls += "microphone" }, { calls += "voice" })
 
-    @Test fun reviewAndAnswerSetupKeepTheirOriginalIndependentCallbacks() {
+    @Test fun reviewAnswerSetupAndMicrophoneSetupEachKeepTheirOwnCallback() {
         val calls = mutableListOf<String>()
         val actions = actions(ready.copy(needsReview = true, retryable = true,
             needsRecovery = true, answersNeedSetup = true, microphoneGranted = false), calls)
-        assertEquals(listOf("review", "setup-answers"), actions.map { it.id })
+        assertEquals(listOf("review", "setup-answers", "enable-voice"), actions.map { it.id })
         actions.forEach { it.onInvoke() }
-        assertEquals(listOf("activity", "answers"), calls)
+        assertEquals(listOf("activity", "answers", "microphone"), calls)
     }
     @Test fun currentConversationRetryRemainsDisabledUntilDraftCanBeSent() {
         val pending = ready.copy(retryable = true, canRetry = false)
@@ -35,11 +35,13 @@ class HomeRecoveryActionsTest {
         assertEquals(listOf("microphone"), calls)
         assertTrue(actions(ready).isEmpty())
     }
-    @Test fun answerSetupDisablesRetryWithoutReplacingCanonicalSetupCallback() {
+    @Test fun currentDraftDecidesRetryWhileAnswerSetupRemainsReachable() {
         val calls = mutableListOf<String>()
-        val actions = actions(ready.copy(retryable = true, answersNeedSetup = true), calls)
-        assertFalse(actions.first { it.id == "retry" }.enabled)
-        actions.single { it.id == "setup-answers" }.onInvoke()
-        assertEquals(listOf("answers"), calls)
+        val answer = ready.copy(retryable = true, canRetry = false, answersNeedSetup = true)
+        assertFalse(actions(answer).first { it.id == "retry" }.enabled)
+        val local = actions(answer.copy(canRetry = true), calls)
+        assertTrue(local.first { it.id == "retry" }.enabled)
+        local.forEach { it.onInvoke() }
+        assertEquals(listOf("retry", "answers"), calls)
     }
 }

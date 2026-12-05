@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_local_commands_available">Local commands are available. Try “Check battery” or “What time is it?”</string>
+</resources>

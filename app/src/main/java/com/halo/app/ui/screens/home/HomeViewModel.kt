@@ -10,8 +10,6 @@ import com.halo.app.everyday.collectors.SavedArticleIdentity
 import com.halo.app.ui.glass.material.HaloRuntimeState
 import com.halo.app.ui.state.presenceFromSpeech
 import com.halo.cognition.language.InteractionId
-import com.halo.cognition.language.NativeCommandParser
-import com.halo.cognition.language.NativePlaybackControlIntent
 import com.halo.engines.speech.SpeechRecognizedPayload
 import com.halo.runtime.cognition.context.CognitiveOperatingMode
 import com.halo.runtime.cognition.conversation.ConversationTurn
@@ -965,8 +963,8 @@ class HomeViewModel(
         val interactionId = UUID.randomUUID().toString()
         val conversationAtTap = conversations?.activeConversationId()
         if (exactConversation != null && exactConversation != conversationAtTap) return
-        val playbackCommand = NativeCommandParser.parse(normalized) is NativePlaybackControlIntent
-        val attachedArticle = selectedSavedArticle.value?.takeIf { !playbackCommand && it.conversationId == conversationAtTap }
+        val answerRequest = homeRequestKind(normalized) == HomeRequestKind.ANSWER
+        val attachedArticle = selectedSavedArticle.value?.takeIf { answerRequest && it.conversationId == conversationAtTap }
         val identity = exactDraft ?: composerDraftStore?.current(conversationAtTap.orEmpty())?.takeIf { it.text.trim() == normalized }
             ?.let { ComposerDraftIdentity(conversationAtTap.orEmpty(), it.revision, it.text) }
         identity?.let {
@@ -1027,7 +1025,7 @@ class HomeViewModel(
                             "agenticHint" to "SAVED_ARTICLE", "savedArticleArguments" to arguments))
                     return@runCatching
                 }
-                val imageArg = !playbackCommand && ManualDependencyGraph.interactionContext.owner.current(conversationAtSend.orEmpty())
+                val imageArg = answerRequest && ManualDependencyGraph.interactionContext.owner.current(conversationAtSend.orEmpty())
                     .any { it.category == com.halo.runtime.cognition.context.ContextCategory.VISUAL }
 
                 if (!imageArg) {
@@ -1073,7 +1071,7 @@ class HomeViewModel(
                 }
                 textSubmissions.fail(interactionId, it.message ?: "Could not submit this message. Please try again.")
                 captureMessage.value = if (it is com.halo.sdk.runtime.multimodal.MediaAcquisitionException) it.message
-                    else if (com.halo.app.di.ManualDependencyGraph.visualAttachments.state.value != null)
+                    else if (answerRequest && ManualDependencyGraph.visualAttachments.state.value != null)
                         "Vision unavailable for this image. Configure a Vision model or remove the attachment."
                     else "Could not submit this message. Please try again."
                 Log.e("HomeViewModel", "Text submission failed", it)

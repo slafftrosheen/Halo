@@ -42,6 +42,21 @@ enum class NativeRepeatReplyFeedback(val reply: String) {
 }
 
 object NativeCommandParser {
+    /** Keep early provider-tool routes and an unresolved app name out of deterministic command admission. */
+    data class Match(val intent: NativeControlIntent?, val actionReason: ToolActionReason?) {
+        val priorityToolAction: ToolActionReason? get() = when (actionReason) {
+            ToolActionReason.EXPLICIT_TOOL_REQUEST, ToolActionReason.SOURCE_LOOKUP, ToolActionReason.WEB_LOOKUP -> actionReason
+            else -> null
+        }
+        val deterministicIntent: NativeControlIntent? get() =
+            intent?.takeUnless { priorityToolAction != null || it is NativeOpenApplicationIntent }
+    }
+
+    fun match(text: String): Match {
+        val command = ConversationSemantics.commandText(text)
+        return Match(parse(command), ConversationSemantics.actionReason(command))
+    }
+
     fun parse(text: String): NativeControlIntent? {
         val raw = ConversationSemantics.commandText(text)
         val command = raw.replace(Regex("[\\s\\u00A0]+"), " ").lowercase(java.util.Locale.ROOT).removePrefix("please ")

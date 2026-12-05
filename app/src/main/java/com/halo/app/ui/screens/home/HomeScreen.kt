@@ -413,21 +413,21 @@ fun HomeScreen(
     }
 
     var liveFocusRequest by remember(draftKey) { mutableIntStateOf(0) }
-    fun canSendPlaybackCommand(text: String): Boolean {
-        if (changingConversation || submission.busy || isListening || isSpeechProcessing || text.length > 120) return false
-        return when (com.halo.cognition.language.NativeCommandParser.parse(text)) {
-            com.halo.cognition.language.NativeStopSpeechIntent -> !isActiveSession || isSpeaking
-            com.halo.cognition.language.NativeRepeatReplyIntent -> !isActiveSession && !isSpeaking
-            else -> false
-        }
+    val answersNeedSetup = providerNeedsAttention || connectionNeedsAttention
+    val presentation = homeFlowPresentation(uiState, submission, draftKey, listeningRequested, answersNeedSetup)
+    val admission = HomeComposerAdmission(changingConversation, submission.busy, isListening, isSpeechProcessing,
+        isSpeaking, isActiveSession)
+    fun requestKind(text: String): HomeRequestKind {
+        return if (onOpenZone6HomeDestination != null && com.halo.app.ui.everyday.isDayReportQuestion(text))
+            HomeRequestKind.LOCAL_ACTION else homeRequestKind(text)
     }
 
-    val playbackCommandReady = canSendPlaybackCommand(textInput.trim())
+    val draftKind = remember(textInput, onOpenZone6HomeDestination != null) { requestKind(textInput) }
+    val canSendDraft = admission.canSubmit(draftKind, !answersNeedSetup, presentation.needsReview)
     fun submitText() {
         val currentDraft = viewModel.composerDrafts.value[draftKey] ?: return
         val text = currentDraft.text.trim()
-        if (text.isBlank() || changingConversation || !canSendPlaybackCommand(text) &&
-            (submission.busy || isActiveSession || isListening || isSpeechProcessing || isSpeaking)) return
+        if (text.isBlank() || !admission.canSubmit(requestKind(text), !answersNeedSetup, presentation.needsReview)) return
         if (onOpenZone6HomeDestination != null && com.halo.app.ui.everyday.isDayReportQuestion(text)) {
             updateDraft("")
             focusManager.clearFocus()
@@ -439,13 +439,11 @@ fun HomeScreen(
     }
 
     val currentMode by viewModel.selectedMode.collectAsStateWithLifecycle()
-    val presentation = homeFlowPresentation(uiState, submission, draftKey,
-        listeningRequested, providerNeedsAttention || connectionNeedsAttention)
     // Aura is visual presence, not a claim of connectivity, speech capture or tool execution.
     val showReadyAura = uiState.runtimeState == HaloRuntimeState.Idle &&
         !isListening && !isSpeechProcessing && !isSpeaking &&
         !providerNeedsAttention && !connectionNeedsAttention && !presentation.needsReview
-    val canSend = !changingConversation && !submission.busy && !isListening && !isSpeechProcessing && !isSpeaking && !isActiveSession
+    val canSend = admission.idle
     val canClearChat = canSend && draftKey.isNotBlank() && (currentTurns.isNotEmpty() || textInput.isNotBlank())
     val responseText = (if (uiState.sessionState is CognitiveSessionState.Failed &&
         uiState.presentedIdentity?.source != ResponsePresentationSource.INCOMPLETE) ""
@@ -665,7 +663,7 @@ fun HomeScreen(
             com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN),
         defaultDisabledActionReason = if (changingConversation) changingLabel else androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_wait),
         disabledActionReasons = mapOf("retry" to androidx.compose.ui.res.stringResource(when {
-            providerNeedsAttention || connectionNeedsAttention -> com.halo.app.R.string.action_retry_answers
+            answersNeedSetup && draftKind == HomeRequestKind.ANSWER -> com.halo.app.R.string.action_retry_answers
             textInput.isBlank() -> com.halo.app.R.string.action_enter_message
             else -> com.halo.app.R.string.action_wait
         }), "attach" to if (importingSource) androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_attach_importing) else changingLabel,
@@ -744,10 +742,8 @@ fun HomeScreen(
                         else -> viewModel.cancelSession()
                     }
                 },
-                enabled = playbackCommandReady || canSend && !presentation.needsReview &&
-                    ((!providerNeedsAttention && !connectionNeedsAttention) ||
-                        onOpenZone6HomeDestination != null && com.halo.app.ui.everyday.isDayReportQuestion(textInput)),
-                voiceEnabled = !changingConversation && !presentation.needsReview && !providerNeedsAttention && !connectionNeedsAttention &&
+                enabled = canSendDraft,
+                voiceEnabled = !changingConversation && !presentation.needsReview &&
                     !isListening && !isSpeechProcessing && (!isActiveSession || isSpeaking),
                 voiceActive = isListening,
                 voiceContentDescription = uiText(when {
@@ -757,7 +753,8 @@ fun HomeScreen(
                     isSpeaking -> "Interrupt reply and talk"
                     else -> "Talk"
                 }),
-                showStop = !playbackCommandReady && (isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking),
+                showStop = !(canSendDraft && draftKind == HomeRequestKind.STOP_SPEECH) &&
+                    (isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking),
                 onAttach = if (shellOwnsOrb && keyboardVisible) null
                     else ({ focusManager.clearFocus(); showContext = true }),
                 onTools = { focusManager.clearFocus(); toolGroup = HomeToolGroup.CREATE.name; toolEntry = null
@@ -799,8 +796,8 @@ fun HomeScreen(
                 retryable = submission.retryable,
                 needsRecovery = submission.needsRecovery,
                 sameConversation = submission.conversationId == draftKey,
-                canRetry = canSend && textInput.isNotBlank() && !providerNeedsAttention && !connectionNeedsAttention,
-                answersNeedSetup = providerNeedsAttention || connectionNeedsAttention,
+                canRetry = canSendDraft && textInput.isNotBlank(),
+                answersNeedSetup = answersNeedSetup,
                 microphoneGranted = uiState.microphonePermissionGranted,
                 speechReady = uiState.speechReady),
                 onActivity = onOpenActivity, onRetry = { submitText() },
@@ -904,8 +901,8 @@ fun HomeScreen(
                     }
                 }, onOpen = openHomeStart)
             }
-            if (chatProvider?.connection == com.halo.app.ai.ProviderConnectionState.OFFLINE) {
-                com.halo.app.ui.zone6.Zone6OfflineLine(uiText("Online answers are unavailable · saved work stays on this phone"))
+            if (answersNeedSetup && !presentation.needsReview) {
+                com.halo.app.ui.zone6.Zone6OfflineLine(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_local_commands_available))
             }
             // Page earlier content without hiding turns based on equal answer text.
             if (currentTurns.size > visibleTurnCount) TextButton(onClick = {
@@ -1168,7 +1165,7 @@ fun HomeScreen(
             if (!keyboardVisible) {
                 composerContext()
                 HomeComposerNotice(homeComposerNotice(
-                    providerNeedsAttention || connectionNeedsAttention, submission, draftKey,
+                    answersNeedSetup && draftKind == HomeRequestKind.ANSWER, submission, draftKey,
                     active = isListening || isSpeechProcessing || isSpeaking || isActiveSession || presentation.needsReview,
                     connection = chatProvider?.connection,
                 ))
@@ -1187,7 +1184,7 @@ fun HomeScreen(
             } else {
                 quickValue.trim().takeIf { it.isNotBlank() }?.let { "Open $it" }
             }
-            val ready = canSend && !providerNeedsAttention && !connectionNeedsAttention
+            val ready = command != null && admission.canSubmit(requestKind(command), !answersNeedSetup, presentation.needsReview)
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { quickAction = null },
                 title = { Text(uiText(action)) },
@@ -1201,7 +1198,7 @@ fun HomeScreen(
                     )
                 },
                 confirmButton = {
-                    HaloActionButton(enabled = ready && command != null, onClick = {
+                    HaloActionButton(enabled = ready, onClick = {
                         if (command != null && ready) {
                             viewModel.submitText(command)
                             quickAction = null

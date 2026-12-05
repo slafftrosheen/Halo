@@ -21,3 +21,15 @@ Focused source tests cover typed receipt ordering, reopening and switching chats
 The repeat tool uses the version 1 operability contract under `host.assistant.reply_replay`. Its empty argument schema keeps reply text, device IDs and chat selection with the replay owner. The owner checks its current source at admission and again before output. The tool exposes a new playback transaction ID with dispatched truth and uses `NEVER_REPLAY` in recovery.
 
 `halo_stop_reading` uses the version 1 `host.assistant.speech_stop` capability with an empty argument schema. The foreground local tool requires direct authority and uses `NEVER_REPLAY`. The app reader and output coordinator share cancellation with the UI and mapped controls. The receipt confirms dispatch. In Voice Mode a terminal visual receipt carries its exact source capture so the normal listening policy can resume. Actual microphone, accessory, Android audio-focus and launcher behavior require native acceptance.
+
+## Local commands with the answer model unavailable
+
+| Workflow | Expected result |
+|---|---|
+| In Chat with the answer provider unconfigured or unavailable, send “Check battery”, “Set a timer for 120 seconds”, or “Create a widget with weather and tasks” | The composer sends the request to its existing native handler. Capability checks, approval and dispatch receipts still apply. The quick timer uses the same composer rule. |
+| Attach a photo or saved article, then ask “Did my photo save?” or “What time is it?” | The typed request goes through the normal interpretation pipeline. The selected attachment is retained for a later question about it. |
+| Ask for the date printed on the image or a summary of the saved article | The existing vision or article path owns the request. The composer preserves the draft when the answer provider needs setup. |
+| Type or say “Cik pulkstenis?”, “Который час?”, or “Która jest godzina?” | The time comes from the device clock in its current time zone. Clock and date replies use Halo’s selected language. |
+| Use the Chat microphone with answers unavailable and speech recognition ready | The input control uses the normal microphone path. If speech input needs setup, Voice settings and microphone permission remain reachable independently of Answers setup. |
+
+This changes composer readiness and exact clock and date interpretation. Existing native tools retain their versioned contracts. Verify actual Android Send and microphone interaction with an unconfigured answer provider, the current chat locked or awaiting approval, and an attachment selected. Run the exact clock query across a time-zone change without restarting Halo.
