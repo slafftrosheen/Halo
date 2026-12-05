@@ -7,8 +7,6 @@ import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.language.uiText
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,9 +47,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.halo.app.data.PersistedTurn
 import com.halo.app.data.RoomConversationStore
+import com.halo.app.data.SavedChatDetail
+import com.halo.app.data.MAX_SAVED_CHAT_TITLE
+import com.halo.app.data.savedChatTitle
 import com.halo.app.ui.workspace.HaloWorkspaceCard
 import com.halo.app.ui.workspace.HaloWorkspaceHeader
 
@@ -68,11 +69,18 @@ import com.halo.app.ui.workspace.HaloWorkspaceHeader
 fun ConversationsListScreen(
     conversationStore: RoomConversationStore,
     onOpenConversation: (String, String?) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    captureMutationAuthority: () -> (() -> Boolean)?,
 ) {
-    val history by conversationStore.history.collectAsStateWithLifecycle()
-    val summaries by conversationStore.conversations.collectAsStateWithLifecycle()
-    val loaded by conversationStore.historyLoaded.collectAsStateWithLifecycle()
+    val snapshot by produceState<Result<List<SavedChatDetail>>?>(null, conversationStore) {
+        try {
+            conversationStore.observeSavedChatList().collect { value = Result.success(it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            value = Result.failure(failure)
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var pendingDelete by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -82,19 +90,13 @@ fun ConversationsListScreen(
     val undoneLabel = uiText("Chat restored")
     val failedLabel = uiText("This chat could not be changed. Try again.")
     val undoLabel = uiText("Undo")
-    val shellHosted = BindShellChildPage("Saved chats", onBack, sourceIdentity = "$loaded:$deleting:$query",
+    val shellHosted = BindShellChildPage("Saved chats", onBack, sourceIdentity = "${snapshot != null}:$deleting:$query",
         defaultDisabledActionReason = androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_search_empty),
         actions = listOf(ShellPageAction("chats.clear-search", "Clear search", HaloGlyph.SEARCH, query.isNotBlank()) { query = "" }))
-    val conversations = remember(history, summaries, query) {
-        // The Room conversations projection is filtered by the Workspace
-        // ACTIVE lifecycle; turns for trashed chats remain recoverable.
-        val titles = summaries.associate { it.id to it.title }
-        history
-            .groupBy { it.conversationId }
-            .mapNotNull { (id, turns) ->
-                titles[id]?.let { title ->
-                    Triple(id, title, turns.sortedBy { it.timestamp })
-                }
+    val conversations = remember(snapshot, query) {
+        snapshot?.getOrNull().orEmpty()
+            .map { (row, turns) ->
+                Triple(row.id, row.title, turns.sortedWith(compareBy(PersistedTurn::timestamp, PersistedTurn::id)))
             }
             .sortedByDescending { (_, _, turns) -> turns.lastOrNull()?.timestamp ?: 0L }
             .mapNotNull { chat -> matchSavedChat(chat.second, chat.third, query)?.let { chat to it } }
@@ -122,9 +124,12 @@ fun ConversationsListScreen(
             placeholder = { Text(uiText("Search chats")) }, kind = VoiceFieldKind.SEARCH, maxChars = 200, clearable = true)
 
         when {
-            !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+
+            snapshot?.isFailure == true -> Text(uiText("Saved chats couldn’t be loaded. Open Saved chats again."),
+                Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.error)
 
             conversations.isEmpty() -> EmptyConversations(hasQuery = query.isNotBlank())
 
@@ -157,7 +162,8 @@ fun ConversationsListScreen(
                     deleting = true
                     scope.launch {
                         try {
-                            val moved = conversationStore.trashSavedConversation(id)
+                            val canChange = checkNotNull(captureMutationAuthority())
+                            val moved = conversationStore.trashSavedConversation(id) { check(canChange()) }
                             if (moved) {
                                 pendingDelete = null
                                 val result = snackbar.showSnackbar(
@@ -165,7 +171,7 @@ fun ConversationsListScreen(
                                     withDismissAction = true, duration = SnackbarDuration.Long
                                 )
                                 if (result == SnackbarResult.ActionPerformed) {
-                                    if (conversationStore.restoreSavedConversation(id)) {
+                                    if (conversationStore.restoreSavedConversation(id) { check(canChange()) }) {
                                         snackbar.showSnackbar(undoneLabel, duration = SnackbarDuration.Short)
                                     } else {
                                         snackbar.showSnackbar(failedLabel, duration = SnackbarDuration.Long)
@@ -231,7 +237,7 @@ private fun ConversationCard(savedTitle: String, turns: List<PersistedTurn>,
     matchingExcerpt: String?, onOpen: () -> Unit, onDelete: () -> Unit) {
     val firstTurn = turns.firstOrNull()
     val lastTurn = turns.lastOrNull()
-    val title = savedTitle.takeUnless { it.isBlank() || it == "New conversation" }
+    val title = savedTitle.takeIf(String::isNotBlank)
         ?: firstTurn?.userText?.trim()?.take(80)?.ifBlank { null }
         ?: "Conversation"
     val timestamp = lastTurn?.timestamp?.let {
@@ -305,8 +311,13 @@ fun ConversationDetailScreen(
     onContinue: () -> Unit,
     onBack: () -> Unit,
     matchedTurnId: String? = null,
+    continuing: Boolean = false,
+    renameAvailable: Boolean = true,
+    onRename: (suspend (expectedTitle: String, newTitle: String) -> Unit)? = null,
 ) {
-    val orderedTurns = remember(conversationId, turns) { turns.sortedBy { it.timestamp } }
+    val orderedTurns = remember(conversationId, turns) {
+        turns.sortedWith(compareBy(PersistedTurn::timestamp, PersistedTurn::id))
+    }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var openedMatch by rememberSaveable(conversationId, matchedTurnId) { mutableStateOf(false) }
@@ -317,14 +328,79 @@ fun ConversationDetailScreen(
             openedMatch = true
         }
     }
-    val title = savedTitle?.takeUnless { it.isBlank() || it == "New conversation" }
+    val title = savedTitle?.takeIf { it.isNotBlank() && (it != "New conversation" || orderedTurns.isNotEmpty()) }
         ?: orderedTurns.firstOrNull()?.userText?.trim()?.take(60)?.ifBlank { null }
-        ?: "Saved chat"
+        ?: uiText("Saved chat")
+    var renameSource by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var renameDraft by rememberSaveable(conversationId) { mutableStateOf("") }
+    var renaming by remember(conversationId) { mutableStateOf(false) }
+    var renameFailed by remember(conversationId) { mutableStateOf(false) }
+    val canContinue = orderedTurns.isNotEmpty() && !continuing && !renaming
+    val canRename = renameAvailable && onRename != null && savedTitle != null && canContinue
+    LaunchedEffect(renameAvailable) {
+        if (!renameAvailable) renameSource = null
+    }
+    val launchRename = {
+        if (canRename) {
+            renameSource = savedTitle
+            renameDraft = title.take(MAX_SAVED_CHAT_TITLE)
+            renameFailed = false
+        }
+    }
     val shellHosted = BindShellChildPage(title, onBack, objectId = conversationId, titleIsSource = true,
         sourceIdentity = "$conversationId:${orderedTurns.lastOrNull()?.id}:${orderedTurns.size}",
         defaultDisabledActionReason = androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_no_messages),
-        actions = listOf(ShellPageAction("chat.continue", "Continue", HaloGlyph.CONVERSATION,
-            orderedTurns.isNotEmpty(), onContinue)))
+        actions = buildList {
+            add(ShellPageAction("chat.continue", "Continue", HaloGlyph.CONVERSATION, canContinue, onContinue))
+            if (onRename != null) add(ShellPageAction("chat.rename", "Rename chat", HaloGlyph.NOTE, canRename, launchRename))
+        })
+
+    val expectedTitle = renameSource
+    if (renameAvailable && expectedTitle != null && onRename != null) {
+        val validatedTitle = savedChatTitle(renameDraft)
+        val dismiss = { if (!renaming) renameSource = null }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(uiText("Rename chat")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HaloTextField(renameDraft, { renameDraft = it }, VoiceFieldKind.SHORT,
+                        modifier = Modifier.fillMaxWidth(), enabled = !renaming, label = { Text(uiText("Chat name")) },
+                        maxChars = MAX_SAVED_CHAT_TITLE)
+                    if (renameFailed) Text(uiText("This chat changed or couldn’t be renamed. Reopen Rename and try again."),
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val newTitle = validatedTitle ?: return@TextButton
+                        if (renaming || renameFailed) return@TextButton
+                        renaming = true
+                        scope.launch {
+                            try {
+                                onRename(expectedTitle, newTitle)
+                                renameSource = null
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                renameFailed = true
+                            } finally {
+                                renaming = false
+                            }
+                        }
+                    },
+                    enabled = canRename && validatedTitle != null && validatedTitle != expectedTitle && !renameFailed,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(uiText(if (renaming) "Saving…" else "Save")) }
+            },
+            dismissButton = {
+                TextButton(onClick = dismiss, enabled = !renaming, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(uiText("Cancel"))
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -337,9 +413,13 @@ fun ConversationDetailScreen(
             subtitle = uiText("Messages: %1\$d", orderedTurns.size),
             onBack = onBack,
             trailing = {
-                TextButton(onClick = onContinue, enabled = orderedTurns.isNotEmpty()) { Text(uiText("Continue")) }
+                TextButton(onClick = onContinue, enabled = canContinue) { Text(uiText("Continue")) }
             }
         )
+        if (!shellHosted && onRename != null) TextButton(onClick = launchRename, enabled = canRename,
+            modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(uiText("Rename chat"))
+        }
 
         if (orderedTurns.isEmpty()) {
             HaloWorkspaceCard(modifier = Modifier.padding(top = 20.dp)) {

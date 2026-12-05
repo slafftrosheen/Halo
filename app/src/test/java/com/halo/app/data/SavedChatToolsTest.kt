@@ -10,6 +10,7 @@ import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.ToolCall
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -51,6 +52,98 @@ class SavedChatToolsTest {
     }
     private fun database() = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
         AppDatabase::class.java).allowMainThreadQueries().build()
+
+    @Test fun renameReadsBackBothTitlesAndRejectsAnOlderEditorOrToolVersion() = runTest {
+        val db = database()
+        try {
+            val store = RoomConversationStore(db, backgroundScope)
+            store.awaitReady()
+            val id = requireNotNull(store.activeConversationId())
+            store.append("Original title", "Original reply")
+            val before = store.savedChat(id, "ACTIVE")
+            val originalTurn = db.conversationDao().turns(id).single()
+            val tools = SavedChatTools(store, { true })
+            val call = ToolCall("rename", SavedChatTools.RENAME,
+                mapOf("conversationId" to id, "version" to before.version, "title" to "New conversation"))
+            val direct = ToolExecutionContext(directUserAuthority = true)
+
+            assertTrue(withContext(RunToolScope(AgentRunId("rename-power"), false)) {
+                tools.execute(call, direct)
+            } is ToolExecutionResult.Rejected)
+            withContext(RunToolScope(AgentRunId("rename-local"))) {
+                assertTrue(tools.execute(call) is ToolExecutionResult.Rejected)
+                val receipt = tools.execute(call, direct) as ToolExecutionResult.Success
+                assertEquals(ActionTruth.CONFIRMED, receipt.actionTruth)
+                val output = JSONObject(receipt.output)
+                assertEquals("New conversation", output.getString("title"))
+                assertEquals(before.version, output.getString("sourceVersion"))
+                assertFalse(output.has("turns"))
+                val after = store.savedChat(id, "ACTIVE")
+                assertNotEquals(before.version, after.version)
+                assertEquals(after.version, output.getString("version"))
+                assertEquals(after.version, store.renameConversation(id, after.title, expectedVersion = after.version).version)
+                assertTrue(tools.execute(call, direct) is ToolExecutionResult.Rejected)
+            }
+            assertTrue(runCatching {
+                store.renameConversation(id, "Stale editor", expectedTitle = before.title)
+            }.exceptionOrNull() is SavedChatAdmissionException)
+            assertEquals(id, store.activeConversationId())
+            assertEquals(originalTurn, db.conversationDao().turns(id).single())
+            assertEquals("New conversation", db.notebookDao().getWorkspaceObject(id)?.title)
+            assertEquals("New conversation", store.observeSavedChatList().first().single().conversation.title)
+            store.append("New message", "New reply")
+            assertEquals("New conversation", store.observeSavedChatDetail(id).first()?.conversation?.title)
+        } finally {
+            withContext(NonCancellable) {
+                try { backgroundScope.coroutineContext.job.cancelAndJoin() } finally { db.close() }
+            }
+        }
+    }
+
+    @Test fun savedScreensExcludeTrashAndRevokedWritesRollBackBothRoomAndTheActiveWriter() = runTest {
+        val db = database()
+        try {
+            val store = RoomConversationStore(db, backgroundScope)
+            store.awaitReady()
+            val id = requireNotNull(store.activeConversationId())
+            assertTrue(store.observeSavedChatList().first().isEmpty())
+            store.append("First chat", "First answer")
+            val before = store.savedChat(id, "ACTIVE")
+            val originalDetail = checkNotNull(store.observeSavedChatDetail(id).first())
+
+            var admissions = 0
+            assertTrue(runCatching {
+                store.renameConversation(id, "Revoked name", expectedVersion = before.version) {
+                    check(++admissions < 3)
+                }
+            }.isFailure)
+            assertEquals(before.title, db.notebookDao().getWorkspaceObject(id)?.title)
+            assertEquals(originalDetail, store.observeSavedChatDetail(id).first())
+
+            admissions = 0
+            assertTrue(runCatching {
+                store.trashSavedConversation(id) { check(++admissions < 3) }
+            }.isFailure)
+            assertEquals(id, store.activeConversationId())
+            assertEquals(id, db.conversationDao().active()?.id)
+            assertEquals(originalDetail, store.observeSavedChatDetail(id).first())
+
+            assertTrue(store.trashSavedConversation(id))
+            val nextId = requireNotNull(store.activeConversationId())
+            assertNotEquals(id, nextId)
+            store.append("Another chat", "Another answer")
+            assertEquals(listOf(nextId), store.observeSavedChatList().first().map { it.conversation.id })
+            assertNull(store.observeSavedChatDetail(id).first())
+            assertTrue(runCatching { store.renameConversation(id, "Hidden chat") }.exceptionOrNull() is SavedChatAdmissionException)
+            assertTrue(store.restoreSavedConversation(id))
+            assertEquals(originalDetail.turns, store.observeSavedChatDetail(id).first()?.turns)
+            assertEquals(nextId, store.activeConversationId())
+        } finally {
+            withContext(NonCancellable) {
+                try { backgroundScope.coroutineContext.job.cancelAndJoin() } finally { db.close() }
+            }
+        }
+    }
 
     @Test fun exactVersionDetectsSameTimestampContentChangeAndPreservesRecoverableTurns() = runTest {
         val db = database()

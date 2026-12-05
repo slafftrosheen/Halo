@@ -26,6 +26,11 @@ data class PersistedConversation(
     val archived: Boolean = false
 )
 
+data class SavedChatDetail(
+    @Embedded val conversation: PersistedConversation,
+    @Relation(parentColumn = "id", entityColumn = "conversationId") val turns: List<PersistedTurn>,
+)
+
 internal class ConversationPrivateBusy : IllegalStateException("The conversation is still finishing. Review it and try again after the reply.")
 
 @Dao
@@ -74,6 +79,25 @@ interface ConversationDao {
         WHERE conversations.archived = 0 AND workspace_objects.lifecycle = 'ACTIVE'
         ORDER BY conversations.updatedAt DESC""")
     fun observeConversations(): Flow<List<PersistedConversation>>
+    @Transaction
+    @Query("""SELECT conversations.* FROM conversations
+        INNER JOIN workspace_objects ON workspace_objects.id = conversations.id
+        WHERE conversations.archived = 0 AND workspace_objects.type = 'CONVERSATION'
+          AND workspace_objects.lifecycle = 'ACTIVE'
+          AND EXISTS (SELECT 1 FROM conversation_turns WHERE conversationId = conversations.id)
+        ORDER BY conversations.updatedAt DESC, conversations.id""")
+    fun observeSavedChatList(): Flow<List<SavedChatDetail>>
+
+    @Transaction
+    @Query("""SELECT conversations.* FROM conversations
+        INNER JOIN workspace_objects ON workspace_objects.id = conversations.id
+        WHERE conversations.id = :id AND conversations.archived = 0
+          AND workspace_objects.type = 'CONVERSATION' AND workspace_objects.lifecycle = 'ACTIVE'
+        LIMIT 1""")
+    fun observeSavedChatDetail(id: String): Flow<SavedChatDetail?>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE conversationId = :id)")
+    suspend fun hasTurns(id: String): Boolean
     @Query("SELECT * FROM conversation_turns WHERE conversationId = :id ORDER BY timestamp") suspend fun turns(id: String): List<PersistedTurn>
     @Query("SELECT * FROM conversations WHERE active = 1 LIMIT 1") suspend fun active(): PersistedConversation?
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1") suspend fun getConversation(id: String): PersistedConversation?
@@ -116,6 +140,12 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    fun observeSavedChatList(): Flow<List<SavedChatDetail>> =
+        dao.observeSavedChatList().onStart { awaitReady() }
+
+    fun observeSavedChatDetail(id: String): Flow<SavedChatDetail?> =
+        dao.observeSavedChatDetail(id).onStart { awaitReady() }
+
     private val ready = scope.async(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val previous = dao.active()?.takeIf { active ->
@@ -246,7 +276,8 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
                 require(isConversationAvailable(conversationId)) { "Conversation unavailable" }
                 val now = System.currentTimeMillis()
                 val title = dao.getConversation(conversationId)!!.title.let {
-                    if (it.isBlank() || it == "New conversation") userText.trim().take(60).ifEmpty { "Conversation" } else it
+                    if (it.isBlank() || (it == "New conversation" && !dao.hasTurns(conversationId)))
+                        userText.trim().take(60).ifEmpty { "Conversation" } else it
                 }
                 dao.updateTitle(conversationId, title, now)
                 db.notebookDao().updateTitle(conversationId, title, now)
@@ -300,6 +331,7 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
         awaitReady()
         return mutex.withLock {
             val now = System.currentTimeMillis()
+            var replacementId: String? = null
             val moved = db.withTransaction {
                 admit()
                 if (expectedVersion != null) {
@@ -320,12 +352,15 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
                     dao.deactivate()
                     val nextId = UUID.randomUUID().toString()
                     ensureConversationObject(nextId, "New conversation", now)
-                    conversationId = nextId
+                    replacementId = nextId
                 }
                 admit()
                 true
             }
-            if (moved) reload()
+            if (moved) {
+                replacementId?.let { conversationId = it }
+                reload()
+            }
             moved
         }
     }
@@ -430,15 +465,40 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
             selected, total, if (offset + selected.size < total) offset + selected.size else null)
     }
 
-    suspend fun renameConversation(id: String, title: String) {
+    internal suspend fun renameConversation(
+        id: String,
+        title: String,
+        expectedTitle: String? = null,
+        expectedVersion: String? = null,
+        admit: () -> Unit = {},
+    ): SavedChatRenameReceipt {
+        val newTitle = requireNotNull(savedChatTitle(title)) { "Invalid saved chat title" }
         awaitReady()
-        val now = System.currentTimeMillis()
-        val newTitle = title.trim().take(80).ifEmpty { "Conversation" }
-        mutex.withLock {
-            dao.updateTitle(id, newTitle, now)
-            db.notebookDao().updateTitle(id, newTitle, now)
-            reload()
-        }
+        return mutex.withLock { db.withTransaction {
+            admit()
+            val row = dao.getConversation(id) ?: throw SavedChatAdmissionException()
+            val notebook = db.notebookDao()
+            val workspace = notebook.getWorkspaceObject(id) ?: throw SavedChatAdmissionException()
+            if (row.archived || workspace.type != "CONVERSATION" || workspace.lifecycle != "ACTIVE" ||
+                !dao.hasTurns(id) || (expectedTitle != null && row.title != expectedTitle)
+            ) throw SavedChatAdmissionException()
+            if (expectedVersion != null) {
+                try { savedChatSnapshotLocked(id, "ACTIVE", expectedVersion, 0, 0) }
+                catch (_: IllegalArgumentException) { throw SavedChatAdmissionException() }
+            }
+            admit()
+            if (row.title != newTitle || workspace.title != newTitle) {
+                val now = System.currentTimeMillis()
+                dao.updateTitle(id, newTitle, now)
+                check(notebook.updateTitle(id, newTitle, now) == 1)
+            }
+            val stored = checkNotNull(dao.getConversation(id))
+            check(stored.title == newTitle && notebook.getWorkspaceObject(id)?.title == newTitle)
+            val version = if (expectedVersion == null) null else
+                savedChatSnapshotLocked(id, "ACTIVE", null, 0, 0).version
+            admit()
+            SavedChatRenameReceipt(stored.title, version)
+        } }
     }
     override fun recentMessages(maxTurns: Int): List<AIMessage> = turns.value.takeLast(maxTurns).flatMap {
         listOf(AIMessage(Role.USER, it.userText), AIMessage(Role.ASSISTANT, it.assistantText))

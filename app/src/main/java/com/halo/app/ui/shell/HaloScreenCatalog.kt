@@ -5,6 +5,7 @@ object HaloScreenCatalog {
     val screens = linkedMapOf(
         "home" to "Home", "mini_halo" to "Mini Halo", "activity" to "Activity", "notebook" to "Library",
         "home/today" to "Today", "home/tools" to "Tools", "home/reads" to "Reads", "search" to "Search",
+        "home/pages" to "Saved widgets",
         "maps" to "halo maps", "calc" to "halo calc", "measure" to "halo measure",
         "screen/organizer" to "Organizer", "screen/clocks" to "World clocks", "screen/brief" to "Your day in Halo", "screen/sources" to "Sources",
         "workspace_handoff" to "Continue with this item", "studio" to "HaloStudio", "file_tools" to "HaloNotes", "canvases" to "HaloCanvas", "devices" to "Devices", "settings" to "Settings", "study" to "HaloStudy",

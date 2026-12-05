@@ -24,7 +24,7 @@ internal fun shellChildCanonicalTools(route: String): List<String> {
         "halo_mcp_server_set_enabled", "halo_mcp_tool_set_enabled", "halo_mcp_refresh_tools")
     "notebook/conversations", "notebook/conversation/{conversationId}",
     "notebook/conversation/{conversationId}?turnId={turnId}" -> listOf("halo_saved_chats_list", "halo_saved_chats_search",
-        "halo_saved_chat_get", "halo_saved_chat_trash", "halo_saved_chat_restore", "halo_saved_chat_open")
+        "halo_saved_chat_get", "halo_saved_chat_trash", "halo_saved_chat_restore", "halo_saved_chat_open", "halo_saved_chat_rename")
     "settings/voice/input", "settings/voice/output", "advanced/voices", "voice_settings",
     "settings/voice/elevenlabs" -> listOf("halo_get_voice_configuration", "halo_set_voice_configuration",
         "halo_speech_inventory", "halo_speech_model_action")

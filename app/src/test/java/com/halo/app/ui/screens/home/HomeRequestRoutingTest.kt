@@ -10,7 +10,8 @@ class HomeRequestRoutingTest {
     @Test fun exactLocalRequestsCanSendWithNoAnswerProvider() {
         val local = listOf("Create a widget with weather and tasks", "Izveido logrīku ar laikapstākļiem un uzdevumiem",
             "Set a timer for 120 seconds", "Check battery", "Show my alarms", "Open Halo Notebook", "Turn on the flashlight",
-            "Did my photo save?", "Uzņem foto.", "Сделай фото.", "Zrób zdjęcie", "Cik pulkstenis?", "Какое сегодня число?")
+            "Did my photo save?", "Uzņem foto.", "Сделай фото.", "Zrób zdjęcie", "Cik pulkstenis?", "Какое сегодня число?",
+            "Open Library", "Show saved chats", "Open Organizer", "Atver pasaules pulksteņus", "Otwórz zapisane widżety")
         for (command in local) {
             assertEquals(command, LOCAL_ACTION, homeRequestKind(command))
             assertTrue(command, ready.canSubmit(homeRequestKind(command), answersAvailable = false, needsReview = false))
@@ -22,7 +23,8 @@ class HomeRequestRoutingTest {
             "What time is my meeting?", "How do I make a widget?", "Use halo_page_save",
             "Open Spotify", "Find my saved sources", "Search for a timer online",
             "Create a widget with weather then open maps", "Create a widget with weather\nand tasks",
-            "Answer from your model, then show my alarms", "Don't stop speaking")
+            "Answer from your model, then show my alarms", "Don't stop speaking",
+            "How do I rename a saved chat?", "Open a saved chat about receipts", "Open world clocks for Tokyo")
         for (text in answers) {
             assertEquals(text, ANSWER, homeRequestKind(text))
             assertFalse(text, ready.canSubmit(homeRequestKind(text), answersAvailable = false, needsReview = false))

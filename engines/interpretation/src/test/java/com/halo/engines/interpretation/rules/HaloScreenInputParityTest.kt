@@ -5,6 +5,8 @@ import com.halo.cognition.language.NativeHaloScreenIntent
 import com.halo.cognition.language.NativeRepeatReplyIntent
 import com.halo.cognition.language.NativeStopSpeechIntent
 import com.halo.cognition.language.NativeTodayWidgetIntent
+import com.halo.cognition.language.ToolActionIntent
+import com.halo.cognition.language.ToolActionReason
 import com.halo.engines.interpretation.api.InterpretationContext
 import com.halo.engines.speech.SpeechRecognizedPayload
 import com.halo.runtime.cognition.workingmemory.WorkingMemorySnapshot
@@ -15,6 +17,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HaloScreenInputParityTest {
+    @Test fun savedChatRenameRoutesToTheToolGateForTypedAndFinalSpeech() = runBlocking {
+        val rule = SpeechRule { error("An explicit saved chat request should already have action intent") }
+        val commands = listOf("Rename my saved chat to Weekend plans", "Переименуй сохранённый чат в Планы",
+            "Pārdēvē manu saglabāto sarunu par Plāniem", "Zmień nazwę zapisanej rozmowy na Plany")
+        for (phrase in commands) for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val context = InterpretationContext(observation = Observation(id = ObservationId("rename-chat"),
+                modality = if (source == Source.USER) Modality.TEXT else Modality.AUDIO,
+                source = source, payload = SpeechRecognizedPayload(transcript = phrase, language = "und"),
+                timestamp = System.currentTimeMillis()),
+                workingMemory = WorkingMemorySnapshot(currentGoal = null, activeTask = null, latestObservation = null,
+                    latestInterpretation = null, focusedPerson = null, currentLocation = null),
+                goals = emptyList(), tasks = emptyList(), timestamp = Clock.System.now())
+            assertEquals("$source: $phrase", ToolActionIntent(ToolActionReason.ACTION_INTENT), rule.match(context)?.intent)
+        }
+    }
+
     @Test fun widgetDraftUsesTheSameLocalIntentForTypedAndFinalSpeech() = runBlocking {
         val rule = SpeechRule { error("A Today widget draft must not require a model") }
         val cases = mapOf("Create a widget with weather and tasks" to "weather and tasks",

@@ -3,6 +3,8 @@ package com.halo.app.di.tools.host
 import com.halo.app.data.SavedChatAdmissionException
 import com.halo.app.data.RoomConversationStore
 import com.halo.app.data.SavedChatSnapshot
+import com.halo.app.data.MAX_SAVED_CHAT_TITLE
+import com.halo.app.data.savedChatTitle
 import com.halo.app.data.workspace.WorkspaceActionIds
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
@@ -16,7 +18,8 @@ import org.json.JSONObject
 /** Saved-history adapter only. Room owns lifecycle/content; Home owns presentation/continuation. */
 class SavedChatTools(private val store: RoomConversationStore, private val canAccess: () -> Boolean,
     private val openDetail: (suspend (String, String) -> Boolean)? = null,
-    private val remoteAuthority: () -> (() -> Boolean)? = { null }) : ToolExecutor {
+    private val remoteAuthority: () -> (() -> Boolean)? = { null },
+    private val mutationAuthority: () -> (() -> Boolean)? = { canAccess }) : ToolExecutor {
     private val idField = mapOf("type" to "string", "pattern" to WorkspaceActionIds.PATTERN)
     private val versionField = mapOf("type" to "string", "pattern" to "^chat:[a-f0-9]{64}$")
     private val scopeField = mapOf("type" to "string", "enum" to listOf("ACTIVE", "TRASHED"))
@@ -33,6 +36,10 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         definition(GET, "Read one exact saved chat and its content-derived version, with up to eight bounded turns (1000 characters per speaker). Metadata is never returned. Later pages require the observed version; truncated fields are explicit. Chats over 2048 turns or 2 MB of hashed source require the Saved chats UI.",
             mapOf("conversationId" to idField, "lifecycle" to scopeField, "version" to versionField, "offset" to integer(2048),
                 "limit" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 8)), listOf("conversationId", "lifecycle")),
+        definition(RENAME, "After explicit approval, set the title of one exact ACTIVE saved chat. Use the current version from halo_saved_chat_get and the user's requested title. Returns the saved title and its new version.",
+            mapOf("conversationId" to idField, "version" to versionField,
+                "title" to mapOf("type" to "string", "minLength" to 1, "maxLength" to MAX_SAVED_CHAT_TITLE)),
+            listOf("conversationId", "version", "title")),
         definition(TRASH, "After explicit approval move one exact observed ACTIVE saved chat to Trash through the conversation owner. Preserves all turns. A running tool cannot trash the active conversation or change its writer. Requires current content version from saved_chat_get. After uncertainty read current lifecycle; never replay.",
             mapOf("conversationId" to idField, "version" to versionField), listOf("conversationId", "version")),
         definition(RESTORE, "After explicit approval restore one exact observed TRASHED saved chat, retaining its turns and active conversation unchanged. Requires current content version. Does not activate, continue or submit the chat.",
@@ -48,10 +55,13 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         val definition = definitions().firstOrNull { it.name == toolCall.functionName } ?: return refuse(ToolRejectionKind.TOOL_UNKNOWN)
         val scope = currentCoroutineContext()[RunToolScope] ?: return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
         val disclosure = if (scope.targetIsLocal) ({ true }) else remoteAuthority()
-        fun admit() { check(disclosure?.invoke() == true && canAccess()) { "Saved chat access denied" } }
         if (disclosure?.invoke() != true || !canAccess()) return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
-        val mutation = toolCall.functionName in setOf(TRASH, RESTORE)
+        val mutation = toolCall.functionName in setOf(RENAME, TRASH, RESTORE)
         if (mutation && !context.directUserAuthority) return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
+        val mutationLease = if (mutation) mutationAuthority() ?: return refuse(ToolRejectionKind.PERMISSION_REQUIRED) else null
+        fun admit() {
+            check(disclosure?.invoke() == true && canAccess() && mutationLease?.invoke() != false) { "Saved chat access denied" }
+        }
         var effectStarted = false
         try {
             val args = toolCall.arguments
@@ -86,6 +96,18 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
                 GET -> {
                     val saved = store.savedChat(id(), lifecycle(), version(), number("offset", 0, 0..2048), number("limit", 5, 1..8), ::admit)
                     snapshot(output, saved, true).put("state", "READ")
+                }
+                RENAME -> {
+                    val id = id()
+                    val version = requireNotNull(version(true))
+                    val title = requireNotNull((args["title"] as? String)?.let(::savedChatTitle))
+                    admit()
+                    effectStarted = true
+                    val saved = store.renameConversation(id, title, expectedVersion = version, admit = ::admit)
+                    output.put("conversationId", id).put("sourceVersion", version)
+                        .put("version", checkNotNull(saved.version)).put("title", saved.title)
+                        .put("lifecycle", "ACTIVE").put("state", "SAVED")
+                    truth = ActionTruth.CONFIRMED
                 }
                 TRASH, RESTORE -> {
                     val id = id(); val version = requireNotNull(version(true))
@@ -138,22 +160,25 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         const val LIST = "halo_saved_chats_list"
         const val SEARCH = "halo_saved_chats_search"
         const val GET = "halo_saved_chat_get"
+        const val RENAME = "halo_saved_chat_rename"
         const val TRASH = "halo_saved_chat_trash"
         const val RESTORE = "halo_saved_chat_restore"
         const val OPEN = "halo_saved_chat_open"
-        val names = setOf(LIST, SEARCH, GET, TRASH, RESTORE, OPEN)
+        val names = setOf(LIST, SEARCH, GET, RENAME, TRASH, RESTORE, OPEN)
         fun operability(name: String) = ToolOperability(version = 1, capabilityId = CapabilityId("host.saved_chats"),
             owner = "RoomConversationStore/Workspace lifecycle; HomeViewModel navigation", operation = when (name) {
-                TRASH, RESTORE -> ToolOperation.EDIT; OPEN -> ToolOperation.PRESENT; else -> ToolOperation.QUERY },
+                RENAME, TRASH, RESTORE -> ToolOperation.EDIT; OPEN -> ToolOperation.PRESENT; else -> ToolOperation.QUERY },
             resultEncoding = ToolResultEncoding.JSON,
-            sourceVersionArguments = if (name in setOf(GET, TRASH, RESTORE, OPEN)) setOf("version") else emptySet(),
+            sourceVersionArguments = if (name in setOf(GET, RENAME, TRASH, RESTORE, OPEN)) setOf("version") else emptySet(),
             resultIdFields = if (name in setOf(LIST, SEARCH)) emptySet() else setOf("conversationId", "version"),
             resultSchema = mapOf("type" to "object", "properties" to mapOf(
                 "schemaVersion" to mapOf("type" to "integer", "enum" to listOf(1)),
                 "conversationId" to mapOf("type" to "string", "maxLength" to 100),
                 "version" to mapOf("type" to "string", "pattern" to "^chat:[a-f0-9]{64}$"),
+                "title" to mapOf("type" to "string", "maxLength" to if (name == RENAME) MAX_SAVED_CHAT_TITLE else 160),
                 "state" to mapOf("type" to "string", "enum" to listOf("READ", "SAVED", "DISPATCHED"))),
-                "required" to listOf("schemaVersion", "state")),
+                "required" to if (name == RENAME) listOf("schemaVersion", "state", "conversationId", "version", "title")
+                    else listOf("schemaVersion", "state")),
             limitations = setOf("Explicit lifecycle; unlocked foreground grown-up reads with current Workspace and conversation disclosure authority.",
                 "Exact content-derived versions; max 2048 turns/2 MB source, eight turns per page and 1000 characters per speaker. Metadata omitted.",
                 "Trash refuses active writer. Mutations require explicit current authority and original confirmation; no replay after uncertainty.",

@@ -5138,4 +5138,10 @@
     <string name="ui_9d840ab4c71a" formatted="false">"Jutro w planerze: %1$d wydarzeń i %2$d zadań."</string>
     <string name="ui_bc14c9e88084" formatted="false">"Zapisana prognoza dla %1$s: %2$s °C · %3$s"</string>
     <string name="ui_4542a6443a1e" formatted="false">"Po uruchomieniu rutyny halo odczytuje dane zapisane na tym telefonie."</string>
+    <string name="ui_26076241b322" formatted="false">"Zmień nazwę rozmowy"</string>
+    <string name="ui_09c3e4caec5c" formatted="false">"Nazwa rozmowy"</string>
+    <string name="ui_1ba11b92c5cc" formatted="false">"Rozmowa się zmieniła lub zmiana nazwy się nie powiodła. Otwórz ponownie „Zmień nazwę rozmowy” i spróbuj jeszcze raz."</string>
+    <string name="ui_b35cd8612ba7" formatted="false">"Nie udało się wczytać rozmowy. Otwórz ją ponownie w sekcji „Zapisane rozmowy”."</string>
+    <string name="ui_93d21afe0127" formatted="false">"Zapisane widżety"</string>
+    <string name="ui_e38954853be6" formatted="false">"Nie udało się wczytać zapisanych rozmów. Otwórz tę sekcję ponownie."</string>
 </resources>

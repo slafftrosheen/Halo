@@ -33,3 +33,12 @@ The repeat tool uses the version 1 operability contract under `host.assistant.re
 | Use the Chat microphone with answers unavailable and speech recognition ready | The input control uses the normal microphone path. If speech input needs setup, Voice settings and microphone permission remain reachable independently of Answers setup. |
 
 This changes composer readiness and exact clock and date interpretation. Existing native tools retain their versioned contracts. Verify actual Android Send and microphone interaction with an unconfigured answer provider, the current chat locked or awaiting approval, and an attachment selected. Run the exact clock query across a time-zone change without restarting Halo.
+
+## Saved chats and native destinations
+
+| Workflow | Expected result |
+|---|---|
+| Type or say “Open Library”, “Show saved chats”, “Open Organizer”, “Open world clocks”, or “Open saved widgets” without an answer provider | The exact command requests its existing Halo page. Verify the destination renders on Android and check the grown-up gate for restricted pages. |
+| Rename a chat from its detail page | The title matches in Saved chats and Library. Searching for the new name finds the same chat. Continue uses the original conversation and its saved messages. |
+| Ask Halo to rename a saved chat with an available tool-capable model | Halo resolves one active chat, reads its current version and asks for approval. The result includes the stored title and its version. Verify a changed source requires a fresh read and approval. |
+| Keep a detail page open while the chat moves to Trash, then restore it | The transcript disappears from the detail and Saved chats. Restore makes it readable again. If a family or lock change revokes a pending edit, reopen the chat and check its saved title. |

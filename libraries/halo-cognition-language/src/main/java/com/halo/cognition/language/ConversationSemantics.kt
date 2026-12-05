@@ -101,6 +101,12 @@ object ConversationSemantics {
             "(?:refresh|reconnect|disconnect)\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b|" +
             "(?:import|download)\\s+(?:(?:my|the|new|selected)\\s+){0,2}(?:photos|videos|files)\\s+from\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b)",
     )
+    private val savedChatRename = cue(
+        "^(?:rename\\s+(?:my |the |this |that )?saved (?:chat|conversation)|" +
+            "переименуй\\s+(?:(?:мой|этот)\\s+)?сохран[её]нн(?:ый чат|ую беседу)|" +
+            "pārdēvē\\s+(?:manu |šo )?saglabāto sarunu|" +
+            "zmień nazwę\\s+(?:mojej |tej )?zapisanej rozmowy)\\b",
+    )
     fun explicitToolName(text: String): String? {
         if (answerFromModel(text)) return null
         return explicitTool.find(commandText(text))?.groups?.get(1)?.value?.lowercase()
@@ -158,7 +164,8 @@ object ConversationSemantics {
             liveWeb.containsMatchIn(command) -> ToolActionReason.WEB_LOOKUP
             needsSavedContext(command) -> ToolActionReason.WORKSPACE_LOOKUP
             workspaceWrite.containsMatchIn(command) || personalSettingsAction.containsMatchIn(command) ||
-                writeSavedNote.containsMatchIn(command) || ownedAction.containsMatchIn(command) -> ToolActionReason.ACTION_INTENT
+                writeSavedNote.containsMatchIn(command) || ownedAction.containsMatchIn(command) ||
+                savedChatRename.containsMatchIn(command) -> ToolActionReason.ACTION_INTENT
             appWorkflow.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION
             workspace.containsMatchIn(command) -> ToolActionReason.WORKSPACE_LOOKUP
             screen.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION

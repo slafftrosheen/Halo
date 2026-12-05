@@ -5138,4 +5138,10 @@
     <string name="ui_9d840ab4c71a" formatted="false">"Rīt plānotājā: %1$d notikumi un %2$d uzdevumi."</string>
     <string name="ui_bc14c9e88084" formatted="false">"Saglabātā prognoze vietai %1$s: %2$s °C · %3$s"</string>
     <string name="ui_4542a6443a1e" formatted="false">"Palaižot rutīnu, halo lasa šajā tālrunī saglabāto informāciju."</string>
+    <string name="ui_26076241b322" formatted="false">"Pārdēvēt sarunu"</string>
+    <string name="ui_09c3e4caec5c" formatted="false">"Sarunas nosaukums"</string>
+    <string name="ui_1ba11b92c5cc" formatted="false">"Saruna ir mainīta vai to neizdevās pārdēvēt. Vēlreiz atveriet «Pārdēvēt sarunu» un mēģiniet vēlreiz."</string>
+    <string name="ui_b35cd8612ba7" formatted="false">"Sarunu neizdevās ielādēt. Vēlreiz atveriet to sadaļā «Saglabātās sarunas»."</string>
+    <string name="ui_93d21afe0127" formatted="false">"Saglabātie logrīki"</string>
+    <string name="ui_e38954853be6" formatted="false">"Neizdevās ielādēt saglabātās sarunas. Atveriet šo sadaļu vēlreiz."</string>
 </resources>

@@ -2,7 +2,7 @@
 package com.halo.app.language
 import com.halo.app.R
 internal val uiCatalogue: Map<String, Int> by lazy {
-    buildMap(5168) {
+    buildMap(5174) {
         putAll(uiCataloguePart0())
         putAll(uiCataloguePart1())
         putAll(uiCataloguePart2())
@@ -3528,7 +3528,6 @@ private fun uiCataloguePart11(): Map<String, Int> = mapOf(
     "Copying…" to R.string.ui_d250fad8b1a2,
     "Copy photos" to R.string.ui_1c81ab5e609a,
     "Check for photos" to R.string.ui_00ceb670b81d,
-    "Refresh media counts" to R.string.beta_refresh_media_counts,
     "Sound" to R.string.ui_46124e023603,
     "Glasses audio connected" to R.string.ui_0c19e6eefbfc,
     "Sound is not connected for these glasses." to R.string.ui_842d18dd2677,
@@ -5216,6 +5215,12 @@ private fun uiCataloguePart17(): Map<String, Int> = mapOf(
     "Tomorrow in Planner: %1\$d events and %2\$d tasks." to R.string.ui_9d840ab4c71a,
     "Saved weather for %1\$s: %2\$s °C · %3\$s" to R.string.ui_bc14c9e88084,
     "Halo reads saved information on this phone when the routine runs." to R.string.ui_4542a6443a1e,
+    "Rename chat" to R.string.ui_26076241b322,
+    "Chat name" to R.string.ui_09c3e4caec5c,
+    "This chat changed or couldn’t be renamed. Reopen Rename and try again." to R.string.ui_1ba11b92c5cc,
+    "This chat couldn’t be loaded. Open it again from Saved chats." to R.string.ui_b35cd8612ba7,
+    "Saved widgets" to R.string.ui_93d21afe0127,
+    "Saved chats couldn’t be loaded. Open Saved chats again." to R.string.ui_e38954853be6,
 )
 
 private fun uiCatalogueAliases(): Map<String, Int> = mapOf(

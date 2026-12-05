@@ -5138,4 +5138,10 @@
     <string name="ui_9d840ab4c71a" formatted="false">"Tomorrow in Planner: %1$d events and %2$d tasks."</string>
     <string name="ui_bc14c9e88084" formatted="false">"Saved weather for %1$s: %2$s °C · %3$s"</string>
     <string name="ui_4542a6443a1e" formatted="false">"halo reads saved information on this phone when the routine runs."</string>
+    <string name="ui_26076241b322" formatted="false">"Rename chat"</string>
+    <string name="ui_09c3e4caec5c" formatted="false">"Chat name"</string>
+    <string name="ui_1ba11b92c5cc" formatted="false">"This chat changed or couldn’t be renamed. Reopen Rename and try again."</string>
+    <string name="ui_b35cd8612ba7" formatted="false">"This chat couldn’t be loaded. Open it again from Saved chats."</string>
+    <string name="ui_93d21afe0127" formatted="false">"Saved widgets"</string>
+    <string name="ui_e38954853be6" formatted="false">"Saved chats couldn’t be loaded. Open Saved chats again."</string>
 </resources>

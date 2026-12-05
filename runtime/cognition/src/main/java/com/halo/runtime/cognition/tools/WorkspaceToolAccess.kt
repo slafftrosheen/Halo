@@ -6,7 +6,7 @@ object PersonalConfigurationToolAccess {
     val library = setOf("halo_library_view", "halo_library_set_view", "halo_library_organization", "halo_library_organize",
         "halo_library_batch", "halo_library_apply_batch")
     val savedChats = setOf("halo_saved_chats_list", "halo_saved_chats_search", "halo_saved_chat_get",
-        "halo_saved_chat_trash", "halo_saved_chat_restore", "halo_saved_chat_open")
+        "halo_saved_chat_trash", "halo_saved_chat_restore", "halo_saved_chat_open", "halo_saved_chat_rename")
     val mcpSettings = setOf("halo_mcp_servers", "halo_mcp_server_state", "halo_mcp_server_set_enabled",
         "halo_mcp_tool_set_enabled", "halo_mcp_refresh_tools")
     val localRoles = setOf("halo_local_role_state", "halo_local_role_select")

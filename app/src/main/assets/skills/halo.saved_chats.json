@@ -1,7 +1,7 @@
 {
   "id": "halo.saved_chats",
-  "name": "Saved chat review",
-  "description": "Explicitly review saved local chats and request guarded lifecycle or detail navigation; never silently continue a session.",
+  "name": "Saved chats",
+  "description": "Review saved chats and request approved title and lifecycle changes. Open a chat for review before continuing it.",
   "schemaVersion": 2,
   "category": "WORKSPACE",
   "risk": "SENSITIVE",
@@ -9,6 +9,7 @@
   "tools": [
     "halo_saved_chat_get",
     "halo_saved_chat_open",
+    "halo_saved_chat_rename",
     "halo_saved_chat_restore",
     "halo_saved_chat_trash",
     "halo_saved_chats_list",
@@ -22,6 +23,11 @@
     },
     {
       "toolId": "halo_saved_chat_open",
+      "risk": "SENSITIVE",
+      "requiredPermissions": []
+    },
+    {
+      "toolId": "halo_saved_chat_rename",
       "risk": "SENSITIVE",
       "requiredPermissions": []
     },

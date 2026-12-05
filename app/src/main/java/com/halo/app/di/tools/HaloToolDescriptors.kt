@@ -790,9 +790,12 @@ object HaloToolDescriptors {
             ToolSecurityPolicy(
                 if (definition.name in setOf("halo_saved_chat_trash", "halo_saved_chat_restore")) ToolRiskClass.DESTRUCTIVE else ToolRiskClass.SENSITIVE,
                 ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("saved", "chat", "conversation", "history", "trash", "restore"),
+            keywords = setOf("saved", "chat", "conversation", "history", "trash", "restore", "rename", "title"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))),
-            presentation = ToolPresentation("Saved chats", actionVerb = "Review", targetArgument = "conversationId",
+            presentation = if (definition.name == com.halo.app.di.tools.host.SavedChatTools.RENAME)
+                ToolPresentation("Rename saved chat", actionVerb = "Rename", targetArgument = "conversationId",
+                    sensitiveArguments = setOf("title"))
+            else ToolPresentation("Saved chats", actionVerb = "Review", targetArgument = "conversationId",
                 sensitiveArguments = setOf("query")))
             .copy(operability = com.halo.app.di.tools.host.SavedChatTools.operability(definition.name),
                 execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))

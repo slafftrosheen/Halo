@@ -1480,6 +1480,7 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.SavedChatTools(conversationStore,
                     canAccess = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value },
                     remoteAuthority = { remoteWorkspaceAuthority(conversation = true) },
+                    mutationAuthority = ::captureSavedChatMutationAuthority,
                     openDetail = { id, version ->
                         if (foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value)
                             homeViewModel.presentSavedConversation(id, version) else false
@@ -2465,6 +2466,10 @@ object ManualDependencyGraph {
         return {
             !keyguard.isDeviceLocked && runCatching { kidsPreferences.requireAdultAction(revision) }.isSuccess
         }
+    }
+    internal fun captureSavedChatMutationAuthority(): (() -> Boolean)? {
+        val adultUnlocked = captureLibraryMutationAuthority() ?: return null
+        return { isForegroundUnlocked() && !isHaloPaused() && adultUnlocked() }
     }
     val notebookViewModel by lazy {
         NotebookViewModel(

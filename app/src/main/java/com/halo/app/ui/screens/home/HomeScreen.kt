@@ -660,7 +660,8 @@ fun HomeScreen(
     val homeOwner = com.halo.app.ui.presence.ShellPageOwner("home", objectId = uiState.conversationId,
         helpDescription = androidx.compose.ui.res.stringResource(com.halo.app.R.string.zone5_help_home),
         canonicalToolIds = listOf(com.halo.app.di.tools.host.SavedChatTools.LIST, com.halo.app.di.tools.host.SavedChatTools.SEARCH,
-            com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN),
+            com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN,
+            com.halo.app.di.tools.host.SavedChatTools.RENAME),
         defaultDisabledActionReason = if (changingConversation) changingLabel else androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_wait),
         disabledActionReasons = mapOf("retry" to androidx.compose.ui.res.stringResource(when {
             answersNeedSetup && draftKind == HomeRequestKind.ANSWER -> com.halo.app.R.string.action_retry_answers

@@ -1689,13 +1689,14 @@ fun AppShell(
                 }
 
                 composable("notebook/conversations") {
-                    ConversationsListScreen(
+                    if (kidsReady && !kidsMode) ConversationsListScreen(
                         conversationStore = ManualDependencyGraph.conversationStore,
                         onOpenConversation = { id, turn ->
                             val base = "notebook/conversation/${android.net.Uri.encode(id)}"
                             navigateSafely(turn?.let { "$base?turnId=${android.net.Uri.encode(it)}" } ?: base)
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        captureMutationAuthority = ManualDependencyGraph::captureSavedChatMutationAuthority,
                     )
                 }
 
@@ -1705,43 +1706,53 @@ fun AppShell(
                         navArgument("turnId") { type = NavType.StringType; nullable = true; defaultValue = null })
                 ) { entry ->
                     val conversationId = entry.arguments?.getString("conversationId")
-                    val scope = rememberCoroutineScope()
                     if (conversationId == null) {
                         LaunchedEffect(Unit) { navController.popBackStack() }
-                    } else {
-                        val history by ManualDependencyGraph.conversationStore.history.collectAsStateWithLifecycle()
-                        val conversations by ManualDependencyGraph.conversationStore.conversations.collectAsStateWithLifecycle()
-                        // NB08: the raw history flow retains turns in Trash so
-                        // they can be restored. A direct/deep-linked detail must
-                        // revalidate the Workspace lifecycle before displaying them.
-                        val available by androidx.compose.runtime.produceState<Boolean?>(
-                            initialValue = null, key1 = conversationId, key2 = conversations
+                    } else if (kidsReady && !kidsMode) androidx.compose.runtime.key(conversationId) {
+                        val store = ManualDependencyGraph.conversationStore
+                        val detailResult by androidx.compose.runtime.produceState<Result<com.halo.app.data.SavedChatDetail?>?>(
+                            initialValue = null, key1 = store
                         ) {
-                            value = ManualDependencyGraph.conversationStore
-                                .isConversationAvailable(conversationId)
+                            try {
+                                store.observeSavedChatDetail(conversationId).collect { value = Result.success(it) }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                value = Result.failure(failure)
+                            }
                         }
-                        when (available) {
-                            null -> com.halo.app.ui.design.HaloProgressPresentation(
-                                uiText("Loading…"))
-                            false -> Column(
+                        val result = detailResult
+                        val detail = result?.getOrNull()
+                        when {
+                            result == null -> com.halo.app.ui.design.HaloProgressPresentation(uiText("Loading…"))
+                            detail == null -> Column(
                                 Modifier.fillMaxSize().padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(uiText("Chat unavailable"),
                                     style = MaterialTheme.typography.titleLarge)
-                                Text(uiText("This chat may be in Trash. Restore it from Notebook to read it again."),
+                                Text(uiText(if (result.isFailure) "This chat couldn’t be loaded. Open it again from Saved chats."
+                                    else "This chat may be in Trash. Restore it from Notebook to read it again."),
                                     style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = { navController.popBackStack() }) {
                                     Text(uiText("Back to Notebook"))
                                 }
                             }
-                            true -> {
-                                val turns = history.filter { it.conversationId == conversationId }
+                            else -> {
+                                val continuing by homeViewModel.conversationChanging.collectAsStateWithLifecycle()
                                 ConversationDetailScreen(
                                     conversationId = conversationId,
-                                    savedTitle = conversations.firstOrNull { it.id == conversationId }?.title,
-                                    turns = turns,
+                                    savedTitle = detail.conversation.title,
+                                    turns = detail.turns,
                                     matchedTurnId = entry.arguments?.getString("turnId"),
+                                    continuing = continuing,
+                                    renameAvailable = !paused,
+                                    onRename = { expectedTitle, newTitle ->
+                                        val admit = checkNotNull(ManualDependencyGraph.captureSavedChatMutationAuthority())
+                                        store.renameConversation(conversationId, newTitle, expectedTitle = expectedTitle) {
+                                            check(admit())
+                                        }
+                                    },
                                     onContinue = {
                                         homeViewModel.openConversation(conversationId) {
                                             if (navController.currentBackStackEntry == entry) navController.navigateToPrimary("home")

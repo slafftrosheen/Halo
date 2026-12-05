@@ -5144,3 +5144,9 @@ Today in Planner: %1$d events and %2$d tasks remaining.|||На сегодня о
 Tomorrow in Planner: %1$d events and %2$d tasks.|||На завтра запланировано событий: %1$d, задач: %2$d.|||Rīt plānotājā: %1$d notikumi un %2$d uzdevumi.|||Jutro w planerze: %1$d wydarzeń i %2$d zadań.
 Saved weather for %1$s: %2$s °C · %3$s|||Сохранённый прогноз для %1$s: %2$s °C · %3$s|||Saglabātā prognoze vietai %1$s: %2$s °C · %3$s|||Zapisana prognoza dla %1$s: %2$s °C · %3$s
 Halo reads saved information on this phone when the routine runs.|||При запуске сценария Halo читает данные, сохранённые на этом телефоне.|||Palaižot rutīnu, Halo lasa šajā tālrunī saglabāto informāciju.|||Po uruchomieniu rutyny Halo odczytuje dane zapisane na tym telefonie.
+Rename chat|||Переименовать чат|||Pārdēvēt sarunu|||Zmień nazwę rozmowy
+Chat name|||Название чата|||Sarunas nosaukums|||Nazwa rozmowy
+This chat changed or couldn’t be renamed. Reopen Rename and try again.|||Чат изменился или его не удалось переименовать. Снова откройте «Переименовать чат» и повторите попытку.|||Saruna ir mainīta vai to neizdevās pārdēvēt. Vēlreiz atveriet «Pārdēvēt sarunu» un mēģiniet vēlreiz.|||Rozmowa się zmieniła lub zmiana nazwy się nie powiodła. Otwórz ponownie „Zmień nazwę rozmowy” i spróbuj jeszcze raz.
+This chat couldn’t be loaded. Open it again from Saved chats.|||Не удалось загрузить чат. Откройте его снова в разделе «Сохранённые диалоги».|||Sarunu neizdevās ielādēt. Vēlreiz atveriet to sadaļā «Saglabātās sarunas».|||Nie udało się wczytać rozmowy. Otwórz ją ponownie w sekcji „Zapisane rozmowy”.
+Saved widgets|||Сохранённые виджеты|||Saglabātie logrīki|||Zapisane widżety
+Saved chats couldn’t be loaded. Open Saved chats again.|||Не удалось загрузить сохранённые диалоги. Откройте этот раздел снова.|||Neizdevās ielādēt saglabātās sarunas. Atveriet šo sadaļu vēlreiz.|||Nie udało się wczytać zapisanych rozmów. Otwórz tę sekcję ponownie.
