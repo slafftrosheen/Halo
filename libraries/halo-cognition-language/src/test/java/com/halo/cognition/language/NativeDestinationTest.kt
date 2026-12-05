@@ -25,4 +25,11 @@ class NativeDestinationTest {
             assertEquals(OpenSettingsIntent("mobile_network"), NativeCommandParser.parse(it))
         }
     }
+    @Test fun `photo save questions resolve to the same read in every app language`() {
+        listOf("Did my photo save?", "Сохранилось ли фото?", "Vai foto ir saglabāts?",
+            "Czy moje zdjęcie zostało zapisane?").forEach {
+            assertEquals(it, NativePhotoResultIntent, NativeCommandParser.parse(it))
+        }
+        assertNull(NativeCommandParser.parse("Did the photo from my glasses save?"))
+    }
 }

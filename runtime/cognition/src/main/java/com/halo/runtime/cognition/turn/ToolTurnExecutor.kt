@@ -838,7 +838,8 @@ class DefaultToolTurnExecutor(
                     if (claimed != true) {
                         ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Action already claimed; refusing replay", com.halo.runtime.cognition.tools.ToolRejectionKind.TOOL_DISABLED)
                     } else {
-                        withContext(RunToolScope(runId, agentRunStore?.get(runId)?.pinnedTargetLocal != false) +
+                        val executionRun = agentRunStore?.get(runId)
+                        withContext(RunToolScope(runId, executionRun?.pinnedTargetLocal != false) +
                             UiTransactionScope(phase = { phase -> uiPhase(phase) }, nested = nested@{ intent, actionId, phase, receipt, observation ->
                                 val acting = agentRunStore?.get(runId)?.steps?.filterIsInstance<AgentStep.UiTransactionRecorded>()
                                     ?.map { it.transaction }?.filter { it.phase == UiWorkflowPhase.ACTING }?.distinctBy { it.toolCallId }.orEmpty()
@@ -859,8 +860,10 @@ class DefaultToolTurnExecutor(
                             })) {
                             withContext(RemoteDispatchContext.provenance.asContextElement(invocationProvenance)) {
                                 toolRegistry.executeAuthorized(authorization as ToolAuthorization.Authorized,
-                                    com.halo.runtime.cognition.tools.ToolExecutionContext(interactionId.value,
-                                        runId?.let { directUserAuthorityMatches(it, interactionId, toolCall.functionName, argumentsDigest) } == true))
+                                    com.halo.runtime.cognition.tools.ToolExecutionContext(
+                                        interactionId = interactionId.value,
+                                        directUserAuthority = directUserAuthorityMatches(runId, interactionId, toolCall.functionName, argumentsDigest),
+                                        conversationId = executionRun?.let(com.halo.runtime.cognition.continuity.RunContinuityResolver::conversationId)))
                             }
                         }
                     }

@@ -21,6 +21,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeCapabilityDispatcherTest {
+    @Test fun photoFollowUpsUseTheBoundChatForBothTextAndFinalSpeech() = runTest {
+        val store = Store()
+        val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
+        val name = "halo_native_result"
+        val definition = ToolDefinition(name, name, "Read the photo result for this chat")
+        val capability = CapabilityId("host.native.destination")
+        val calls = mutableListOf<ToolExecutionContext>()
+        val executor = object : ToolExecutor {
+            override fun definitions() = listOf(definition)
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Conversation context is required")
+            override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
+                calls += context
+                assertEquals(mapOf("latestPhoto" to true), toolCall.arguments)
+                return ToolExecutionResult.Success(toolCall.id, name, """{"photoStatus":"NOT_SAVED"}""", ActionTruth.ACKNOWLEDGED)
+            }
+        }
+        val registry = ToolRegistry(listOf(executor), listOf(ToolDescriptor(ToolId(name), definition,
+            ToolCategory.INFORMATION, security = ToolSecurityPolicy.READ_ONLY, operability = ToolOperability(
+                capabilityId = capability, owner = "Test photo result", operation = ToolOperation.QUERY,
+                resultEncoding = ToolResultEncoding.JSON, resultSchema = mapOf("type" to "object")))))
+        val skills = DefaultSkillRegistry(MemoryStorage(), listOf(
+            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = setOf(name))))
+        val authorizer = object : ToolAuthorizer {
+            override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall)
+        }
+        val bus = object : EventBus {
+            override suspend fun publish(event: HaloEvent) = Unit
+            override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
+            override fun events(): Flow<HaloEvent> = emptyFlow()
+        }
+        val delegate = DefaultToolTurnExecutor(registry, authorizer, null, coordinator, store, bus)
+        val service = SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), delegate, coordinator = coordinator)
+        val dispatcher = NativeCapabilityDispatcher(service, coordinator, store)
+        listOf(Source.USER, Source.MICROPHONE).forEachIndexed { index, source ->
+            val chat = "chat-$index"
+            val result = requireNotNull(dispatcher.dispatch(Interpretation("Did my photo save?",
+                intent = NativePhotoResultIntent, confidence = 1f, source = source,
+                metadata = mapOf("conversationId" to chat))))
+            assertEquals(NativePhotoStatus.NOT_SAVED.reply, result.responseText())
+            assertEquals(chat, calls.last().conversationId)
+            assertEquals(result.request.interactionId, calls.last().interactionId)
+            assertEquals(NativeActionOutcome.CONFIRMED, result.outcome)
+            assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+        }
+    }
+
     private val commands = linkedMapOf("Set a timer for two minutes" to "halo_timer", "Show my alarms" to "halo_clock_view",
         "Snooze the alarm" to "halo_clock_modify", "Create new contact" to "halo_contact_editor",
         "Create a calendar event" to "halo_calendar_editor", "Open Halo Notebook" to "halo_open_screen", "Open Spotify" to "halo_open_app", "Lower volume" to "halo_volume",

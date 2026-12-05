@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 
 /** Non-exported Activity Result owner; only an active canonical tool request can launch it. */
 class NativeResultActivity : ComponentActivity() {
-    private enum class LaunchState { NEW, PERMISSION, PREPARING, EXTERNAL }
+    private enum class LaunchState { NEW, PERMISSION, PREPARING, EXTERNAL, IMPORTING_PHOTO }
     private var launchState = LaunchState.NEW
     private var photoPath: String? = null
     private val requestId get() = intent.getStringExtra("requestId").orEmpty()
@@ -48,8 +48,10 @@ class NativeResultActivity : ComponentActivity() {
                 if (destination == NativeDestination.PHOTO_CAPTURE) {
                     val file = photoPath?.let { java.io.File(it) } ?: error("No pending output")
                     val captureSession = currentCoroutineContext()
+                    launchState = LaunchState.IMPORTING_PHOTO
                     val id = ManualDependencyGraph.captures.receive(file, sourceKind = "PHONE_CAMERA",
-                        publishForInference = false, captureQuality = "ORIGINAL", trigger = "ASSISTANT",
+                        captureId = requestId, publishForInference = false, captureQuality = "ORIGINAL", trigger = "ASSISTANT",
+                        showInRecentCaptures = NativeActivityRequests.photoOwner(requestId) == null,
                         checkAuthority = {
                             captureSession.ensureActive()
                             requirePhotoAuthority()
@@ -86,9 +88,12 @@ class NativeResultActivity : ComponentActivity() {
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { complete(false, if (importedIds.isEmpty())
-                "Returned content could not be saved or granted."
-                else "Import partially completed; saved objectIds=${importedIds.joinToString(",")}; remaining content was not saved. Do not repeat the whole import.") }
+            catch (_: Exception) {
+                if (launchState == LaunchState.IMPORTING_PHOTO) {
+                    complete(false, "Check Inbox for the photo. The save could not be confirmed.", completionUnknown = true)
+                } else complete(false, if (importedIds.isEmpty()) "Returned content could not be saved or granted."
+                    else "Import partially completed; saved objectIds=${importedIds.joinToString(",")}; remaining content was not saved. Do not repeat the whole import.")
+            }
         }
     }
 
@@ -120,6 +125,8 @@ class NativeResultActivity : ComponentActivity() {
                 } else launchExternal()
             }
             LaunchState.PREPARING -> complete(false, "The Android action was interrupted before it opened.")
+            LaunchState.IMPORTING_PHOTO ->
+                complete(false, "Check Inbox for the photo. The save could not be confirmed.", completionUnknown = true)
             LaunchState.PERMISSION, LaunchState.EXTERNAL -> Unit // ActivityResult owns the pending callback.
         }
     }
@@ -147,8 +154,8 @@ class NativeResultActivity : ComponentActivity() {
                     finish()
                     return@launch
                 }
-                launcher.launch(target)
                 launchState = LaunchState.EXTERNAL
+                launcher.launch(target)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: android.content.ActivityNotFoundException) {
@@ -169,7 +176,8 @@ class NativeResultActivity : ComponentActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             discardPendingPhoto()
-            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(false, "Action cancelled."))
+            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(false, "Action cancelled.",
+                completionUnknown = launchState == LaunchState.IMPORTING_PHOTO))
         }
         super.onDestroy()
     }
@@ -185,10 +193,10 @@ class NativeResultActivity : ComponentActivity() {
         // File cleanup must outlive the finishing Activity's cancelled lifecycle scope.
         val cleanupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     }
-    private fun complete(ok: Boolean, details: String, objectId: String? = null) {
+    private fun complete(ok: Boolean, details: String, objectId: String? = null, completionUnknown: Boolean = false) {
         discardPendingPhoto()
         if (NativeActivityRequests.active(requestId)) {
-            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details, objectId))
+            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details, objectId, completionUnknown))
             android.widget.Toast.makeText(this, nativeUi(details), android.widget.Toast.LENGTH_LONG).show()
         }
         finish()

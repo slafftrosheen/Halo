@@ -18,4 +18,5 @@ interface ToolExecutor {
 data class ToolExecutionContext(
     val interactionId: String? = null,
     val directUserAuthority: Boolean = false,
+    val conversationId: String? = null,
 )

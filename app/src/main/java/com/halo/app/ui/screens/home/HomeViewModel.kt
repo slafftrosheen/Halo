@@ -80,6 +80,7 @@ data class HomeUiState(
     val presentedResponse: String? = null,
     val presentedIdentity: PresentedAssistantResponse? = null,
     val nativeReceiptCopy: HomeNativeReceiptCopy? = null,
+    val nativePhotoTarget: HomePhotoTarget? = null,
     val conversationId: String? = null,
     /**
      * MINING-P2-001: committed structured presentation for the current answer, when the turn carried
@@ -509,6 +510,7 @@ class HomeViewModel(
                     AudioDeviceKind.UNKNOWN_EXTERNAL -> "External audio"
                 }
         }
+        val nativeReceipt = projectHomeNativeReceipt(presented, turns, runs)
         mapped.copy(
                 contextualText = if (sessionState is CognitiveSessionState.Completed && continuity.value.conversationId != null && continuity.value.conversationId != activeConversationId) "Reply saved to its original conversation" else contextualText,
                 inputStatus = input,
@@ -522,7 +524,8 @@ class HomeViewModel(
                 ),
                 presentedResponse = presented?.text,
                 presentedIdentity = presented,
-                nativeReceiptCopy = projectHomeNativeReceipt(presented, turns, runs),
+                nativeReceiptCopy = nativeReceipt?.copy,
+                nativePhotoTarget = nativeReceipt?.photo,
                 conversationId = activeConversationId,
                 structuredPresentation = presented?.structured,
                 speechReady = speechReady,

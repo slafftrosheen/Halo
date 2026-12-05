@@ -90,6 +90,7 @@ class CognitiveSession(
     private val continuity: InteractionContinuityCoordinator? = null,
     private val voicePolicy: () -> com.halo.sdk.runtime.VoiceResponsePolicy = { com.halo.sdk.runtime.VoiceResponsePolicy() },
     private val selectedContext: (String?) -> List<ContextReference> = { emptyList() },
+    private val localizeNativeReply: (String) -> String = { it },
 ) {
     constructor(
         eventBus: EventBus,
@@ -338,7 +339,9 @@ class CognitiveSession(
                                 eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Preparing(identity.value)))
                                 eventBus.publish(CognitiveRequestStarted(requestId = requestId, interactionId = identity.value))
                                 val result = nativeDispatcher.dispatch(bound)
-                                val text = result?.responseText() ?: (intent as? com.halo.cognition.language.NativeClarificationIntent)?.reason ?: "This action needs a precise target or value."
+                                val text = result?.responseText()?.let(localizeNativeReply)
+                                    ?: (intent as? com.halo.cognition.language.NativeClarificationIntent)?.reason
+                                    ?: "This action needs a precise target or value."
                                 val terminal = result == null || result.result is com.halo.runtime.cognition.turn.ToolTurnResult.Completed ||
                                     result.result is com.halo.runtime.cognition.turn.ToolTurnResult.RunStopped
                                 publishRouteResponse(text,
@@ -672,7 +675,7 @@ class CognitiveSession(
                     val interpretation = com.halo.runtime.cognition.blackboard.Interpretation(
                         metadata = mapOf("interactionId" to nativeResult.request.interactionId, "conversationId" to bound),
                         origin = nativeDispatcher.resumeOrigin(runId))
-                    publishRouteResponse(nativeResult.responseText(), interpretation,
+                    publishRouteResponse(localizeNativeReply(nativeResult.responseText()), interpretation,
                         if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) ResponseDelivery.SPEECH_AND_VISUAL else responseDelivery,
                         nativeResult.request.interactionId, terminal = nativeResult.result is ToolTurnResult.Completed || nativeResult.result is ToolTurnResult.RunStopped,
                         boundRunId = nativeResult.runId, reservedConversationId = bound)

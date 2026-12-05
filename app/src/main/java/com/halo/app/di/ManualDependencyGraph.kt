@@ -2171,6 +2171,7 @@ object ManualDependencyGraph {
             responseCommitter = cognitiveResponseCommitter,
             nativeDispatcher = nativeCapabilityDispatcher,
             interactionMediaBinder = interactionMediaBinder,
+            localizeNativeReply = { com.halo.app.nativeactions.localizeNativePhotoReply(it) },
         )
     }
 

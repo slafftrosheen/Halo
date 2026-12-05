@@ -1011,7 +1011,8 @@ fun HomeScreen(
                 val identity = uiState.presentedIdentity
                 val answerProvider = providerRows.firstOrNull { it.descriptor.providerId == identity?.providerId }?.descriptor
                 val originalQuestion = currentTurns.firstOrNull { it.id == identity?.turnId }?.userText
-                val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null && uiState.nativeReceiptCopy == null) {
+                val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null &&
+                    uiState.nativeReceiptCopy == null && uiState.nativePhotoTarget == null) {
                     {
                         HomeAnswerCards(identity, originalQuestion, answerProvider?.displayName ?: identity.providerId, viewModel, canEditMessage,
                             ::prepareEarlierQuestion, delayEntry = true)
@@ -1024,7 +1025,7 @@ fun HomeScreen(
                     onSave = { uiState.presentedIdentity?.let(viewModel::saveResponse) },
                     onEdit = if (canEditMessage) originalQuestion?.takeIf(String::isNotBlank)
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
-                    answerCards = answerCards)
+                    answerCards = answerCards, onOpenCapture = onOpenCapture)
             } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
                 !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && !keyboardVisible) {
                 HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })

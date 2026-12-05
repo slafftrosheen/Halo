@@ -43,7 +43,7 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
 
     suspend fun receive(file: File, deviceId: String? = null, captureId: String = file.nameWithoutExtension,
         publishForInference: Boolean = false, sourceLabel: String? = null, sourceKind: String? = null, title: String? = null, captureQuality: String? = null, captureTimestampMs: Long? = null, trigger: String? = null, body: String = "",
-        checkAuthority: () -> Unit = {}): String = withContext(Dispatchers.IO) {
+        showInRecentCaptures: Boolean = true, checkAuthority: () -> Unit = {}): String = withContext(Dispatchers.IO) {
         checkAuthority()
         val sourceId = deviceId ?: "phone"
         val claim = privateLibraryCaptureClaim(sourceId, captureId)
@@ -106,7 +106,8 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
             if (!isOriginalLocal) withContext(NonCancellable) { runCatching { discardPendingCapture(local) } }
             throw error
         }
-        events.publish(ActionReceipt(operationId = captureId, category = "Vision", title = "Image received", stage = "Completed",
+        val receiptTitle = if (showInRecentCaptures) "Image received" else "Inbox photo saved"
+        events.publish(ActionReceipt(operationId = captureId, category = "Vision", title = receiptTitle, stage = "Completed",
             detail = "$source · $mime · saved in Notebook Inbox", sourceDeviceId = deviceId, objectId = note.id))
         // Oversize captures remain local even when they cannot fit model context.
         if (publishForInference && local.length() <= 8L * 1024 * 1024) {

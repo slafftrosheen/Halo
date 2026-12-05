@@ -1,6 +1,7 @@
 package com.halo.runtime.cognition.native
 
 import com.halo.cognition.language.InteractionId
+import com.halo.cognition.language.NativePhotoStatus
 import com.halo.runtime.cognition.agent.*
 import com.halo.runtime.cognition.memory.*
 import com.halo.runtime.cognition.tools.CapabilityId
@@ -49,6 +50,21 @@ class NativeActionTruthTest {
             "halo_open_settings", mapOf("section" to "general"), "OpenSettings")
         val response = NativeCapabilityResult(request, id, container, NativeActionOutcome.DISPATCHED).responseText()
         assertEquals("I sent the request to open Android settings. Check the screen before changing a setting.", response)
+    }
+
+    @Test fun photoAnswerUsesOnlyStatusConsistentWithTheJournaledOutcome() {
+        val request = NativeCapabilityRequest("interaction", CapabilityId("host.native.destination"),
+            "halo_native_result", mapOf("latestPhoto" to true), "NativePhotoResult")
+        val cases = listOf(
+            Triple(NativeActionOutcome.CONFIRMED, """{"photoStatus":"SAVED"}""", NativePhotoStatus.SAVED),
+            Triple(NativeActionOutcome.DISPATCHED, """{"photoStatus":"WAITING"}""", NativePhotoStatus.WAITING),
+            Triple(NativeActionOutcome.DISPATCHED, """{"photoStatus":"SAVED"}""", NativePhotoStatus.UNKNOWN),
+            Triple(NativeActionOutcome.FAILED, """{"photoStatus":"SAVED"}""", NativePhotoStatus.UNKNOWN),
+            Triple(NativeActionOutcome.CONFIRMED, "Photo saved", NativePhotoStatus.UNKNOWN),
+        )
+        for ((outcome, details, expected) in cases) {
+            assertEquals(expected.reply, NativeCapabilityResult(request, id, container, outcome, details).responseText())
+        }
     }
 
     @Test fun waitStatesAndCurrentRejectionOutrankOldSuccess() {

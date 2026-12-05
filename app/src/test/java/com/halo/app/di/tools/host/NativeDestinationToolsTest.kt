@@ -91,6 +91,10 @@ class NativeDestinationToolsTest {
         val saved = read(id) as ToolExecutionResult.Success
         assertEquals(ActionTruth.CONFIRMED, saved.actionTruth)
         assertEquals("inbox:example", JSONObject(saved.output).getString("objectId"))
+        val remote = kotlinx.coroutines.withContext(RunToolScope(com.halo.runtime.cognition.agent.AgentRunId("remote"), false)) {
+            read(id) as ToolExecutionResult.Success
+        }
+        assertTrue(JSONObject(remote.output).isNull("objectId"))
 
         val (cancelled, _) = NativeActivityRequests.create()
         NativeActivityRequests.complete(cancelled, NativeActivityRequests.Receipt(false, "Cancelled"))
@@ -98,5 +102,45 @@ class NativeDestinationToolsTest {
         val descriptors = tool.definitions().map { requireNotNull(com.halo.app.di.tools.HaloToolDescriptors.system(it)) }
         assertEquals(emptyList<ToolOperabilityProblem>(), ToolRegistry(listOf(tool), descriptors).operabilityReport(
             listOf(ToolFeatureOperability("phone camera handoff", descriptors.map { it.name }.toSet()))))
+    }
+
+    @Test fun `camera follow up uses the latest photo in the same chat and keeps remote object IDs local`() = runTest {
+        val chat = java.util.UUID.randomUUID().toString()
+        val tools = NativeDestinationTools(context)
+        val lookup = ToolCall("result", "halo_native_result", mapOf("latestPhoto" to true))
+        val access = ToolExecutionContext(conversationId = chat)
+        val (first, _) = NativeActivityRequests.create(photoOwner = NativeActivityRequests.PhotoOwner(chat, "first"))
+        NativeActivityRequests.complete(first, NativeActivityRequests.Receipt(true, "Saved", "inbox:first"))
+        val (second, _) = NativeActivityRequests.create(photoOwner = NativeActivityRequests.PhotoOwner(chat, "second"))
+        try {
+            val waiting = tools.execute(lookup, access) as ToolExecutionResult.Success
+            assertEquals(ActionTruth.DISPATCHED, waiting.actionTruth)
+            assertEquals(second, JSONObject(waiting.output).getString("requestId"))
+
+            val wrongChat = access.copy(conversationId = "other-chat")
+            val unrelated = tools.execute(lookup, wrongChat) as ToolExecutionResult.Success
+            assertEquals("UNKNOWN", JSONObject(unrelated.output).getString("photoStatus"))
+            val exactFromWrongChat = tools.execute(ToolCall("exact", "halo_native_result", mapOf("requestId" to first)),
+                wrongChat) as ToolExecutionResult.Success
+            assertTrue(JSONObject(exactFromWrongChat.output).isNull("objectId"))
+            assertEquals(ActionTruth.UNKNOWN, exactFromWrongChat.actionTruth)
+
+            NativeActivityRequests.complete(second, NativeActivityRequests.Receipt(true, "Saved", "inbox:second"))
+            val saved = tools.execute(lookup, access) as ToolExecutionResult.Success
+            assertEquals("inbox:second", JSONObject(saved.output).getString("objectId"))
+            val remote = kotlinx.coroutines.withContext(RunToolScope(com.halo.runtime.cognition.agent.AgentRunId("remote"), false)) {
+                tools.execute(lookup, access) as ToolExecutionResult.Success
+            }
+            assertEquals("SAVED", JSONObject(remote.output).getString("photoStatus"))
+            assertTrue(JSONObject(remote.output).isNull("objectId"))
+
+            val (third, _) = NativeActivityRequests.create(photoOwner = NativeActivityRequests.PhotoOwner(chat, "third"))
+            NativeActivityRequests.cancel(third)
+            val lost = tools.execute(lookup, access) as ToolExecutionResult.Success
+            assertEquals("UNKNOWN", JSONObject(lost.output).getString("photoStatus"))
+            assertTrue(JSONObject(lost.output).isNull("objectId"))
+        } finally {
+            NativeActivityRequests.cancel(second)
+        }
     }
 }

@@ -15,7 +15,7 @@ enum class NativeDestination(val wireId: String, val phrases: List<String>) {
     CONTENT_PICKER("content_picker", listOf("import a file", "importē failu", "импортируй файл")),
     FOLDER_PICKER("folder_picker", listOf("pick a folder", "choose a folder", "izvēlies mapi", "выбери папку")),
     PHOTO_PICKER("photo_picker", listOf("pick a photo", "choose a photo", "izvēlies foto", "выбери фото")),
-    PHOTO_CAPTURE("photo_capture", listOf("take a photo", "uzņem foto", "сделай фото")),
+    PHOTO_CAPTURE("photo_capture", listOf("take a photo", "uzņem foto", "сделай фото", "zrób zdjęcie")),
     VIDEO_CAPTURE("video_capture", listOf("record a video", "ieraksti video", "запиши видео")),
     SOUND_RECORDING("sound_recording", listOf("open sound recorder", "record audio", "ieraksti audio", "запиши аудио")),
     BLUETOOTH_ENABLE("bluetooth_enable", listOf("enable bluetooth", "ieslēdz bluetooth", "включи bluetooth")),
@@ -33,3 +33,13 @@ enum class NativeDestination(val wireId: String, val phrases: List<String>) {
 }
 
 data class NativeDestinationIntent(val destination: NativeDestination) : NativeControlIntent
+
+/** Read the latest phone camera result belonging to the current conversation. */
+data object NativePhotoResultIntent : NativeControlIntent
+
+enum class NativePhotoStatus(val reply: String) {
+    WAITING("Finish taking the photo in Android’s camera."),
+    SAVED("Photo saved to Inbox."),
+    NOT_SAVED("The camera session ended without a saved photo."),
+    UNKNOWN("The photo result is unavailable in this chat."),
+}

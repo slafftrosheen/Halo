@@ -44,7 +44,8 @@ fun resolveNativeActionOutcome(run: AgentRun?, toolCallId: String, result: ToolT
         if (!evidence.success) return NativeActionOutcome.FAILED
         return when (evidence.actionTruth) {
             ActionTruth.CONFIRMED -> NativeActionOutcome.CONFIRMED
-            ActionTruth.DISPATCHED, ActionTruth.ACKNOWLEDGED -> NativeActionOutcome.DISPATCHED
+            ActionTruth.DISPATCHED -> NativeActionOutcome.DISPATCHED
+            ActionTruth.ACKNOWLEDGED -> if (evidence.returnedReadData) NativeActionOutcome.CONFIRMED else NativeActionOutcome.DISPATCHED
             ActionTruth.FAILED -> NativeActionOutcome.FAILED
             else -> NativeActionOutcome.UNKNOWN
         }
@@ -107,6 +108,22 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
         }
         if (request.operation == "halo_open_settings" && outcome == NativeActionOutcome.DISPATCHED)
             return "I sent the request to open Android settings. Check the screen before changing a setting."
+        if (request.operation == "halo_native_destination" &&
+            request.arguments["destination"] == NativeDestination.PHOTO_CAPTURE.wireId &&
+            outcome == NativeActionOutcome.DISPATCHED) return NativePhotoStatus.WAITING.reply
+        if (request.operation == "halo_native_result" && request.arguments["latestPhoto"] == true) {
+            val status = runCatching {
+                val reply = ToolArgumentCanonicalizer.parseToArgumentsMap(details)["photoStatus"]
+                NativePhotoStatus.entries.firstOrNull { it.name == reply }
+            }.getOrNull()?.takeIf {
+                when (outcome) {
+                    NativeActionOutcome.DISPATCHED -> it == NativePhotoStatus.WAITING
+                    NativeActionOutcome.CONFIRMED -> it != NativePhotoStatus.WAITING
+                    else -> false
+                }
+            }
+            return (status ?: NativePhotoStatus.UNKNOWN).reply
+        }
         return when (outcome) {
             NativeActionOutcome.CONFIRMED -> details.ifBlank { "Action confirmed." }
             NativeActionOutcome.DISPATCHED -> "Action dispatched; completion is unconfirmed."
@@ -407,6 +424,11 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 tool = "halo_native_destination"
                 capability = "host.native.destination"
                 args = mapOf("destination" to intent.destination.wireId)
+            }
+            NativePhotoResultIntent -> {
+                tool = "halo_native_result"
+                capability = "host.native.destination"
+                args = mapOf("latestPhoto" to true)
             }
             is TimerIntent -> { tool = "halo_timer"; capability = "host.timer.set"; args = mapOf("seconds" to intent.seconds) }
             is VolumeIntent -> { tool = "halo_volume"; capability = "host.volume.control"; args = intent.percent?.let { mapOf("percent" to it) } ?: mapOf("direction" to (intent.direction ?: return null)) }

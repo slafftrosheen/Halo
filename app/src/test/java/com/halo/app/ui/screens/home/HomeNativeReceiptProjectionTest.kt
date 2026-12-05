@@ -3,6 +3,7 @@ package com.halo.app.ui.screens.home
 import com.halo.cognition.language.InteractionId
 import com.halo.runtime.cognition.agent.*
 import com.halo.runtime.cognition.conversation.ConversationTurn
+import com.halo.runtime.cognition.tools.ToolResultEnvelope
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -54,6 +55,29 @@ class HomeNativeReceiptProjectionTest {
         assertNull(project(run = run.copy(steps = listOf(prepared, invocation, receipt.copy(toolCallId = "other")))))
     }
 
+    @Test fun photoReferenceComesFromTheExactSingleActionAndItsOwnReceipt() {
+        val requestId = "42fda246-7db8-4efb-871f-bf9fed3d7c37"
+        val camera = invocation.copy(toolId = "halo_native_destination", argumentsJson = """{"destination":"photo_capture"}""")
+        val planId = "native-operation:${runId.value}"
+        val plan = AgentStep.PlanCreated(AgentStepId(planId), runId, now, planId, "Native action", listOf(camera.toolId))
+        val dispatch = receipt.copy(toolId = camera.toolId, output = ToolResultEnvelope.ensureEnveloped(
+            """{"requestId":"$requestId"}""", ActionTruth.DISPATCHED))
+        val planned = run.copy(steps = listOf(prepared, plan, camera, dispatch))
+        assertEquals(HomePhotoTarget(requestId, "conversation", "interaction"),
+            projectHomeNativeReceipt(response, listOf(turn), listOf(planned))?.photo)
+        val wrongPlan = planned.copy(steps = listOf(prepared, plan.copy(steps = listOf("halo_other")), camera, dispatch))
+        assertNull(projectHomeNativeReceipt(response, listOf(turn), listOf(wrongPlan)))
+
+        val lookup = invocation.copy(toolId = "halo_native_result", argumentsJson = """{"latestPhoto":true}""")
+        val lookedUp = receipt.copy(toolId = lookup.toolId, actionTruth = ActionTruth.CONFIRMED, output = ToolResultEnvelope.ensureEnveloped(
+            """{"photoStatus":"SAVED","requestId":"$requestId"}""", ActionTruth.CONFIRMED))
+        val lookupRun = run.copy(steps = listOf(prepared, plan.copy(steps = listOf(lookup.toolId)), lookup, lookedUp))
+        assertEquals(HomePhotoTarget(requestId, "conversation", null),
+            projectHomeNativeReceipt(response, listOf(turn), listOf(lookupRun))?.photo)
+        val guessed = lookupRun.copy(steps = listOf(prepared, lookup, lookedUp.copy(output = "A photo was saved")))
+        assertNull(projectHomeNativeReceipt(response, listOf(turn), listOf(guessed)))
+    }
+
     @Test fun confirmedDetailsAndScreenSettingsWorkflowBranchesKeepOriginalPresentation() {
         for (truth in ActionTruth.entries.filter { it !in setOf(ActionTruth.DISPATCHED, ActionTruth.ACKNOWLEDGED) }) {
             assertNull(project(run = run.copy(steps = listOf(prepared, invocation, receipt.copy(actionTruth = truth)))))
@@ -80,5 +104,5 @@ class HomeNativeReceiptProjectionTest {
 
     private fun project(response: PresentedAssistantResponse = this.response,
         turn: ConversationTurn = this.turn, run: AgentRun = this.run) =
-        projectHomeNativeReceipt(response, listOf(turn), listOf(run))
+        projectHomeNativeReceipt(response, listOf(turn), listOf(run))?.copy
 }

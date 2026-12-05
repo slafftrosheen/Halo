@@ -34,6 +34,10 @@ object NativeCommandParser {
             "what can i do here", "current app capabilities" -> return NativeAppActionIntent("inspect_capabilities")
             "what is on my clipboard", "what's on my clipboard", "what’s on my clipboard" -> return ClipboardReadIntent
             "what is my battery level", "what's my battery level", "what’s my battery level" -> return BatteryStatusIntent
+            "did my photo save", "did the photo save", "did you save my photo", "was my photo saved",
+            "сохранилось ли фото", "фото сохранилось", "ты сохранила фото",
+            "vai foto tika saglabāts", "vai foto ir saglabāts",
+            "czy moje zdjęcie zostało zapisane", "czy zdjęcie się zapisało" -> return NativePhotoResultIntent
         }
         if (ConversationSemantics.isExplanation(raw)) return null
         NativeDestination.parse(command)?.let { return NativeDestinationIntent(it) }
