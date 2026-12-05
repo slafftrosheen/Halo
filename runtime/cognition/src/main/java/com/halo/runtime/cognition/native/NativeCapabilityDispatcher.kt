@@ -95,6 +95,8 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
         }
         if (request.operation == NativeTodayWidgetIntent.TOOL && outcome == NativeActionOutcome.DISPATCHED)
             return NativeTodayWidgetIntent.REVIEW_REQUESTED
+        if (request.operation == NativeStopSpeechIntent.TOOL && outcome == NativeActionOutcome.DISPATCHED)
+            return NativeStopSpeechIntent.STOP_REQUESTED
         if (workflowIncomplete)
             return "This step finished, but the remaining phone workflow was not resumed. Check the app and request the remaining steps."
         if (request.operation.startsWith("halo_ui_") || request.operation == "halo_find_on_screen") {
@@ -346,6 +348,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         is RingerIntent,
         is OpenSettingsIntent,
         NativeRepeatReplyIntent,
+        NativeStopSpeechIntent,
         is NativeTodayWidgetIntent,
         DeviceInfoIntent,
         BatteryStatusIntent,
@@ -445,6 +448,12 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 if (interpretation.metadata["nativeSequence"] == "true") return null
                 tool = NativeRepeatReplyIntent.TOOL
                 capability = NativeRepeatReplyIntent.CAPABILITY
+                args = emptyMap()
+            }
+            NativeStopSpeechIntent -> {
+                if (interpretation.metadata["nativeSequence"] == "true") return null
+                tool = NativeStopSpeechIntent.TOOL
+                capability = NativeStopSpeechIntent.CAPABILITY
                 args = emptyMap()
             }
             is NativeTodayWidgetIntent -> {

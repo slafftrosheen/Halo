@@ -31,4 +31,6 @@ data class AssistantResponsePublished(
     val continuationPending: Boolean = false,
     /** A visual playback receipt that leaves the source of the spoken reply intact. */
     val playbackControl: Boolean = false,
+    /** Exact finalized voice capture for this receipt, if the turn came from speech. */
+    val sourceCaptureId: String? = null,
 ) : HaloEvent

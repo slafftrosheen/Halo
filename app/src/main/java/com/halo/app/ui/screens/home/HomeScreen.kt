@@ -413,10 +413,21 @@ fun HomeScreen(
     }
 
     var liveFocusRequest by remember(draftKey) { mutableIntStateOf(0) }
+    fun canSendPlaybackCommand(text: String): Boolean {
+        if (changingConversation || submission.busy || isListening || isSpeechProcessing || text.length > 120) return false
+        return when (com.halo.cognition.language.NativeCommandParser.parse(text)) {
+            com.halo.cognition.language.NativeStopSpeechIntent -> !isActiveSession || isSpeaking
+            com.halo.cognition.language.NativeRepeatReplyIntent -> !isActiveSession && !isSpeaking
+            else -> false
+        }
+    }
+
+    val playbackCommandReady = canSendPlaybackCommand(textInput.trim())
     fun submitText() {
         val currentDraft = viewModel.composerDrafts.value[draftKey] ?: return
         val text = currentDraft.text.trim()
-        if (text.isBlank() || submission.busy || isActiveSession || isListening || isSpeechProcessing || isSpeaking) return
+        if (text.isBlank() || changingConversation || !canSendPlaybackCommand(text) &&
+            (submission.busy || isActiveSession || isListening || isSpeechProcessing || isSpeaking)) return
         if (onOpenZone6HomeDestination != null && com.halo.app.ui.everyday.isDayReportQuestion(text)) {
             updateDraft("")
             focusManager.clearFocus()
@@ -733,7 +744,7 @@ fun HomeScreen(
                         else -> viewModel.cancelSession()
                     }
                 },
-                enabled = canSend && !presentation.needsReview &&
+                enabled = playbackCommandReady || canSend && !presentation.needsReview &&
                     ((!providerNeedsAttention && !connectionNeedsAttention) ||
                         onOpenZone6HomeDestination != null && com.halo.app.ui.everyday.isDayReportQuestion(textInput)),
                 voiceEnabled = !changingConversation && !presentation.needsReview && !providerNeedsAttention && !connectionNeedsAttention &&
@@ -746,7 +757,7 @@ fun HomeScreen(
                     isSpeaking -> "Interrupt reply and talk"
                     else -> "Talk"
                 }),
-                showStop = isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking,
+                showStop = !playbackCommandReady && (isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking),
                 onAttach = if (shellOwnsOrb && keyboardVisible) null
                     else ({ focusManager.clearFocus(); showContext = true }),
                 onTools = { focusManager.clearFocus(); toolGroup = HomeToolGroup.CREATE.name; toolEntry = null

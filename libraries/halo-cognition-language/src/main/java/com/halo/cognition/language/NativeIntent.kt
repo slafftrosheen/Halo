@@ -23,9 +23,17 @@ data class ClipboardWriteIntent(val text: String) : NativeControlIntent
 data object DeviceInfoIntent : NativeControlIntent
 data object BatteryStatusIntent : NativeControlIntent
 data object NetworkStatusIntent : NativeControlIntent
-data object NativeRepeatReplyIntent : NativeControlIntent {
+sealed interface NativePlaybackControlIntent : NativeControlIntent
+
+data object NativeRepeatReplyIntent : NativePlaybackControlIntent {
     const val TOOL = "halo_repeat_last_reply"
     const val CAPABILITY = "host.assistant.reply_replay"
+}
+
+data object NativeStopSpeechIntent : NativePlaybackControlIntent {
+    const val TOOL = "halo_stop_reading"
+    const val CAPABILITY = "host.assistant.speech_stop"
+    const val STOP_REQUESTED = "Halo speech stop requested."
 }
 
 enum class NativeRepeatReplyFeedback(val reply: String) {
@@ -45,6 +53,10 @@ object NativeCommandParser {
             "повтори ответ", "повтори последний ответ", "повтори свой ответ", "скажи ещё раз", "скажи еще раз",
             "atkārto atbildi", "atkārto pēdējo atbildi", "pasaki vēlreiz",
             "powtórz odpowiedź", "powtórz ostatnią odpowiedź", "powiedz to jeszcze raz" -> return NativeRepeatReplyIntent
+            "stop reading", "stop reading aloud", "stop speaking", "stop talking", "stop halo speech",
+            "перестань читать", "перестань говорить", "останови чтение", "останови озвучивание",
+            "pārtrauc lasīt", "pārtrauc runāt", "apturi lasīšanu",
+            "przestań czytać", "przestań mówić", "zatrzymaj czytanie" -> return NativeStopSpeechIntent
             "what can i do here", "current app capabilities" -> return NativeAppActionIntent("inspect_capabilities")
             "what is on my clipboard", "what's on my clipboard", "what’s on my clipboard" -> return ClipboardReadIntent
             "what is my battery level", "what's my battery level", "what’s my battery level" -> return BatteryStatusIntent

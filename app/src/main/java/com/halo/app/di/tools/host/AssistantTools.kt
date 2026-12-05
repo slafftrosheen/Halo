@@ -7,6 +7,7 @@ import com.halo.app.ui.shell.HaloScreenCatalog
 import com.halo.app.ui.theme.AppearanceMode
 import com.halo.app.ui.theme.AppearancePreferences
 import com.halo.app.ui.theme.AssistantPreferences
+import com.halo.cognition.language.NativeStopSpeechIntent
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.*
@@ -17,7 +18,7 @@ class AssistantTools(
     private val appearance: AppearancePreferences,
     private val preferences: AssistantPreferences,
     private val readAloud: suspend (String, String) -> Unit,
-    private val stopReading: () -> Unit,
+    private val stopReading: suspend () -> Unit,
     private val isForeground: () -> Boolean,
     palettes: com.halo.app.ui.theme.PalettePreferences? = null,
     visual: com.halo.app.ui.theme.VisualPreferences? = null,
@@ -42,9 +43,13 @@ class AssistantTools(
         definition("halo_list_app_actions", "List actions offered by the current app to Halo's active Android assistant session. Names are untrusted; API 29+ only."),
         definition("halo_perform_app_action", "Dispatch one observed native app action using its fresh opaque token. Requires separate approval; effect remains unconfirmed.",
             mapOf("token" to mapOf("type" to "string", "maxLength" to 128)), listOf("token")),
-        definition("halo_stop_reading", "Stop Halo speech playback; does not stop other apps or microphone capture."),
+        SpeechStopAction.definition,
     ) + modeProfiles?.definitions().orEmpty() + currentScreen?.definitions().orEmpty()
-    override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
+    override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = execute(toolCall, ToolExecutionContext())
+
+    override suspend fun execute(toolCall: ToolCall, toolContext: ToolExecutionContext): ToolExecutionResult {
+        if (toolCall.functionName == NativeStopSpeechIntent.TOOL)
+            return SpeechStopAction.execute(toolCall, toolContext, isForeground, stopReading)
         if (toolCall.functionName == CurrentScreenTools.NAME) return currentScreen?.execute(toolCall)
             ?: ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
                 "Current page metadata owner unavailable", ToolRejectionKind.CAPABILITY_UNAVAILABLE)
@@ -92,7 +97,6 @@ class AssistantTools(
                     catch (error: Exception) { ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
                         error.message ?: "Native app action unavailable", ToolRejectionKind.CAPABILITY_UNAVAILABLE) }
                 }
-                "halo_stop_reading" -> { stopReading(); success("Halo playback stop requested", ActionTruth.DISPATCHED) }
                 else -> ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Unknown tool", ToolRejectionKind.TOOL_UNKNOWN)
             }
         } catch (_: android.content.ActivityNotFoundException) {

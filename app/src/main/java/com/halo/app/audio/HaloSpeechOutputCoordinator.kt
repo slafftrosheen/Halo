@@ -47,7 +47,7 @@ class HaloSpeechOutputCoordinator(
     private val interactionRoutePolicy: InteractionRoutePolicy = DefaultInteractionRoutePolicy(),
     resourceLeaseManager: ResourceLeaseManager? = null,
     private val voiceSettings: () -> VoiceExperienceSettings = { VoiceExperienceSettings() },
-    private val cancelGeneration: () -> Unit = {},
+    private val cancelGeneration: (String) -> Unit = {},
     private val playbackScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val acquireForeground: suspend () -> (suspend () -> Unit) = {
         val lease = HaloAudioForegroundService.acquire(context.applicationContext, HaloAudioForegroundService.Kind.PLAYBACK)
@@ -85,8 +85,8 @@ class HaloSpeechOutputCoordinator(
     }
 
     private val interruption = VoiceInterruptionCoordinator(voiceSettings,
-        { stop("Barge-in") }, cancelGeneration, log = { Log.i("HALO_VOICE_INTERRUPTION", it) },
-        onAccepted = { eventBus.publish(it) })
+        { stopIfTransaction(it, "Barge-in") }, cancelGeneration, log = { Log.i("HALO_VOICE_INTERRUPTION", it) },
+        onAccepted = { eventBus.publish(it) }, ownsOutput = ::ownsTransaction)
 
     private val mutablePlaybackActive = kotlinx.coroutines.flow.MutableStateFlow(false)
     val playbackActive = mutablePlaybackActive.asStateFlow()
@@ -115,12 +115,12 @@ class HaloSpeechOutputCoordinator(
         return id
     }
     fun stopOutputTest() {
-        if (activeTransactionId == mutableOutputTest.value.transactionId) stop("Audio test stopped")
+        mutableOutputTest.value.transactionId?.let { stopIfTransaction(it, "Audio test stopped") }
     }
     /** Stop only this screen's speech, never a newer assistant transaction. */
-    @Synchronized fun stopIfTransaction(transactionId: String): Boolean {
+    @Synchronized fun stopIfTransaction(transactionId: String, reason: String = "Explicit screen read-aloud stop"): Boolean {
         if(activeTransactionId != transactionId) return false
-        stop("Explicit screen read-aloud stop")
+        stop(reason)
         return true
     }
     /** Read-only ownership check for screen-scoped controls; does not change global audio state. */
@@ -260,7 +260,7 @@ class HaloSpeechOutputCoordinator(
                     is StreamingSpeechPrepared -> prepareStream(event)
                     is CognitiveTokenReceived -> acceptToken(event)
                     is InteractionTurnChanged -> if (event.state is InteractionTurnState.Cancelled || event.state is InteractionTurnState.Failed || event.state is InteractionTurnState.Interrupted) {
-                        if (streaming?.prepared?.interactionId == event.state.interactionId || activeInteractionId == event.state.interactionId) stop("Cognition ended")
+                        event.state.interactionId?.let(::stopIfInteraction)
                     }
                     is ListeningStarted -> {
                         session.listening(event.source, event.captureId)
@@ -349,8 +349,8 @@ class HaloSpeechOutputCoordinator(
                 .setWillPauseWhenDucked(true)
                 .setOnAudioFocusChangeListener { change ->
                     if (change in setOf(AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) && activeTransactionId == event.transactionId) {
-                        stop("Audio focus lost")
+                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)) {
+                        stopIfTransaction(event.transactionId, "Audio focus lost")
                     }
                 }.build()
             try {
@@ -373,7 +373,7 @@ class HaloSpeechOutputCoordinator(
                     ownerYieldHandler = ResourceYieldHandler {
                         // Stop the real playback owner. The coroutine's finally
                         // restores focus/route and only then releases the lease.
-                        stop("Yielding audio output to higher-priority input")
+                        stopIfTransaction(event.transactionId, "Yielding audio output to higher-priority input")
                         ResourceYieldDecision.RELEASING
                     },
                 ).getOrThrow()
@@ -647,12 +647,7 @@ class HaloSpeechOutputCoordinator(
                         }
                     }
                 }
-                if (activeJob == kotlinx.coroutines.currentCoroutineContext()[Job]) {
-                    mutablePlaybackActive.value = false
-                    mutablePlaybackPaused.value = false
-                    activeTransactionId = null
-                    activeInteractionId = null
-                }
+                clearOutputIfCurrent(kotlinx.coroutines.currentCoroutineContext()[Job])
             }
         }
         activeJob = responseJob
@@ -669,6 +664,19 @@ class HaloSpeechOutputCoordinator(
             synthesisRegistry?.stopCurrent() ?: ttsProvider.stopCurrent()
             routedSpeechPlaybackProvider?.stopCurrent()
         } else if (session.affinity.value?.interactionId == interactionId) stop("Explicit endpoint handoff")
+    }
+
+    @Synchronized private fun stopIfInteraction(interactionId: String) {
+        if (streaming?.prepared?.interactionId == interactionId || activeInteractionId == interactionId) stop("Cognition ended")
+    }
+
+    @Synchronized private fun clearOutputIfCurrent(job: Job?) {
+        if (job == null || activeJob !== job) return
+        activeJob = null
+        mutablePlaybackActive.value = false
+        mutablePlaybackPaused.value = false
+        activeTransactionId = null
+        activeInteractionId = null
     }
 
     @Synchronized fun stop(reason: String) {

@@ -18,7 +18,10 @@ class ExistingAccessoryActionOwners {
             else result(AccessoryActionOutcome.UNAVAILABLE, "Open Halo on your phone")
         }
         return when (selection.action) {
-            AccessoryAction.StopSpeaking -> { Graph.haloSpeechOutputCoordinator.stop("Accessory control"); result(AccessoryActionOutcome.EXECUTED, "Speech stopped") }
+            AccessoryAction.StopSpeaking -> {
+                Graph.stopHaloSpeech("Accessory control")
+                result(AccessoryActionOutcome.EXECUTED, "Speech stop requested")
+            }
             AccessoryAction.RepeatLastAnswer -> Graph.answerReplay.repeat()
             AccessoryAction.CreateNote -> open("notebook").also {
                 if (it.outcome == AccessoryActionOutcome.OPENED_FOR_REVIEW) Graph.notebookViewModel.createNote()

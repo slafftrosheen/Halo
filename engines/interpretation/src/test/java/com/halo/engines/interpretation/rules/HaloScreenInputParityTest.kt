@@ -3,6 +3,7 @@ package com.halo.engines.interpretation.rules
 import com.halo.cognition.language.NativeHaloScreenDestination
 import com.halo.cognition.language.NativeHaloScreenIntent
 import com.halo.cognition.language.NativeRepeatReplyIntent
+import com.halo.cognition.language.NativeStopSpeechIntent
 import com.halo.cognition.language.NativeTodayWidgetIntent
 import com.halo.engines.interpretation.api.InterpretationContext
 import com.halo.engines.speech.SpeechRecognizedPayload
@@ -32,10 +33,13 @@ class HaloScreenInputParityTest {
         }
     }
 
-    @Test fun repeatReplyUsesTheSameExactRouteForTextAndFinalSpeech() = runBlocking {
-        val rule = SpeechRule { error("Repeat reply must not need a model") }
-        listOf("Repeat your last answer.", "Повтори ответ.", "Atkārto atbildi.", "Powtórz odpowiedź.")
-            .forEach { phrase ->
+    @Test fun playbackControlsUseTheSameExactRouteForTextAndFinalSpeech() = runBlocking {
+        val rule = SpeechRule { error("Playback controls must not need a model") }
+        val cases = listOf("Repeat your last answer.", "Повтори ответ.", "Atkārto atbildi.", "Powtórz odpowiedź.")
+            .associateWith { NativeRepeatReplyIntent } +
+            listOf("Stop speaking.", "Перестань говорить.", "Pārtrauc runāt.", "Przestań mówić.")
+                .associateWith { NativeStopSpeechIntent }
+        cases.forEach { (phrase, expected) ->
                 listOf(Source.USER, Source.MICROPHONE).forEach { source ->
                     val context = InterpretationContext(
                         observation = Observation(id = ObservationId("repeat-parity"),
@@ -46,7 +50,7 @@ class HaloScreenInputParityTest {
                             latestObservation = null, latestInterpretation = null, focusedPerson = null, currentLocation = null),
                         goals = emptyList(), tasks = emptyList(), timestamp = Clock.System.now())
                     val match = rule.match(context)
-                    assertEquals("$source: $phrase", NativeRepeatReplyIntent, match?.intent)
+                    assertEquals("$source: $phrase", expected, match?.intent)
                     assertEquals(0.99f, match!!.confidence, 0.001f)
                 }
             }

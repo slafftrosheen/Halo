@@ -212,6 +212,7 @@ class DefaultCognitiveResponseCommitter(
                 interactionId = interactionId.value,
                 continuationPending = !commit.terminal,
                 playbackControl = commit.playbackControl,
+                sourceCaptureId = commit.sourceCaptureId,
                 timestamp = System.currentTimeMillis()
             )
         )

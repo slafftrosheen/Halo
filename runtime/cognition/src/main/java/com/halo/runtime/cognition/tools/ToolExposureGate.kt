@@ -77,7 +77,8 @@ class DefaultToolExposureGate(
 
         // 3. Cloud privacy checks
         if (!context.isLocalTarget) {
-            if (toolName == com.halo.cognition.language.NativeRepeatReplyIntent.TOOL || toolName.startsWith("halo_page_"))
+            if (toolName == com.halo.cognition.language.NativeRepeatReplyIntent.TOOL ||
+                toolName == com.halo.cognition.language.NativeStopSpeechIntent.TOOL || toolName.startsWith("halo_page_"))
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.POLICY_DENIED)
             if (toolName in PersonalConfigurationToolAccess.savedChats && !context.policy.includeConversation)
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.POLICY_DENIED)

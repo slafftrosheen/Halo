@@ -24,6 +24,35 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class SpeechPlaybackLifecycleTest {
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun stoppingReaderDiscardsQueuedPreparationAndAnOldStartEventCannotReplaceANewReader() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        val f = Fixture()
+        val readerScope = CoroutineScope(SupervisorJob() + main)
+        try {
+            val reader = com.halo.app.ui.components.HaloReadAloudController(f.bus, f.owner, {}, { "first" }, flowOf("first"),
+                readerScope, ApplicationProvider.getApplicationContext(), f.storage)
+            fun start(id: String) = reader.start(id, "Synthetic sentence.", "first", false, "en", beforeSentence = { awaitCancellation() })
+            start("queued")
+            reader.stop()
+            runCurrent()
+            assertNull(reader.state.value)
+
+            val current = start("note")
+            runCurrent()
+            assertEquals(current, reader.state.value?.sessionToken)
+            f.bus.publish(TtsStarted(transactionId = "retired-reader"))
+            runCurrent()
+            assertEquals(current, reader.state.value?.sessionToken)
+            val stop = launch { reader.stopAndAwait() }
+            runCurrent()
+            stop.join()
+            assertNull(reader.state.value)
+            assertTrue(f.bus.published.none { it is TtsRequested })
+        } finally { readerScope.cancel(); runCurrent(); f.close(); Dispatchers.resetMain() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun staleBriefStopCannotCancelNewReaderOrReplayOfSameDocument() = runTest {
         val main = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(main)

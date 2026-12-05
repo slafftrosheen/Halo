@@ -46,8 +46,6 @@ fun HaloReadAloudBar(allowVoiceSettings: Boolean = true, onVoiceSettings: () -> 
                 val highlight = MaterialTheme.colorScheme.primary.copy(alpha = .18f)
                 val text = buildAnnotatedString {
                     append(current.current)
-                    if (current.playing && current.range == null)
-                        addStyle(SpanStyle(textDecoration = TextDecoration.Underline), 0, current.current.length)
                     current.range?.takeIf { it.first >= 0 && it.last < current.current.length }?.let { range ->
                         addStyle(if (reduced) SpanStyle(textDecoration = TextDecoration.Underline)
                             else SpanStyle(background = highlight),

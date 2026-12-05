@@ -65,25 +65,30 @@ class NativeCapabilityDispatcherTest {
         }
     }
 
-    @Test fun repeatUsesDirectAuthorityAndBoundChatForTypedAndFinalizedVoiceCommands() = runTest {
+    @Test fun playbackControlsUseDirectAuthorityAndBoundChatForTypedAndFinalizedVoiceCommands() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
-        val tool = NativeRepeatReplyIntent.TOOL
-        val definition = ToolDefinition(tool, tool, "Repeat the verified reply in this chat")
+        val names = setOf(NativeRepeatReplyIntent.TOOL, NativeStopSpeechIntent.TOOL)
+        val definitions = names.map { ToolDefinition(it, it, "Control Halo speech") }
         val calls = mutableListOf<ToolExecutionContext>()
         val executor = object : ToolExecutor {
-            override fun definitions() = listOf(definition)
+            override fun definitions() = definitions
             override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Conversation authority is required")
             override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
                 calls += context
                 assertTrue(toolCall.arguments.isEmpty())
-                return ToolExecutionResult.Success(toolCall.id, tool, """{"status":"QUEUED"}""", ActionTruth.DISPATCHED)
+                assertEquals(true, kotlin.coroutines.coroutineContext[RunToolScope]?.targetIsLocal)
+                return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, """{"status":"DISPATCHED"}""", ActionTruth.DISPATCHED)
             }
         }
-        val registry = ToolRegistry(listOf(executor), listOf(ToolDescriptor(ToolId(tool), definition, ToolCategory.MEDIA,
-            security = ToolSecurityPolicy(ToolRiskClass.EXTERNAL_SIDE_EFFECT, ConfirmationPolicy.USER_POLICY, ReplaySafety.NEVER_REPLAY))))
+        val registry = ToolRegistry(listOf(executor), definitions.map { definition ->
+            ToolDescriptor(ToolId(definition.name), definition, ToolCategory.MEDIA,
+                security = ToolSecurityPolicy(
+                    if (definition.name == NativeRepeatReplyIntent.TOOL) ToolRiskClass.EXTERNAL_SIDE_EFFECT else ToolRiskClass.REVERSIBLE,
+                    ConfirmationPolicy.USER_POLICY, ReplaySafety.NEVER_REPLAY))
+        })
         val skills = DefaultSkillRegistry(MemoryStorage(), listOf(
-            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = setOf(tool))))
+            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = names)))
         val authorizer = object : ToolAuthorizer {
             override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall)
         }
@@ -96,20 +101,27 @@ class NativeCapabilityDispatcherTest {
         val dispatcher = NativeCapabilityDispatcher(
             SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), executorOwner, coordinator = coordinator),
             coordinator, store)
-        listOf(Source.USER, Source.MICROPHONE).forEachIndexed { index, source ->
-            val chat = "chat-$index"
-            val command = "Repeat your last answer."
-            val result = requireNotNull(dispatcher.dispatch(Interpretation(command,
-                intent = requireNotNull(NativeCommandParser.parse(command)), confidence = 1f, source = source,
-                metadata = mapOf("conversationId" to chat))))
-            assertEquals(tool, result.request.operation)
-            assertEquals(NativeActionOutcome.DISPATCHED, result.outcome)
-            assertEquals(NativeRepeatReplyFeedback.QUEUED.reply, result.responseText())
-            assertTrue(calls.last().directUserAuthority)
-            assertEquals(chat, calls.last().conversationId)
-            assertEquals(result.request.interactionId, calls.last().interactionId)
-            assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+        val pending = coordinator.start(AgentRequest(InteractionId("unrelated"), "Unrelated task", kind = AgentRunKind.NATIVE))
+        val commands = listOf(
+            Triple("Repeat your last answer.", NativeRepeatReplyIntent.TOOL, NativeRepeatReplyFeedback.QUEUED.reply),
+            Triple("Stop speaking.", NativeStopSpeechIntent.TOOL, NativeStopSpeechIntent.STOP_REQUESTED),
+        )
+        for ((command, tool, receipt) in commands) {
+            listOf(Source.USER, Source.MICROPHONE).forEachIndexed { index, source ->
+                val chat = "chat-$index"
+                val result = requireNotNull(dispatcher.dispatch(Interpretation(command,
+                    intent = requireNotNull(NativeCommandParser.parse(command)), confidence = 1f, source = source,
+                    metadata = mapOf("conversationId" to chat))))
+                assertEquals(tool, result.request.operation)
+                assertEquals(NativeActionOutcome.DISPATCHED, result.outcome)
+                assertEquals(receipt, result.responseText())
+                assertTrue(calls.last().directUserAuthority)
+                assertEquals(chat, calls.last().conversationId)
+                assertEquals(result.request.interactionId, calls.last().interactionId)
+                assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+            }
         }
+        assertFalse(store.get(pending)!!.state.isTerminal)
     }
 
     @Test fun photoFollowUpsUseTheBoundChatForBothTextAndFinalSpeech() = runTest {

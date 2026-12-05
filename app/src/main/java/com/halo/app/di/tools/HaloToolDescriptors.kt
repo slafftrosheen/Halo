@@ -852,8 +852,7 @@ object HaloToolDescriptors {
             ToolSecurityPolicy(risk = ToolRiskClass.SENSITIVE, confirmation = ConfirmationPolicy.ALWAYS, replaySafety = ReplaySafety.NEVER_REPLAY),
             keywords = setOf("native", "assistant", "app actions"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.assistant.native"))))
-        "halo_stop_reading" -> descriptor(definition.name, definition, ToolCategory.MEDIA,
-            reversible(ReplaySafety.SAFE), keywords = setOf("speech", "stop reading", "stop voice"))
+        com.halo.cognition.language.NativeStopSpeechIntent.TOOL -> com.halo.app.di.tools.host.SpeechStopAction.descriptor(definition)
         else -> interfaceConfiguration(definition)
     }
 

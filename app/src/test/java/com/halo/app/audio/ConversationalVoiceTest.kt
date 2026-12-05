@@ -10,16 +10,36 @@ class ConversationalVoiceTest {
     @Test fun acceptedCaptureIsPublishedBeforeOutputAndGenerationAreStopped() = runBlocking {
         val effects = mutableListOf<String>()
         val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() },
-            { effects += "stop" }, { effects += "cancel" },
+            { effects += "stop:$it"; true }, { effects += "cancel:$it" },
             onAccepted = { effects += "accepted:${it.captureId}:${it.outputTransactionId}:${it.activation}" })
-        owner.onEvent(TtsStarted(transactionId = "reply"))
+        owner.onEvent(TtsStarted(transactionId = "reply", interactionId = "answer"))
         owner.onEvent(ListeningStarted(captureId = "next", activation = SpeechActivationKind.VOICE_ACTIVITY))
         owner.onEvent(SpeechActivityObserved("next", null, true, 100, true))
         assertTrue(effects.isEmpty())
         owner.onEvent(SpeechActivityObserved("stale", null, true, 900, true))
         assertTrue(effects.isEmpty())
         owner.onEvent(SpeechActivityObserved("next", null, true, 900, true))
-        assertEquals(listOf("accepted:next:reply:VOICE_ACTIVITY", "stop", "cancel"), effects)
+        assertEquals(listOf("accepted:next:reply:VOICE_ACTIVITY", "stop:reply", "cancel:answer"), effects)
+    }
+
+    @Test fun interruptionCallbackCannotStopASuccessorOrCancelItsGeneration() = runBlocking {
+        var active = "old"
+        val stops = mutableListOf<String>()
+        val cancels = mutableListOf<String>()
+        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() },
+            stopOutput = { if (it == active) stops.add(it) else false },
+            cancelGeneration = { cancels.add(it) },
+            onAccepted = { if (it.outputTransactionId == "old") active = "new" },
+            ownsOutput = { it == active })
+        owner.onEvent(TtsStarted(transactionId = "old", interactionId = "first"))
+        owner.onEvent(ListeningStarted(captureId = "capture1", activation = SpeechActivationKind.EXPLICIT_USER))
+        assertTrue(stops.isEmpty())
+        assertTrue(cancels.isEmpty())
+        owner.onEvent(TtsStarted(transactionId = "new", interactionId = "second"))
+        owner.onEvent(TtsStarted(transactionId = "old", interactionId = "first"))
+        owner.onEvent(ListeningStarted(captureId = "capture2", activation = SpeechActivationKind.EXPLICIT_USER))
+        assertEquals(listOf("new"), stops)
+        assertEquals(listOf("second"), cancels)
     }
 
     private fun prepared() = StreamingSpeechPrepared("response", "interaction", SpeechOutputTarget.Phone,
@@ -65,8 +85,8 @@ class ConversationalVoiceTest {
     }
     @Test fun shortBackchannelDoesNotInterruptButSustainedSpeechDoes() = runBlocking {
         var stops = 0; var cancels = 0
-        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() }, { stops++ }, { cancels++ })
-        owner.onEvent(TtsStarted(transactionId = "old"))
+        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() }, { stops++; true }, { cancels++ })
+        owner.onEvent(TtsStarted(transactionId = "old", interactionId = "owned"))
         owner.onEvent(ListeningStarted(captureId = "new", activation = SpeechActivationKind.VOICE_ACTIVITY))
         owner.onEvent(SpeechActivityObserved("new", null, true, 200, true))
         assertEquals(0, stops)
@@ -76,7 +96,7 @@ class ConversationalVoiceTest {
     }
     @Test fun disabledOrdinaryInterruptionStillAcceptsPhysicalActivation() = runBlocking {
         var stops = 0
-        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings(spokenInterruptionEnabled = false) }, { stops++ }, {})
+        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings(spokenInterruptionEnabled = false) }, { stops++; true }, {})
         owner.onEvent(TtsStarted(transactionId = "old"))
         owner.onEvent(ListeningStarted(captureId = "new"))
         owner.onEvent(SpeechActivityObserved("new", null, true, 700, true)); assertEquals(0, stops)
@@ -85,7 +105,7 @@ class ConversationalVoiceTest {
     }
     @Test fun requestedSpeechAndStaleCaptureNeverEstablishInterruptionAuthority() = runBlocking {
         var stops = 0
-        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() }, { stops++ }, {})
+        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings() }, { stops++; true }, {})
         owner.onEvent(TtsRequested(text = "hello", transactionId = "old"))
         owner.onEvent(ListeningStarted(captureId = "new", activation = SpeechActivationKind.EXPLICIT_USER))
         assertEquals(0, stops)
@@ -101,7 +121,7 @@ class ConversationalVoiceTest {
             override suspend fun classify(sustainedSpeechMs: Long?, localVoicedSpeech: Boolean, outputActive: Boolean) =
                 BargeInSemanticResult(BargeInSemanticClass.BACKCHANNEL, 0.9f, id)
         }
-        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings(semanticInterruptionEnabled = true) }, { stops++ }, {}, classifier)
+        val owner = VoiceInterruptionCoordinator({ VoiceExperienceSettings(semanticInterruptionEnabled = true) }, { stops++; true }, {}, classifier)
         owner.onEvent(TtsStarted(transactionId = "old")); owner.onEvent(ListeningStarted(captureId = "new"))
         owner.onEvent(SpeechActivityObserved("new", null, true, 900, true)); assertEquals(0, stops)
     }

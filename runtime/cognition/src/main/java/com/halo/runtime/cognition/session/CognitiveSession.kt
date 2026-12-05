@@ -199,7 +199,9 @@ class CognitiveSession(
                 try {
                 if (isCancelled(incoming.metadata["interactionId"])) return@collect
                 if (incoming.metadata["clarificationOnly"] == "true") return@collect
-                if (pendingInputResponse(incoming)) return@collect
+                val playbackCommand = incoming.intent is com.halo.cognition.language.NativePlaybackControlIntent &&
+                    incoming.source in setOf(com.halo.sdk.runtime.Source.USER, com.halo.sdk.runtime.Source.MICROPHONE)
+                if (!playbackCommand && pendingInputResponse(incoming)) return@collect
 
                 val interpretation = namedContactFollowUp(incoming)
                 val intent = interpretation.intent
@@ -349,7 +351,7 @@ class CognitiveSession(
                                     terminal = terminal, boundRunId = result?.runId,
                                     requestId = requestId, requestAlreadyStarted = true,
                                     reservedConversationId = bound.metadata["conversationId"],
-                                    playbackControl = intent == com.halo.cognition.language.NativeRepeatReplyIntent)
+                                    playbackControl = intent is com.halo.cognition.language.NativePlaybackControlIntent)
                                 // A waiting run is not a completed action. The response can be
                                 // presented or spoken while Activity retains its pending task.
                                 if (terminal) eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Completed(identity.value)))
@@ -681,7 +683,8 @@ class CognitiveSession(
                         if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) ResponseDelivery.SPEECH_AND_VISUAL else responseDelivery,
                         nativeResult.request.interactionId, terminal = nativeResult.result is ToolTurnResult.Completed || nativeResult.result is ToolTurnResult.RunStopped,
                         boundRunId = nativeResult.runId, reservedConversationId = bound,
-                        playbackControl = nativeResult.request.operation == com.halo.cognition.language.NativeRepeatReplyIntent.TOOL)
+                        playbackControl = nativeResult.request.operation in setOf(com.halo.cognition.language.NativeRepeatReplyIntent.TOOL,
+                            com.halo.cognition.language.NativeStopSpeechIntent.TOOL))
                     return@launch
                 }
                 when (val result = agentRecoveryExecutor.executeRecovery(runId)) {

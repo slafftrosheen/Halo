@@ -1,6 +1,7 @@
 package com.halo.app.ui.components
 
 import com.halo.app.audio.HaloSpeechOutputCoordinator
+import com.halo.app.audio.verifiedSpeechRange
 import com.halo.sdk.provider.SpeechParagraphs
 import com.halo.sdk.runtime.*
 import kotlinx.coroutines.*
@@ -66,6 +67,7 @@ class HaloReadAloudController(
     }
     private var transaction: String? = null
     private var publishing: Job? = null
+    private val pendingStarts = ReadAloudStartRequests()
     private var acceptedStop = VoiceFieldCancellation.epoch.value
     private var media: android.media.session.MediaSession? = null
 
@@ -113,13 +115,16 @@ class HaloReadAloudController(
                 else -> return@collect
             }
             if (id != transaction) {
-                if (event is TtsStarted) { cancelAudio(); mutable.value = null }
+                if (event is TtsStarted && output.ownsTransaction(id)) clearReading()
                 return@collect
             }
             when (event) {
-                is TtsStarted -> mutable.value = current.copy(preparing = false, playing = true)
-                is TtsRangeStarted -> if (current.playing && event.start >= 0 && event.end > event.start && event.end <= current.current.length)
-                    mutable.value = current.copy(range = event.start until event.end)
+                is TtsStarted -> if (output.ownsTransaction(id))
+                    mutable.value = current.copy(preparing = false, playing = true)
+                is TtsRangeStarted -> if (current.playing) {
+                    val range = verifiedSpeechRange(current.current, event.start, event.end)
+                    if (range != null) mutable.value = current.copy(range = range)
+                }
                 is TtsCompleted -> {
                     transaction = null
                     if (current.index < current.sections.lastIndex) {
@@ -146,7 +151,7 @@ class HaloReadAloudController(
             }
         } }
         scope.launch(Dispatchers.Main.immediate) { VoiceFieldCancellation.epoch.collect { epoch ->
-            if (epoch != acceptedStop) { cancelAudio(); mutable.value = null }
+            if (epoch != acceptedStop) clearReading()
         } }
     }
 
@@ -154,23 +159,40 @@ class HaloReadAloudController(
         remoteProvenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null,
         beforeSentence: suspend () -> Boolean = { true }): String {
         val sessionToken = UUID.randomUUID().toString()
+        val boundedText = text.take(120_000)
+        if (boundedText.isBlank()) return sessionToken
+        val request = pendingStarts.enqueue(sessionToken, VoiceFieldCancellation.epoch.value)
         scope.launch(Dispatchers.Main.immediate) {
-            acceptedStop = VoiceFieldCancellation.epoch.value
+            if (!pendingStarts.admit(request, VoiceFieldCancellation.epoch.value)) return@launch
+            val parts = SpeechParagraphs.sections(boundedText).take(400).toList()
+            if (parts.isEmpty()) return@launch
+            acceptedStop = request.voiceEpoch
             cancelAudio()
             sentenceAllowed = beforeSentence
-            val parts = SpeechParagraphs.sections(text.take(120_000)).take(400).toList()
-            if (parts.isEmpty()) return@launch
             mutable.value = ReadAloudState(id, parts.map { it.text }, providerId, cloudApproved, language, speed = rate.value,
                 limited = (parts.lastOrNull()?.end ?: 0) < text.trimEnd().length, remoteProvenance = remoteProvenance, sessionToken = sessionToken)
             speak()
         }
         return sessionToken
     }
-    fun stop() { scope.launch(Dispatchers.Main.immediate) { cancelAudio(); mutable.value = null } }
+    fun stop() {
+        pendingStarts.cancelAll()
+        scope.launch(Dispatchers.Main.immediate) { clearReading() }
+    }
+
+    /** Clear preparation before the caller stops shared Android playback. */
+    suspend fun stopAndAwait() = withContext(Dispatchers.Main.immediate) {
+        pendingStarts.cancelAll()
+        clearReading()
+    }
+
     /** Ownership is checked on the same dispatcher as cancellation, including a replay of the same document. */
-    fun stopSession(expectedToken: String) { scope.launch(Dispatchers.Main.immediate) {
-        if (mutable.value?.sessionToken == expectedToken) { cancelAudio(); mutable.value = null }
-    } }
+    fun stopSession(expectedToken: String) {
+        pendingStarts.cancel(expectedToken)
+        scope.launch(Dispatchers.Main.immediate) {
+            if (mutable.value?.sessionToken == expectedToken) clearReading()
+        }
+    }
     fun toggle() { scope.launch(Dispatchers.Main.immediate) {
         val current = state.value ?: return@launch
         if (current.playing || current.preparing) {
@@ -204,6 +226,11 @@ class HaloReadAloudController(
         mutable.value = current.copy(speed = value, preparing = false, playing = false, range = null)
         if (play) speak()
     } }
+    private fun clearReading() {
+        cancelAudio()
+        mutable.value = null
+    }
+
     private fun cancelAudio() {
         publishing?.cancel(); publishing = null
         val old = transaction; transaction = null
@@ -217,13 +244,15 @@ class HaloReadAloudController(
             return
         }
         val tx = "read:${current.id}:${UUID.randomUUID()}"
+        val checkSentence = sentenceAllowed
         transaction = tx
         mutable.value = current.copy(preparing = true, playing = false, range = null, notice = null)
         publishing = scope.launch(Dispatchers.Main.immediate) {
             try {
-                val permitted = withContext(Dispatchers.IO) { sentenceAllowed() }
+                val permitted = withContext(Dispatchers.IO) { checkSentence() }
                 ensureActive()
-                if (transaction != tx || state.value?.id != current.id) return@launch
+                if (transaction != tx || state.value?.sessionToken != current.sessionToken ||
+                    acceptedStop != VoiceFieldCancellation.epoch.value) return@launch
                 if (!permitted) {
                     transaction = null
                     mutable.value = current.copy(preparing = false, playing = false, range = null,
@@ -232,7 +261,8 @@ class HaloReadAloudController(
                 }
                 startSpeaker()
                 ensureActive()
-                if (transaction != tx || state.value?.id != current.id) return@launch
+                if (transaction != tx || state.value?.sessionToken != current.sessionToken ||
+                    acceptedStop != VoiceFieldCancellation.epoch.value) return@launch
                 bus.publish(TtsRequested(text = current.current, transactionId = tx,
                     target = SpeechOutputTarget.HostDefault, fallback = SpeechOutputFallback.DISALLOW_PHONE,
                     language = current.language, speechRate = current.speed,

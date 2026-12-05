@@ -1349,7 +1349,7 @@ object ManualDependencyGraph {
                         eventBus.publish(com.halo.sdk.runtime.TtsRequested(text = text, transactionId = id,
                             target = com.halo.sdk.runtime.SpeechOutputTarget.Phone,
                             localOnly = !powerModeEnabled()))
-                    }, stopReading = { haloSpeechOutputCoordinator.stop("Read-aloud stop tool") }, isForeground = foreground,
+                    }, stopReading = { stopHaloSpeech("Direct speech stop") }, isForeground = foreground,
                     palettes = palettePreferences, visual = com.halo.app.ui.theme.VisualPreferences.get(applicationContext),
                     languages = appLanguagePreferences,
                     languageReadback = { storage.getString(com.halo.app.language.AppLanguagePreferences.KEY) },
@@ -2179,7 +2179,7 @@ object ManualDependencyGraph {
                 resolveChoice = { resolveRecipient(it, exactName = true) },
             ), stopSpeech = {
                 com.halo.app.nativeactions.NativeActivityRequests.cancelAll()
-                haloSpeechOutputCoordinator.stop("User requested stop")
+                stopHaloSpeech("User requested stop")
             },
             conversationId = { conversationStore.awaitReady(); conversationStore.activeConversationId() },
             onRunStarted = { interactionContinuity.restore(it) },
@@ -2285,7 +2285,10 @@ object ManualDependencyGraph {
                 commandBus = commandBus,
                 eventBus = eventBus,
                 cognitiveSession = cognitiveSession,
-                stopSpeechOutput = { haloSpeechOutputCoordinator.stop("User stop") },
+                stopSpeechOutput = {
+                    readAloud.stop()
+                    haloSpeechOutputCoordinator.stop("User stop")
+                },
                 pauseSpeechOutput = haloSpeechOutputCoordinator::pauseCurrent,
                 resumeSpeechOutput = haloSpeechOutputCoordinator::resumeCurrent,
                 answerReplay = answerReplay,
@@ -2665,7 +2668,9 @@ object ManualDependencyGraph {
             defaultLanguage = { appLanguagePreferences.language.value.tag },
             voiceSettings = { voiceExperienceSettings.state.value },
             allowOutput = { !isHaloPaused() },
-            cancelGeneration = { cognitiveSession.cancel() },
+            cancelGeneration = { interactionId ->
+                if (cognitiveSession.ownsInteraction(interactionId)) cognitiveSession.cancelInteraction(interactionId)
+            },
             reserveConversationOutput = conversationStore::reserveConversationExecution,
             replaySourceAllowed = { conversationId, requestId ->
                 currentReplayTurn(conversationId)?.metadata?.get("requestId") == requestId
@@ -2673,6 +2678,12 @@ object ManualDependencyGraph {
         )
     }
     val haloSpeechOutputCoordinator: HaloSpeechOutputCoordinator get() = speechOutputCoordinatorDelegate.value
+
+    internal suspend fun stopHaloSpeech(reason: String) = withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+        readAloud.stopAndAwait()
+        haloSpeechOutputCoordinator.stop(reason)
+    }
+
     fun canCaptureDuringReply(transactionId: String): Boolean = com.halo.app.audio.speechReplyCaptureSafe(
         haloSpeechOutputCoordinator.session.state.value, transactionId, hostGraph.phoneAudioSource.echoCancellationActive)
     fun startAndroidSpeaker() {

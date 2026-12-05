@@ -6,9 +6,11 @@ import com.halo.app.di.tools.host.AssistantTools
 import com.halo.app.di.tools.host.HostToolRegistry
 import com.halo.app.ui.theme.*
 import com.halo.runtime.cognition.agent.ActionTruth
+import com.halo.runtime.cognition.agent.AgentRunId
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.ToolCall
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -23,7 +25,7 @@ class AssistantToolsTest {
         context.getSharedPreferences("halo_assistant_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("halo_appearance", Context.MODE_PRIVATE).edit().clear().commit()
     }
-    private fun tools(foreground: Boolean = true, read: suspend (String, String) -> Unit = { _, _ -> }, stop: () -> Unit = {},
+    private fun tools(foreground: Boolean = true, read: suspend (String, String) -> Unit = { _, _ -> }, stop: suspend () -> Unit = {},
         profiles: com.halo.app.di.tools.host.ModeProfileTools? = null,
         currentScreen: com.halo.app.di.tools.host.CurrentScreenTools? = null) =
         AssistantTools(context, AppearancePreferences(context), AssistantPreferences(context), read, stop, { foreground }, modeProfiles = profiles, currentScreen = currentScreen)
@@ -88,7 +90,13 @@ class AssistantToolsTest {
         val read = executor.execute(call("halo_read_aloud", mapOf("text" to "Labdien"))) as ToolExecutionResult.Success
         assertEquals("Labdien", spoken)
         assertEquals(ActionTruth.DISPATCHED, read.actionTruth)
-        executor.execute(call("halo_stop_reading")); assertTrue(stopped)
+        assertTrue(executor.execute(call("halo_stop_reading")) is ToolExecutionResult.Rejected)
+        assertFalse(stopped)
+        val stop = withContext(RunToolScope(AgentRunId("approved-speech-stop"))) {
+            executor.execute(call("halo_stop_reading"), ToolExecutionContext(directUserAuthority = true))
+        }
+        assertEquals(ActionTruth.DISPATCHED, (stop as ToolExecutionResult.Success).actionTruth)
+        assertTrue(stopped)
         val denied = tools(false, read = { _, _ -> fail("Background speech must not start") }).execute(call("halo_read_aloud", mapOf("text" to "hello")))
         assertEquals(ToolRejectionKind.PERMISSION_REQUIRED, (denied as ToolExecutionResult.Rejected).kind)
     }
@@ -101,7 +109,8 @@ class AssistantToolsTest {
         val screen = com.halo.app.di.tools.host.CurrentScreenTools(com.halo.app.context.CurrentScreenContext()) {
             error("Metadata review must not read a page")
         }
-        val executor = tools(profiles = profiles, currentScreen = screen)
+        val executor = HostToolRegistry(listOf(tools(profiles = profiles, currentScreen = screen),
+            com.halo.app.di.tools.host.ReplyReplayTools({ true }) { _, _ -> null }))
         val descriptors = DescriptorCatalog.descriptorsFor(HaloToolDescriptors.ExecutorKind.ASSISTANT, executor)
         assertEquals(executor.definitions().map { it.name }.toSet(), descriptors.map { it.name }.toSet())
         // Local allowlist must activate every new ability while keeping bootstrap bounded.
@@ -114,6 +123,9 @@ class AssistantToolsTest {
         val skill = com.halo.app.di.BuiltInSkillManifestLoader(context).load().single { it.id.value == "halo.assistant" }
         assertEquals(executor.definitions().map { it.name }.toSet(), skill.tools)
         assertEquals(ReplaySafety.NEVER_REPLAY, descriptors.single { it.name == "halo_read_aloud" }.security.replaySafety)
+        val registry = ToolRegistry(listOf(executor), descriptors)
+        assertEquals(emptyList<ToolOperabilityProblem>(), registry.operabilityReport(listOf(
+            ToolFeatureOperability("speech playback controls", setOf("halo_repeat_last_reply", "halo_stop_reading")))))
     }
 
     private class MetadataStorage : com.halo.sdk.runtime.Storage {

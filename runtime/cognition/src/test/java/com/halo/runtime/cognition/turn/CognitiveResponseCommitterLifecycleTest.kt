@@ -21,7 +21,7 @@ class CognitiveResponseCommitterLifecycleTest {
         override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = flow {}
     }
 
-    @Test fun repeatReceiptCommitsVisuallyAndNeverQueuesAnAcknowledgement() = runTest {
+    @Test fun playbackReceiptCommitsVisuallyWithItsCaptureAndNeverQueuesAnAcknowledgement() = runTest {
         val bus = RecordingBus()
         val store = InMemoryConversationStore()
         val committer = DefaultCognitiveResponseCommitter(store, null, bus)
@@ -30,6 +30,7 @@ class CognitiveResponseCommitterLifecycleTest {
             SpeechOutputTarget.Phone, SpeechOutputFallback.DISALLOW_PHONE, "mic", emptyMap(), playbackControl = true))
         val visible = bus.events.filterIsInstance<AssistantResponsePublished>().single()
         assertTrue(visible.playbackControl)
+        assertEquals("mic", visible.sourceCaptureId)
         assertEquals(ResponseDelivery.VISUAL_ONLY, visible.delivery)
         assertTrue(store.turns.value.single().isPlaybackControl)
         assertTrue(bus.events.none { it is TtsRequested })
