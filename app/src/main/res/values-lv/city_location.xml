@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="city_follow_phone">Sekot tālruņa atrašanās vietai</string>
+    <string name="city_follow_phone_explanation">Atverot halo, tuvākā pilsēta tiek noteikta tālrunī. Atjauninot datus Power režīmā, Open-Meteo saņem atrasto pilsētu.</string>
+    <string name="city_use_phone_once">Vienreiz izmantot tālruņa atrašanās vietu</string>
+    <string name="city_follow_phone_active">Seko tālruņa atrašanās vietai</string>
+</resources>

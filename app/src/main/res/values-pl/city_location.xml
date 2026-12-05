@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="city_follow_phone">Podążaj za lokalizacją telefonu</string>
+    <string name="city_follow_phone_explanation">Po otwarciu halo telefon ustala najbliższe miasto. Odświeżanie w trybie Power przekazuje Open-Meteo znalezione miasto.</string>
+    <string name="city_use_phone_once">Użyj lokalizacji telefonu raz</string>
+    <string name="city_follow_phone_active">Podąża za lokalizacją telefonu</string>
+</resources>

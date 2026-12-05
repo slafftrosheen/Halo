@@ -11,6 +11,7 @@ import com.halo.sdk.provider.ToolCall
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -61,7 +62,7 @@ class NativeDestinationToolsTest {
         NativeActivityRequests.cancelAll()
         NativeActivityRequests.complete(id, NativeActivityRequests.Receipt(true, "Saved"))
         assertFalse(NativeActivityRequests.active(id))
-        assertNull(NativeActivityRequests.receipt(id))
+        assertNull(NativeActivityRequests.observe(id).receipt)
         val result = NativeDestinationTools(context).execute(ToolCall("r", "halo_native_result", mapOf("requestId" to id))) as ToolExecutionResult.Success
         assertEquals(ActionTruth.UNKNOWN, result.actionTruth)
     }
@@ -70,5 +71,32 @@ class NativeDestinationToolsTest {
         val descriptor = com.halo.app.di.tools.HaloToolDescriptors.system(definitions.first())!!
         assertEquals(ConfirmationPolicy.ALWAYS, descriptor.security.confirmation)
         assertEquals(ReplaySafety.NEVER_REPLAY, descriptor.security.replaySafety)
+    }
+    @Test fun `photo handoffs grant only the owned output URI and expose an exact result`() = runTest {
+        val output = android.net.Uri.parse("content://halo.captures/images/example.jpg")
+        val camera = com.halo.host.android.camera.AndroidPhoneCamera.captureIntent(output)
+        assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, camera.action)
+        @Suppress("DEPRECATION")
+        assertEquals(output, camera.getParcelableExtra<android.net.Uri>(android.provider.MediaStore.EXTRA_OUTPUT))
+        assertEquals(output, camera.clipData?.getItemAt(0)?.uri)
+        assertTrue(camera.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+
+        val tool = NativeDestinationTools(context)
+        suspend fun read(id: String) = tool.execute(ToolCall("result", "halo_native_result", mapOf("requestId" to id)))
+        val (id, _) = NativeActivityRequests.create()
+        val pending = read(id) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.DISPATCHED, pending.actionTruth)
+        assertTrue(JSONObject(pending.output).isNull("objectId"))
+        NativeActivityRequests.complete(id, NativeActivityRequests.Receipt(true, "Photo saved", "inbox:example"))
+        val saved = read(id) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.CONFIRMED, saved.actionTruth)
+        assertEquals("inbox:example", JSONObject(saved.output).getString("objectId"))
+
+        val (cancelled, _) = NativeActivityRequests.create()
+        NativeActivityRequests.complete(cancelled, NativeActivityRequests.Receipt(false, "Cancelled"))
+        assertEquals("NATIVE_ACTION_NOT_COMPLETED", (read(cancelled) as ToolExecutionResult.Failed).code)
+        val descriptors = tool.definitions().map { requireNotNull(com.halo.app.di.tools.HaloToolDescriptors.system(it)) }
+        assertEquals(emptyList<ToolOperabilityProblem>(), ToolRegistry(listOf(tool), descriptors).operabilityReport(
+            listOf(ToolFeatureOperability("phone camera handoff", descriptors.map { it.name }.toSet()))))
     }
 }

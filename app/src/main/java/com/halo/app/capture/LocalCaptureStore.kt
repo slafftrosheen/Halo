@@ -42,7 +42,9 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
     }
 
     suspend fun receive(file: File, deviceId: String? = null, captureId: String = file.nameWithoutExtension,
-        publishForInference: Boolean = false, sourceLabel: String? = null, sourceKind: String? = null, title: String? = null, captureQuality: String? = null, captureTimestampMs: Long? = null, trigger: String? = null, body: String = ""): String = withContext(Dispatchers.IO) {
+        publishForInference: Boolean = false, sourceLabel: String? = null, sourceKind: String? = null, title: String? = null, captureQuality: String? = null, captureTimestampMs: Long? = null, trigger: String? = null, body: String = "",
+        checkAuthority: () -> Unit = {}): String = withContext(Dispatchers.IO) {
+        checkAuthority()
         val sourceId = deviceId ?: "phone"
         val claim = privateLibraryCaptureClaim(sourceId, captureId)
         suspend fun requirePublicCapture() {
@@ -61,6 +63,7 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
             else File(capturesDir, "${UUID.randomUUID()}.jpg").also { file.copyTo(it, overwrite = false) }
         val source = sourceLabel ?: if (deviceId == null) "Phone camera" else "Wearable camera"
         val note = try { db.withTransaction {
+            checkAuthority()
             requirePublicCapture()
             db.workspaceContextDao().captureObject(sourceId, captureId)?.let { id ->
                 return@withTransaction requireNotNull(notebook.getNote(id)) { "Saved capture unavailable" }
@@ -97,6 +100,7 @@ class LocalCaptureStore(private val context: Context, private val db: AppDatabas
             )
             db.workspaceContextDao().provenance(ObjectProvenance(note.id, sourceId, captureId,
                 org.json.JSONObject(mapOf("mimeType" to mime, "localPath" to local.absolutePath, "captureId" to captureId, "sourceKind" to (sourceKind ?: "DEVICE_CAPTURE"), "sourceLabel" to source, "quality" to (captureQuality ?: "UNKNOWN"), "captureTimestampMs" to captureTimestampMs, "trigger" to trigger, "sha256" to java.security.MessageDigest.getInstance("SHA-256").digest(local.readBytes()).joinToString("") { "%02x".format(it) })).toString()))
+            checkAuthority()
             note
         } } catch (error: Exception) {
             if (!isOriginalLocal) withContext(NonCancellable) { runCatching { discardPendingCapture(local) } }

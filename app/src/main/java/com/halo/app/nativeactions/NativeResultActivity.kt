@@ -1,7 +1,9 @@
 package com.halo.app.nativeactions
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.widget.TextView
@@ -11,20 +13,27 @@ import androidx.lifecycle.lifecycleScope
 import com.halo.app.di.ManualDependencyGraph
 import com.halo.cognition.language.NativeDestination
 import com.halo.app.di.tools.host.NativeDestinationTools
+import com.halo.host.android.camera.AndroidPhoneCamera
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Non-exported Activity Result owner; only an active canonical tool request can launch it. */
 class NativeResultActivity : ComponentActivity() {
-    private var launched = false
+    private enum class LaunchState { NEW, PERMISSION, PREPARING, EXTERNAL }
+    private var launchState = LaunchState.NEW
     private var photoPath: String? = null
     private val requestId get() = intent.getStringExtra("requestId").orEmpty()
     private val destination get() = NativeDestination.fromWire(intent.getStringExtra("destination").orEmpty())
     private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         lifecycleScope.launch {
-            if (!NativeActivityRequests.active(requestId)) { finish(); return@launch }
-            if (result.resultCode != Activity.RESULT_OK) {
+            if (!NativeActivityRequests.active(requestId)) {
                 discardPendingPhoto()
+                finish()
+                return@launch
+            }
+            if (result.resultCode != Activity.RESULT_OK) {
                 complete(false, "User cancelled; no completed effect was confirmed.")
                 return@launch
             }
@@ -38,9 +47,15 @@ class NativeResultActivity : ComponentActivity() {
             try {
                 if (destination == NativeDestination.PHOTO_CAPTURE) {
                     val file = photoPath?.let { java.io.File(it) } ?: error("No pending output")
-                    val id = ManualDependencyGraph.captures.receive(file, sourceKind = "PHONE_CAMERA", publishForInference = false)
+                    val captureSession = currentCoroutineContext()
+                    val id = ManualDependencyGraph.captures.receive(file, sourceKind = "PHONE_CAMERA",
+                        publishForInference = false, captureQuality = "ORIGINAL", trigger = "ASSISTANT",
+                        checkAuthority = {
+                            captureSession.ensureActive()
+                            requirePhotoAuthority()
+                        })
                     photoPath = null // Ownership transferred to Inbox; never discard the imported photo.
-                    complete(true, "Full-size photo saved to Halo Inbox; objectId=$id")
+                    complete(true, "Full-size photo saved to Halo Inbox.", objectId = id)
                     return@launch
                 }
                 if (uris.isEmpty()) { complete(false, "Handler returned no accessible content URI."); return@launch }
@@ -77,36 +92,85 @@ class NativeResultActivity : ComponentActivity() {
         }
     }
 
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (launchState != LaunchState.PERMISSION) return@registerForActivityResult
+        if (granted && NativeActivityRequests.active(requestId)) launchExternal()
+        else complete(false, "Camera access is off. No photo was saved.")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        launched = savedInstanceState?.getBoolean("launched") ?: false
+        launchState = savedInstanceState?.getString("launchState")?.let(LaunchState::valueOf) ?: LaunchState.NEW
         photoPath = savedInstanceState?.getString("photoPath")
-        if (!NativeActivityRequests.active(requestId)) { finish(); return }
-        setContentView(TextView(this).apply { text = nativeUi("Complete or cancel the Android picker to return to Halo."); setPadding(32,32,32,32) })
-        if (!launched) {
-            launched = true // Never replay a launch if recreation interrupts preparation.
-            lifecycleScope.launch {
-                try {
-                    val target = destination?.let { NativeDestinationTools(this@NativeResultActivity).intentFor(it) }
-                    if (target == null) { complete(false, "Unsupported result destination."); return@launch }
-                    if (destination == NativeDestination.PHOTO_CAPTURE) {
-                        ManualDependencyGraph.init(applicationContext)
-                        val capture = ManualDependencyGraph.captures.preparePhoneCapture()
-                        photoPath = capture.file.absolutePath
-                        target.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, capture.uri)
-                        target.clipData = android.content.ClipData.newRawUri("Halo photo output", capture.uri)
-                        target.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    launched = true
-                    launcher.launch(target)
-                } catch (_: android.content.ActivityNotFoundException) { complete(false, "No handler is available.") }
-                catch (_: SecurityException) { complete(false, "Android denied this action.") }
+        if (!NativeActivityRequests.active(requestId)) {
+            discardPendingPhoto()
+            finish()
+            return
+        }
+        setContentView(TextView(this).apply {
+            text = nativeUi("Complete or cancel the Android picker to return to Halo.")
+            setPadding(32, 32, 32, 32)
+        })
+        when (launchState) {
+            LaunchState.NEW -> {
+                if (destination == NativeDestination.PHOTO_CAPTURE &&
+                    checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    launchState = LaunchState.PERMISSION
+                    cameraPermission.launch(Manifest.permission.CAMERA)
+                } else launchExternal()
+            }
+            LaunchState.PREPARING -> complete(false, "The Android action was interrupted before it opened.")
+            LaunchState.PERMISSION, LaunchState.EXTERNAL -> Unit // ActivityResult owns the pending callback.
+        }
+    }
+
+    private fun requirePhotoAuthority() {
+        check(NativeActivityRequests.active(requestId) && !ManualDependencyGraph.isHaloPaused())
+        check(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+
+    private fun launchExternal() {
+        launchState = LaunchState.PREPARING
+        lifecycleScope.launch {
+            try {
+                val type = requireNotNull(destination)
+                val target = if (type == NativeDestination.PHOTO_CAPTURE) {
+                    ManualDependencyGraph.init(applicationContext)
+                    requirePhotoAuthority()
+                    val capture = ManualDependencyGraph.captures.preparePhoneCapture()
+                    photoPath = capture.file.absolutePath
+                    requirePhotoAuthority()
+                    AndroidPhoneCamera.captureIntent(capture.uri)
+                } else requireNotNull(NativeDestinationTools(this@NativeResultActivity).intentFor(type))
+                if (!NativeActivityRequests.active(requestId)) {
+                    discardPendingPhoto()
+                    finish()
+                    return@launch
+                }
+                launcher.launch(target)
+                launchState = LaunchState.EXTERNAL
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: android.content.ActivityNotFoundException) {
+                complete(false, "No handler is available.")
+            } catch (_: SecurityException) {
+                complete(false, "Android denied this action.")
+            } catch (_: Exception) {
+                complete(false, "The Android action could not open.")
             }
         }
     }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("launched", launched); outState.putString("photoPath", photoPath); super.onSaveInstanceState(outState) }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("launchState", launchState.name)
+        outState.putString("photoPath", photoPath)
+        super.onSaveInstanceState(outState)
+    }
     override fun onDestroy() {
-        if (isFinishing && NativeActivityRequests.active(requestId)) complete(false, "Action cancelled.")
+        if (isFinishing) {
+            discardPendingPhoto()
+            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(false, "Action cancelled."))
+        }
         super.onDestroy()
     }
     private fun discardPendingPhoto() {
@@ -114,16 +178,19 @@ class NativeResultActivity : ComponentActivity() {
         photoPath = null
         cleanupScope.launch {
             try { ManualDependencyGraph.captures.discardPendingCapture(java.io.File(pendingPath)) }
-            catch (_: java.io.IOException) { android.util.Log.w("HaloNativeCapture", "Pending capture cleanup failed") }
+            catch (_: Exception) { android.util.Log.w("HaloNativeCapture", "Pending capture cleanup failed") }
         }
     }
     private companion object {
         // File cleanup must outlive the finishing Activity's cancelled lifecycle scope.
         val cleanupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     }
-    private fun complete(ok: Boolean, details: String) {
-        NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details))
-        android.widget.Toast.makeText(this, details, android.widget.Toast.LENGTH_LONG).show()
+    private fun complete(ok: Boolean, details: String, objectId: String? = null) {
+        discardPendingPhoto()
+        if (NativeActivityRequests.active(requestId)) {
+            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details, objectId))
+            android.widget.Toast.makeText(this, nativeUi(details), android.widget.Toast.LENGTH_LONG).show()
+        }
         finish()
     }
 }

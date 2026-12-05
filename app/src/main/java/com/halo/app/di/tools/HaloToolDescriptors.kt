@@ -990,10 +990,14 @@ object HaloToolDescriptors {
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("app", "uninstall", "contact", "calendar", "event"))
         "halo_native_result" -> descriptor(definition.name, definition, ToolCategory.INFORMATION,
-            readOnly(definition.name), keywords = setOf("picker", "result", "receipt"))
+            readOnly(definition.name), keywords = setOf("picker", "result", "receipt"),
+            requirements = setOf(ToolRequirement.Capability(CapabilityId("host.native.destination"))))
+            .copy(operability = com.halo.app.di.tools.host.NativeDestinationTools.operability(result = true))
         "halo_native_destination" -> descriptor(definition.name, definition, ToolCategory.HOST_CONTROL,
             ToolSecurityPolicy(ToolRiskClass.EXTERNAL_SIDE_EFFECT, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("camera", "gallery", "document", "folder", "contact", "record", "bluetooth"))
+            keywords = setOf("camera", "photo", "gallery", "document", "folder", "contact", "record", "bluetooth"),
+            requirements = setOf(ToolRequirement.Capability(CapabilityId("host.native.destination"))))
+            .copy(operability = com.halo.app.di.tools.host.NativeDestinationTools.operability(result = false))
         "halo_open_settings" -> descriptor(definition.name, definition, ToolCategory.HOST_CONTROL,
             external(ReplaySafety.RECONCILE_BEFORE_RETRY),
             keywords = setOf(

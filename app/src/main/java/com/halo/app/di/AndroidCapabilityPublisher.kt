@@ -9,6 +9,7 @@ import android.provider.AlarmClock
 import androidx.core.app.NotificationManagerCompat
 import com.halo.host.android.accessibility.HaloAccessibilityService
 import com.halo.host.android.assistant.AssistantEligibilityInspector
+import com.halo.host.android.camera.AndroidPhoneCamera
 import com.halo.runtime.cognition.tools.*
 
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,9 +125,9 @@ class AndroidCapabilityPublisher(
             capability("host.audio.output", "Built-in speaker",
                 "Play audio through the host speaker or wired headset.", ToolCategory.MEDIA, true),
             capability("host.camera.still", "Built-in camera",
-                "Host still capture is not exposed until a working CameraX StillImageSource is wired.",
+                "Open Android's camera for a user-taken photo and receive it in Halo Inbox.",
                 ToolCategory.PERCEPTION,
-                false),
+                AndroidPhoneCamera.available(context) && granted(context, Manifest.permission.CAMERA)),
             capability("host.screen.observe", "Read active screen",
                 "Read a bounded, redacted semantic accessibility snapshot of the active Android screen.",
                 ToolCategory.PERCEPTION, HaloAccessibilityService.isEnabled),

@@ -10,6 +10,7 @@ import com.halo.app.everyday.briefing.*
 import com.halo.app.everyday.collectors.*
 import com.halo.app.everyday.organizer.*
 import com.halo.app.everyday.presentation.*
+import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.*
 import kotlinx.coroutines.*
@@ -87,7 +88,9 @@ class EverydayToolExecutorTest {
         assertTrue(sources.finish(reservation,
             CollectorSnapshot(source.id, source.version, payload, "weather-fixture", now, now, now.plusSeconds(60)),
             CollectorAttempt(source.id, now, CollectorAttemptState.CURRENT)))
-        val result = json(call(TODAY_WEATHER_READ_TOOL))
+        val weatherRead = call(TODAY_WEATHER_READ_TOOL) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.ACKNOWLEDGED, weatherRead.actionTruth)
+        val result = json(weatherRead)
         assertEquals("READY", result.getString("status"))
         assertEquals(source.version, result.getLong("sourceVersion"))
         val weather = result.getJSONObject("weather")
@@ -118,6 +121,47 @@ class EverydayToolExecutorTest {
         assertTrue(execute("halo_today_weather_city", weather + ("version" to 1)) is ToolExecutionResult.Rejected)
         assertEquals(1L, sources.state(TODAY_WEATHER_ID)?.source?.version)
         assertEquals(0, networkCalls)
+    }
+    @Test fun followedCityUpdatesWeatherAndAirTogetherAndAStaleLookupCannotOverrideAFixedCity() = runBlocking {
+        val riga = OfflineCity("456172", "Riga", "LV", 56.95, 24.11, "Europe/Riga", 600000)
+        val daugavpils = OfflineCity("460413", "Daugavpils", "LV", 55.88, 26.53, "Europe/Riga", 78000)
+        val typed = executorFor(phoneCity = { riga })
+        suspend fun execute(name: String, values: Map<String, Any>) =
+            json(typed.execute(ToolCall("test", name, values), ToolExecutionContext(interactionId = "test")))
+        val phone = mapOf("usePhoneLocation" to true, "followPhoneLocation" to true)
+        val preview = typed.preflight(ToolCall("test", "halo_today_weather_city", phone + ("version" to 0)))
+        assertTrue((preview as ToolPreflightResult.Validated).preview?.forceConfirmation == true)
+        val weather = execute("halo_today_weather_city", phone + ("version" to 0))
+        val air = execute("halo_source_save", mapOf("source" to
+            (phone + mapOf("kind" to "AIR_QUALITY", "title" to "Local pollen", "selected" to true))))
+        assertTrue(weather.getBoolean("followPhoneLocation"))
+        assertTrue(air.getBoolean("followPhoneLocation"))
+        val airId = air.getString("id")
+
+        updatePhoneCitySources(sources, { null }) { }
+        assertEquals(1L, sources.state(TODAY_WEATHER_ID)?.source?.version)
+        updatePhoneCitySources(sources, { daugavpils }) { }
+        assertEquals(2L, sources.state(TODAY_WEATHER_ID)?.source?.version)
+        assertEquals("Daugavpils", sources.state(TODAY_WEATHER_ID)?.source?.title)
+        assertEquals("Local pollen", sources.state(airId)?.source?.title)
+        assertEquals(OpenMeteoAirQuality.endpoint(daugavpils.weatherPlace()), sources.state(airId)?.source?.endpoint)
+        updatePhoneCitySources(sources, { daugavpils }) { }
+        assertEquals(2L, sources.state(airId)?.source?.version)
+
+        updatePhoneCitySources(sources, {
+            setTodayWeatherCity(sources, daugavpils, expectedVersion = 2)
+            riga
+        }) { }
+        assertFalse(requireNotNull(sources.state(TODAY_WEATHER_ID)).source.followPhoneLocation)
+        assertEquals("Daugavpils", sources.state(TODAY_WEATHER_ID)?.source?.place?.name)
+        assertEquals("Riga", sources.state(airId)?.source?.place?.name)
+        assertEquals(0, networkCalls)
+    }
+
+    @Test fun olderSourceSettingsDecodeAsFixedCity() {
+        val source = StarterSourceCatalogue.weather(WeatherPlace("Riga", 56.95, 24.11, "Europe/Riga"))
+        val oldJson = JSONObject(CollectorCodec.encode(source)).apply { remove("followPhoneLocation") }
+        assertEquals(source, CollectorCodec.source(oldJson.toString()))
     }
     @Test fun sourceImageUsesExactSavedIdentityAndDoesNotReplayAnUndisclosedInference()=runBlocking {
         val source=sources.save(CollectorSource("qa-images","QA images","QA",CollectorKind.FEED,SourceCategory.CUSTOM,"en",
@@ -170,7 +214,10 @@ class EverydayToolExecutorTest {
     }
     @Test fun selectedSourceRefreshInLocalPerformsZeroTransportCallsAndRetainsTheSource()=runBlocking {
         val source=sources.save(StarterSourceCatalogue.external().first().copy(selected=true),null)
-        val result=json(call("halo_source_action",mapOf("id" to source.id,"version" to source.version,"action" to "REFRESH")))
+        val localRefresh = call("halo_source_action",mapOf("id" to source.id,"version" to source.version,"action" to "REFRESH"))
+            as ToolExecutionResult.Success
+        assertEquals(ActionTruth.ACKNOWLEDGED, localRefresh.actionTruth)
+        val result=json(localRefresh)
         assertEquals("LOCAL_ONLY",result.getString("attempt"));assertEquals(0,networkCalls);assertFalse(result.getBoolean("admitted"))
     }
     @Test fun sourcePreviewFindsTheDeclaredFeedAndReturnsItsReviewedEndpointWithoutSaving() = runBlocking {
@@ -311,7 +358,10 @@ class EverydayToolExecutorTest {
     @Test fun deterministicBriefBuildDoesNotFetchAndNavigationReportsDispatchOnly()=runBlocking {
         val value=json(call("halo_brief_action",mapOf("action" to "BUILD","period" to "ON_DEMAND")))
         assertTrue(value.getBoolean("saved"));assertFalse(value.getBoolean("fetched"));assertEquals(0,networkCalls)
-        val result=json(call("halo_everyday_open",mapOf("instrument" to "BRIEF","id" to value.getString("id"))))
+        val handoff = call("halo_everyday_open", mapOf("instrument" to "BRIEF", "id" to value.getString("id")))
+            as ToolExecutionResult.Success
+        assertEquals(ActionTruth.DISPATCHED, handoff.actionTruth)
+        val result=json(handoff)
         assertTrue(result.getBoolean("dispatched"));assertFalse(result.getBoolean("viewed"));assertTrue(opened is EverydayTarget.Brief)
     }
     @Test fun malformedNestedInputAndMissingWriteInteractionCannotReachAnOwner()=runBlocking {

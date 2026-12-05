@@ -8,19 +8,21 @@ import android.provider.MediaStore
 import com.halo.cognition.language.NativeDestination
 import com.halo.app.nativeactions.NativeActivityRequests
 import com.halo.app.nativeactions.NativeResultActivity
+import com.halo.host.android.camera.AndroidPhoneCamera
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
 import com.halo.sdk.provider.ToolCall
 import com.halo.sdk.provider.ToolDefinition
+import org.json.JSONObject
 
 /** Fixed public contracts, not an arbitrary Intent/deep-link executor. */
 class NativeDestinationTools(private val context: Context, private val isForeground: () -> Boolean = { true }) : ToolExecutor {
     override fun definitions() = listOf(ToolDefinition("halo_native_destination", "halo_native_destination",
-        "Request a fixed Android action or receive selected content into Halo Inbox. DND changes only Halo's own rule and needs special access. Bluetooth-off opens settings for manual change. Requires visible Halo and review; no automatic sharing or sending.",
+        "Request a fixed Android action or receive selected content into Halo Inbox. For a photo the user takes it in Android's camera. Look up the returned requestId with halo_native_result. Requires visible Halo and review. DND changes Halo's own rule. Bluetooth-off opens settings for manual change.",
         mapOf("type" to "object", "properties" to mapOf("destination" to mapOf("type" to "string",
             "enum" to NativeDestination.entries.map { it.wireId })), "required" to listOf("destination"), "additionalProperties" to false)),
-        ToolDefinition("halo_native_result", "halo_native_result", "Read the result of a previously dispatched user-mediated picker request. Unknown after process death; never repeats the action.",
-            mapOf("type" to "object", "properties" to mapOf("requestId" to mapOf("type" to "string")), "required" to listOf("requestId"), "additionalProperties" to false)))
+        ToolDefinition("halo_native_result", "halo_native_result", "Read an exact picker request after the user returns. A completed photo includes the saved Inbox objectId. If still pending, wait for the user to finish. Unknown after process death; never repeats the action.",
+            mapOf("type" to "object", "properties" to mapOf("requestId" to mapOf("type" to "string", "maxLength" to 36)), "required" to listOf("requestId"), "additionalProperties" to false)))
 
     internal fun intentFor(destination: NativeDestination): Intent? = when (destination) {
         NativeDestination.CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
@@ -43,7 +45,7 @@ class NativeDestinationTools(private val context: Context, private val isForegro
         NativeDestination.PHOTO_PICKER -> if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
             else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
         // Full-size photo capture uses Halo's existing owned-output capture UI; no thumbnail-only result is claimed as a saved photo.
-        NativeDestination.PHOTO_CAPTURE -> Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        NativeDestination.PHOTO_CAPTURE -> AndroidPhoneCamera.captureIntent()
         NativeDestination.VIDEO_CAPTURE -> Intent(MediaStore.ACTION_VIDEO_CAPTURE)
         NativeDestination.SOUND_RECORDING -> Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
         NativeDestination.BLUETOOTH_ENABLE -> Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)
@@ -56,25 +58,37 @@ class NativeDestinationTools(private val context: Context, private val isForegro
 
     override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
         fun reject(message: String, kind: ToolRejectionKind) = ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, message, kind)
+        fun report(truth: ActionTruth, details: String, requestId: String? = null, objectId: String? = null) =
+            ToolExecutionResult.Success(toolCall.id, toolCall.functionName, JSONObject()
+                .put("status", truth.name).put("details", details)
+                .put("requestId", requestId ?: JSONObject.NULL)
+                .put("objectId", objectId ?: JSONObject.NULL).toString(), truth)
         if (toolCall.functionName == "halo_native_result") {
-            val id = toolCall.arguments["requestId"] as? String ?: return reject("requestId required", ToolRejectionKind.INVALID_ARGUMENTS)
-            val receipt = NativeActivityRequests.receipt(id)
-            val truth = if (receipt?.completed == true) ActionTruth.CONFIRMED else ActionTruth.UNKNOWN
-            return ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
-                ToolResultEnvelope.success(truth, details = receipt?.details ?: if (NativeActivityRequests.active(id)) "Waiting for user result" else "Result unknown or expired; do not repeat automatically"), truth)
+            val id = (toolCall.arguments["requestId"] as? String)?.takeIf { it.length == 36 && toolCall.arguments.keys == setOf("requestId") }
+                ?: return reject("Exact requestId required", ToolRejectionKind.INVALID_ARGUMENTS)
+            val (receipt, pending) = NativeActivityRequests.observe(id)
+            if (receipt != null) {
+                if (!receipt.completed) return ToolExecutionResult.Failed(toolCall.id, toolCall.functionName,
+                    receipt.details, code = "NATIVE_ACTION_NOT_COMPLETED")
+                return report(ActionTruth.CONFIRMED, receipt.details, id, receipt.objectId)
+            }
+            if (pending) return report(ActionTruth.DISPATCHED, "Waiting for user result", id)
+            return report(ActionTruth.UNKNOWN, "Result unknown or expired; do not repeat automatically", id)
         }
         if (toolCall.functionName != "halo_native_destination") return reject("Unknown tool", ToolRejectionKind.TOOL_UNKNOWN)
         if (toolCall.arguments.keys != setOf("destination")) return reject("Only destination is accepted", ToolRejectionKind.INVALID_ARGUMENTS)
         val destination = (toolCall.arguments["destination"] as? String)?.let(NativeDestination::fromWire)
             ?: return reject("Unknown destination", ToolRejectionKind.INVALID_ARGUMENTS)
         if (!isForeground()) return reject("Open Halo before starting this user-mediated action", ToolRejectionKind.CAPABILITY_UNAVAILABLE)
+        if (destination == NativeDestination.PHOTO_CAPTURE && !AndroidPhoneCamera.available(context)) {
+            return reject("This device has no available Android camera app", ToolRejectionKind.CAPABILITY_UNAVAILABLE)
+        }
         if (destination in setOf(NativeDestination.DND_ON, NativeDestination.DND_OFF)) {
             if (Build.VERSION.SDK_INT < 29) return reject("Use Android sound settings to review Do Not Disturb on this version", ToolRejectionKind.UNSUPPORTED_OPERATION)
             return try {
                 val result = com.halo.app.nativeactions.NativeDndController(context).request(destination == NativeDestination.DND_ON)
                 val truth = if (result.acknowledged) ActionTruth.ACKNOWLEDGED else ActionTruth.DISPATCHED
-                ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
-                    ToolResultEnvelope.success(truth, details = result.details), truth)
+                report(truth, result.details)
             } catch (_: SecurityException) { reject("Grant Halo Do Not Disturb access manually in Android; a grant never runs this request automatically", ToolRejectionKind.PERMISSION_REQUIRED) }
             catch (error: IllegalStateException) { reject(error.message ?: "Halo rule unavailable", ToolRejectionKind.RESOURCE_UNAVAILABLE) }
             catch (_: IllegalArgumentException) { reject("Android does not accept this Halo rule", ToolRejectionKind.UNSUPPORTED_OPERATION) }
@@ -88,8 +102,7 @@ class NativeDestinationTools(private val context: Context, private val isForegro
             if (!vibrator.hasVibrator()) return reject("No vibrator present", ToolRejectionKind.CAPABILITY_UNAVAILABLE)
             return try {
                 vibrator.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-                ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
-                    ToolResultEnvelope.success(ActionTruth.DISPATCHED, details = "One 60 ms haptic requested; physical vibration not verified"), ActionTruth.DISPATCHED)
+                report(ActionTruth.DISPATCHED, "One 60 ms haptic requested; physical vibration not verified")
             } catch (_: SecurityException) { reject("Vibration permission required", ToolRejectionKind.PERMISSION_REQUIRED) }
         }
         val target = intentFor(destination) ?: return reject(
@@ -109,18 +122,36 @@ class NativeDestinationTools(private val context: Context, private val isForegro
                     }
                     context.startActivity(Intent(context, activity)
                         .putExtra("requestId", id).putExtra("destination", destination.wireId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
-                        ToolResultEnvelope.success(ActionTruth.DISPATCHED, details = "requestId=$id; Android picker requested; use halo_native_result after the user returns"), ActionTruth.DISPATCHED)
+                    report(ActionTruth.DISPATCHED, "Android action requested. Read the result after the user returns.", requestId = id)
                 } catch (error: Exception) { NativeActivityRequests.cancel(id); throw error }
             } else {
                 context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
-                    ToolResultEnvelope.success(ActionTruth.DISPATCHED, details = if (destination == NativeDestination.BLUETOOTH_DISABLE)
-                        "Bluetooth settings opened; switch Bluetooth off manually. Halo did not toggle Bluetooth."
-                        else "destination=${destination.wireId}; system action requested, final state not verified"), ActionTruth.DISPATCHED)
+                report(ActionTruth.DISPATCHED, if (destination == NativeDestination.BLUETOOTH_DISABLE)
+                    "Bluetooth settings opened; switch Bluetooth off manually. Halo did not toggle Bluetooth."
+                    else "destination=${destination.wireId}; system action requested, final state not verified")
             }
         } catch (_: android.content.ActivityNotFoundException) { reject("No available handler", ToolRejectionKind.CAPABILITY_UNAVAILABLE) }
         catch (_: SecurityException) { reject("Android permission or role required", ToolRejectionKind.PERMISSION_REQUIRED) }
         catch (_: IllegalStateException) { reject("Too many pending native requests; complete or cancel an earlier request", ToolRejectionKind.RESOURCE_UNAVAILABLE) }
+    }
+
+    companion object {
+        fun operability(result: Boolean) = ToolOperability(
+            capabilityId = CapabilityId("host.native.destination"),
+            owner = "NativeDestinationTools / NativeActivityRequests",
+            operation = if (result) ToolOperation.QUERY else ToolOperation.PRESENT,
+            resultEncoding = ToolResultEncoding.JSON,
+            sourceVersionArguments = if (result) setOf("requestId") else emptySet(),
+            resultIdFields = setOf("requestId", "objectId"),
+            resultSchema = mapOf("type" to "object", "additionalProperties" to false,
+                "required" to listOf("status", "details", "requestId", "objectId"),
+                "properties" to mapOf(
+                    "status" to mapOf("type" to "string", "enum" to listOf("DISPATCHED", "ACKNOWLEDGED", "CONFIRMED", "UNKNOWN")),
+                    "details" to mapOf("type" to "string"),
+                    "requestId" to mapOf("type" to listOf("string", "null")),
+                    "objectId" to mapOf("type" to listOf("string", "null")))),
+            limitations = setOf("A dispatch opens the Android UI. Only a completed import confirms a saved photo.",
+                "Requests expire and never replay after process death. Receipts contain no photo bytes."),
+        )
     }
 }

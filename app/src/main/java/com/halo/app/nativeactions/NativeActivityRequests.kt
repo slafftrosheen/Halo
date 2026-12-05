@@ -6,7 +6,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Ephemeral ownership: after process death an old activity cannot replay an action. */
 internal object NativeActivityRequests {
-    data class Receipt(val completed: Boolean, val details: String)
+    data class Receipt(val completed: Boolean, val details: String, val objectId: String? = null)
+    data class Observation(val receipt: Receipt?, val pending: Boolean)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Receipt>>()
     private val receipts = LinkedHashMap<String, Receipt>()
     private val sharingOrigins = ConcurrentHashMap<String, com.halo.sdk.provider.RemoteDispatchProvenance>()
@@ -35,7 +36,7 @@ internal object NativeActivityRequests {
     }
     @Synchronized fun remoteProvenance(id: String): com.halo.sdk.provider.RemoteDispatchProvenance? =
         sharingOrigins[id].takeIf { active(id) }
-    @Synchronized fun receipt(id: String): Receipt? = receipts[id]
+    @Synchronized fun observe(id: String) = Observation(receipts[id], active(id))
     @Synchronized fun cancel(id: String) { deadlines.remove(id); sharingOrigins.remove(id); pending.remove(id)?.cancel() }
     @Synchronized fun cancelAll() { pending.keys.toList().forEach(::cancel) }
 }

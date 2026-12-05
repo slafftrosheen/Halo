@@ -24,14 +24,22 @@ class OfflineCityCatalogue(private val openAsset: () -> InputStream) {
     suspend fun search(query: String, countryCode: String? = null, limit: Int = 30): List<OfflineCity> = withContext(Dispatchers.Default) {
         require(query.length <= 120 && limit in 1..100)
         require(countryCode == null || countryCode.matches(Regex("[A-Z]{2}")))
-        val words = normalize(query).trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        val joined = words.joinToString(" ")
-        val candidates = load().filterIndexed { index, entry ->
+        val entries = load()
+        val words = tokens(query)
+        val suffix = query.trimEnd().takeLastWhile(Char::isLetter)
+        val explicitCountry = countryCode ?: suffix.takeIf { code ->
+            code.matches(Regex("[A-Z]{2}")) && entries.any { it.city.countryCode == code }
+        }
+        val cityWords = if (explicitCountry != null && words.lastOrNull() == explicitCountry.lowercase(Locale.ROOT)) {
+            words.dropLast(1)
+        } else words
+        val joined = cityWords.joinToString(" ")
+        val candidates = entries.filterIndexed { index, entry ->
             if (index % 128 == 0) ensureActive()
-            (countryCode == null || entry.city.countryCode == countryCode) && words.all { it in entry.searchKey }
+            (explicitCountry == null || entry.city.countryCode == explicitCountry) && cityWords.all { it in entry.searchKey }
         }
         candidates.sortedWith(compareBy<Entry> { when {
-            words.isEmpty() -> 2
+            cityWords.isEmpty() -> 2
             it.nameKey == joined -> 0
             it.nameKey.startsWith(joined) -> 1
             else -> 2
@@ -77,7 +85,8 @@ class OfflineCityCatalogue(private val openAsset: () -> InputStream) {
                     val city = OfflineCity(columns[0], columns[1], columns[3], columns[4].toDouble(), columns[5].toDouble(), zone, columns[7].toLong())
                     city.weatherPlace()
                     require(city.id.matches(Regex("[0-9]{1,12}")) && city.population >= 0 && city.countryCode.matches(Regex("[A-Z]{2}")))
-                    loaded += Entry(city, normalize(city.name), normalize("${city.name} ${columns[2]} ${city.countryCode} ${columns[8]}"))
+                    loaded += Entry(city, tokens(city.name).joinToString(" "),
+                        tokens("${city.name} ${columns[2]} ${city.countryCode} ${columns[8]}").joinToString(" "))
                 }
             }
             loaded.toList().also { entries = it }
@@ -87,6 +96,8 @@ class OfflineCityCatalogue(private val openAsset: () -> InputStream) {
         const val ATTRIBUTION = "GeoNames · CC BY 4.0"
         const val ATTRIBUTION_URL = "https://www.geonames.org/"
         private val marks = Regex("\\p{M}+")
+        private val separators = Regex("[^\\p{L}\\p{N}]+")
         private fun normalize(value: String) = marks.replace(Normalizer.normalize(value, Normalizer.Form.NFKD), "").lowercase(Locale.ROOT)
+        private fun tokens(value: String) = normalize(value).split(separators).filter(String::isNotEmpty)
     }
 }

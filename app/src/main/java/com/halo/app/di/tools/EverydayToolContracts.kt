@@ -35,7 +35,7 @@ object EverydayToolContracts {
         "followPhone" to bool,"clearSource" to bool,"clearHeadlineSource" to bool,"clearRecord" to bool,"clearPriority" to bool)
     private val sourceFields=mapOf("title" to text(200),"publisher" to text(200),"kind" to choice(listOf("FEED","ALERTS","PUBLIC_CALENDAR","WEATHER","AIR_QUALITY")),
         "category" to choice(SourceCategory.entries.map {it.name}),"language" to text(24),"endpoint" to text(4096),"selected" to bool,"enabled" to bool,"muted" to bool,
-        "refreshMinutes" to number(15,1440),"childApproved" to bool,"usePhoneLocation" to bool,
+        "refreshMinutes" to number(15,1440),"childApproved" to bool,"usePhoneLocation" to bool,"followPhoneLocation" to bool,
         "place" to obj(mapOf("name" to text(120),"latitude" to mapOf("type" to "number","minimum" to -90,"maximum" to 90),
             "longitude" to mapOf("type" to "number","minimum" to -180,"maximum" to 180),"zoneId" to text(100)),listOf("name","latitude","longitude","zoneId")))
     private fun def(name: String,description: String,fields: Map<String,Any> = emptyMap(),required: List<String> = emptyList()) =
@@ -47,8 +47,9 @@ object EverydayToolContracts {
             mapOf("reportAt" to text(64))),
         def(com.halo.app.everyday.briefing.TODAY_WEATHER_READ_TOOL,
             "Read the current saved weather for Halo Today's selected city. Returns status, source version, observation time and up to seven saved forecast days. No location lookup, calendar read, setting change or network refresh."),
-        def("halo_today_weather_city", "Set the main Today forecast city. Read halo_today_overview for weatherSettingsVersion. Provide either a cityId from halo_clock_query or usePhoneLocation=true when explicitly requested. Android location permission is required for phone location. Confirm ambiguous city names. This tool saves the city; refresh is separate.",
-            mapOf("cityId" to text(12), "usePhoneLocation" to bool, "version" to number(0, Long.MAX_VALUE)), listOf("version")),
+        def("halo_today_weather_city", "Set the main Today forecast city. Read halo_today_overview for weatherSettingsVersion. Provide a cityId from halo_clock_query for a fixed city, or usePhoneLocation=true for a one-time match with Android location permission. Also set followPhoneLocation=true only when the user asks for automatic updates when Halo opens. Confirm ambiguous city names. Refresh is separate.",
+            mapOf("cityId" to text(12), "usePhoneLocation" to bool, "followPhoneLocation" to bool,
+                "version" to number(0, Long.MAX_VALUE)), listOf("version")),
         def("halo_day_context","Gather the passed day across selected sources, organizer, Workspace, permitted notification content and completed Halo activity. Read MANIFEST first with explicit ISO UTC from/until (maximum 48 hours) and IANA zoneId. Then read every section and item, following nextOffset/nextTextOffset and preserving sourceVersion. Sources have separate exact-version source_get/source_image reads. Counts/headlines are not a full-day summary. Report coverage gaps and distinguish source publication, retrieval and activity times. No remote refresh, permission grants or automatic actions; unavailable data is not inferred.",
             mapOf("from" to text(40),"until" to text(40),"zoneId" to text(100),"section" to choice(listOf("MANIFEST") + DayContextReader.SECTIONS),
                 "sourceVersion" to text(64),"offset" to number(0,10000),"itemId" to text(4096),"textOffset" to number(0,2000000)),listOf("from","until","zoneId")),
@@ -86,7 +87,7 @@ object EverydayToolContracts {
         def("halo_source_keep_article", "Keep the exact saved article text and attribution as a local Notebook note. Use observed source ID/version, contentRevision and articleId from source_get. Returns the saved objectId and its Workspace sourceVersion for halo_workspace_insert or Study. No refresh or transfer. Never replay an uncertain save.",
             recordRef + mapOf("contentRevision" to text(200), "articleId" to text(4096)), listOf("id", "version", "contentRevision", "articleId")),
         def("halo_source_preview","Explicit Power-only public URL validation and bounded preview. FEED can discover RSS or Atom advertised by an HTTPS page. Review the returned endpoint and sample before saving. Does not select/save or fetch in Local.",mapOf("url" to text(4096),"kind" to choice(listOf("FEED","ALERTS","PUBLIC_CALENDAR")),"language" to text(24)),listOf("url","kind","language")),
-        def("halo_source_save","Use this when asked to add, subscribe to, or change a source. Use the exact public HTTP or HTTPS feed/calendar URL provided by the user or verified through source discovery. Never invent an endpoint. When the user asks to include the new source in Reads and Today, pass selected=true. For edits first read the source and pass its exact ID/version. Saving is local. Preview and refresh are separate explicit operations. Weather coordinates derive the official HTTPS endpoint.",mapOf("id" to text(160),"version" to version,"source" to obj(sourceFields)),listOf("source")),
+        def("halo_source_save","Add or edit a source. Use the exact public feed/calendar URL provided or verified through source discovery. Pass selected=true to include it in Reads and Today. For edits read the exact source ID/version. For weather or air and pollen, provide a fixed place or usePhoneLocation=true. Set followPhoneLocation=true with usePhoneLocation only if the user requests automatic city updates when Halo opens. Set followPhoneLocation=false to keep the current city. Following and Kids sharing are mutually exclusive. Saving is local; preview and refresh are separate.",mapOf("id" to text(160),"version" to version,"source" to obj(sourceFields)),listOf("source")),
         def("halo_source_action","Refresh, cancel refresh, clear cached data, or remove one exact source/version. REFRESH uses the global policy and selected-source quotas; Local retains cache and reports LOCAL_ONLY. Removing an internal source is rejected.",recordRef+mapOf("action" to choice(listOf("REFRESH","CANCEL","CLEAR_CACHE","REMOVE"))),listOf("id","version","action")),
         def("halo_brief_query","Read brief history metadata and settings, or read one exact visible brief and its attributed facts. Revalidates present source and Kids sharing grants. No network or model invocation.",mapOf("id" to text(64))),
         def("halo_brief_action","Build a deterministic brief from existing local snapshots, read it using the existing audio owner, stop reading, or delete/clear saved history. BUILD does not fetch. READ reports playback requested, never audible/completed. Kids/Study inherit the same global mode.",mapOf("action" to choice(listOf("BUILD","READ","STOP","REMOVE","CLEAR")),"id" to text(64),"period" to choice(BriefPeriod.entries.map {it.name}),"audience" to choice(BriefAudience.entries.map {it.name})),listOf("action")),
@@ -178,8 +179,8 @@ object EverydayToolContracts {
                 "sourceVersion" to mapOf("type" to listOf("integer", "null")),
                 "weather" to mapOf("type" to listOf("object", "null"))),
                 listOf("asOf", "status", "sourceId", "sourceVersion", "weather"))
-            "halo_today_weather_city" -> obj(mapOf("id" to text(160), "city" to text(120), "version" to version),
-                listOf("id", "city", "version"))
+            "halo_today_weather_city" -> obj(mapOf("id" to text(160), "city" to text(120), "version" to version,
+                "followPhoneLocation" to flag), listOf("id", "city", "version", "followPhoneLocation"))
             "halo_organizer_query" -> obj(mapOf(
                 "records" to array(50, mapOf("type" to "object")),
                 "occurrences" to array(50, mapOf("type" to "object")),

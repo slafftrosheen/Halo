@@ -31,8 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.halo.app.di.CapabilityRefreshReason
 import com.halo.app.di.ManualDependencyGraph
+import com.halo.app.everyday.collectors.android.PhoneCity
+import com.halo.app.everyday.collectors.updatePhoneCitySources
 import com.halo.app.ui.shell.AppShell
 import com.halo.app.language.uiText
 import com.halo.app.ui.presence.HaloSignalFace
@@ -50,6 +54,8 @@ import com.halo.sdk.runtime.skills.HostPermission
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -154,6 +160,31 @@ open class MainActivity : ComponentActivity() {
         ManualDependencyGraph.init(this)
         RuntimeStartupTrace.mark("activity.graph.init.end", startedAt)
         runtime = ManualDependencyGraph.runtime
+        if (this !is com.halo.app.ui.mini.MiniHaloActivity) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (!PhoneCity.permitted(this@MainActivity)) return@repeatOnLifecycle
+                val graph = ManualDependencyGraph
+                try {
+                    (application as HaloApplication).awaitOrganizerBootstrap()
+                    if (graph.kidsPreferences.getEnabled() || graph.isHaloPaused() || isDeviceLocked()) {
+                        return@repeatOnLifecycle
+                    }
+                    val family = graph.kidsPreferences.adultActionRevision()
+                    val session = currentCoroutineContext()
+                    updatePhoneCitySources(graph.collectorRepository,
+                        resolveCity = { PhoneCity.resolve(this@MainActivity, graph.offlineCities) },
+                        checkAuthority = {
+                            session.ensureActive()
+                            graph.kidsPreferences.requireAdultAction(family)
+                            check(PhoneCity.permitted(this@MainActivity) && !graph.isHaloPaused() && !isDeviceLocked())
+                        })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the last matched city when lookup or its authority is unavailable.
+                }
+            }
+        }
         RuntimeStartupTrace.mark("activity.runtime.attached", startedAt)
         RuntimeStartupTrace.mark("activity.permissions.deferred", startedAt)
 
@@ -675,9 +706,9 @@ open class MainActivity : ComponentActivity() {
         com.halo.app.nativeactions.HaloNativeWidget.refreshAsync(applicationContext)
         lifecycleScope.launch(Dispatchers.IO) {
             ManualDependencyGraph.platformStateMonitor.refreshMicrophonePermission()
-            lifecycleScope.launch { ManualDependencyGraph.hostGraph.capabilityPublisher.refresh(
-                CapabilityRefreshReason.PERMISSION_RESULT) }
-            ManualDependencyGraph.hostGraph.capabilityPublisher.publishInto(ManualDependencyGraph.capabilityCatalogue)
+            val publisher = ManualDependencyGraph.hostGraph.capabilityPublisher
+            publisher.refresh(CapabilityRefreshReason.PERMISSION_RESULT)
+            publisher.publishInto(ManualDependencyGraph.capabilityCatalogue)
             ManualDependencyGraph.runtimeDeviceCapabilityBridge.updateDeviceCapabilities()
         }
         startUiGraphBootstrap()
@@ -691,6 +722,9 @@ open class MainActivity : ComponentActivity() {
         com.halo.app.ui.mini.HaloHostVisibility.hidden(this)
         super.onPause()
     }
+
+    private fun isDeviceLocked(): Boolean =
+        getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("incomingViewHandled", incomingViewHandled)

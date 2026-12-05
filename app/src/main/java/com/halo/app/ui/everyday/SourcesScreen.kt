@@ -409,16 +409,21 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     if (!kids) state.draft?.let { SourceSettings(model, state, it) }
     if (adding && !kids) AddFeedSheet(model, state, power) { adding = false }
     val chosenCityKind = cityKind?.let(CollectorKind::valueOf)
-    if (chosenCityKind != null && !kids) OfflineCityPicker(state.busy, onDismiss = { cityKind = null }, weather = true) { city ->
-        val place = city.weatherPlace()
-        val air = chosenCityKind == CollectorKind.AIR_QUALITY
-        val prefix = if (air) "air" else "weather"
-        val title = if (air) com.halo.app.language.resolveUiText(context.resources, "%s air & pollen", city.name) else city.name
-        model.edit(CollectorSource("$prefix:${java.util.UUID.randomUUID()}", title, "Open-Meteo", chosenCityKind,
-            SourceCategory.WEATHER, "und",
-            if (air) OpenMeteoAirQuality.endpoint(place) else OpenMeteoParser.endpoint(place),
-            if (air) OpenMeteoAirQuality.ATTRIBUTION_URL else "https://open-meteo.com/", selected = true, place = place), creating = true)
-        cityKind = null
+    if (chosenCityKind != null && !kids) {
+        fun addCity(city: OfflineCity, followPhone: Boolean) {
+            val place = city.weatherPlace()
+            val air = chosenCityKind == CollectorKind.AIR_QUALITY
+            val prefix = if (air) "air" else "weather"
+            val title = if (air && !followPhone) com.halo.app.language.resolveUiText(context.resources, "%s air & pollen", city.name) else city.name
+            model.edit(CollectorSource("$prefix:${java.util.UUID.randomUUID()}", title, "Open-Meteo", chosenCityKind,
+                SourceCategory.WEATHER, "und",
+                if (air) OpenMeteoAirQuality.endpoint(place) else OpenMeteoParser.endpoint(place),
+                if (air) OpenMeteoAirQuality.ATTRIBUTION_URL else "https://open-meteo.com/", selected = true,
+                place = place, followPhoneLocation = followPhone), creating = true)
+            cityKind = null
+        }
+        OfflineCityPicker(state.busy, onDismiss = { cityKind = null }, weather = true,
+            onFollowPhone = { addCity(it, true) }) { city -> addCity(city, false) }
     }
     removing?.takeIf { !kids }?.let { source -> HaloAlertDialog({ removing = null }, title = { Text(uiText("Remove this source?")) },
         text = { Text(uiText("This permanently removes its settings and cached content from Halo. Organizer items, notes and other sources are kept. Deselect it instead if you want to keep its settings.")) },

@@ -8,7 +8,10 @@ import com.halo.app.everyday.presentation.*
 import com.halo.app.data.everyday.OrganizerCodec
 import com.halo.app.data.everyday.BriefCodec
 import com.halo.app.data.everyday.CollectorCodec
+import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
+import com.halo.runtime.cognition.ui.UiConsequenceHint
+import com.halo.runtime.cognition.ui.UiTargetPreview
 import com.halo.sdk.provider.ToolCall
 import kotlinx.coroutines.*
 import org.json.*
@@ -51,8 +54,24 @@ class EverydayToolExecutor(
     private val knowledge: () -> OfflineKnowledge = { error("Offline knowledge is unavailable") },
     private val keepArticle: (suspend (SavedArticleIdentity) -> com.halo.app.data.workspace.WorkspaceContinuityItem)? = null,
     private val phoneCity: suspend () -> OfflineCity? = { null },
-) : ToolExecutor {
+) : ToolExecutor, ToolPreflightProvider {
     override fun definitions() = EverydayToolContracts.definitions.filter { it.name != "halo_source_keep_article" || keepArticle != null }
+    override suspend fun preflight(toolCall: ToolCall): ToolPreflightResult {
+        val settings = when (toolCall.functionName) {
+            "halo_today_weather_city" -> toolCall.arguments
+            "halo_source_save" -> toolCall.arguments["source"] as? Map<*, *>
+            else -> null
+        }
+        val preview = if (settings?.get("usePhoneLocation") == true) {
+            val follows = settings["followPhoneLocation"] == true
+            UiTargetPreview(appLabel = "halo", packageName = null,
+                action = if (follows) "Follow phone location" else "Match the phone location to a city once",
+                targetLabel = if (follows) "Updates the matched city whenever you open halo" else null,
+                role = null, region = null, consequence = UiConsequenceHint.PERMISSION_LIKE)
+        } else null
+        return ToolPreflightResult.Validated(toolCall, preview = preview)
+    }
+
     override suspend fun execute(toolCall: ToolCall)=execute(toolCall,ToolExecutionContext())
     override suspend fun execute(toolCall: ToolCall,context: ToolExecutionContext): ToolExecutionResult = withContext(Dispatchers.IO) {
         var mutationStarted=false
@@ -84,10 +103,33 @@ class EverydayToolExecutor(
             if(disclosure!=null) check(readDisclosureState()==canonical) {"Everyday disclosure authority changed"}
             check();ensureActive()
             disclosure?.let(com.halo.app.everyday.EverydayReadAuthority::requireCurrent)
-            ToolExecutionResult.Success(toolCall.id,toolCall.functionName,encoded)
+            val truth = when (toolCall.functionName) {
+                in EverydayToolContracts.queries -> ActionTruth.ACKNOWLEDGED
+                "halo_everyday_open", "halo_widget_pin" -> {
+                    if (!result.optBoolean(if (toolCall.functionName == "halo_everyday_open") "dispatched" else "requested")) {
+                        return@withContext ToolExecutionResult.Failed(toolCall.id, toolCall.functionName,
+                            "Android or Halo did not accept the requested handoff.", code = "EVERYDAY_HANDOFF_UNAVAILABLE")
+                    }
+                    ActionTruth.DISPATCHED
+                }
+                "halo_brief_action" -> if (a["action"] in setOf("READ", "STOP")) ActionTruth.DISPATCHED else ActionTruth.CONFIRMED
+                "halo_source_action" -> when (a["action"]) {
+                    "CANCEL" -> ActionTruth.DISPATCHED
+                    "REFRESH" -> if (result.optBoolean("admitted") &&
+                        result.optLong("version", -1) == a.long("version") &&
+                        result.optString("attempt") in setOf("CURRENT", "NOT_MODIFIED"))
+                        ActionTruth.CONFIRMED else ActionTruth.ACKNOWLEDGED
+                    else -> ActionTruth.CONFIRMED
+                }
+                else -> ActionTruth.CONFIRMED
+            }
+            ToolExecutionResult.Success(toolCall.id,toolCall.functionName,encoded,truth)
         } catch(cancelled: CancellationException) { throw cancelled }
         catch(error: Exception) {
             when {
+                error is PhoneCityUnavailable -> ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                    "No nearby city could be read from the phone. Check Android location access or choose a city by name.",
+                    ToolRejectionKind.RESOURCE_UNAVAILABLE)
                 mutationStarted && toolCall.functionName == "halo_source_image" -> ToolExecutionResult.Failed(toolCall.id,toolCall.functionName,
                     "Image analysis could not be confirmed or disclosed. Do not automatically repeat a potentially billed request.", completionUnknown=true,code="SOURCE_IMAGE_UNCERTAIN")
                 error is OrganizerConflict || error is CollectorConflict -> rejected(ToolRejectionKind.RESOURCE_UNAVAILABLE)
@@ -103,8 +145,9 @@ class EverydayToolExecutor(
         sources.states().map {it.source.id to it.source.version}.sortedBy {it.first},
         organizer.repository.records(true).map {it.id to it.version}.sortedBy {it.first})
 
-    private suspend fun requirePhoneCity(): OfflineCity =
-        phoneCity() ?: throw CollectorConflict("Phone location unavailable")
+    private class PhoneCityUnavailable : IllegalStateException()
+
+    private suspend fun requirePhoneCity(): OfflineCity = phoneCity() ?: throw PhoneCityUnavailable()
 
     private suspend fun record(id: String,child: Boolean): OrganizerRecord {
         val value=requireNotNull(organizer.repository.get(id))
@@ -126,10 +169,13 @@ class EverydayToolExecutor(
             TODAY_WEATHER_READ_TOOL -> readSavedTodayWeather(sources.states(), clock.instant())
             "halo_today_weather_city" -> {
                 val usePhone = a["usePhoneLocation"] == true
+                val followPhone = a["followPhoneLocation"] == true
                 require(usePhone != ("cityId" in a))
+                require(!followPhone || usePhone)
                 val city = if (usePhone) requirePhoneCity() else requireNotNull(cities.get(a.string("cityId")))
-                val saved = setTodayWeatherCity(sources, city, version())
+                val saved = setTodayWeatherCity(sources, city, version(), followPhone)
                 JSONObject().put("id", saved.id).put("city", city.name).put("version", saved.version)
+                    .put("followPhoneLocation", saved.followPhoneLocation)
             }
             "halo_day_context" -> dayContext(a)
             "halo_organizer_query" -> {
@@ -373,7 +419,10 @@ class EverydayToolExecutor(
                 val old=a.optionalString("id")?.let {source(it,version(),false).source}
                 val kind=p.optionalString("kind")?.let(CollectorKind::valueOf) ?: requireNotNull(old).kind
                 require(kind.usesCityCoordinates || kind in setOf(CollectorKind.FEED,CollectorKind.ALERTS,CollectorKind.PUBLIC_CALENDAR) || old!=null && "kind" !in p)
-                val phone = if (p["usePhoneLocation"] == true) {
+                val followRequest = p["followPhoneLocation"] as? Boolean
+                val usePhone = p["usePhoneLocation"] == true
+                require(followRequest != true || usePhone)
+                val phone = if (usePhone) {
                     require(kind.usesCityCoordinates && "place" !in p)
                     requirePhoneCity()
                 } else null
@@ -381,6 +430,7 @@ class EverydayToolExecutor(
                     WeatherPlace(it.string("name"), (it["latitude"] as Number).toDouble(),
                         (it["longitude"] as Number).toDouble(), it.string("zoneId"))
                 } ?: old?.place
+                val followsPhone = followRequest ?: (!usePhone && "place" !in p && old?.followPhoneLocation == true)
                 val endpoint = when (kind) {
                     CollectorKind.WEATHER -> OpenMeteoParser.endpoint(requireNotNull(place))
                     CollectorKind.AIR_QUALITY -> OpenMeteoAirQuality.endpoint(requireNotNull(place))
@@ -395,7 +445,8 @@ class EverydayToolExecutor(
                     if (kind == CollectorKind.AIR_QUALITY) OpenMeteoAirQuality.ATTRIBUTION_URL else old?.attributionUrl,
                     p["selected"] as? Boolean ?: old?.selected ?: false,
                     p["enabled"] as? Boolean ?: old?.enabled ?: true,p["muted"] as? Boolean ?: old?.muted ?: false,p.optionalLong("refreshMinutes")?.toInt() ?: old?.refreshMinutes ?: 60,
-                    place,p["childApproved"] as? Boolean ?: old?.childApproved ?: false,old?.version ?: 1)
+                    place,p["childApproved"] as? Boolean ?: (old?.childApproved == true),old?.version ?: 1,
+                    followPhoneLocation = followsPhone)
                 require(!next.childApproved || old?.childApproved == true && old.endpoint == next.endpoint && old.kind == next.kind) {
                     "Open Source settings and confirm the device screen lock to approve this source for Kids."
                 }
@@ -468,6 +519,7 @@ class EverydayToolExecutor(
         .put("retrievedAt",s.snapshot?.retrievedAt?.toString()).put("expiresAt",s.snapshot?.expiresAt?.toString()).put("attempt",s.attempt.state.name)
         .put("attemptedAt",s.attempt.at?.toString()).put("nextAllowedAt",s.attempt.nextAllowedAt?.toString()).put("stale",s.snapshot?.stale(clock.instant(),s.source.external,power()) ?: true)
         .put("mode",if(power()) "Power" else "Local").put("cached",s.snapshot!=null)
+        .put("city", s.source.place?.name).put("followPhoneLocation", s.source.followPhoneLocation)
         .put("publisherUrl", s.source.attributionUrl)
     private fun briefSummary(b: EverydayBrief)=JSONObject().put("id",b.id).put("period",b.period.name).put("audience",b.audience.name).put("date",b.date.toString()).put("zoneId",b.zoneId).put("generatedAt",b.generatedAt.toString())
     private fun brief(b: EverydayBrief)=briefSummary(b).put("facts",JSONArray(b.facts.take(30).map {f -> JSONObject().put("id",f.id).put("kind",f.kind.name).put("title",f.title.take(200)).put("detail",f.detail.take(400)).put("sourceId",f.sourceId).put("revision",f.revision).put("at",f.at?.toString()).put("url",f.externalUrl)}))

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="city_follow_phone">Следовать за местоположением телефона</string>
+    <string name="city_follow_phone_explanation">При открытии halo ближайший город определяется на телефоне. При обновлении в режиме Power найденный город передаётся Open-Meteo.</string>
+    <string name="city_use_phone_once">Использовать местоположение один раз</string>
+    <string name="city_follow_phone_active">Следует за местоположением телефона</string>
+</resources>

@@ -47,8 +47,9 @@ class EverydayWidgetTools(private val context: Context,private val requireCurren
                 require(manager.isRequestPinAppWidgetSupported)
                 requireCurrent()
                 com.halo.app.ui.theme.HaloLayoutLock.get(context).requireUnlocked()
-                JSONObject().put("requested",manager.requestPinAppWidget(ComponentName(context,provider),null,null))
-                    .put("placed",false).put("receipt","REQUESTED")
+                val requested = manager.requestPinAppWidget(ComponentName(context, provider), null, null)
+                JSONObject().put("requested", requested)
+                    .put("placed", false).put("receipt", if (requested) "REQUESTED" else "UNAVAILABLE")
             }
             else -> throw IllegalArgumentException("Unknown widget operation")
         }.also {requireCurrent()}

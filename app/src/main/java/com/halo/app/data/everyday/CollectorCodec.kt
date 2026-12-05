@@ -21,13 +21,15 @@ internal object CollectorCodec {
         .put("publisher", source.publisher).put("kind", source.kind.name).put("category", source.category.name).put("language", source.language)
         .put("endpoint", source.endpoint).put("attribution", source.attributionUrl).put("selected", source.selected).put("enabled", source.enabled)
         .put("muted", source.muted).put("refresh", source.refreshMinutes).put("place", source.place?.let(::place))
-        .put("childApproved", source.childApproved).put("version", source.version).toString()
+        .put("childApproved", source.childApproved).put("version", source.version)
+        .put("followPhoneLocation", source.followPhoneLocation).toString()
     fun source(body: String): CollectorSource = parse(body).let { json ->
         require(json.getInt("schema") == 1)
         CollectorSource(json.getString("id"), json.getString("title"), json.getString("publisher"), CollectorKind.valueOf(json.getString("kind")),
             SourceCategory.valueOf(json.getString("category")), json.getString("language"), json.text("endpoint"), json.text("attribution"),
             json.getBoolean("selected"), json.getBoolean("enabled"), json.getBoolean("muted"), json.getInt("refresh"),
-            json.optJSONObject("place")?.let(::place), json.getBoolean("childApproved"), json.getLong("version"))
+            json.optJSONObject("place")?.let(::place), json.getBoolean("childApproved"), json.getLong("version"),
+            json.optBoolean("followPhoneLocation"))
     }
     fun encode(payload: CollectorPayload): String = JSONObject().put("schema", 1).apply {
         CollectorPayloadLimits.validate(payload)

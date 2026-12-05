@@ -23,14 +23,19 @@ import java.time.ZoneId
 internal const val TODAY_WEATHER_ID = "weather:today"
 internal const val TODAY_WEATHER_READ_TOOL = "halo_today_weather_read"
 
-internal suspend fun setTodayWeatherCity(sources: CollectorRepository, city: OfflineCity, expectedVersion: Long): CollectorSource {
+internal suspend fun setTodayWeatherCity(
+    sources: CollectorRepository, city: OfflineCity, expectedVersion: Long, followPhoneLocation: Boolean = false,
+): CollectorSource {
     val current = sources.state(TODAY_WEATHER_ID)?.source
     if ((current?.version ?: 0) != expectedVersion) throw CollectorConflict("The Today weather source changed")
     val place = city.weatherPlace()
-    if (current?.place == place && current.enabled && current.selected && !current.muted) return current
-    val forecast = CollectorSource(TODAY_WEATHER_ID, place.name, "Open-Meteo", CollectorKind.WEATHER,
+    val forecast = current?.withCity(city)?.copy(
+        enabled = true, selected = true, muted = false, followPhoneLocation = followPhoneLocation,
+        childApproved = current.childApproved && current.place == place && !followPhoneLocation,
+    ) ?: CollectorSource(TODAY_WEATHER_ID, place.name, "Open-Meteo", CollectorKind.WEATHER,
         SourceCategory.WEATHER, "und", OpenMeteoParser.endpoint(place), "https://open-meteo.com/",
-        selected = true, place = place, refreshMinutes = current?.refreshMinutes ?: 60)
+        selected = true, place = place, followPhoneLocation = followPhoneLocation)
+    if (forecast == current) return forecast
     return sources.save(forecast, current?.version)
 }
 
@@ -56,6 +61,7 @@ internal fun readSavedTodayWeather(sources: List<CollectorState>, now: Instant):
     }
     val weather = if (place != null && selected != null) JSONObject()
         .put("city", place.name)
+        .put("followPhoneLocation", selected.source.followPhoneLocation)
         .put("zone", place.zoneId)
         .put("publisher", selected.source.publisher)
         .put("observedAt", forecast?.observedAt?.toString() ?: JSONObject.NULL)
@@ -93,6 +99,7 @@ internal suspend fun readTodayOverview(reportAt: Instant? = null): JSONObject {
         val verified = row.snapshot?.takeIf { it.sourceVersion == row.source.version && it.expiresAt.isAfter(now) }
         val forecast = (verified?.payload as? CollectorPayload.Weather)?.fact
         JSONObject().put("id", row.source.id).put("version", row.source.version).put("city", place.name)
+            .put("followPhoneLocation", row.source.followPhoneLocation)
             .put("publisher", row.source.publisher).put("temperatureC", forecast?.temperatureC ?: JSONObject.NULL)
             .put("observedAt", forecast?.observedAt?.toString() ?: JSONObject.NULL)
     }

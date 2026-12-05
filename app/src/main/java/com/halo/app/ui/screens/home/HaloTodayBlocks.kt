@@ -351,7 +351,8 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
                 else -> uiText("Open weather for refresh status")
             }
             add(HaloHomeBlock("weather", R.string.today_block_weather, state.source.place?.name ?: state.source.title,
-                state.source.publisher, R.string.today_block_why_weather, EverydayRoutes.source(state.source.id),
+                if (state.source.followPhoneLocation) stringResource(R.string.city_follow_phone_active) else state.source.publisher,
+                R.string.today_block_why_weather, EverydayRoutes.source(state.source.id),
                 supporting = supporting.takeUnless { !cached && rain == null && temp != null },
                 metric = temp?.let { stringResource(R.string.today_weather_temperature, kotlin.math.round(it).toInt()) }))
         }
@@ -405,8 +406,11 @@ internal fun HaloTodayScreen(open: (String) -> Unit, savedPages: Boolean = false
     )
     weatherPickerVersion?.takeUnless { weatherSettingsState.kids }?.let { version ->
         OfflineCityPicker(weatherSettingsState.busy, error = weatherSettingsState.error,
-            onDismiss = { weatherPickerVersion = null }, weather = true) { city ->
-            weatherSettings.setTodayWeatherCity(city, version) { weatherPickerVersion = null }
+            onDismiss = { weatherPickerVersion = null }, weather = true,
+            onFollowPhone = { city ->
+                weatherSettings.setTodayWeatherCity(city, version, followPhone = true) { weatherPickerVersion = null }
+            }) { city ->
+            weatherSettings.setTodayWeatherCity(city, version, followPhone = false) { weatherPickerVersion = null }
         }
     }
 }

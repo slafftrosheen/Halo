@@ -52,6 +52,9 @@ class WorldClockAndCitiesTest {
         assertEquals(latin.id, diacritics.id); assertEquals(latin.id, russian.id)
         assertEquals("Europe/Riga", latin.zoneId)
         assertEquals(latin, cities.get(latin.id))
+        assertEquals(latin.id, cities.search("Rīga, LV").first().id)
+        assertTrue(cities.search("Daugavpils LV").all { it.countryCode == "LV" })
+        assertEquals("460413", cities.search("Daugavpils LV").first().id)
         assertTrue(cities.search("Warszawa", "PL").any { it.zoneId == "Europe/Warsaw" })
         assertEquals(10, cities.search("", limit = 10).size)
     }

@@ -34,6 +34,7 @@ data class CollectorSource(
     val place: WeatherPlace? = null,
     val childApproved: Boolean = false,
     val version: Long = 1,
+    val followPhoneLocation: Boolean = false,
 ) {
     val external: Boolean get() = kind.usesCityCoordinates || kind in setOf(CollectorKind.FEED, CollectorKind.ALERTS, CollectorKind.PUBLIC_CALENDAR)
     init {
@@ -43,7 +44,18 @@ data class CollectorSource(
         require(refreshMinutes in 15..1440 && version > 0)
         require(!external || !endpoint.isNullOrBlank())
         require(!kind.usesCityCoordinates || place != null)
+        require(!followPhoneLocation || kind.usesCityCoordinates && !childApproved)
         require(endpoint == null || endpoint.length <= 4096)
+    }
+
+    fun withCity(city: OfflineCity): CollectorSource {
+        val nextPlace = city.weatherPlace()
+        val nextEndpoint = when (kind) {
+            CollectorKind.WEATHER -> OpenMeteoParser.endpoint(nextPlace)
+            CollectorKind.AIR_QUALITY -> OpenMeteoAirQuality.endpoint(nextPlace)
+            else -> error("This source does not use a city")
+        }
+        return copy(title = if (title == place?.name) city.name else title, place = nextPlace, endpoint = nextEndpoint)
     }
 }
 

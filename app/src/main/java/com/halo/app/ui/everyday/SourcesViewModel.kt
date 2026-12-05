@@ -88,8 +88,8 @@ class SourcesViewModel(private val app: HaloApplication, private val saved: Save
         saved.remove<String>("sources.draft"); saved.remove<Boolean>("sources.draftNew")
         mutable.update { it.copy(draft = null, preview = null, notice = "Source settings saved. Selection does not fetch in Local.") }
     }
-    fun setTodayWeatherCity(city: OfflineCity, expectedVersion: Long, savedCity: () -> Unit) = work {
-        saveTodayWeatherCity(Graph.collectorRepository, city, expectedVersion)
+    fun setTodayWeatherCity(city: OfflineCity, expectedVersion: Long, followPhone: Boolean, savedCity: () -> Unit) = work {
+        saveTodayWeatherCity(Graph.collectorRepository, city, expectedVersion, followPhone)
         savedCity()
     }
     fun refresh(source: CollectorSource) = work {

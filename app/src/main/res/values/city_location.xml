@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="city_follow_phone">Follow phone location</string>
+    <string name="city_follow_phone_explanation">When you open halo, it looks up the nearest city on your phone. Refresh in Power shares the matched city with Open-Meteo.</string>
+    <string name="city_use_phone_once">Use phone location once</string>
+    <string name="city_follow_phone_active">Following phone location</string>
+</resources>
