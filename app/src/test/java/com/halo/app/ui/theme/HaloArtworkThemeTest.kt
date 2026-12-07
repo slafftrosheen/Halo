@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -16,6 +17,8 @@ import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.compose.LottieAnimation
 import com.halo.app.R
+import com.halo.app.ui.presence.HaloSignalState
+import com.halo.app.ui.zone6.Zone6IslandMark
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +43,49 @@ class HaloArtworkThemeTest {
 
     @Test fun classicSpeechAtZoneSizeRepaintsItsThickRingAndRipples() =
         assertMotion(asset = "halo/halo_orb_speaking_dark.json", size = 72)
+
+    @Test
+    @Config(sdk = [28])
+    fun successReceiptDrawsTheCheckInTheThemeForeground() {
+        org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>())
+            .grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val darkTheme = mutableStateOf(false)
+        var fill = Color.Unspecified
+        var check = Color.Unspecified
+        compose.setContent {
+            HostlessHaloTheme(darkTheme = darkTheme.value, palette = HaloPalette(accent = HaloAccent.BLUE)) {
+                val colors = MaterialTheme.colorScheme
+                SideEffect { fill = colors.primary; check = colors.onPrimary }
+                Zone6IslandMark(
+                    HaloSignalState.SUCCESS, colors.primary, reducedMotion = false,
+                    modifier = Modifier.size(96.dp).testTag("success_receipt"),
+                )
+            }
+        }
+
+        for (dark in listOf(false, true)) {
+            compose.runOnIdle { darkTheme.value = dark }
+            var center = emptySet<Int>()
+            try {
+                compose.waitUntil(10_000) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    val pixels = compose.onNodeWithTag("success_receipt").captureToImage().toPixelMap()
+                    // This square sits inside the disk and crosses both strokes of the check.
+                    center = buildSet {
+                        for (y in pixels.height * 2 / 5 until pixels.height * 3 / 5) {
+                            for (x in pixels.width * 2 / 5 until pixels.width * 3 / 5) add(pixels[x, y].toArgb())
+                        }
+                    }
+                    fill.toArgb() in center && check.toArgb() in center
+                }
+            } catch (timeout: ComposeTimeoutException) {
+                throw AssertionError(
+                    "Receipt dark=$dark needs fill ${fill.toArgb()} and check ${check.toArgb()}. Sampled ${center.take(20)}.",
+                    timeout,
+                )
+            }
+        }
+    }
 
     private fun assertMotion(asset: String? = null, rawRes: Int? = null, size: Int = 160) {
         val accent = mutableStateOf(HaloAccent.BLUE)

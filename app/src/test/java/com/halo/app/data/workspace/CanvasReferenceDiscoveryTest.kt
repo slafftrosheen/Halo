@@ -74,7 +74,7 @@ class CanvasReferenceDiscoveryTest {
                     if (it.id == CapabilityId("workspace.write")) it.copy(availability = CapabilityAvailability.UNAVAILABLE) else it
                 })
             assertFalse(catalogue.discovery.search("linked note card").any { it.name == attach })
-            assertNull(catalogue.discovery.registryDescriptorOrNull(attach))
+            assertFalse(catalogue.discovery.search(attach).any { it.name == attach })
             assertFalse(catalogue.discovery.expand(listOf(attach)).any { it.name == attach })
             assertTrue(catalogue.executors.all { it.executions == 0 })
         }

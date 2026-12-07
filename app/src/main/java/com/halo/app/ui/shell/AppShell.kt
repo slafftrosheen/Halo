@@ -1746,7 +1746,7 @@ fun AppShell(
                                     turns = detail.turns,
                                     matchedTurnId = entry.arguments?.getString("turnId"),
                                     continuing = continuing,
-                                    renameAvailable = !paused,
+                                    renameAvailable = !paused.paused,
                                     onRename = { expectedTitle, newTitle ->
                                         val admit = checkNotNull(ManualDependencyGraph.captureSavedChatMutationAuthority())
                                         store.renameConversation(conversationId, newTitle, expectedTitle = expectedTitle) {

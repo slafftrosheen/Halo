@@ -29,7 +29,7 @@ class SelectedCanvasWriteSpeechRuleTest {
             val match = rule.match(context(exact, source))
             assertEquals(source.name, ToolActionIntent(ToolActionReason.ACTION_INTENT), match?.intent)
             assertEquals(0.95f, requireNotNull(match).confidence, 0.001f)
-            assertEquals("ACTION_INTENT", match.diagnostics)
+            assertEquals("Explicit action request", match.diagnostics)
             assertTrue("Action routing cannot fabricate selected card/board IDs or write slots", match.entities.isEmpty())
         }
     }

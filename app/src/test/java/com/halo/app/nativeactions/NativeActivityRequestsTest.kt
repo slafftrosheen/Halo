@@ -25,8 +25,8 @@ class NativeActivityRequestsTest {
             assertTrue(result.isCompleted)
             id
         }
-        assertNull(NativeActivityRequests.receipt(ids.first()))
-        ids.drop(1).forEach { assertNotNull(NativeActivityRequests.receipt(it)) }
+        assertNull(NativeActivityRequests.observe(ids.first()).receipt)
+        ids.drop(1).forEach { assertNotNull(NativeActivityRequests.observe(it).receipt) }
     }
 
     @Test fun `stop followed by late callback never confirms completion`() {
@@ -34,6 +34,6 @@ class NativeActivityRequestsTest {
         NativeActivityRequests.cancelAll()
         NativeActivityRequests.complete(id, NativeActivityRequests.Receipt(true, "late"))
         assertTrue(result.isCancelled)
-        assertNull(NativeActivityRequests.receipt(id))
+        assertNull(NativeActivityRequests.observe(id).receipt)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -58,6 +59,22 @@ internal fun Zone6LiveIsland(signal: HaloSignalPresentation, interaction: HaloOr
     val visual = rememberVisualPreferences()
     val foreground = com.halo.app.ui.fx.rememberHaloMotionForeground()
     val movement = foreground && !reducedMotion && visual.motionLevel != HaloLookMotion.STILL
+    val largeText = LocalDensity.current.fontScale >= Zone6DockTokens.largeTextScale
+    val labelLines = if (largeText) Int.MAX_VALUE else 1
+    val action = when {
+        interaction.primary == HaloOrbPrimary.REVIEW -> "Review" to onPrimary
+        interaction.canStop -> "Stop" to onStop
+        more != null -> "More" to more
+        else -> null
+    }
+    val actionButton: @Composable () -> Unit = {
+        action?.let { (label, onClick) ->
+            TextButton(onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (interaction.primary == HaloOrbPrimary.REVIEW) Text(uiText(label), color = tone)
+                else Text(uiText(label))
+            }
+        }
+    }
     val duration = when {
         !movement -> 0
         visual.motionLevel == HaloLookMotion.FULL -> 550
@@ -86,29 +103,34 @@ internal fun Zone6LiveIsland(signal: HaloSignalPresentation, interaction: HaloOr
             if (movement && !visual.higherContrast && visual.edgeLight) {
                 Zone6IslandEdge(signal.state, tone, visual.motionLevel, Modifier.matchParentSize())
             }
-            Row(Modifier.heightIn(min = 52.dp).padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Zone6IslandMark(signal.state, tone, !movement, Modifier.size(32.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    AnimatedContent(signal.label to (routeDetail ?: signal.detail),
-                        transitionSpec = { fadeIn(tween(duration)) togetherWith fadeOut(tween(duration)) },
-                        label = "Dock state") { (title, detail) ->
-                        Column {
-                            Text(uiText(title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                            detail?.let { Text(uiText(it), style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Column {
+                Row(
+                    Modifier.heightIn(min = 52.dp).padding(
+                        start = 12.dp, end = 6.dp, top = if (largeText) 10.dp else 2.dp, bottom = 2.dp,
+                    ),
+                    verticalAlignment = if (largeText) Alignment.Top else Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Zone6IslandMark(signal.state, tone, !movement, Modifier.size(32.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        AnimatedContent(signal.label to (routeDetail ?: signal.detail),
+                            transitionSpec = { fadeIn(tween(duration)) togetherWith fadeOut(tween(duration)) },
+                            label = "Dock state") { (title, detail) ->
+                            Column {
+                                Text(uiText(title), style = MaterialTheme.typography.titleSmall, maxLines = labelLines,
+                                    overflow = TextOverflow.Ellipsis)
+                                detail?.let { Text(uiText(it), style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant, maxLines = labelLines, overflow = TextOverflow.Ellipsis) }
+                            }
                         }
+                        val progress = signal.progress?.takeIf { it.isFinite() && it in 0f..1f }
+                        if (progress != null) LinearProgressIndicator(progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(2.dp), color = tone)
                     }
-                    val progress = signal.progress?.takeIf { it.isFinite() && it in 0f..1f }
-                    if (progress != null) LinearProgressIndicator(progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(2.dp), color = tone)
+                    if (!largeText) actionButton()
                 }
-                when {
-                    interaction.primary == HaloOrbPrimary.REVIEW ->
-                        TextButton(onPrimary, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Review"), color = tone) }
-                    interaction.canStop -> TextButton(onStop, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Stop")) }
-                    more != null -> TextButton(more, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("More")) }
+                if (largeText && action != null) {
+                    Box(Modifier.align(Alignment.End).padding(end = 6.dp, bottom = 2.dp)) { actionButton() }
                 }
             }
         }
@@ -132,10 +154,20 @@ internal fun Zone6IslandMark(state: HaloSignalState, tint: androidx.compose.ui.g
         return
     }
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(raw))
-    val dynamic = rememberLottieDynamicProperties(
-        rememberLottieDynamicProperty(LottieProperty.COLOR, tint.toArgb(), "**"),
-        rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, tint.toArgb(), "**"),
-    )
+    val dynamic = if (state == HaloSignalState.SUCCESS) {
+        rememberLottieDynamicProperties(
+            rememberLottieDynamicProperty(LottieProperty.COLOR, tint.toArgb(), "**"),
+            rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, tint.toArgb(), "**", "g", "*"),
+            rememberLottieDynamicProperty(
+                LottieProperty.STROKE_COLOR, MaterialTheme.colorScheme.onPrimary.toArgb(), "**", "check", "*",
+            ),
+        )
+    } else {
+        rememberLottieDynamicProperties(
+            rememberLottieDynamicProperty(LottieProperty.COLOR, tint.toArgb(), "**"),
+            rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, tint.toArgb(), "**"),
+        )
+    }
     if (composition == null) HaloIcon(state.orbGlyph(), null, modifier, tint)
     else LottieAnimation(composition, modifier = modifier, dynamicProperties = dynamic,
         iterations = if (state == HaloSignalState.LISTENING || state == HaloSignalState.CAPTURING) LottieConstants.IterateForever else 1)
