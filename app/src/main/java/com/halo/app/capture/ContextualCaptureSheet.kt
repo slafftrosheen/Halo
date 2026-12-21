@@ -131,6 +131,25 @@ fun ContextualCaptureSheet(controller: ContextualCaptureController, onVisionSetu
                 }
             }
             Text(uiText("What should halo do?"), style = MaterialTheme.typography.titleMedium)
+            if (current.quality == CaptureQuality.ORIGINAL && !pause.paused) {
+                var requested by remember(current.captureId, current.mediaRef.id) { mutableStateOf(false) }
+                val failure = stringResource(R.string.flow_scan_failed)
+                Button(onClick = {
+                    if (!requested) {
+                        requested = true
+                        scope.launch {
+                            try {
+                                controller.saveForScan(current.captureId, current.mediaRef.id) { controller.visible.value }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: Exception) { extractionError = failure }
+                        }
+                    }
+                }, enabled = !requested && current.status != CaptureStatus.SAVING && bitmap != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.flow_scan_original))
+                }
+                Text(stringResource(R.string.flow_local), style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedButton(onClick={scope.launch {
                 try {
                     val id=controller.save()

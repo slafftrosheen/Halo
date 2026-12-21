@@ -29,4 +29,21 @@
     <string name="astra_skip_text">Текст</string>
     <string name="astra_skip_range">Вне диапазона чисел</string>
     <string name="astra_skip_error">Ошибка формулы</string>
+    <string name="flow_scan_failed">Проверьте оригинал и доступ к нему в библиотеке.</string>
+    <string name="flow_scan_original">Сохранить фото и распознать таблицу</string>
+    <string name="flow_local">Оригинал распознаётся на телефоне. Проверьте строки перед созданием таблицы.</string>
+    <string name="flow_reading">Распознаём строки на телефоне…</string>
+    <string name="flow_column">Столбец %1$s · Σ %2$s</string>
+    <string name="flow_csv">Каждую строку начинайте с новой линии. Числа с запятой берите в кавычки, например \"12,50\".</string>
+    <string name="flow_invalid">Проверьте строки и кавычки. Импорт формул отключён.</string>
+    <string name="flow_chart">График по %1$s</string>
+    <string name="flow_open_report">Открыть отчёт и экспорт PDF</string>
+    <string name="flow_interrupt">Перебить</string>
+    <string name="flow_resume">Слушать</string>
+    <string name="flow_finish">Готово</string>
+    <string name="flow_previous">Предыдущее значение</string>
+    <string name="flow_next">Следующее значение</string>
+    <string name="flow_edit_cell">Изменить %1$s</string>
+    <string name="flow_check">Сверьте ячейки с фото. Нажмите на значение для правки или на букву столбца для графика.</string>
+    <string name="flow_photo">Оригинал фото</string>
 </resources>

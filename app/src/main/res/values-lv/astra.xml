@@ -29,4 +29,21 @@
     <string name="astra_skip_text">Teksts</string>
     <string name="astra_skip_range">Ārpus skaitļu robežām</string>
     <string name="astra_skip_error">Formulas kļūda</string>
+    <string name="flow_scan_failed">Pārbaudiet oriģinālu un tā piekļuvi bibliotēkā.</string>
+    <string name="flow_scan_original">Saglabāt foto un skenēt tabulu</string>
+    <string name="flow_local">Oriģināls tiek nolasīts tālrunī. Pirms tabulas izveides pārbaudiet rindas.</string>
+    <string name="flow_reading">Rindu atpazīšana tālrunī…</string>
+    <string name="flow_column">Kolonna %1$s · Σ %2$s</string>
+    <string name="flow_csv">Katra rinda savā līnijā. Decimāldaļas ar komatu lieciet pēdiņās, piem., \"12,50\".</string>
+    <string name="flow_invalid">Pārbaudiet rindas un pēdiņas. Formulas nevar importēt.</string>
+    <string name="flow_chart">Grafiks · %1$s</string>
+    <string name="flow_open_report">Atvērt pārskatu un eksportēt PDF</string>
+    <string name="flow_interrupt">Pārtraukt</string>
+    <string name="flow_resume">Klausīties</string>
+    <string name="flow_finish">Gatavs</string>
+    <string name="flow_previous">Iepriekšējā vērtība</string>
+    <string name="flow_next">Nākamā vērtība</string>
+    <string name="flow_edit_cell">Rediģēt %1$s</string>
+    <string name="flow_check">Salīdziniet šūnas ar foto. Pieskarieties vērtībai, lai labotu, vai kolonnas burtam, lai veidotu grafiku.</string>
+    <string name="flow_photo">Oriģinālais foto</string>
 </resources>

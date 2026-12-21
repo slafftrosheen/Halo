@@ -25,12 +25,13 @@ internal class NotePdfDocument(context: Context) {
     private data class PageGeometry(val width: Int, val height: Int, val margin: Int, val bodyTop: Int,
         val bodyBottom: Int, val columnWidth: Int, val gap: Int)
 
-    suspend fun render(note: NotebookDocument, includeComments: Boolean, first: Int?, last: Int?): ByteArray {
+    suspend fun render(note: NotebookDocument, includeComments: Boolean, first: Int?, last: Int?,
+        snapshot: com.halo.app.data.workspace.ReportComparison? = null): ByteArray {
         require(first == null || first >= 1)
         require(last == null || last >= (first ?: 1))
         val settings = note.pageSettings
         val geometry = geometry(settings)
-        val pages = paginate(note, settings, geometry, includeComments)
+        val pages = paginate(note, settings, geometry, includeComments, snapshot)
         val from = first ?: 1
         val through = last ?: pages.size
         require(from in 1..pages.size && through in from..pages.size) { "The selected page range is outside this note." }
@@ -63,7 +64,8 @@ internal class NotePdfDocument(context: Context) {
     }
 
     private suspend fun paginate(note: NotebookDocument, settings: NotePageSettings, geometry: PageGeometry,
-        includeComments: Boolean): List<List<TextRun>> {
+        includeComments: Boolean, snapshot: com.halo.app.data.workspace.ReportComparison?): List<List<TextRun>> {
+        val chartId = snapshot?.printableBlock(note)
         val pages = mutableListOf(mutableListOf<TextRun>())
         var column = 0
         var y = geometry.bodyTop
@@ -132,7 +134,11 @@ internal class NotePdfDocument(context: Context) {
             currentCoroutineContext().ensureActive()
             if (block.isPendingDeletion()) continue
             if (block.text.isEmpty() && block.type != NoteBlockType.DIVIDER) continue
-            add(printable(block), block)
+            if (block.id == chartId && snapshot != null && geometry.columnWidth >= 148 && block.indent == 0) {
+                add(SpannableStringBuilder("\uFFFC").apply {
+                    setSpan(ReportPlotSpan(snapshot, geometry.columnWidth), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }, block)
+            } else add(printable(block), block)
             if (includeComments) for (comment in block.presentation.comments) {
                 add(comment.author + ": " + comment.text, null, comment = true)
                 for (reply in comment.replies) add("  " + reply.author + ": " + reply.text, null, comment = true)

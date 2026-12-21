@@ -61,6 +61,9 @@ class DeviceMediaToolsTest {
         try {
             val media = DeviceMediaTools({ null }, { true }, { false }, scope)
             val review = CaptureReviewTools({ error("No review access during discovery") }, { true }, { false })
+            val save = review.definitions().single { it.name == CaptureReviewTools.SAVE }
+            assertEquals(listOf("captureId", "assetId"), save.parameters["required"])
+            assertEquals(mapOf("type" to "boolean"), (save.parameters["properties"] as Map<*, *>)["openInScan"])
             val exporter = com.halo.app.data.workspace.WorkspaceExternalExportSession(
                 com.halo.app.ai.IntentQualificationFixture.MemoryStorage(),
                 com.halo.app.data.workspace.WorkspaceExternalExport({ error("No source read during discovery") }, { null }, { null }, { true }), scope) { true }

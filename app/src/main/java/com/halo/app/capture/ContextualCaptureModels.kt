@@ -21,6 +21,7 @@ internal fun ContextualCaptureState.isPrivateHomeworkGlasses(): Boolean = kidsHo
 sealed interface ContextualCaptureNavigation {
     data object Ask : ContextualCaptureNavigation
     data class Study(val objectId: String) : ContextualCaptureNavigation
+    data class Scan(val objectId: String, val digest: String, val family: Long) : ContextualCaptureNavigation
     data class PhotoCoach(val ticket: String) : ContextualCaptureNavigation
     data class KidsHomeworkPhoto(val ticket: String) : ContextualCaptureNavigation
     data class OpenNote(val objectId: String) : ContextualCaptureNavigation

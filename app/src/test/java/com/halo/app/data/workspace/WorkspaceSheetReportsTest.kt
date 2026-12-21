@@ -3,6 +3,7 @@ package com.halo.app.data.workspace
 import com.halo.app.data.notebook.DocumentCommand
 import com.halo.app.data.notebook.CommitOutcome
 import com.halo.app.data.notebook.WorkspaceLifecycle
+import com.halo.app.data.notebook.printableBlock
 import com.halo.app.di.tools.HaloToolDescriptors
 import com.halo.app.di.tools.WorkspaceFileEditingActions
 import com.halo.runtime.cognition.agent.ActionTruth
@@ -20,6 +21,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class WorkspaceSheetReportsTest {
+    @Test fun reviewedRowsKeepDataWithoutHeadersAndRejectRepeatOrUnsafeImports() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val rows = WorkspaceCsv.parse(com.halo.app.ui.toolkit.scanRows("Mon 12\nTue 24,5\nWed 18"))
+            val request = java.util.UUID.randomUUID().toString()
+            val sheet = f.text.createReviewedScan("Scanned", rows, false, 1, null, request) {}
+            val source = requireNotNull(f.text.scanOrigin(sheet.id))
+            assertFalse(source.header)
+            assertEquals(sheet.revision, source.revision)
+            assertEquals(1, source.column)
+            assertEquals("54.5", rows.calculate(1, source.header, SheetCalculation.TOTAL).value?.toPlainString())
+            assertTrue(runCatching { f.text.createReviewedScan("Again", rows, false, 1, null, request) {} }.isFailure)
+            assertTrue(runCatching { f.text.createReviewedScan("Bad", WorkspaceCsv.parse("X, =1+1"), false, 1, null,
+                java.util.UUID.randomUUID().toString()) {} }.isFailure)
+            var checks = 0
+            val blocked = java.util.UUID.randomUUID().toString()
+            assertTrue(runCatching { f.text.createReviewedScan("Cancelled", rows, false, 1, null, blocked) {
+                if (++checks > 1) error("Authority changed")
+            } }.isFailure)
+            assertEquals(2, checks)
+            assertEquals(listOf(sheet.id), f.text.observeSheetIds().first())
+        }
+    }
+
     @Test fun compareIsReadOnlyAndRefreshPreservesManualBlocksAndStopsStaleWrites() = runBlocking {
         WorkspaceFileToolsFixture().use { f ->
             val csv = "Day,Value\nMon,12\nTue,=B2*2\nWed,18"
@@ -38,6 +62,10 @@ class WorkspaceSheetReportsTest {
             assertEquals("54", preview.previous.points.sumOf { it.value }.toPlainString())
             assertEquals("63", preview.latest.points.sumOf { it.value }.toPlainString())
             val old = requireNotNull(f.documents.load(id))
+            assertEquals(old.blocks[2].id, preview.printableBlock(old))
+            assertNull(preview.printableBlock(old.copy(blocks = old.blocks.mapIndexed { i, block ->
+                if (i == 2) block.copy(text = "Manual graph") else block
+            })))
             assertTrue(old.blocks.first().text.contains("54"))
             assertTrue(runCatching { reports.refresh(preview) { error("Denied") } }.isFailure)
             assertEquals(old, f.documents.load(id))

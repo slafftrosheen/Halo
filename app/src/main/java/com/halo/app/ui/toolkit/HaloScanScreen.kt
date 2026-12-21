@@ -679,7 +679,7 @@ fun HaloScanScreen(
                     }
                 }
                 if (frame != null && !kidsMode && !magnifier && busy == null) androidx.compose.runtime.key(frame) {
-                    ScanSheetReview(scanText, scanEnabled, onOpen)
+                    ScanSheetReview(remember(lines) { scanTableText(lines) }, scanEnabled, onOpen)
                 }
                 if (frame != null) OutlinedButton(onClick = ::reviewScanInChat, enabled = scanEnabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Ask about this image")) }

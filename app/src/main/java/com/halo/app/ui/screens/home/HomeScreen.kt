@@ -1001,7 +1001,7 @@ fun HomeScreen(
                         val cards: (@Composable () -> Unit)? = if (calculation != null && !storedResponse.playbackControl) {
                             { HomeCalculatorCard(turn.id, calculation) }
                         } else if (sheetReply && !storedResponse.playbackControl) {
-                            { HomeSheetReview(storedResponse, canEditMessage, viewModel) }
+                            { HomeSheetReview(storedResponse, canEditMessage, viewModel, latest = turn.id == lastAnswer?.id) }
                         } else if (!storedResponse.playbackControl && storedResponse.providerId != "native") {
                             {
                                 HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId,

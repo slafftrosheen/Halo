@@ -13,21 +13,48 @@ internal fun Interpretation.sheetReviewCommand(): SheetReviewCommand? {
     return parseSheetReview(transcript)
 }
 
+private val spokenRows = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    .zip(listOf("один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять"))
+    .flatMapIndexed { i, pair -> listOf(pair.first to i + 1, pair.second to i + 1) }.toMap()
+private val spokenCells = Regex("""(?:plot|chart|draw (?:a |the )?chart|sum|построй график|покажи график|посчитай сумму|сумма)\s+(?:(?:from|с|от)\s+)?([a-z]{1,2}|би|бэ|б|эй|а|си)\s*([a-zа-яё]+|[1-9]\d{0,3})(?:\s*(?:-|–|:)\s*|\s+(?:to|through|по|до)\s+)([a-z]{1,2}|би|бэ|б|эй|а|си)\s*([a-zа-яё]+|[1-9]\d{0,3})""")
+private fun spokenRange(text: String): String? {
+    val parts = spokenCells.matchEntire(text)?.groupValues ?: return null
+    fun cell(at: Int): String? {
+        val col = when (val input = parts[at]) {
+            "би", "бэ", "б" -> "B"
+            "эй", "а" -> "A"
+            "си" -> "C"
+            else -> input.uppercase()
+        }
+        val row = spokenRows[parts[at + 1]] ?: parts[at + 1].toIntOrNull() ?: return null
+        return "$col$row"
+    }
+    val first = cell(1) ?: return null
+    val last = cell(3) ?: return null
+    return "$first:$last"
+}
+
 fun parseSheetReview(transcript: String): SheetReviewCommand? {
     if (transcript.length !in 1..160 || transcript.any(Char::isISOControl)) return null
-    val text = transcript.trim().removeSuffix(".").removeSuffix("?")
+    val text = transcript.trim().removeSuffix(".").removeSuffix("?").removeSuffix("!")
     val chart = "halo_sheets_chart"
+    spokenRange(text.lowercase())?.let { return SheetReviewCommand(chart, range = it) }
     Regex("""(?:построй график|покажи график|chart|plot|draw a chart|uzzīmē grafiku|narysuj wykres|сумма|посчитай сумму|sum|summa|suma)\s+([a-z]{1,2}[1-9]\d{0,3}:[a-z]{1,2}[1-9]\d{0,3})""", RegexOption.IGNORE_CASE)
         .matchEntire(text)?.let { return SheetReviewCommand(chart, range = it.groupValues[1].uppercase()) }
     when (text.lowercase()) {
-        "сумма выделения", "построй график", "sum selection", "chart selection", "atlases summa", "suma zaznaczenia" ->
+        "сумма выделения", "посчитай сумму выделения", "какая сумма выделенных ячеек",
+        "построй график", "построй график по выделению", "sum selection", "sum the selection", "sum selected cells",
+        "what is the total of the selected cells", "chart selection", "plot the selection", "chart the selected cells",
+        "atlases summa", "suma zaznaczenia" ->
             return SheetReviewCommand(chart, range = "selection")
         "сделай линейным", "make it a line chart", "līniju diagramma", "wykres liniowy" -> return SheetReviewCommand(chart, "LINE")
         "сделай столбчатым", "make it a bar chart", "stabiņu diagramma", "wykres słupkowy" -> return SheetReviewCommand(chart, "BAR")
-        "сохрани в отчёт", "сохрани в отчет", "save to report", "saglabā pārskatā", "zapisz w raporcie" ->
+        "проверь статус отчёта", "проверь статус отчета", "check report status" -> return SheetReviewCommand("halo_sheets_report_status")
+        "сохрани в отчёт", "сохрани в отчет", "сохрани график в отчёт", "сохрани график в отчет",
+        "save to report", "save this chart as a report", "saglabā pārskatā", "zapisz w raporcie" ->
             return SheetReviewCommand("halo_sheets_save_report")
     }
-    Regex("""(?:назови|title it|nosauc|nazwij) (.{1,80})""", RegexOption.IGNORE_CASE).matchEntire(text)?.let {
+    Regex("""(?:назови график|назови|title it|name the chart|nosauc|nazwij) (.{1,80})""", RegexOption.IGNORE_CASE).matchEntire(text)?.let {
         return SheetReviewCommand(chart, title = it.groupValues[1].trim())
     }
     Regex("(?:set|change) (?:this |the )?chart (title|series(?: name)?) to (.{1,80})", RegexOption.IGNORE_CASE).matchEntire(text)?.let {

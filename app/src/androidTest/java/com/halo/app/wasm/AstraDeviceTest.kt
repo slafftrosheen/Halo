@@ -4,6 +4,9 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
+import com.halo.app.ui.toolkit.SheetChartInspector
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +28,20 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class AstraDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun chartValuesAreInspectableByTapAndAccessibleActions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val selection = SheetChartSelection("fixture", 2, 1, listOf(1, 2, 3))
+        val data = sheetChartData(WorkspaceCsv.parse("Day,Value\nMon,12\nTue,=B2*2\nWed,18"), selection)
+        compose.setContent {
+            MaterialTheme { androidx.compose.foundation.layout.Column { SheetChartInspector(data, true, "EUR") } }
+        }
+        compose.onNodeWithText("B2  ·  12 EUR").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(com.halo.app.R.string.flow_next)).performClick()
+        compose.onNodeWithText("B3  ·  24 EUR").assertIsDisplayed()
+        compose.onNodeWithTag("sheet-chart-plot").performTouchInput { click(Offset(width * .86f, height * .5f)) }
+        compose.onNodeWithText("B4  ·  18 EUR").assertIsDisplayed()
+    }
 
     @Test fun reviewedSelectionChartAndPdfReopen() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext

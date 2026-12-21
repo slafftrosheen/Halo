@@ -1001,7 +1001,12 @@ fun NoteEditorScreen(
         }
 
         if (onSheetRoute != null && state.status == SaveStatus.SAVED && !state.sourceDirty && !state.isGenerating) {
-            ReportSourceBar(viewModel.noteId, state.revision, onSheetRoute)
+            ReportSourceBar(viewModel.noteId, state.revision, onSheetRoute,
+                if (onExportPaginatedNote != null && !exporting && state.mode != EditorMode.SOURCE) ({
+                    pdfRevision = state.revision
+                    exportFailed = false
+                    pdfExportReview = true
+                }) else null)
         }
         if (showFindBar && state.canFindInDocument) {
             NoteFindBar(state, viewModel::setFindQuery, viewModel::findPrevious, viewModel::findNext,

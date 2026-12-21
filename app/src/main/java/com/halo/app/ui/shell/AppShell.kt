@@ -464,6 +464,15 @@ fun AppShell(
         ManualDependencyGraph.contextualCapture.navigation.collectLatest { event ->
             when(event) {
                 com.halo.app.capture.ContextualCaptureNavigation.Ask -> navigateSafely("home")
+                is com.halo.app.capture.ContextualCaptureNavigation.Scan -> {
+                    if (!ManualDependencyGraph.isHaloPaused() && runCatching {
+                            ManualDependencyGraph.kidsPreferences.requireAdultAction(event.family)
+                        }.isSuccess) {
+                        navController.navigate("scan")
+                        navController.currentBackStackEntry?.savedStateHandle?.set("scan.original",
+                            arrayOf(event.objectId, event.digest, event.family.toString()))
+                    }
+                }
                 is com.halo.app.capture.ContextualCaptureNavigation.Study -> navigateSafely("study?captureSource=${android.net.Uri.encode(event.objectId)}")
                 is com.halo.app.capture.ContextualCaptureNavigation.PhotoCoach -> if (!ManualDependencyGraph.kidsPreferences.enabled.value)
                     navigateSafely("study?photoCoach=true&photoCoachTicket=${android.net.Uri.encode(event.ticket)}") else Unit
@@ -957,7 +966,7 @@ fun AppShell(
                     navArgument("sourceVersion") { type = NavType.StringType; nullable = true; defaultValue = null },
                 )) { entry ->
                     com.halo.app.ui.toolkit.HaloSheetsRoute(entry.savedStateHandle, entry.arguments?.getString("objectId"),
-                        entry.arguments?.getString("sourceVersion")) { navController.popBackStack() }
+                        entry.arguments?.getString("sourceVersion"), ::navigateSafely) { navController.popBackStack() }
                 }
                 composable("scan?identify={identify}&translate={translate}&from={from}&to={to}", arguments = listOf(
                     navArgument("identify") { type = NavType.BoolType; defaultValue = false },
@@ -970,7 +979,11 @@ fun AppShell(
                         entry.arguments?.getBoolean("translate") == true -> com.halo.app.ui.toolkit.HaloScanMode.TRANSLATE
                         else -> com.halo.app.ui.toolkit.HaloScanMode.READ
                     }
-                    com.halo.app.ui.toolkit.HaloScanScreen({ navController.popBackStack() }, ::navigateSafely, initialMode = mode,
+                    val original = entry.savedStateHandle.get<Array<String>>("scan.original")
+                    if (original != null) {
+                        if (kidsReady && !kidsMode && !paused.paused) com.halo.app.ui.toolkit.ScanOriginalReview(
+                            original, { navController.popBackStack() }, ::navigateSafely)
+                    } else com.halo.app.ui.toolkit.HaloScanScreen({ navController.popBackStack() }, ::navigateSafely, initialMode = mode,
                         initialFrom = entry.arguments?.getString("from"), initialTo = entry.arguments?.getString("to"))
                 }
                 composable("translate") {

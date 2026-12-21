@@ -61,6 +61,34 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         return WorkspaceTextDocument(document, format, block)
     }
     fun observe(id: String): Flow<WorkspaceTextDocument?> = documents.observe(id).map(::adapt)
+    internal suspend fun createReviewedScan(title: String, csv: WorkspaceCsv, header: Boolean, column: Int,
+        original: ScanOriginal?, request: String, authorize: () -> Unit): WorkspaceTextDocument = database.withTransaction {
+        authorize()
+        require(UUID.fromString(request).toString() == request)
+        csv.requireValid()
+        require(column in 0 until csv.rows.maxOf { it.size } && csv.rows.size > (if (header) 1 else 0))
+        require(csv.rows.flatten().none { it.trimStart().startsWith('=') })
+        require(csv.rows.flatten().any { it.isNotBlank() })
+        original?.checkCurrent(database, sheetPolicy)
+        check(database.workspaceContextDao().handoffResults("%\"scanRequest\":\"$request\"%").isEmpty())
+        val saved = create(title, WorkspaceTextFormat.CSV, csv.encode())
+        sheetPolicy?.setAccess(saved.id, WorkspaceAiAccess.LOCAL_ONLY)
+        val source = ScanSheetSource(original, column, header, saved.revision)
+        database.workspaceContextDao().provenance(source.provenance(saved.id, request))
+        original?.checkCurrent(database, sheetPolicy)
+        authorize()
+        saved
+    }
+
+    internal suspend fun scanOrigin(sheetId: String): ScanSheetSource? =
+        database.workspaceContextDao().provenanceFor(sheetId)?.let { ScanSheetSource.read(it) }
+
+    internal suspend fun scanPhoto(sheetId: String, revision: Long): String = database.withTransaction {
+        current(sheetId, revision)
+        val original = requireNotNull(scanOrigin(sheetId)?.original)
+        original.checkCurrent(database, sheetPolicy)
+        original.noteId
+    }
     internal fun observeSheetIds(): Flow<List<String>> =
         database.notebookDocumentDao().observeSingleCodeNoteIds(WorkspaceTextFormat.CSV.blockLanguage)
     suspend fun get(id: String): WorkspaceTextDocument? = adapt(documents.load(id))
@@ -212,8 +240,11 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         firstPage: Int?, lastPage: Int?): WorkspaceFile {
         val document = requireNotNull(documents.load(id))
         require(document.lifecycle == WorkspaceLifecycle.ACTIVE && document.revision == expectedRevision && adapt(document) == null)
+        val snapshot = try { sheetReports.compare(id) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { null } // Detached notes keep their original printable blocks.
         val bytes = withContext(Dispatchers.Default) {
-            NotePdfDocument(context).render(document, includeComments, firstPage, lastPage)
+            NotePdfDocument(context).render(document, includeComments, firstPage, lastPage, snapshot)
         }
         return files.createManagedFile(document.title.take(100) + ".pdf", "application/pdf", bytes, id,
             expectedRevision.toString(), JSONObject().put("operation", "file-note-layout-export")

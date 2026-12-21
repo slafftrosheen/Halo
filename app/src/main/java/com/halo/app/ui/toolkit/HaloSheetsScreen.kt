@@ -48,6 +48,7 @@ import com.halo.app.ui.workspace.WorkspaceFileToolsViewModel
 import com.halo.app.ui.zone6.Zone6ButtonSheet
 import com.halo.app.ui.zone6.haloEditablePageTitle
 import com.halo.app.ui.zone6.rememberZone6PageSetting
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class SheetDialog { CREATE, SORT, ASK, APPEARANCE, FORMULA, ASK_FORMULA, FILTER, DUPLICATES, TABS, FILE, EXPLAIN, CHART, NUMBER_FORMAT, FREEZE, COLOR_RULE, ENTRY_RULE, FIND, REVIEW }
@@ -72,7 +73,8 @@ private fun AskAboutSavedSheet(document: WorkspaceTextDocument, enabled: Boolean
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, sourceVersion: String?, onBack: () -> Unit) {
+internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, sourceVersion: String?,
+    open: (String) -> Unit, onBack: () -> Unit) {
     val model: WorkspaceFileToolsViewModel = viewModel(factory = WorkspaceFileToolsViewModel.Factory(
         ManualDependencyGraph.workspaceFileTools, null, savedState))
     val state by model.state.collectAsStateWithLifecycle()
@@ -117,7 +119,10 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     val frozenColumns = freezeSetting.value?.substringAfter('/')?.toIntOrNull()?.coerceIn(0, 3) ?: 0
     val colorRule = remember(colorSetting.value) { HaloSheetColorRule.decode(colorSetting.value) }
     val numberFields = remember(numberSetting.value) { numberSetting.value.orEmpty().split('/') }
-    val header = setting.value != "false"
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var scanned by remember(document?.id) { mutableStateOf<ScanSheetSource?>(null) }
+    var scanHeader by rememberSaveable(document?.id) { mutableStateOf<Boolean?>(null) }
+    val header = scanHeader ?: scanned?.header ?: (setting.value != "false")
     val shell = LocalShellHaloOrb.current
     val easy = rememberVisualPreferences().viewMode == HaloViewMode.EASY
     var dialog by remember { mutableStateOf<SheetDialog?>(null) }
@@ -157,6 +162,25 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     var viewportHeight by remember { mutableIntStateOf(0) }
     val stickHeadings = viewportHeight == 0 || headingHeight < viewportHeight * .65f
     var jump by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
+    var photoUnavailable by remember(document?.id) { mutableStateOf(false) }
+    var restored by rememberSaveable(document?.id) { mutableStateOf(false) }
+    LaunchedEffect(document?.id) {
+        val source = document ?: return@LaunchedEffect
+        val info = try { model.tools.text.scanOrigin(source.id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null } ?: return@LaunchedEffect
+        scanned = info
+        if (restored || source.revision != info.revision || info.column !in 0 until columnCount ||
+            activeCell != null || savedState.contains("report.cells") || table == null) return@LaunchedEffect
+        restored = true
+        column = info.column
+        val first = if (info.header) 1 else 0
+        if (table.rows.size - first in 1..SheetChartSelection.MAX_ROWS) {
+            rangeAnchor = HaloSheetCell(first, info.column)
+            activeCell = HaloSheetCell(table.rows.lastIndex, info.column)
+            rangeMode = true
+        }
+    }
     LaunchedEffect(document?.id, document?.revision) {
         if (document == null || document.id != objectId || table == null) return@LaunchedEffect
         val target = savedState.remove<LongArray>("report.cells") ?: return@LaunchedEffect
@@ -342,6 +366,25 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                 if (state.error) Text(stringResource(R.string.file52_error), color = MaterialTheme.colorScheme.error)
                 if (document != null && table != null) {
                     val ready = !state.busy
+                    if (scanned != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (scanned?.original != null) TextButton({
+                                scope.launch {
+                                    try {
+                                        val family = requireAdultToolkit(context)
+                                        val photo = model.tools.text.scanPhoto(document.id, document.revision)
+                                        requireAdultToolkit(context, family)
+                                        open("notebook/note/${android.net.Uri.encode(photo)}")
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { photoUnavailable = true }
+                                }
+                            }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = ready) { Text(stringResource(R.string.flow_photo)) }
+                            Button({ dialog = SheetDialog.CHART }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = ready) {
+                                Text(stringResource(R.string.flow_chart, sheetColumnName(analysisColumn)))
+                            }
+                        }
+                        if (photoUnavailable) Text(stringResource(R.string.flow_scan_failed))
+                    }
                     val hasData = table.rows.size > (if (header) 1 else 0)
                     val totalFirst = if (header) 2 else 1
                     val totalColumn = sheetColumnName(activeColumn)
@@ -570,7 +613,8 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sheets_use_headers), Modifier.weight(1f))
             Switch(header, { next ->
-                scope.launch { savedError = !setting.apply(setting.value, next.toString(), "true") }
+                if (scanned != null) scanHeader = next
+                else scope.launch { savedError = !setting.apply(setting.value, next.toString(), "true") }
             })
         }
         if (savedError) Text(stringResource(R.string.page_layout_error))
@@ -685,15 +729,30 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         val selection = remember { indices.takeIf { it.size in 1..SheetChartSelection.MAX_ROWS }?.let {
             SheetChartSelection(document.id, document.revision, chartColumn, it)
         } }
-        val values = remember { selection?.let { sheetChartData(table, it).points.map { point ->
-            (point.row + 1).toString() to point.value.toDouble()
-        } }.orEmpty() }
+        val values = remember { selection?.let { sheetChartData(table, it) } }
         var savedId by remember { mutableStateOf<String?>(null) }
+        var savedVersion by remember { mutableStateOf<Long?>(null) }
         if (selection != null && (document.id != selection.noteId || document.revision != selection.revision ||
                 chartColumn != selection.column || indices != selection.rows)) LaunchedEffect(Unit) { closeReview() }
         else HaloSheetChartSheet(listOfNotNull(sheetColumnName(chartColumn), table.rows.first().getOrNull(chartColumn)?.take(80)?.takeIf { header && it.isNotBlank() }).joinToString(" · "),
             values, indices, state.busy, savedId, state.error,
-            onSave = { line, labels -> selection?.let { model.saveSheetReport(it, if (line) SheetChartKind.LINE else SheetChartKind.BAR, labels) { id -> savedId = id } } },
+            onSave = { line, labels -> selection?.let { model.saveSheetReport(it, if (line) SheetChartKind.LINE else SheetChartKind.BAR, labels) { id, version ->
+                savedId = id
+                savedVersion = version
+            } } },
+            onReport = { id ->
+                scope.launch {
+                    try {
+                        val family = requireAdultToolkit(context)
+                        val current = requireNotNull(model.tools.text.documents.load(id))
+                        check(current.revision == savedVersion && current.lifecycle == com.halo.app.data.notebook.WorkspaceLifecycle.ACTIVE)
+                        requireAdultToolkit(context, family)
+                        closeReview()
+                        open("notebook/note/${android.net.Uri.encode(id)}")
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { model.reportError() }
+                }
+            },
             onDismiss = ::closeReview)
     }
     val selected = cell

@@ -550,7 +550,7 @@ object HaloToolDescriptors {
             .copy(operability = com.halo.app.di.tools.host.WorkspaceExportTools.operability(definition.name))
         in com.halo.app.di.tools.host.CaptureReviewTools.NAMES -> descriptor(definition.name, definition, ToolCategory.DEVICE_CONTROL,
             if (definition.name == com.halo.app.di.tools.host.CaptureReviewTools.STATUS) readOnly(definition.name) else external(),
-            keywords = setOf("capture", "image", "review", "save", "library", "glasses"),
+            keywords = setOf("capture", "image", "review", "save", "library", "glasses", "scan", "table", "скан", "таблица"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("halo.capture.review"))),
             presentation = ToolPresentation(title = "Capture review", actionVerb = "Review image", targetArgument = "captureId"))
             .copy(operability = com.halo.app.di.tools.host.CaptureReviewTools.operability(definition.name))

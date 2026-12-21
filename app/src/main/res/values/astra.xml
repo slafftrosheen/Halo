@@ -29,4 +29,21 @@
     <string name="astra_skip_text">Text</string>
     <string name="astra_skip_range">Outside numeric limits</string>
     <string name="astra_skip_error">Formula error</string>
+    <string name="flow_scan_failed">Check the original in Library and its access settings before trying again.</string>
+    <string name="flow_scan_original">Save photo and scan table</string>
+    <string name="flow_local">Reads the original on this phone. Review the rows before creating a sheet.</string>
+    <string name="flow_reading">Reading rows on this phone…</string>
+    <string name="flow_column">Column %1$s · Σ %2$s</string>
+    <string name="flow_csv">One row per line. Put decimal commas in quotes, e.g. \"12,50\".</string>
+    <string name="flow_invalid">Check the rows and quotes. Formulas cannot be imported.</string>
+    <string name="flow_chart">Chart column %1$s</string>
+    <string name="flow_open_report">Open report and export PDF</string>
+    <string name="flow_interrupt">Interrupt</string>
+    <string name="flow_resume">Listen</string>
+    <string name="flow_finish">Done</string>
+    <string name="flow_previous">Previous value</string>
+    <string name="flow_next">Next value</string>
+    <string name="flow_edit_cell">Edit %1$s</string>
+    <string name="flow_check">Check each cell against the photo. Tap a value to correct it or a column letter to chart it.</string>
+    <string name="flow_photo">Original photo</string>
 </resources>

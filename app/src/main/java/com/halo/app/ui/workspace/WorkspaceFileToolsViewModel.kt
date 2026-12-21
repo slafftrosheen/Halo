@@ -86,8 +86,9 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
             }
         }
     }
-    fun saveSheetReport(selection: SheetChartSelection, kind: SheetChartKind, labels: SheetReportLabels = SheetReportLabels(), saved: (String) -> Unit) = operation(FileToolOperation.CREATE) {
-        saved(tools.text.sheetReports.save(selection, kind, labels).getString("reportId"))
+    fun saveSheetReport(selection: SheetChartSelection, kind: SheetChartKind, labels: SheetReportLabels = SheetReportLabels(), saved: (String, Long) -> Unit) = operation(FileToolOperation.CREATE) {
+        val receipt = tools.text.sheetReports.save(selection, kind, labels)
+        saved(receipt.getString("reportId"), receipt.getLong("reportRevision"))
     }
     fun openSheet(continuity: WorkspaceContinuity, id: String, version: String, navigate: (String) -> Unit) =
         operation(FileToolOperation.OPEN) { navigate(continuity.sheetRoute(id, version.toLong())) }

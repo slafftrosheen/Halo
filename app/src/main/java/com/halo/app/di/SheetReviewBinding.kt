@@ -15,6 +15,11 @@ internal fun sheetPlanPrefix(turn: String, args: Map<String, Any>) = "sheet-revi
 /** Used at dispatch and approval continuation, never authenticated by a model-supplied turn ID. */
 internal object SheetReviewBinding {
     private val graph get() = ManualDependencyGraph
+    internal data class Style(val turn: String, val chat: String, val selection: SheetChartSelection,
+        val kind: SheetChartKind, val labels: SheetReportLabels)
+    private val draft = java.util.concurrent.atomic.AtomicReference<Style?>()
+    fun show(style: Style) { draft.set(style) }
+    fun clear(style: Style) { draft.compareAndSet(style, null) }
     suspend fun active(chat: String, token: String, range: String): BoundSheetReview? {
         if (graph.isHaloPaused() || graph.conversationStore.activeConversationId() != chat) return null
         val screen = graph.currentScreenContext.read(token)?.metadata ?: return null
@@ -49,16 +54,20 @@ internal object SheetReviewBinding {
     suspend fun bind(turn: ConversationTurn, cmd: SheetReviewCommand): BoundSheetReview? {
         val e = evidence(turn, cmd.tool) ?: return null
         if (cmd.tool != SHEET_STATUS && (e.state != "PREVIEW" || e.chart?.points.isNullOrEmpty())) return null
-        val kind = cmd.kind?.let { SheetChartKind.valueOf(it) } ?: e.kind ?: SheetChartKind.BAR
+        // A gesture can change labels/style only. The committed receipt is still the sole source of cells.
+        val live = draft.get()?.takeIf { e.state == "PREVIEW" && it.turn == turn.id &&
+            it.chat == turn.conversationId && it.selection == e.selection }
+        val kind = cmd.kind?.let { SheetChartKind.valueOf(it) } ?: live?.kind ?: e.kind ?: SheetChartKind.BAR
         if (e.state != "PREVIEW" && e.kind != null && kind != e.kind) return null
         val current = graph.currentScreenContext.read()?.metadata
         if (current?.activeTool == "sheets" && cmd.tool != SHEET_STATUS &&
             (current.objectId != e.selection.noteId || current.sourceVersion != e.selection.revision.toString() ||
                 current.selectionTruncated || (current.selectionIds.isNotEmpty() &&
                     current.selectionIds != e.selection.rows.map { HaloSheetCell(it, e.selection.column).address }))) return null
-        val labels = SheetReportLabels(cmd.title ?: e.labels.chartTitle, cmd.series ?: e.labels.seriesName)
+        val displayed = live?.labels ?: e.labels
+        val labels = SheetReportLabels(cmd.title ?: displayed.chartTitle, cmd.series ?: displayed.seriesName)
         val args = e.selection.arguments() + labels.fields() + ("reviewTurnId" to turn.id) +
-            (if (cmd.tool == SHEET_CHART && cmd.kind == null && e.kind == null) emptyMap() else mapOf("chartKind" to kind.name))
+            (if (cmd.tool == SHEET_CHART && cmd.kind == null && e.kind == null && live == null) emptyMap() else mapOf("chartKind" to kind.name))
         val prefix = sheetPlanPrefix(turn.id, args)
         if (cmd.tool == SHEET_SAVE && graph.agentRunStore.observeRuns().first().any { prior ->
             RunContinuityResolver.conversationId(prior) == turn.conversationId && prior.steps.filterIsInstance<AgentStep.PlanCreated>().any {

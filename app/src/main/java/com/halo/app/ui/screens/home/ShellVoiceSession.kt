@@ -48,9 +48,13 @@ internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Uni
     val working = ui.sessionState != CognitiveSessionState.Idle && ui.sessionState !is CognitiveSessionState.Completed &&
         ui.sessionState !is CognitiveSessionState.Failed
     val failure = audio is HaloAudioSessionState.Failed
+    val needsTranscript = ui.rejectionNotice?.transcriptReview == true
+    val canRetry = paused && ui.rejectionNotice?.outputFailure == false
     val status = when {
         review -> "Review needed"
         failure -> "Choose audio output"
+        needsTranscript -> "Check the transcript"
+        canRetry -> "Ready to retry"
         muted -> "Reply paused"
         speaking -> "Halo is speaking"
         recognizing -> "Recognizing speech"
@@ -74,7 +78,12 @@ internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Uni
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ if (failure) open("devices") else if (review) open("activity") else expanded = !expanded }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+            TextButton({ when {
+                failure -> { home.stopVoiceMode(); open("devices") }
+                review -> open("activity")
+                needsTranscript -> open("home")
+                else -> expanded = !expanded
+            } }, Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     Text(if (failure) stringResource(R.string.astra_reconnect) else uiText(status),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -82,7 +91,21 @@ internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Uni
                         style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            TextButton(home::stopVoiceMode, Modifier.heightIn(min = 48.dp)) { Text(uiText("Stop")) }
+            if (!review && !failure && !recognizing && !needsTranscript && !expanded) {
+                val quick = when {
+                    speaking || muted -> R.string.flow_interrupt to home::stopSpeakingAndListen
+                    paused && !working -> R.string.flow_resume to home::toggleVoiceModeListening
+                    ui.inputStatus.capturing && !paused -> R.string.flow_finish to home::finishVoiceModeInput
+                    else -> null
+                }
+                if (quick != null) TextButton({ quick.second() }, Modifier.widthIn(max = 94.dp).heightIn(min = 48.dp)) {
+                    Text(stringResource(quick.first), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            FilledTonalButton(home::stopVoiceMode, Modifier.padding(end = 4.dp).heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(uiText("Stop")) }
         }
     }
     if (expanded) HomeVoiceSessionBar(home, ui.conversationId, ui.inputStatus.capturing, starting, recognizing,

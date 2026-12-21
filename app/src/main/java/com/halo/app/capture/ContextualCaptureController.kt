@@ -140,6 +140,34 @@ class ContextualCaptureController(private val context: Context, private val medi
         } } finally { captures.discardPendingCapture(file) }
     }
     suspend fun save(): String = lock.withLock { saveLocked() }
+    /** Save the selected original once. Navigation carries only its Library identity and byte revision. */
+    internal suspend fun saveForScan(captureId: String, assetId: String, allowed: () -> Boolean): String = lock.withLock {
+        val graph = com.halo.app.di.ManualDependencyGraph
+        val revision = graph.kidsPreferences.adultActionRevision()
+        fun authorized(): Boolean {
+            graph.kidsPreferences.requireAdultAction(revision)
+            graph.haloPause.requireActive()
+            return allowed() && context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+        }
+        val current = requireNotNull(mutable.value)
+        check(authorized() && current.captureId == captureId && current.mediaRef.id == assetId)
+        require(current.quality == CaptureQuality.ORIGINAL && current.kidsHomeworkRevision == null)
+        val objectId = saveLocked(::authorized)
+        if (!mediaPolicy.hasExplicitAccess(objectId))
+            mediaPolicy.setAccess(objectId, com.halo.app.data.workspace.WorkspaceAiAccess.LOCAL_ONLY)
+        val digest = requireNotNull(assets.captureHash(objectId))
+        check(mediaPolicy.permitsObject(objectId, true) && authorized())
+        check(events.trySend(ContextualCaptureNavigation.Scan(objectId, digest, revision)).isSuccess)
+        visible.value = false
+        // Keep an independently attached chat image alive. Never discard an unrelated draft.
+        if (attachments.state.value == null) withContext(NonCancellable) {
+            mediaPolicy.releaseTemporary(current.mediaRef.id)
+            current.mediaRef.interactionId?.let { media.releaseInteraction(it) }
+            mutable.value = null
+            photoCoachOffer = null
+        }
+        objectId
+    }
     /** Typed actions compare the exact pending source under the same lock as the review sheet. */
     suspend fun saveExpected(captureId: String, assetId: String, allowed: () -> Boolean): String = lock.withLock {
         check(allowed() && mutable.value?.captureId == captureId && mutable.value?.mediaRef?.id == assetId) { "Capture changed" }
@@ -233,7 +261,7 @@ class ContextualCaptureController(private val context: Context, private val medi
             val content = media.open(capture.mediaRef)
             withContext(Dispatchers.IO) { pending.file.writeBytes(content.bytes) }
             currentCoroutineContext().ensureActive(); check(allowed())
-            val id = captures.receive(pending.file, capture.mediaRef.sourceDeviceId, capture.captureId, publishForInference = false, sourceLabel = capture.label, sourceKind = capture.source.name, captureQuality = capture.quality.name, captureTimestampMs = capture.captureTimestampMs, trigger = capture.trigger, title = saveTitle.value, body = saveDescription.value)
+            val id = captures.receive(pending.file, capture.mediaRef.sourceDeviceId, capture.captureId, publishForInference = false, sourceLabel = capture.label, sourceKind = capture.source.name, captureQuality = capture.quality.name, captureTimestampMs = capture.captureTimestampMs, trigger = capture.trigger, title = saveTitle.value, body = saveDescription.value, checkAuthority = { check(allowed()) })
             mediaPolicy.associateSaved(capture.mediaRef.id, id)
             workflowStorage?.putBoolean(pendingKey,false)
             mutable.value = capture.copy(workspaceObjectId = id, status = CaptureStatus.SAVED)

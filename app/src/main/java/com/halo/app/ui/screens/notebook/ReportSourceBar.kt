@@ -17,12 +17,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ReportSourceBar(id: String, revision: Long, open: (String, Long, Int, IntArray) -> Unit) {
-    key(id, revision) { ReportSourceContent(id, revision, open) }
+internal fun ReportSourceBar(id: String, revision: Long, open: (String, Long, Int, IntArray) -> Unit, pdf: (() -> Unit)?) {
+    key(id, revision) { ReportSourceContent(id, revision, open, pdf) }
 }
 
 @Composable
-private fun ReportSourceContent(id: String, revision: Long, open: (String, Long, Int, IntArray) -> Unit) {
+private fun ReportSourceContent(id: String, revision: Long, open: (String, Long, Int, IntArray) -> Unit, pdf: (() -> Unit)?) {
     val context = LocalContext.current
     val owner = Graph.workspaceTextDocuments.sheetReports
     val scope = rememberCoroutineScope()
@@ -68,6 +68,9 @@ private fun ReportSourceContent(id: String, revision: Long, open: (String, Long,
         }
         if (proposal.changed) TextButton({ confirm = true }, Modifier.weight(1f).heightIn(min = 48.dp),
             enabled = proposal.canRefresh && !busy && !failed) { Text(comparison) }
+        if (pdf != null) FilledTonalButton(pdf, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("PDF")
+        }
     }
     if (failed || proposal.changed && !proposal.canRefresh) Text(stringResource(R.string.astra_conflict))
     if (confirm) AlertDialog(onDismissRequest = { if (!busy) confirm = false },

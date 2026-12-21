@@ -1872,7 +1872,11 @@ class HomeViewModel(
     }
 
     /** A foreground Voice Mode does not keep the microphone when Home is no longer visible. */
-    fun onHomeStopped() { voiceStartGeneration++; stopVoiceMode() }
+    fun onHomeStopped() {
+        voiceStartGeneration++
+        _voiceModeStartRequested.value = false
+        stopVoiceMode()
+    }
 
     /** End/mute/replay discard a capture; StopListening instead finalizes it for recognition. */
     private suspend fun cancelVoiceModeCapture() {

@@ -29,4 +29,21 @@
     <string name="astra_skip_text">Tekst</string>
     <string name="astra_skip_range">Poza zakresem liczb</string>
     <string name="astra_skip_error">Błąd formuły</string>
+    <string name="flow_scan_failed">Sprawdź oryginał w bibliotece i ustawienia dostępu.</string>
+    <string name="flow_scan_original">Zapisz zdjęcie i zeskanuj tabelę</string>
+    <string name="flow_local">Oryginał zostanie odczytany na telefonie. Sprawdź wiersze przed utworzeniem arkusza.</string>
+    <string name="flow_reading">Odczytywanie wierszy na telefonie…</string>
+    <string name="flow_column">Kolumna %1$s · Σ %2$s</string>
+    <string name="flow_csv">Każdy wiersz w osobnej linii. Liczby z przecinkiem ujmij w cudzysłów, np. \"12,50\".</string>
+    <string name="flow_invalid">Sprawdź wiersze i cudzysłowy. Import formuł jest wyłączony.</string>
+    <string name="flow_chart">Wykres kolumny %1$s</string>
+    <string name="flow_open_report">Otwórz raport i eksportuj PDF</string>
+    <string name="flow_interrupt">Przerwij</string>
+    <string name="flow_resume">Słuchaj</string>
+    <string name="flow_finish">Gotowe</string>
+    <string name="flow_previous">Poprzednia wartość</string>
+    <string name="flow_next">Następna wartość</string>
+    <string name="flow_edit_cell">Edytuj %1$s</string>
+    <string name="flow_check">Porównaj komórki ze zdjęciem. Dotknij wartości, aby ją poprawić, lub litery kolumny, aby utworzyć wykres.</string>
+    <string name="flow_photo">Oryginalne zdjęcie</string>
 </resources>

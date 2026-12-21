@@ -1,6 +1,13 @@
 package com.halo.app.ui.toolkit
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import com.halo.app.R
+import com.halo.app.data.workspace.SheetChartData
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -196,8 +203,9 @@ internal fun HaloSheetNumberFormatSheet(saved: HaloSheetNumberFormat, savedDecim
 }
 
 @Composable
-internal fun HaloSheetChartSheet(title: String, data: List<Pair<String, Double>>, rows: List<Int>, busy: Boolean,
-    savedId: String?, failed: Boolean, onSave: (Boolean, com.halo.app.data.workspace.SheetReportLabels) -> Unit, onDismiss: () -> Unit) {
+internal fun HaloSheetChartSheet(title: String, data: SheetChartData?, rows: List<Int>, busy: Boolean,
+    savedId: String?, failed: Boolean, onSave: (Boolean, com.halo.app.data.workspace.SheetReportLabels) -> Unit,
+    onReport: (String) -> Unit, onDismiss: () -> Unit) {
     var lineChart by remember { mutableStateOf(false) }
     var chartTitle by remember { mutableStateOf("") }
     var series by remember { mutableStateOf("") }
@@ -205,26 +213,26 @@ internal fun HaloSheetChartSheet(title: String, data: List<Pair<String, Double>>
     Zone6ButtonSheet(uiText("Chart"), onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (rows.size > com.halo.app.data.workspace.SheetChartSelection.MAX_ROWS) Text(uiText("Select at most 40 rows for a chart."))
-            else if (data.isEmpty()) Text(uiText("The selected range contains no numbers."))
+            else if (data == null || data.points.isEmpty()) Text(uiText("The selected range contains no numbers."))
             else {
                 if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium)
                 val editable = !busy && savedId == null && !attempted
                 OutlinedTextField(chartTitle, { if (it.length <= 80 && it.none(Char::isISOControl)) chartTitle = it }, singleLine = true, enabled = editable, label = { Text(uiText("Chart title")) })
                 OutlinedTextField(series, { if (it.length <= 80 && it.none(Char::isISOControl)) series = it }, singleLine = true, enabled = editable, label = { Text(uiText("Series name")) })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!lineChart, { lineChart = false }, enabled = !busy && savedId == null, label = { Text(uiText("Bar")) })
-                    FilterChip(lineChart, { lineChart = true }, enabled = !busy && savedId == null, label = { Text(uiText("Line")) })
+                    FilterChip(!lineChart, { lineChart = false }, enabled = editable, label = { Text(uiText("Bar")) })
+                    FilterChip(lineChart, { lineChart = true }, enabled = editable, label = { Text(uiText("Line")) })
                 }
-                SheetChartPlot(data.map { it.second }, lineChart)
-                Text(uiText("Rows %1\$s–%2\$s · %3\$d numbers", data.first().first, data.last().first, data.size))
-                Text(uiText("Selected rows: %1\$s", rows.joinToString { (it + 1).toString() }))
-                TextButton(enabled = editable, onClick = {
+                SheetChartInspector(data, lineChart, series)
+                if (savedId == null) Button(enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                     attempted = true
                     onSave(lineChart, com.halo.app.data.workspace.SheetReportLabels(chartTitle.trim().ifEmpty { null }, series.trim().ifEmpty { null }))
                 }) {
                     Text(uiText("Save report to Notebook"))
                 }
-                if (savedId != null) Text(uiText("Notebook report: %1\$s", savedId))
+                else Button({ onReport(savedId) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
+                    Text(stringResource(R.string.flow_open_report))
+                }
                 if (failed) Text(uiText("Check the source revision and your Notebook before trying again."))
             }
         }
@@ -232,17 +240,57 @@ internal fun HaloSheetChartSheet(title: String, data: List<Pair<String, Double>>
 }
 
 @Composable
-internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean) {
+internal fun SheetChartInspector(chart: SheetChartData, line: Boolean, series: String) {
+    val points = chart.points
+    if (points.isEmpty()) return
+    var index by remember(chart) { mutableIntStateOf(0) }
+    val col = sheetColumnName(chart.selection.column)
+    val rows = chart.selection.rows
+    val address = if (rows.size > 1 && rows.last() - rows.first() + 1 == rows.size)
+        "$col${rows.first() + 1}:$col${rows.last() + 1}" else rows.joinToString { "$col${it + 1}" }
+    val skipped = rows - points.map { it.row }.toSet()
+    val value = points[index]
+    val label = "$col${value.row + 1}  ·  ${value.value.toPlainString()} ${series.trim()}"
+    Text("$address   ·   v${chart.selection.revision}", style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.astra_total, points.sumOf { it.value }.stripTrailingZeros().toPlainString()),
+        style = MaterialTheme.typography.titleLarge)
+    if (skipped.isNotEmpty()) Text(stringResource(R.string.astra_skipped, skipped.joinToString { "$col${it + 1}" }))
+    SheetChartPlot(points.map { it.value.toDouble() }, line, index) { index = it }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        val previous = stringResource(R.string.flow_previous)
+        val next = stringResource(R.string.flow_next)
+        IconButton({ index = (index - 1).coerceAtLeast(0) }, enabled = index > 0) {
+            Text("‹", Modifier.semantics { contentDescription = previous }, style = MaterialTheme.typography.headlineMedium)
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
+            Text("${index + 1} / ${points.size}", style = MaterialTheme.typography.labelSmall)
+        }
+        IconButton({ index = (index + 1).coerceAtMost(points.lastIndex) }, enabled = index < points.lastIndex) {
+            Text("›", Modifier.semantics { contentDescription = next }, style = MaterialTheme.typography.headlineMedium)
+        }
+    }
+}
+
+@Composable
+internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean, selected: Int? = null, select: ((Int) -> Unit)? = null) {
     if (data.isEmpty()) return
     val foreground = MaterialTheme.colorScheme.primary
     val axis = MaterialTheme.colorScheme.outlineVariant
     val minimum = minOf(data.min(), 0.0)
     val range = (maxOf(data.max(), 0.0) - minimum).coerceAtLeast(1e-12)
-    Canvas(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp)) {
+    val marker = MaterialTheme.colorScheme.tertiary
+    val highlight = MaterialTheme.colorScheme.primaryContainer
+    val latest by rememberUpdatedState(select)
+    val taps = if (select == null) Modifier else Modifier.pointerInput(data.size) {
+        detectTapGestures { point -> latest?.invoke((point.x / size.width * data.size).toInt().coerceIn(data.indices)) }
+    }
+    Canvas(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp).testTag("sheet-chart-plot").then(taps)) {
         fun y(value: Double) = size.height * (1 - ((value - minimum) / range).toFloat())
         val zero = y(0.0)
         drawLine(axis, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
         val width = size.width / data.size
+        if (selected != null) drawRect(highlight.copy(alpha = .46f), Offset(width * selected, 0f), Size(width, size.height))
         val path = Path()
         data.forEachIndexed { index, number ->
             val end = y(number)
@@ -254,6 +302,10 @@ internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean) {
                 Size(width * .76f, kotlin.math.abs(end - zero)))
         }
         if (lineChart) drawPath(path, foreground, style = Stroke(2.dp.toPx()))
+        if (selected != null && selected in data.indices) {
+            val center = Offset(width * (selected + .5f), y(data[selected]))
+            drawCircle(marker, 5.dp.toPx(), center)
+        }
     }
 }
 
