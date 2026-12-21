@@ -8,7 +8,7 @@ Choose **Interactive plot** in that same menu to work offline. On an empty chat 
 
 | Try | Expected behavior |
 | --- | --- |
-| Ask for a graph of a sine wave with adjustable amplitude | A committed function block opens with a movable cursor, zoom and parameter controls. Tap the line or move the slider to inspect a value. |
+| Ask for a graph of a sine wave with adjustable amplitude | A committed function block opens with a movable cursor, zoom and parameter controls. Tap or drag across the line, or move the slider to inspect a value. |
 | Ask for a chart of daily temperatures of −3, 0 and 5 degrees | A two-column numeric Markdown table becomes a native chart. Switch between bars and a line, inspect a point and disclose the original rows. |
 | Open the plot editor and replace the return value with `Math.sqrt(x)` | Compile shows a gap for negative inputs. An unsupported call reports a character position. Reset restores the supplied code. Copy preserves an edited version outside the temporary preview. |
 

@@ -26,6 +26,14 @@ class PlotSpecTest {
         assertEquals("Mēneši", PlotProgram.compile(source.replace("Months", "Mēneši")).spec.x.label)
     }
 
+    @Test fun narrowZoomRetainsDistinctLabelsNearUpperLimit() {
+        val x = PlotRange("x", 999999.998, 999999.999, 999999.9985)
+        val labels = (0..160).map { plotNumber(x.initial + (x.at(it / 160.0) - x.initial) * 0.125) }
+        assertEquals(161, labels.distinct().size)
+        assertEquals(plotNumber(0.0), plotNumber(-0.0))
+        assertNotEquals(plotNumber(100000.0), plotNumber(100001.0))
+    }
+
     @Test fun badHeadersAndUnusedControlsFailClosed() {
         listOf("// x 10 5 reversed", "// x 1 1 constant", "// x 0 1", "// a 0 2 3 outside",
             "// x 0 1e1000 invalid", "// a 0 1 0 " + "x".repeat(37), "// b -5 5 1 b",

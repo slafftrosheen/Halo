@@ -2,6 +2,7 @@ package com.halo.app.ui.cards
 
 import android.content.ClipData
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.halo.app.R
 import com.halo.app.language.uiText
 import kotlinx.coroutines.launch
-import java.util.Locale
 import kotlin.math.*
 
 @Composable
@@ -42,11 +42,6 @@ internal fun PlotDialog(onDismiss: () -> Unit) {
             if (calculator) ChatPlot(example) else ChatPlot(SAMPLE_PLOT)
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text(uiText("Close")) } })
-}
-
-private fun number(v: Double): String {
-    val pattern = if (abs(v) >= 1e5 || (v != 0.0 && abs(v) < 0.001)) "0.###E0" else "0.####"
-    return java.text.DecimalFormat(pattern).format(v)
 }
 
 @Composable
@@ -119,7 +114,7 @@ private fun FunctionView(program: PlotProgram) {
     val domain = remember(spec.x, zoom) {
         List(161) { i -> spec.x.initial + (spec.x.at(i / 160.0) - spec.x.initial) * zoom }
     }
-    val labels = remember(domain) { domain.map(::number) }
+    val labels = remember(domain) { domain.map(::plotNumber) }
     val data = remember(program, a, b, domain) {
         domain.mapIndexed { i, x -> labels[i] to program.sample(x, a, b) }
     }
@@ -129,10 +124,10 @@ private fun FunctionView(program: PlotProgram) {
         Text(spec.x.label + "   " + labels.first() + " … " + labels.last(), Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge)
         IconButton(onClick = { zoom *= 2 }, enabled = zoom < 8) { Text("−", Modifier.semantics {
-            contentDescription = "×" + number(0.5 / zoom)
+            contentDescription = "×" + plotNumber(0.5 / zoom)
         }, style = MaterialTheme.typography.titleLarge) }
         IconButton(onClick = { zoom /= 2 }, enabled = zoom > 0.125) { Text("+", Modifier.semantics {
-            contentDescription = "×" + number(2 / zoom)
+            contentDescription = "×" + plotNumber(2 / zoom)
         }, style = MaterialTheme.typography.titleLarge) }
     }
     if (program.parameters > 0) Parameter(spec.a, a) { a = it }
@@ -141,11 +136,11 @@ private fun FunctionView(program: PlotProgram) {
 
 @Composable
 private fun Parameter(range: PlotRange, value: Double, onChange: (Double) -> Unit) {
+    val current = plotNumber(value)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(range.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        Text(number(value), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Text(current, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     }
-    val current = number(value)
     Slider(range.fraction(value), { onChange(range.fromSlider(it)) },
         Modifier.fillMaxWidth().semantics { contentDescription = range.label; stateDescription = current })
 }
@@ -174,15 +169,20 @@ private fun PlotCanvas(data: List<Pair<String, Double?>>, bars: Boolean, functio
     val range = (high - low).takeIf { it > 0 } ?: 1.0
     val (label, value) = data[selected.coerceIn(data.indices)]
     val readout = (if (function != null) function.x.label + " = " + label + "    " + function.output + " = "
-        else label + "   →   ") + (value?.let(::number) ?: "—")
+        else label + "   →   ") + (value?.let(::plotNumber) ?: "—")
     Text(readout, style = MaterialTheme.typography.titleMedium, color = ink)
+    fun select(x: Float, width: Int) {
+        if (width <= 0) return
+        val t = (x / width).coerceIn(0f, 1f)
+        selected = if (bars) (t * data.size).toInt().coerceAtMost(data.lastIndex)
+            else (t * data.lastIndex).roundToInt()
+    }
     Canvas(Modifier.fillMaxWidth().height(144.dp).padding(horizontal = 6.dp, vertical = 8.dp)
         .pointerInput(data.size, bars) {
-            detectTapGestures { point ->
-                val t = (point.x / size.width).coerceIn(0f, 1f)
-                selected = if (bars) (t * data.size).toInt().coerceAtMost(data.lastIndex)
-                    else (t * data.lastIndex).roundToInt()
-            }
+            detectTapGestures { select(it.x, size.width) }
+        }
+        .pointerInput(data.size, bars) {
+            detectHorizontalDragGestures { change, _ -> select(change.position.x, size.width) }
         }) {
         fun x(i: Int) = if (bars) (i + .5f) * size.width / data.size else i * size.width / data.lastIndex
         fun y(v: Double) = ((high - v / scale) / range).toFloat() * size.height

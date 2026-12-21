@@ -3,6 +3,14 @@ package com.halo.app.ui.cards
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+// Preserve distinct samples even at maximum zoom on the smallest supported interval.
+internal fun plotNumber(value: Double): String {
+    val magnitude = abs(value)
+    val scientific = magnitude >= 1e9 || (magnitude > 0 && magnitude < 0.001)
+    return java.text.DecimalFormat(if (scientific) "0.########E0" else "0.########")
+        .format(if (value == 0.0) 0.0 else value)
+}
+
 internal data class PlotRange(val label: String, val low: Double, val high: Double, val initial: Double) {
     fun at(fraction: Double): Double = low + (high - low) * fraction.coerceIn(0.0, 1.0)
     fun fraction(value: Double): Float = ((value - low) / (high - low)).toFloat().coerceIn(0f, 1f)
