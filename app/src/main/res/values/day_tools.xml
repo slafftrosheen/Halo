@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_adjust_corner">Tap to adjust the range</string>
+    <string name="beta_stop">Stop</string>
+    <string name="beta_stop_coords">Stop coordinates</string>
+    <string name="beta_add_stop">Add stop</string>
+    <string name="beta_remove_stop">Remove stop</string>
+    <string name="beta_reverse">Reverse</string>
+    <string name="beta_map_miles">Straight-line distance · %1$s mi</string>
+    <string name="beta_map_legs">To stop · %1$s %3$s\nFrom stop · %2$s %3$s</string>
+    <string name="beta_clear_route">Clear all points</string>
+    <string name="beta_file_size">Any size</string>
+    <string name="beta_file_limit">Up to %1$d GB</string>
+    <string name="beta_in_progress">Active or paused (%1$d)</string>
+    <string name="beta_attention">Needs attention (%1$d)</string>
+    <string name="beta_left_to_get">About %1$s left to download</string>
+</resources>

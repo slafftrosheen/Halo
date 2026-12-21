@@ -37,6 +37,42 @@ class HaloApprovalRound2Test {
         provenance = InteractionSurfaceProvenance(InteractionSurfaceSource.SYSTEM),
     )
 
+    @Test fun exactMemoryReviewStatesWhatWillBeReadAndKeepsTheChoiceExplicit() {
+        val emitted = mutableListOf<InteractionResponse>()
+        val fact = surface.copy(content = InteractionContent.Confirmation(
+            subject = "Read saved memory", detail = "Read",
+            risk = InteractionRiskPresentation(InteractionRiskLevel.READ_ONLY, "Read"),
+        ))
+        compose.setContent {
+            HaloTheme { InteractionSurfaceRenderer(fact, emitted::add, mode = SurfaceRenderMode.FULL) }
+        }
+        compose.onNodeWithText("Read saved memory").assertExists()
+        compose.onNodeWithText("HALO will read the selected entry for this reply.").assertExists()
+        compose.onNodeWithText("The reply may include personal details.").assertExists()
+        compose.onNodeWithText("Read").assertDoesNotExist()
+        assertTrue(emitted.isEmpty())
+        compose.onNodeWithText("Decline").performClick()
+        assertEquals(listOf(InteractionResponse.Denied(id)), emitted)
+    }
+
+    @Test fun notePreviewUsesLiteralTextAndWaitsForExplicitApproval() {
+        val emitted = mutableListOf<InteractionResponse>()
+        val note = surface.copy(content = InteractionContent.Confirmation(
+            subject = "Save to Notebook", detail = "Bluebird\n\nViolet lanterns at dawn",
+            risk = InteractionRiskPresentation(InteractionRiskLevel.REVERSIBLE,
+                "Adds one note. You can edit or delete it later."),
+        ))
+        compose.setContent {
+            HaloTheme { InteractionSurfaceRenderer(note, emitted::add, mode = SurfaceRenderMode.FULL) }
+        }
+        compose.onNodeWithText("Save to Notebook").assertIsDisplayed()
+        compose.onNodeWithText("Bluebird\n\nViolet lanterns at dawn").assertExists()
+        compose.onNodeWithText("Adds one note. You can edit or delete it later.").assertExists()
+        assertTrue(emitted.isEmpty())
+        compose.onNodeWithText("Decline").performClick()
+        assertEquals(listOf(InteractionResponse.Denied(id)), emitted)
+    }
+
     @Test fun compactApprovalNeverRespondsBeforeAnExplicitAction() {
         val emitted = mutableListOf<InteractionResponse>()
         compose.setContent {

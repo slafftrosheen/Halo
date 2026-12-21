@@ -1,0 +1,16 @@
+<resources>
+    <string name="note_nav_title">W tej notatce</string>
+    <string name="note_nav_sections">Nagłówki</string>
+    <string name="note_nav_tasks">Lista zadań</string>
+    <string name="note_nav_progress">Ukończono %1$d z %2$d</string>
+    <string name="note_nav_close">Zamknij nawigację po notatce</string>
+    <string name="note_nav_remaining">Tylko nieukończone</string>
+    <string name="note_nav_complete">Wszystkie zadania ukończone</string>
+    <string name="note_nav_no_tasks">Dodaj listę zadań do notatki, aby śledzić postępy.</string>
+    <string name="note_nav_no_sections">Nadaj akapitowi styl nagłówka, aby móc tu do niego przejść.</string>
+    <string name="note_nav_untitled_task">Zadanie bez nazwy</string>
+    <string name="note_nav_untitled_section">Sekcja bez nazwy</string>
+    <string name="note_nav_go">Przejdź do tego wiersza</string>
+    <string name="note_nav_copy">Kopiuj sekcję „%1$s”</string>
+    <string name="note_nav_copied">Skopiowano sekcję</string>
+</resources>

@@ -1,6 +1,6 @@
 package com.halo.app.ui.workspace
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,10 +10,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.data.workspace.*
 import com.halo.app.ui.screens.notebook.CanvasAnnotatedFilePreview
+import com.halo.app.ui.components.HaloTextField
+import com.halo.app.ui.components.VoiceFieldKind
+import com.halo.app.ui.toolkit.normalizeToolQuery
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -39,23 +43,58 @@ internal fun fileToolFormatName(format: WorkspaceTextFormat): String = stringRes
     WorkspaceTextFormat.CSV -> R.string.file52_csv
 })
 
+internal fun fileWorkspaceImageChoices(files: List<WorkspaceFile>, query: String, selected: Set<String>,
+    selectedOnly: Boolean): List<WorkspaceFile> {
+    if (selectedOnly) return files.filter { it.objectId.value in selected }
+    val terms = normalizeToolQuery(query).split(' ').filter(String::isNotEmpty)
+    if (terms.isEmpty()) return files.filter { it.displayName.contains(query.trim()) }
+    return files.filter { file ->
+        val name = normalizeToolQuery(file.displayName)
+        terms.all { it in name }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkspaceChooseImagesDialog(files: List<WorkspaceFile>, minimum: Int, onConfirm: (List<WorkspaceFile>) -> Unit, onDismiss: () -> Unit) {
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var selected by remember(files) { mutableStateOf(emptySet<String>()) }
+    var query by remember { mutableStateOf("") }
+    var selectedOnly by remember(files) { mutableStateOf(false) }
+    val choices = remember(files, query, selected, selectedOnly) {
+        fileWorkspaceImageChoices(files, query, selected, selectedOnly)
+    }
     StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.file52_choose_images)) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.file52_select_limit), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(R.string.file52_selected_count, selected.size))
-            LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(files, key = { it.objectId.value }) { file ->
-                    val active = file.objectId.value in selected
-                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(enabled = active || selected.size < 6) {
-                        selected = if (active) selected - file.objectId.value else selected + file.objectId.value
-                    }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(active, onCheckedChange = null, enabled = active || selected.size < 6)
-                        CanvasAnnotatedFilePreview(file, file.displayName, Modifier.size(56.dp), maxDimension = 128)
-                        Text(file.displayName, Modifier.weight(1f).padding(8.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item("controls") {
+                Text(stringResource(R.string.file52_select_limit), style = MaterialTheme.typography.bodySmall)
+                if (!selectedOnly) HaloTextField(query, { query = it }, VoiceFieldKind.SEARCH,
+                    Modifier.fillMaxWidth(), maxChars = 120, clearable = true, singleLine = true,
+                    label = { Text(stringResource(R.string.file_flow_image_search)) })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { selectedOnly = !selectedOnly }, enabled = selected.isNotEmpty()) {
+                        Text(if (selectedOnly) stringResource(R.string.file_flow_show_all)
+                            else stringResource(R.string.file_flow_selected, selected.size))
                     }
+                    if (selected.isNotEmpty()) TextButton(onClick = { selectedOnly = false; selected = emptySet() }) {
+                        Text(stringResource(R.string.file_flow_clear))
+                    }
+                }
+                if (choices.isEmpty()) {
+                    Text(stringResource(R.string.file_flow_no_matches))
+                    TextButton(onClick = { query = ""; selectedOnly = false }) { Text(stringResource(R.string.file_flow_reset)) }
+                }
+            }
+            items(choices, key = { "image:" + it.objectId.value }) { file ->
+                val active = file.objectId.value in selected
+                Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).toggleable(value = active, role = Role.Checkbox,
+                    enabled = active || selected.size < 6) { checked ->
+                    selected = if (checked) selected + file.objectId.value else selected - file.objectId.value
+                    if (selected.isEmpty()) selectedOnly = false
+                }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(active, onCheckedChange = null, enabled = active || selected.size < 6)
+                    CanvasAnnotatedFilePreview(file, file.displayName, Modifier.size(56.dp), maxDimension = 128)
+                    Text(file.displayName, Modifier.weight(1f).padding(8.dp), maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }

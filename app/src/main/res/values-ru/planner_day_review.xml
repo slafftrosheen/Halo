@@ -1,0 +1,11 @@
+<resources>
+    <string name="planner_review_all">Все · %1$d</string>
+    <string name="planner_review_tasks">Открытые задачи · %1$d</string>
+    <string name="planner_review_overlaps">Пересечения · %1$d</string>
+    <string name="planner_review_events">События · %1$d</string>
+    <string name="planner_review_now">Сейчас</string>
+    <string name="planner_review_next">Далее</string>
+    <string name="planner_review_conflicts">Пересекающиеся события · %1$d</string>
+    <string name="planner_review_open">Обзор дня · %1$d</string>
+    <string name="planner_review_empty">Для этого дня ничего не найдено.</string>
+</resources>

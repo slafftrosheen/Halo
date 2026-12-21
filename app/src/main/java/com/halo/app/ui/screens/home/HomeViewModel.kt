@@ -12,9 +12,11 @@ import com.halo.app.ui.state.presenceFromSpeech
 import com.halo.cognition.language.InteractionId
 import com.halo.engines.speech.SpeechRecognizedPayload
 import com.halo.runtime.cognition.context.CognitiveOperatingMode
+import com.halo.runtime.cognition.native.calculationCard
 import com.halo.runtime.cognition.conversation.ConversationTurn
 import com.halo.sdk.provider.*
 import com.halo.sdk.runtime.*
+import com.halo.runtime.cognition.agent.isTerminal
 import com.halo.runtime.cognition.session.CognitiveSession
 import com.halo.sdk.runtime.multimodal.MediaAcquisitionException
 import com.halo.sdk.runtime.multimodal.MediaFailure
@@ -100,6 +102,8 @@ data class HomeUiState(
     val researchResult: Boolean = false,
     /** Journal-backed receipt belonging to the current conversation, if any. */
     val toolReceipt: HomeToolResultReceipt? = null,
+    val calculations: Map<String, com.halo.runtime.cognition.native.NativeCalculationCard> = emptyMap(),
+    val regenerableTurnId: String? = null,
     val replyActions: Map<String, List<HomeReplyAction>> = emptyMap(),
 )
 
@@ -203,6 +207,7 @@ class HomeSourceDependencies(
     val visual: StateFlow<com.halo.app.capture.VisualAttachment?>,
     val providers: StateFlow<List<com.halo.app.ai.ProviderControlRow>>,
     val refresh: suspend () -> HomeDashboardState,
+    val chooseChatProvider: (String) -> Boolean = { false },
     val catalog: suspend (HomeToolCatalogRequest) -> HomeToolCatalogSnapshot = { HomeToolCatalogSnapshot(loading = false) },
 )
 
@@ -313,6 +318,7 @@ class HomeViewModel(
     private var sourceBindingGeneration = 0L
     private var voiceStartGeneration = 0L
     val providerRows: StateFlow<List<com.halo.app.ai.ProviderControlRow>> = _providerRows.asStateFlow()
+    fun chooseChatProvider(id: String): Boolean = homeSources?.chooseChatProvider?.invoke(id) == true
     val chatProviderId: StateFlow<String?> = aiProviderRouter?.selectedProviderId ?: MutableStateFlow(null)
 
     val dailyAssistant: StateFlow<com.halo.app.daily.DailyAssistantSnapshot> = dailyController?.snapshot
@@ -352,24 +358,37 @@ class HomeViewModel(
         dailyController?.refresh()
         homeSources?.let { _dashboard.value = it.refresh() }
     }
-    fun refreshToolCatalog() {
+    fun refreshToolCatalog(localOnly: Boolean = false) {
         toolCatalogRefresh?.cancel()
+        _toolCatalog.update { it.copy(loading = true) }
         toolCatalogRefresh = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                _toolCatalog.value = _toolCatalog.value.copy(loading = true)
-                val value = homeSources?.catalog?.invoke(toolCatalogRequest()) ?: HomeToolCatalogSnapshot(loading = false)
+                val request = if (localOnly) HomeToolCatalogRequest.local() else toolCatalogRequest()
+                val value = homeSources?.catalog?.invoke(request) ?: HomeToolCatalogSnapshot(loading = false)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 _toolCatalog.value = value
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { _toolCatalog.value = HomeToolCatalogSnapshot(loading = false) }
+            catch (_: Exception) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                _toolCatalog.value = HomeToolCatalogSnapshot(loading = false)
+            }
         }
     }
     /** A fresh presentation decision, never execution authority. The sheet owns cancellation. */
     suspend fun resolveToolAction(id: String): HomeToolAction? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val latest = homeSources?.catalog?.invoke(toolCatalogRequest()) ?: HomeToolCatalogSnapshot(loading = false)
+        val expected = HomeToolCatalog.descriptors.firstOrNull { it.id == id } ?: return@withContext null
+        val local = expected.action == HomeToolAction.LOCAL_DRAFT
+        val request = if (local) HomeToolCatalogRequest.local(id) else toolCatalogRequest()
+        val latest = homeSources?.catalog?.invoke(request) ?: return@withContext null
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        _toolCatalog.value = latest
-        latest.entries.firstOrNull { it.descriptor.id == id && it.canUse }?.descriptor?.action
+        if (latest.loading) return@withContext null
+        val checked = latest.entries.singleOrNull { it.descriptor == expected }
+        if (local && checked != null) {
+            _toolCatalog.update { current ->
+                current.copy(entries = current.entries.map { if (it.descriptor.id == id) checked else it })
+            }
+        } else if (!local) _toolCatalog.value = latest
+        checked?.takeIf { it.canUse }?.descriptor?.action
     }
     private fun toolCatalogRequest() = HomeToolCatalogRequest(voiceModeActive.value,
         lastVoiceResponseConversation.value != null && lastVoiceResponseConversation.value == conversations?.activeConversationId(),
@@ -520,7 +539,10 @@ class HomeViewModel(
                 }
         }
         val nativeReceipt = projectHomeNativeReceipt(presented, turns, runs)
-        mapped.copy(
+        val runsById = runs.associateBy { it.id.value }
+        val calculations = turns.asSequence().filter { it.conversationId == activeConversationId && it.metadata["haloResultTool"] == "halo_calc_evaluate" }
+            .mapNotNull { turn -> runsById[turn.metadata["runId"]]?.let { turn.calculationCard(activeConversationId, it) }?.let { turn.id to it } }.toMap()
+        mapped.copy(calculations = calculations,
                 contextualText = if (sessionState is CognitiveSessionState.Completed && continuity.value.conversationId != null && continuity.value.conversationId != activeConversationId) "Reply saved to its original conversation" else contextualText,
                 inputStatus = input,
                 orb = com.halo.app.ui.presence.HaloOrbPresentation(
@@ -552,6 +574,8 @@ class HomeViewModel(
                 toolReceipt = homeLatestToolReceipt(
                     runs, activeConversationId, continuity.value.runId?.value,
                 ),
+                regenerableTurnId = turns.lastOrNull()?.takeIf { turn -> turn.conversationId == activeConversationId &&
+                    runs.singleOrNull { it.id.value == turn.metadata["runId"] }?.let { canRegenerateAnswer(turn, it) } == true }?.id,
                 replyActions = homeReplyActions(turns, runs, activeConversationId),
             )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), HomeUiState())
@@ -1175,6 +1199,155 @@ class HomeViewModel(
         val turnId = response.turnId ?: return@launch
         saveReview.value = ManualDependencyGraph.contextResultSave.review(response.conversationId, turnId)
     } }
+
+    internal fun selectAnswerCard(response: PresentedAssistantResponse, card: com.halo.app.ui.cards.ChatCardInteraction,
+        row: Int, checked: Boolean?) { viewModelScope.launch {
+        val store = conversations ?: return@launch
+        try {
+            val family = ManualDependencyGraph.kidsPreferences.adultActionRevision()
+            store.answerCards(response.conversationId, requireNotNull(response.turnId), card.index, card.version, row, checked) {
+                ManualDependencyGraph.kidsPreferences.requireAdultAction(family)
+                check(!ManualDependencyGraph.isHaloPaused() && !_conversationChanging.value && store.activeConversationId() == response.conversationId)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { captureMessage.value = "Card progress was not confirmed. Check the current answer." }
+    } }
+
+    internal fun regenerateAnswer(response: PresentedAssistantResponse) { viewModelScope.launch {
+        val store = conversations ?: return@launch
+        val graph = ManualDependencyGraph
+        try {
+            val chat = response.conversationId
+            val family = graph.kidsPreferences.adultActionRevision()
+            val turn = store.turnsForConversation(chat).lastOrNull() ?: error("Unavailable")
+            check(response.source == ResponsePresentationSource.COMMITTED_CONVERSATION && response.turnId == turn.id &&
+                response.text == turn.assistantText && response.requestId == turn.metadata["requestId"] && !response.continuationPending)
+            val run = requireNotNull(agentRuns?.get(com.halo.runtime.cognition.agent.AgentRunId(requireNotNull(turn.metadata["runId"]))))
+            check(canRegenerateAnswer(turn, run))
+            val global = graph.storage.readRuntimeAiContextPolicy()
+            val policy = graph.conversationContextPolicies.get(chat)?.applyTo(global) ?: global
+            graph.kidsPreferences.requireAdultAction(family)
+            check(policy.includeConversation && !graph.isHaloPaused() && !_conversationChanging.value && !textSubmission.value.busy &&
+                store.activeConversationId() == chat && store.turns.value.lastOrNull() == turn && uiState.value.runtimeWaitingCount == 0 &&
+                uiState.value.regenerableTurnId == turn.id && graph.interactionContext.owner.current(chat).isEmpty() && selectedSavedArticle.value == null)
+            val id = UUID.randomUUID().toString()
+            val prompt = "Give another answer to my last question. Answer only, without taking any action."
+            if (!textSubmissions.begin(id, chat, prompt)) return@launch
+            cognitiveSession.submit(AiRequest(text = prompt, toolUseMode = ToolUseMode.NONE), policy = policy.copy(includeAvailableTools = false,
+                includeWorkspace = false, includeImages = false, includeAudio = false, includeVideo = false, includeLocation = false,
+                includeRecentEvents = false, includeDeviceState = false, includeMemories = false, referenceChatHistory = false),
+                responseDelivery = ResponseDelivery.VISUAL_ONLY, metadata = mapOf("inputModality" to "TEXT", "mode" to "ASK",
+                    "interactionId" to id, "conversationId" to chat, "answerVariantOf" to turn.id))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { captureMessage.value = "This reply is not available for answer-only regeneration." }
+    } }
+
+    internal suspend fun reviewedSheet(response: PresentedAssistantResponse): HomeSheetEvidence? {
+        val store = conversations ?: return null
+        if (_conversationChanging.value || response.source != ResponsePresentationSource.COMMITTED_CONVERSATION ||
+            response.playbackControl || store.activeConversationId() != response.conversationId) return null
+        val turn = store.turnsForConversation(response.conversationId).singleOrNull { it.id == response.turnId } ?: return null
+        if (response.text != turn.assistantText || response.requestId != turn.metadata["requestId"] ||
+            response.interactionId != turn.metadata["interactionId"] || response.providerId != turn.metadata["providerId"]) return null
+        val run = turn.metadata["runId"]?.takeIf(String::isNotBlank)?.let { agentRuns?.get(com.halo.runtime.cognition.agent.AgentRunId(it)) } ?: return null
+        val evidence = sheetEvidence(turn, run) ?: return null
+        val graph = ManualDependencyGraph
+        val family = graph.kidsPreferences.adultActionRevision()
+        val global = graph.storage.readRuntimeAiContextPolicy()
+        val policy = graph.conversationContextPolicies.get(response.conversationId)?.applyTo(global) ?: global
+        val descriptor = graph.toolRegistry.descriptor(SHEET_CHART) ?: return null
+        val gate = com.halo.runtime.cognition.tools.ToolExposureContext(graph.toolExposurePlanner.enabledSkillIds(), policy,
+            graph.cognitiveModeRepository.mode.value, isLocalTarget = true)
+        if (graph.toolExposureGate.evaluate(descriptor, gate) != com.halo.runtime.cognition.tools.ToolExposureDecision.Allow ||
+            !policy.includeConversation || !policy.includeWorkspace || !policy.includeAvailableTools || graph.isHaloPaused() ||
+            !graph.workspaceMediaAiPolicy.permitsObject(evidence.selection.noteId, true) ||
+            evidence.reportId?.let { !graph.workspaceMediaAiPolicy.permitsObject(it, true) } == true) return null
+        graph.kidsPreferences.requireAdultAction(family)
+        return evidence.takeIf { !_conversationChanging.value && store.activeConversationId() == response.conversationId }
+    }
+
+    internal suspend fun sheetAction(response: PresentedAssistantResponse, expected: HomeSheetEvidence,
+        kind: com.halo.app.data.workspace.SheetChartKind, save: Boolean, labels: com.halo.app.data.workspace.SheetReportLabels): String {
+        if (!answerCardHandoff.tryLock()) return "Another review is in progress."
+        try {
+            val graph = ManualDependencyGraph
+            val family = graph.kidsPreferences.adultActionRevision()
+            suspend fun verify() {
+                check(reviewedSheet(response) == expected && !graph.isHaloPaused())
+                graph.kidsPreferences.requireAdultAction(family)
+                check(graph.workspaceMediaAiPolicy.permitsObject(expected.selection.noteId, true))
+            }
+            verify()
+            val tool = if (save) SHEET_SAVE else SHEET_STATUS
+            check(!save || expected.state == "PREVIEW" && !expected.chart?.points.isNullOrEmpty())
+            check(expected.kind == null || kind == expected.kind)
+            val global = graph.storage.readRuntimeAiContextPolicy()
+            val policy = graph.conversationContextPolicies.get(response.conversationId)?.applyTo(global) ?: global
+            val gate = com.halo.runtime.cognition.tools.ToolExposureContext(graph.toolExposurePlanner.enabledSkillIds(), policy,
+                graph.cognitiveModeRepository.mode.value, isLocalTarget = true)
+            check(policy.includeConversation && graph.toolExposureGate.evaluate(requireNotNull(graph.toolRegistry.descriptor(tool)), gate) ==
+                com.halo.runtime.cognition.tools.ToolExposureDecision.Allow)
+            val turn = requireNotNull(response.turnId)
+            val args = expected.selection.arguments() + labels.fields() + mapOf("reviewTurnId" to turn, "chartKind" to kind.name)
+            val marker = com.halo.app.di.sheetPlanPrefix(turn, args)
+            if (save && graph.agentRunStore.observeRuns().first().any { prior ->
+                    com.halo.runtime.cognition.continuity.RunContinuityResolver.conversationId(prior) == response.conversationId &&
+                        prior.steps.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.PlanCreated>().any {
+                            it.planId.startsWith(marker) && it.steps == listOf(SHEET_SAVE)
+                        }
+                }) return "This reply already requested a save for this style. Check report status instead."
+            val message = if (save) "Save reviewed chart to Notebook" else "Check Notebook chart report"
+            val id = UUID.randomUUID().toString()
+            val run = graph.agentRunCoordinator.start(com.halo.runtime.cognition.agent.AgentRequest(InteractionId(id), message,
+                kind = com.halo.runtime.cognition.agent.AgentRunKind.NATIVE, conversationId = response.conversationId))
+            try {
+                val plan = "$marker$family"
+                check(graph.agentRunCoordinator.recordStep(com.halo.runtime.cognition.agent.AgentStep.PlanCreated(
+                    com.halo.runtime.cognition.agent.AgentStepId("${run.value}:plan"), run, java.time.Instant.now(), plan, message, listOf(tool))))
+                graph.agentRunCoordinator.transition(run, com.halo.runtime.cognition.agent.AgentRunState.EXECUTING)
+                verify()
+                val result = graph.skillExecutionService.execute(run, InteractionId(id), run.value,
+                    listOf(ToolCall(id, tool, args)), policy.includeWorkspace, setOf(tool))
+                if (result is com.halo.runtime.cognition.turn.ToolTurnResult.RunStopped) return result.message
+                if (result !is com.halo.runtime.cognition.turn.ToolTurnResult.Completed)
+                    return "Pending. Review the action in Activity, then check report status."
+                val steps = graph.agentRunStore.get(run)?.steps.orEmpty()
+                val outcome = steps.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.ToolOutcomeRecorded>()
+                    .singleOrNull { it.toolCallId == id && it.toolId == tool }
+                val prepared = steps.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.ToolInvocationPrepared>()
+                    .singleOrNull { it.toolCallId == id && it.toolId == tool }
+                val canonical = com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer.canonicalize(args)
+                val receipt = if (prepared == null || outcome == null || outcome.invocationId != prepared.invocationId ||
+                    prepared.argumentsJson != canonical || prepared.argumentsDigest != com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer.digest(canonical)) null
+                else decodeSheetReceipt(outcome, canonical)
+                if (receipt == null) {
+                    graph.agentRunCoordinator.fail(run, "No confirmed chart report receipt")
+                    return steps.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.ToolRejected>()
+                        .lastOrNull { it.toolCallId == id }?.reason ?: "Outcome unverified. Check report status; do not repeat the save."
+                }
+                graph.agentRunCoordinator.complete(run)
+                val report = receipt.reportId ?: return if (receipt.state == "NO_RECEIPT")
+                    "No saved receipt found for this selection and style." else "The report is no longer available."
+                verify()
+                check(expected.reportId == null || report == expected.reportId)
+                check(graph.workspaceMediaAiPolicy.permitsObject(report, true))
+                check(graph.notebookDocumentRepository.load(report)?.revision == receipt.reportRevision)
+                graph.kidsPreferences.requireAdultAction(family)
+                check(conversations?.activeConversationId() == response.conversationId && !_conversationChanging.value)
+                _navigationEvents.emit("notebook/note/${android.net.Uri.encode(report)}")
+                return "Notebook report: $report · revision ${receipt.reportRevision}"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (graph.agentRunStore.get(run)?.state?.isTerminal == false) graph.agentRunCoordinator.cancel(run, "Chart review closed")
+                }; throw cancelled
+            } catch (error: Exception) {
+                if (graph.agentRunStore.get(run)?.state?.isTerminal == false) graph.agentRunCoordinator.fail(run, "Chart review unavailable")
+                throw error
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { return "Chart or report unavailable under the current settings. Check report status in Notebook before another save." }
+        finally { answerCardHandoff.unlock() }
+    }
 
     private val answerCardHandoff = Mutex()
 

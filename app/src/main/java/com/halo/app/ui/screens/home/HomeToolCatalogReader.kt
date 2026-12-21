@@ -33,8 +33,21 @@ internal class HomeToolCatalogReader(
     private val imageConfigured: () -> Boolean,
 ) {
     suspend fun read(request: HomeToolCatalogRequest): HomeToolCatalogSnapshot = withContext(Dispatchers.IO) {
-        val bindings = registry.descriptors().associateBy { it.name }
-        val states = HomeToolCatalog.descriptors.flatMap { it.toolIds }.distinct().associateWith { id ->
+        val candidates = when {
+            request.localEntryId != null -> homeLocalActions.filter { it.id == request.localEntryId }
+            request.localOnly -> homeLocalActions
+            else -> HomeToolCatalog.descriptors
+        }
+        if (candidates.isEmpty()) return@withContext HomeToolCatalogSnapshot(loading = false)
+        // Resolve current registration and skill metadata once per request. A scalar registry.contains
+        // or approvalPolicyForTool call rebuilds the registry or skill availability for every binding.
+        val descriptors = registry.descriptors()
+        val registered = descriptors.flatMap { listOf(it.definition.id, it.name) }.toSet()
+        val bindings = descriptors.associateBy { it.name }
+        val ids = candidates.flatMap { it.toolIds }.distinct()
+        val available = availability.availableDescriptors(ids.mapNotNull(bindings::get), registered)
+            .mapTo(mutableSetOf()) { it.name }
+        val states = ids.associateWith { id ->
             val descriptor = bindings[id]
             when {
                 descriptor == null -> HomeRuntimeToolReadiness(false)
@@ -42,9 +55,13 @@ internal class HomeToolCatalogReader(
                     ContextCompat.checkSelfPermission(context, it.permission) != PackageManager.PERMISSION_GRANTED
                 } -> HomeRuntimeToolReadiness(false, HomeToolReason.ACCESS, HomeToolRecovery.PERMISSIONS)
                 (descriptor.dependencies + descriptor.requirements.filterIsInstance<ToolRequirement.Tool>().map { it.id })
-                    .any { !registry.contains(it.value) } -> HomeRuntimeToolReadiness(false)
+                    .any { it.value !in registered } -> HomeRuntimeToolReadiness(false)
+                id in available -> HomeRuntimeToolReadiness(true)
+                // Only a missing capability needs a second lookup to distinguish device and skill recovery.
+                descriptor.requirements.none { it is ToolRequirement.Capability } ->
+                    HomeRuntimeToolReadiness(false, HomeToolReason.DISABLED, HomeToolRecovery.SKILLS)
                 else -> when (val result = availability.checkAvailability(descriptor)) {
-                    ToolAvailability.Available -> HomeRuntimeToolReadiness(true)
+                    ToolAvailability.Available -> HomeRuntimeToolReadiness(false)
                     is ToolAvailability.Disabled -> HomeRuntimeToolReadiness(false, HomeToolReason.DISABLED, HomeToolRecovery.SKILLS)
                     is ToolAvailability.MissingCapabilities -> {
                         val device = result.missing.any { !it.value.startsWith("host.") }
@@ -54,6 +71,10 @@ internal class HomeToolCatalogReader(
                     is ToolAvailability.Degraded -> HomeRuntimeToolReadiness(false, HomeToolReason.UNAVAILABLE)
                 }
             }
+        }
+        // Local drafts have no answer, network, microphone, image generation or Android handoff preflight.
+        if (request.localOnly || request.localEntryId != null) {
+            return@withContext HomeToolCatalog.project(HomeToolCatalogInput(runtimeTools = states), candidates)
         }
         val provider = selectedProvider()
         val readiness = when {

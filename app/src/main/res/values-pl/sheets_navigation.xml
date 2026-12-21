@@ -1,0 +1,21 @@
+<resources>
+    <string name="sheet_nav_filtered">Filtr · %1$s</string>
+    <string name="sheet_nav_clear">Wyczyść filtr wierszy</string>
+    <string name="sheet_nav_column">Wybierz kolumnę</string>
+    <string name="sheet_nav_hint">Dotknij komórki, aby ją edytować</string>
+    <string name="sheet_nav_blank">Pusta komórka</string>
+    <string name="sheet_nav_exit_range">Zakończ wybór zakresu</string>
+    <string name="sheet_nav_edit">Edytuj %1$s</string>
+    <string name="sheet_nav_find">Znajdź komórkę</string>
+    <string name="sheet_nav_query">Adres, wartość lub formuła</string>
+    <string name="sheet_nav_jump">Przejdź do %1$s</string>
+    <string name="sheet_nav_unhide">Wyczyść filtr i przejdź do %1$s</string>
+    <string name="sheet_nav_explain">Wpisz adres, np. B3, lub wyszukaj tekst, wynik albo fragment formuły. Wybór komórki nie zmienia jej zawartości.</string>
+    <string name="sheet_nav_none">Brak pasujących komórek. Sprawdź adres lub skróć zapytanie.</string>
+    <string name="sheet_nav_count">Pasujące komórki · %1$d</string>
+    <string name="sheet_nav_ask">Formuła dla %1$s</string>
+    <string name="sheet_nav_content">Wartość lub formuła</string>
+    <string name="sheet_nav_stale">Arkusz się zmienił. Otwórz komórkę ponownie, aby edytować najnowszą wersję.</string>
+    <string name="sheet_nav_formula_error">Nie można obliczyć formuły. Sprawdź zakres, odwołania i operatory.</string>
+    <string name="sheet_nav_save">Zapisz komórkę</string>
+</resources>

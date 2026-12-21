@@ -1,0 +1,5 @@
+<resources>
+    <string name="model_show_results">Показать результаты (%1$d)</string>
+    <string name="model_transfer_saved">Загрузка прервана · Прогресс сохранён</string>
+    <string name="model_transfer_failed">Не удалось загрузить модель</string>
+</resources>

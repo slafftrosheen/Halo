@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_find_title">Find on canvas</string>
+    <string name="canvas_find_fit">Fit all cards</string>
+    <string name="canvas_find_undo">Undo</string>
+    <string name="canvas_find_query">Search card text, titles or tags</string>
+    <string name="canvas_find_all">All</string>
+    <string name="canvas_find_notes">Notes</string>
+    <string name="canvas_find_files">Files</string>
+    <string name="canvas_find_close">Close</string>
+    <string name="canvas_find_failed">Could not search this board.</string>
+    <string name="canvas_find_retry">Try again</string>
+    <string name="canvas_find_empty">Add a card to start using this board.</string>
+    <string name="canvas_find_none">No matching cards. Try another word or filter.</string>
+    <string name="canvas_find_reset">Browse all cards</string>
+    <string name="canvas_find_jump">Tap a card to go to it  ·  %1$d</string>
+</resources>

@@ -35,6 +35,8 @@ object WorkspaceOperabilityContracts {
         group("WorkspaceFileTools", ToolOperation.CREATE, "halo_text_create", "halo_text_import", "halo_image_transform", "halo_image_batch", "halo_image_collage", "halo_pdf_annotation_create")
         group("WorkspaceFileTools", ToolOperation.EDIT, "halo_text_edit", "halo_sheets_delete", "halo_pdf_annotation_edit", "halo_file_attach_canvas")
         group("WorkspaceFileTools", ToolOperation.EXPORT, "halo_text_export", "halo_pdf_extract_page_image", "halo_pdf_annotation_export_page_image")
+        group("WorkspaceSheetReports", ToolOperation.QUERY, "halo_sheets_chart", "halo_sheets_report_status")
+        group("WorkspaceSheetReports", ToolOperation.CREATE, "halo_sheets_save_report")
         group("WorkspaceFileTools", ToolOperation.PRESENT, "halo_file_tools_open")
         group("NotebookRepository", ToolOperation.CREATE, "halo_create_note", "halo_create_empty_note", "halo_save_screen_to_notebook", encoding = ToolResultEncoding.TEXT)
         group("NotebookDocumentRepository", ToolOperation.QUERY, "halo_note_get", "halo_note_read_block", "halo_note_review_block")
@@ -49,6 +51,8 @@ object WorkspaceOperabilityContracts {
         group("NotebookAssetRepository", ToolOperation.EDIT, "halo_note_reuse_image", "halo_note_unlink_attachment")
         group("WorkspaceRepository", ToolOperation.QUERY, "halo_search_notebook", "halo_get_workspace_object", encoding = ToolResultEncoding.TEXT)
         group("RoomMemoryRepository", ToolOperation.QUERY, "halo_memory_page_connections")
+        group("RoomMemoryRepository", ToolOperation.CREATE, "halo_remember", encoding = ToolResultEncoding.TEXT)
+        group("BoundedMemoryContextSource", ToolOperation.QUERY, "halo_search_memory", "halo_read_memory", encoding = ToolResultEncoding.TEXT)
         group("RoomMemoryRepository", ToolOperation.EDIT, "halo_memory_page_link", "halo_memory_page_tag")
         group("StudyUseCases", ToolOperation.CREATE, "halo_study_with_halo", encoding = ToolResultEncoding.TEXT)
         group("StudyUseCases", ToolOperation.QUERY, "halo_get_study_session", encoding = ToolResultEncoding.TEXT)
@@ -78,10 +82,14 @@ object WorkspaceOperabilityContracts {
             "StudioService" -> mapOf("projectId" to "string", "revision" to "integer", "objectId" to "string", "version" to "string", "outputId" to "string", "fileVersion" to "string", "requestId" to "string", "nodeId" to "string",
                 "selectedLayerId" to "string", "vectorPath" to "object", "layers" to "array", "brushes" to "array")
             "WorkspaceFileTools" -> mapOf("noteId" to "string", "revision" to "integer", "objectId" to "string", "version" to "string", "nodeId" to "string", "requestId" to "string")
-            "StudyUseCases" -> mapOf("sessionId" to "string", "version" to "string", "localDataVersion" to "string", "itemId" to "string", "itemVersion" to "string", "attemptId" to "string", "sessions" to "array", "cards" to "array", "saved" to "boolean", "deleted" to "boolean", "graded" to "boolean")
+            "StudyUseCases" -> mapOf("sessionId" to "string", "version" to "string", "localDataVersion" to "string", "itemId" to "string", "itemVersion" to "string", "attemptId" to "string", "sessions" to "array", "cards" to "array", "saved" to "boolean", "deleted" to "boolean", "graded" to "boolean",
+                "compact" to "boolean", "includeFinished" to "boolean", "offset" to "integer", "nextOffset" to "integer",
+                "total" to "integer", "truncated" to "boolean")
             else -> mapOf("objectId" to "string", "version" to "string", "nodeId" to "string", "requestId" to "string", "resultId" to "string", "resultVersion" to "string")
         }
         val resultIds = when (definition.name) {
+            "halo_sheets_chart" -> setOf("noteId")
+            "halo_sheets_save_report", "halo_sheets_report_status" -> setOf("reportId")
             "halo_ink_document" -> setOf("boardId", "documentId")
             "halo_ink_start", "halo_ink_stop", "halo_ink_selection" -> setOf("sessionId")
             "halo_note_attachments" -> setOf("noteId")
@@ -113,7 +121,13 @@ object WorkspaceOperabilityContracts {
         }
         return ToolOperability(capabilityId = CapabilityId(if (operation.operation in setOf(ToolOperation.QUERY, ToolOperation.PRESENT)) "workspace.read" else "workspace.write"), owner = operation.owner,
             operation = operation.operation, resultEncoding = operation.encoding,
-            resultSchema = if (operation.owner == "NotebookAssetRepository") WorkspaceNoteAttachmentActions.resultSchema(definition.name)
+            resultSchema = StudioArtworkReceipts.schema(definition.name) ?: if (definition.name == "halo_sheets_chart") SheetReportContract.chart
+                else if (definition.name == "halo_sheets_report_status") SheetReportContract.status
+                else if (definition.name == "halo_sheets_save_report") SheetReportContract.receipt
+                else if (definition.name == "halo_text_export") mapOf("type" to "object", "additionalProperties" to false,
+                    "required" to listOf("objectId", "version", "name", "mimeType"), "properties" to
+                        listOf("objectId", "version", "name", "mimeType").associateWith { mapOf("type" to "string", "maxLength" to 256) })
+                else if (operation.owner == "NotebookAssetRepository") WorkspaceNoteAttachmentActions.resultSchema(definition.name)
                 else if (operation.owner == "CrossDeviceInkController") RemoteInkActions.resultSchema(definition.name)
                 else if (operation.owner == "CurrentCanvasContextOwner") mapOf("type" to "object", "properties" to mapOf(
                     "canvasId" to mapOf("type" to "string", "pattern" to com.halo.app.data.workspace.WorkspaceActionIds.PATTERN),
@@ -122,6 +136,13 @@ object WorkspaceOperabilityContracts {
                         "items" to mapOf("type" to "string", "pattern" to com.halo.app.data.workspace.WorkspaceActionIds.PATTERN)),
                     "selectionToken" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 100)),
                     "required" to listOf("canvasId", "version", "selectedNodeIds", "selectionToken"), "additionalProperties" to false)
+                // Kept as TEXT for legacy callers. Compact is explicitly requested, then the string contains JSON.
+                else if (definition.name == "halo_search_notebook") mapOf("type" to "string", "maxLength" to 4000,
+                    "description" to "With compact=true, JSON up to 3600 characters. items contains up to 8 id, version, kind, origin, title and preview strings. offset is the first row. Pass nextOffset as offset with the same filters for more results. total counts verified matches within the search window. truncated indicates more candidates or results. With related=true, local approved text only. Returns state and up to three passages with kind, title, version and excerpt. No paging or object reads for passages.")
+                else if (definition.name == "halo_get_workspace_object") mapOf("type" to "string", "maxLength" to 4000,
+                    "description" to "With compact=true, JSON up to 3600 characters. Includes id, version, kind and title. Text pages include offset. Optional text is omitted for metadata-only results. For another page pass nextOffset as offset and version as sourceVersion.")
+                else if (definition.name == "halo_read_memory") mapOf("type" to "string", "maxLength" to 24000,
+                    "description" to "Compact reads return JSON up to 3600 characters with id, version, kind, scope, content and truncated. Require version from current memory search.")
                 else if (operation.encoding == ToolResultEncoding.TEXT) mapOf("type" to "string", "maxLength" to 24000)
                 else mapOf("type" to "object", "properties" to resultFields.mapValues { mapOf("type" to listOf(it.value, "null")) },
                     "required" to (resultIds + (if (operation.owner == "NotebookCanvasRepository") setOf("version") else emptySet()) +
@@ -132,7 +153,7 @@ object WorkspaceOperabilityContracts {
                         (if (operation.owner in setOf("NotebookDocumentRepository", "NotebookUseCases")) setOf("version", "revision") else emptySet()) +
                         (if (operation.owner == "NotebookAssetRepository") setOf("version", "attachmentCount", "hasRecoveryDraft") else emptySet()) +
                         (if ("itemId" in resultIds) setOf("itemVersion") else emptySet())).toList(), "additionalProperties" to true),
-            sourceVersionArguments = fields.keys.filterIsInstance<String>().filter { it in setOf("version", "recoveryVersion", "priorReceiptVersion", "receiptVersion", "targetVersion", "itemVersion", "localDataVersion", "revision", "sourceVersion", "canvasVersion", "expectedRevision", "selectionToken") }.toSet(),
+            sourceVersionArguments = fields.keys.filterIsInstance<String>().filter { it in setOf("version", "recoveryVersion", "priorReceiptVersion", "receiptVersion", "targetVersion", "itemVersion", "localDataVersion", "revision", "sourceVersion", "canvasVersion", "expectedRevision", "previewRevision", "selectionToken") }.toSet(),
             resultIdFields = resultIds,
             limitations = setOf("Voice-final and typed requests share the registered semantic action; metadata is not STT/device acceptance.",
                 "Existing permission, Kids, Private/Power and confirmation owners remain mandatory; success truth comes from the result receipt.",

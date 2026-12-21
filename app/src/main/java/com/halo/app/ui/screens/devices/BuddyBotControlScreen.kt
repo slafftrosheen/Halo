@@ -1,5 +1,7 @@
 package com.halo.app.ui.screens.devices
 
+import androidx.compose.ui.draw.rotate
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.presence.BindShellChildPage
 import com.halo.app.ui.presence.ShellPageAction
 import com.halo.app.ui.icons.HaloGlyph
@@ -37,7 +39,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -384,19 +385,18 @@ private fun BuddyBotJoystick(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (forwardBlocked) "×" else "▲",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (forwardBlocked) warning else muted
+                HaloIcon(
+                    if (forwardBlocked) R.drawable.halo_ic_close else R.drawable.ic_halo_action_up,
+                    null, Modifier.size(16.dp), if (forwardBlocked) warning else muted,
                 )
                 Spacer(Modifier.height(72.dp))
                 Row {
-                    Text("◀", style = MaterialTheme.typography.labelSmall, color = muted)
+                    HaloIcon(R.drawable.ic_halo_action_up, null, Modifier.size(16.dp).rotate(-90f), muted)
                     Spacer(Modifier.width(116.dp))
-                    Text("▶", style = MaterialTheme.typography.labelSmall, color = muted)
+                    HaloIcon(R.drawable.ic_halo_action_up, null, Modifier.size(16.dp).rotate(90f), muted)
                 }
                 Spacer(Modifier.height(72.dp))
-                Text("▼", style = MaterialTheme.typography.labelSmall, color = muted)
+                HaloIcon(R.drawable.halo_ic_chevron_down, null, Modifier.size(16.dp), muted)
             }
         }
     }

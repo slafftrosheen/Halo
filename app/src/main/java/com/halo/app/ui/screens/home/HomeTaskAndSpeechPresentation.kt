@@ -21,6 +21,10 @@ internal fun homeConversationTaskSummary(runs: List<AgentRun>, conversationId: S
 
 internal data class HomeSpeechFailurePresentation(val title: String, val body: String, val offerTyping: Boolean)
 
+/** A rejected decode is only a preview. Editing still loads the full original into a private draft. */
+internal fun SpeechRejectionNotice.repeatedTranscript() =
+    !outputFailure && !transcriptReview && reasonText == "repetitive recognition" && !transcript.isNullOrBlank()
+
 /** RecognitionFailed retains the canonical reason. Its current event contract encodes the typed stage
  * as a prefix, so only that exact existing diagnostic stage is translated at the UI boundary. */
 internal fun homeSpeechFailurePresentation(notice: SpeechRejectionNotice): HomeSpeechFailurePresentation? {

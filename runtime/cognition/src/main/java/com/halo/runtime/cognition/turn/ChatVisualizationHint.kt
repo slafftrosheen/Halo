@@ -1,0 +1,27 @@
+package com.halo.runtime.cognition.turn
+
+private val chartRequest = Regex(
+    """(?iu)(?<![\p{L}\p{N}_])(charts?|graphs?|plots?|visuali[sz]\p{L}*|график\p{L}*|диаграмм\p{L}*|визуализ\p{L}*|grafik\p{L}*|diagramm\p{L}*|vizualiz\p{L}*|wykres\p{L}*|wizualiz\p{L}*)(?![\p{L}\p{N}_])"""
+)
+
+private val quizRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(quiz|quick check|викторин\p{L}*|pārbaudi mani|viktorīn\p{L}*|sprawdź mnie)(?![\p{L}\p{N}_])""")
+private val listRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(checklist|чек[- ]?лист|kontrolsarakst\p{L}*|lista kontrolna)(?![\p{L}\p{N}_])""")
+private val flipRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(flash ?cards?|fiszki|fiszka|mācību kartīt\p{L}*|учебную карточку)(?![\p{L}\p{N}_])""")
+
+/** Shared reply format, independent of provider, credentials and native tool support. */
+internal fun chatVisualizationHint(request: String): String? {
+    val text = request.take(4096)
+    if (!chartRequest.containsMatchIn(text)) return when {
+        quizRequest.containsMatchIn(text) -> "If asked to generate a quiz in chat, finish with ## Quick check: question, then 2–6 lines like - [ ] option. Mark exactly one - [x] answer — reason. Use the user’s language for the content."
+        listRequest.containsMatchIn(text) -> "For a checklist requested in chat, use ## Checklist and up to 12 separate - [ ] item lines. This display does not create tasks or prove completion."
+        flipRequest.containsMatchIn(text) -> "For requested flashcards use up to 3 ## Flip sections. Each has exactly two plain text lines, the front and then the back. This displays cards in chat only."
+        else -> null
+    }
+    return "When a chart is requested, use a closed two-column Markdown pipe table with a header, " +
+        "separator and 2–22 rows of label and number (unit in header). Do not invent data. " +
+        "For an interactive function plot instead use one fenced halo-plot block, for example:\n" +
+        "```halo-plot\nfunction plot(x, a) { return a * Math.sin(x); }\n```\n" +
+        "Use x and optionally a, b (sliders -5 to 5, initially 1). Only numbers, + - * /, parentheses, " +
+        "Math.PI and functions sin/cos/abs/sqrt/log/exp/pow/min/max prefixed with Math. No other code. " +
+        "Describe assumptions in the user's language outside the fence. This is a local preview only."
+}

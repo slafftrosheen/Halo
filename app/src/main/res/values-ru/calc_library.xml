@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_library_review">Проверка заметки для библиотеки</string>
+    <string name="calc_library_kept">Сохранено в библиотеке</string>
+    <string name="calc_library_title">Название заметки</string>
+    <string name="calc_library_title_invalid">Введите от 1 до %1$d символов в одну строку.</string>
+    <string name="calc_library_exclude">Закрыть ИИ доступ к этой заметке</string>
+    <string name="calc_library_excluded">ИИ не имеет доступа к этой заметке.</string>
+    <string name="calc_library_open">Открыть в Заметках</string>
+    <string name="calc_library_open_failed">Заметка сохранена. Откройте её в библиотеке.</string>
+    <string name="calc_library_ecb">Справочный курс ЕЦБ · %1$s</string>
+    <string name="calc_library_manual">Курс введён вручную</string>
+    <string name="calc_library_save_notes">Сохранить и открыть в Заметках</string>
+    <string name="calc_library_save_canvas">Сохранить и открыть на новом холсте</string>
+    <string name="calc_library_save_study">Сохранить и открыть в Учёбе</string>
+    <string name="calc_rate_too_long">Введите не более 32 символов. Прежний курс не изменён.</string>
+</resources>

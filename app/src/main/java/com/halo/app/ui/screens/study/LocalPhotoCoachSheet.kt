@@ -75,28 +75,27 @@ internal fun LocalPhotoCoachSheet(
     var hintAreas by worksheet.hintAreas
     var problemRevision by remember { mutableIntStateOf(0) }
     val currentProblem = problems.getOrNull(selection)
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(problems.isEmpty(), selection, problemRevision) { scroll.scrollTo(0) }
     ModalBottomSheet(onDismissRequest = onDismiss,
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 700.dp).verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().heightIn(max = 700.dp).verticalScroll(scroll)
             .navigationBarsPadding().imePadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(if (child) R.string.halo11_coach_homework else R.string.halo11_coach_heading),
                 style = MaterialTheme.typography.headlineSmall)
             when {
                 problems.isEmpty() -> CoachPhotoIntake(child, allowed, reviewedPhotoTicket, onReviewedPhotoConsumed,
-                    keepHomeworkPhoto, onStudyText, acceptsQuestion) { incoming ->
+                    keepHomeworkPhoto, onStudyText, acceptsQuestion,
+                    onReviewStarted = { scope.launch { scroll.scrollTo(0) } }) { incoming ->
                     worksheet.replace(incoming)
                     if (allowed()) onProgress?.invoke(CoachResultSummary(0, incoming.size, 0))
                 }
                 currentProblem == null -> {
-                    Text(stringResource(R.string.halo11_coach_pick_question), style = MaterialTheme.typography.titleMedium)
-                    problems.forEachIndexed { index, problem ->
-                        OutlinedButton(onClick = { if (allowed()) { selection = index; problemRevision++ } },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                            Text((if (index in solved) "✓  " else "") + problemLabel(problem))
-                        }
-                    }
-                    TextButton(onClick = { worksheet.replace(emptyList()) }) { Text(stringResource(R.string.halo11_coach_take_photo)) }
+                    CoachQuestionPicker(problems, solved, allowed,
+                        onPick = { index -> selection = index; problemRevision++ },
+                        onReplace = { worksheet.replace(emptyList()) })
                 }
                 else -> key(problemRevision) {
                     val next = problems.indices.firstOrNull { it !in solved && it != selection }
@@ -135,7 +134,7 @@ internal fun LocalPhotoCoachSheet(
 }
 
 @Composable
-private fun problemLabel(problem: LocalCoachProblem): String = when (problem) {
+internal fun problemLabel(problem: LocalCoachProblem): String = when (problem) {
     is LocalCoachProblem.Arithmetic -> problem.equation
     is LocalCoachProblem.Fraction -> problem.equation
     is LocalCoachProblem.Acceleration -> stringResource(R.string.halo11_coach_acceleration,

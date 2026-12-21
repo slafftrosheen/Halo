@@ -5,7 +5,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,8 +23,10 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.halo.app.language.uiText
@@ -34,6 +38,7 @@ import com.halo.app.ui.shell.primaryNavigationRoute
 import com.halo.app.ui.theme.*
 import com.halo.app.ui.zone5.Zone5Icon
 import com.halo.app.ui.zone5.zone5ActionIconId
+import com.halo.app.ui.zone5.zone5InstrumentOrbitActions
 import kotlinx.coroutines.delay
 
 internal object Zone6DockTokens {
@@ -93,6 +98,7 @@ internal fun Zone6PlaceRow(route: String?, owner: ShellPageOwner?, hint: ShellNe
         "note", "file_tools" -> Triple("tool_notes", HaloGlyph.NOTE, uiText("Notes"))
         "studio" -> Triple("tool_studio", HaloGlyph.TOOL, uiText("Studio"))
         "canvas" -> Triple("type_canvas", HaloGlyph.NOTE, uiText("Canvas"))
+        "home_tools" -> Triple("action_tools", HaloGlyph.TOOL, uiText("Tools"))
         "notebook" -> {
             val library = owner.activeToolId?.contains("tools") != true
             if (library) Triple("nav_workspace", HaloGlyph.NOTE, uiText("Library"))
@@ -106,9 +112,9 @@ internal fun Zone6PlaceRow(route: String?, owner: ShellPageOwner?, hint: ShellNe
             else uiText("Sources"))
         "everyday_brief" -> Triple("nav_activity", HaloGlyph.ACTIVITY, uiText("Your day"))
         "everyday_organizer" -> Triple("nav_activity", HaloGlyph.CALENDAR, androidx.compose.ui.res.stringResource(com.halo.app.R.string.toolkit_planner))
-        "scan", "translate", "magnifier", "record", "sheets", "album", "vault" -> {
+        "scan", "translate", "magnifier", "record", "sheets", "album", "vault", "calc", "measure", "maps" -> {
             val family = owner?.routeFamily
-            val tool = com.halo.app.ui.toolkit.HaloToolkit.tool(if (family in setOf("translate", "magnifier")) "scan" else family)
+            val tool = com.halo.app.ui.toolkit.HaloToolkit.tool(if (family == "magnifier") "scan" else family)
             val (symbol, toolGlyph) = zone6PlaceGlyph(tool?.route)
             Triple(symbol, toolGlyph,
                 tool?.let { androidx.compose.ui.res.stringResource(it.title) } ?: uiText("Tools"))
@@ -142,7 +148,16 @@ internal fun Zone6PlaceRow(route: String?, owner: ShellPageOwner?, hint: ShellNe
         verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = RoundedCornerShape(12.dp), color = colors.primary.copy(alpha = .13f), contentColor = colors.onSurface) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                Zone5Icon(icon, glyph, Modifier.size(20.dp), tint = colors.primary)
+                val instrument = com.halo.app.ui.toolkit.HaloToolkit.tool(when (owner?.routeFamily) {
+                    "note" -> "file_tools"
+                    "canvas" -> "canvases"
+                    "memory" -> "notebook/memory"
+                    "everyday_organizer" -> "planner"
+                    "magnifier" -> "scan"
+                    else -> owner?.routeFamily
+                })
+                if (instrument == null) Zone5Icon(icon, glyph, Modifier.size(20.dp), tint = colors.primary)
+                else com.halo.app.ui.toolkit.ToolSymbol(instrument, Modifier.size(22.dp), colors.primary)
             }
         }
         Column(Modifier.weight(1f)) {
@@ -193,7 +208,7 @@ internal fun Zone6ActionRow(
         val scale = LocalDensity.current.fontScale
         val large = scale >= Zone6DockTokens.largeTextScale
         val easy = !kids && visual.viewMode == com.halo.app.ui.theme.HaloViewMode.EASY
-        val slots = when {
+        val preferredSlots = when {
             large -> 2
             kids -> 3
             easy -> 3
@@ -201,8 +216,15 @@ internal fun Zone6ActionRow(
             maxWidth < 350.dp -> 3
             else -> 4
         }
+        val minTouch = if (kids) Zone6DockTokens.kidsTouch else Zone6DockTokens.minTouch
+        val gap = Zone6DockTokens.gap
+        val slots = ((maxWidth + gap) / (minTouch + gap)).toInt().coerceIn(1, preferredSlots)
         val order = dockOrder(family)
-        val preferred = actions.filterNot { it.glyph == HaloGlyph.TRASH || it.id in setOf("page-context", "type-message") }
+        // Memory already exposes its views in the page. Keep settings and layout in the full menu.
+        val memoryActions = actions.filter { it.id.removePrefix("page:").startsWith("page.memory.") }
+        val memoryDefaults = if (memoryActions.isEmpty()) emptyList() else zone5InstrumentOrbitActions(memoryActions)
+        val preferred = actions.filterNot { it.glyph == HaloGlyph.TRASH || it.id in setOf("page-context", "type-message") ||
+            (it in memoryActions && it !in memoryDefaults) }
             .let { candidates ->
                 if (kids) candidates.filter { it.id.contains("kids.type") || it.id.contains("kids.help") || it.id == "study" }
                 else candidates
@@ -210,10 +232,10 @@ internal fun Zone6ActionRow(
         val sorted = if (family == "studio") preferred else preferred.sortedBy { action ->
             order.indexOf(action.id.substringAfterLast('.')).takeIf { it >= 0 } ?: Int.MAX_VALUE
         }
-        val direct = sorted.take(if (kids) slots else slots - 1)
+        val direct = sorted.take(if (kids) preferredSlots else slots - 1)
         val overflow = !kids && (actions.size > direct.size || direct.isEmpty())
         if (direct.isEmpty() && !overflow) return@BoxWithConstraints
-        val showIcons = !large && (maxWidth >= 340.dp || direct.size <= 2)
+        val fullLabel = !compact && (large || (direct.size <= 1 && maxWidth >= 320.dp))
         val labels = direct.associateWith { uiText(it.title) }
         val primary = if (moreOpen) null else {
             direct.firstOrNull { it.enabled && labels[it] == sheetHost?.sheet?.title } ?: direct.firstOrNull { it.enabled }
@@ -223,14 +245,16 @@ internal fun Zone6ActionRow(
             easy -> 64.dp
             else -> Zone6DockTokens.actionHeight
         }
-        Row(Modifier.fillMaxWidth().zone6GuideOutline(Zone6GuideTarget.ACTIONS), horizontalArrangement = Arrangement.spacedBy(Zone6DockTokens.gap),
+        val rowWidth = if (kids && direct.size > slots) Modifier.horizontalScroll(rememberScrollState())
+            .width(minTouch * direct.size + gap * direct.lastIndex) else Modifier.fillMaxWidth()
+        Row(rowWidth.zone6GuideOutline(Zone6GuideTarget.ACTIONS), horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically) {
             direct.forEachIndexed { index, action ->
                 val filled = action === primary
                 val label = labels.getValue(action)
                 key(family, action.id) {
                     var centerX by remember { mutableStateOf<Float?>(null) }
-                    Box(Modifier.weight(if (filled) 1.25f else 1f).heightIn(min = target)
+                    Box(Modifier.weight(1f).heightIn(min = target)
                         .haloGuideControl(action.id)
                         .onGloballyPositioned { centerX = it.boundsInWindow().center.x }
                         .zone6Entrance(index, reducedMotion, visual.motionLevel, ((direct.lastIndex / 2f - index) * 38).dp, 16.dp)) {
@@ -238,7 +262,7 @@ internal fun Zone6ActionRow(
                             sheetHost?.anchorX = centerX
                             onAction(action)
                         }) {
-                            if (showIcons) Zone5Icon(zone5ActionIconId(action), action.glyph, Modifier.size(18.dp),
+                            Zone5Icon(zone5ActionIconId(action), action.glyph, Modifier.size(20.dp),
                                 tint = LocalContentColor.current)
                         }
                     }
@@ -249,10 +273,10 @@ internal fun Zone6ActionRow(
                 Box(Modifier.weight(1f).then(moreModifier).haloGuideControl("more")
                     .zone6Entrance(direct.size, reducedMotion, visual.motionLevel, (-18).dp, 16.dp)
                     .onGloballyPositioned { centerX = it.boundsInWindow().center.x }) {
-                    Zone6DockButton(uiText(if (large) "All actions" else "More"), moreOpen, true, target, {
+                    Zone6DockButton(uiText(if (fullLabel) "All actions" else "More"), moreOpen, true, target, {
                         sheetHost?.anchorX = centerX
                         onMore()
-                    }) { if (showIcons) Zone5Icon("action_more", HaloGlyph.TOOL, Modifier.size(18.dp), tint = LocalContentColor.current) }
+                    }) { Zone5Icon("action_more", HaloGlyph.TOOL, Modifier.size(20.dp), tint = LocalContentColor.current) }
                 }
             }
         }
@@ -262,20 +286,38 @@ internal fun Zone6ActionRow(
 @Composable
 private fun Zone6DockButton(
     label: String, filled: Boolean, enabled: Boolean, height: Dp, click: () -> Unit,
-    icon: (@Composable () -> Unit)? = null,
+    icon: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val measure = rememberTextMeasurer()
     Surface(onClick = click, enabled = enabled, shape = RoundedCornerShape(16.dp),
         border = if (filled) null else BorderStroke(1.dp, colors.outlineVariant),
         color = when { !enabled -> colors.surfaceContainer; filled -> colors.primaryContainer; else -> colors.onSurface.copy(alpha = .07f) },
         contentColor = when { !enabled -> colors.onSurfaceVariant; filled -> colors.onPrimaryContainer; else -> colors.onSurface },
-        modifier = Modifier.fillMaxWidth().heightIn(min = height)) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-            icon?.invoke()
-            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                maxLines = if (LocalDensity.current.fontScale < Zone6DockTokens.largeTextScale) 2 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis)
+        modifier = Modifier.fillMaxWidth().heightIn(min = height).semantics { role = Role.Button }) {
+        BoxWithConstraints(Modifier.padding(horizontal = 2.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+            val inline = MaterialTheme.typography.labelLarge
+            val stacked = MaterialTheme.typography.labelMedium
+            val available = Constraints(maxWidth = constraints.maxWidth)
+            // Use the real translated caption and font scale. A clipped first letter is never a label.
+            when {
+                maxWidth >= 96.dp && measure.measure(label, inline).size.width +
+                    with(LocalDensity.current) { 26.dp.roundToPx() } <= constraints.maxWidth ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        icon()
+                        Text(label, style = inline)
+                    }
+                measure.measure(label, stacked).size.width <= constraints.maxWidth ->
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        icon()
+                        Text(label, Modifier.fillMaxWidth(), style = stacked, maxLines = 1, textAlign = TextAlign.Center)
+                    }
+                !measure.measure(label, stacked, constraints = available, maxLines = 2).hasVisualOverflow &&
+                    label.split(' ').all { measure.measure(it, stacked).size.width <= constraints.maxWidth } ->
+                    Text(label, style = stacked, textAlign = TextAlign.Center)
+                else -> Box(Modifier.semantics { contentDescription = label }) { icon() }
+            }
         }
     }
 }
@@ -292,7 +334,7 @@ internal fun Zone6UtilityRow(
         Box(Modifier.weight(1f)) { utility() }
         if (onNew != null) Box(Modifier.widthIn(min = 76.dp, max = 96.dp).haloGuideControl("page.notebook.new-note")) {
             Zone6DockButton(uiText("New note"), filled = true, enabled = true, height = 48.dp, click = onNew) {
-                Zone5Icon("action_add", HaloGlyph.NOTE, Modifier.size(18.dp))
+                Zone5Icon("office_new_note", HaloGlyph.NOTE, Modifier.size(18.dp))
             }
         }
         if (onMore != null) {
@@ -310,6 +352,7 @@ internal fun Zone6UtilityRow(
 internal fun Zone6Tab(title: String, glyph: HaloGlyph, iconId: String, selected: Boolean, count: Int,
                       modifier: Modifier = Modifier, onClick: () -> Unit, showLabel: Boolean = true) {
     val label = uiText(title)
+    val measure = rememberTextMeasurer()
     val minHeight = if (rememberVisualPreferences().viewMode == com.halo.app.ui.theme.HaloViewMode.EASY) 64.dp
         else Zone6DockTokens.minTouch
     val countLabel = if (count > 0) uiText("%1\$s needs your review", count.toString()) else null
@@ -317,10 +360,11 @@ internal fun Zone6Tab(title: String, glyph: HaloGlyph, iconId: String, selected:
         modifier = modifier.heightIn(min = minHeight).semantics(mergeDescendants = true) {
             role = Role.Tab
             this.selected = selected
-            if (!showLabel) contentDescription = label
+            contentDescription = label
             countLabel?.let { stateDescription = it }
         }) {
-        Column(Modifier.padding(horizontal = 1.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(horizontal = 1.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
             BadgedBox(badge = {
                 if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.tertiary,
                     contentColor = MaterialTheme.colorScheme.onTertiary) { Text(count.coerceAtMost(99).toString()) }
@@ -332,9 +376,13 @@ internal fun Zone6Tab(title: String, glyph: HaloGlyph, iconId: String, selected:
                         tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (showLabel) Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showLabel) BoxWithConstraints {
+                val style = MaterialTheme.typography.labelMedium
+                if (measure.measure(label, style).size.width <= constraints.maxWidth) {
+                    Text(label, style = style, textAlign = TextAlign.Center,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -356,7 +404,9 @@ internal fun Zone6PlacesTiles(destinations: List<HaloOrbDestination>, selectedPl
                             .zone6Entrance(index * 2 + column, reduce, motion, (if (column == 0) 20 else -20).dp, 28.dp)
                             .semantics { this.selected = selected }) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Zone5Icon(icon, glyph, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            val tool = com.halo.app.ui.toolkit.HaloToolkit.tool(place.route)
+                            if (tool == null) Zone5Icon(icon, glyph, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            else com.halo.app.ui.toolkit.ToolSymbol(tool, Modifier.size(22.dp), MaterialTheme.colorScheme.primary)
                             Text(uiText(place.title), style = MaterialTheme.typography.titleSmall)
                             if (place.route == "activity" && attentionCount > 0) {
                                 Text(uiText("%1\$s needs your review", attentionCount.toString()),

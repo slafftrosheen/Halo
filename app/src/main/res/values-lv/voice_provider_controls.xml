@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mic_cloud_setup">Pirms mikrofona pārbaudes iestati OpenRouter transkripciju.</string>
+    <string name="mic_speak_now">Klausos… Pasaki īsu frāzi un pabeidz ierakstu.</string>
+    <string name="mic_heard">Halo sadzirdēja</string>
+    <string name="mic_unclear">Neskaidra skaņa. Mēģini pateikt īsu frāzi tuvāk mikrofonam.</string>
+    <string name="mic_local_failure">Pārbaude neizdevās. Pārbaudi mikrofona piekļuvi un runas atpazīšanas modeli.</string>
+    <string name="mic_cloud_failure">Pārbaude neizdevās. Pārbaudi mikrofona piekļuvi, savienojumu un OpenRouter iestatījumus.</string>
+    <string name="mic_clear">Notīrīt rezultātu</string>
+    <string name="provider_discard">Atmest izmaiņas</string>
+    <string name="provider_fetching">Atjaunina modeļu sarakstu…</string>
+    <string name="provider_paste_problem">Kopē atslēgu kā vienkāršu tekstu un mēģini vēlreiz.</string>
+</resources>

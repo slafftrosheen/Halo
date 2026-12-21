@@ -384,19 +384,23 @@ object HaloToolDescriptors {
             reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("workspace", "continue", "context", "studio", "study", "canvas"),
             presentation = ToolPresentation(title = "Continue with this item", actionVerb = "Continue"))
         "halo_studio_list", "halo_studio_get", "halo_studio_current", "halo_studio_status" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
-            readOnly(definition.name), keywords = setOf("studio", "image", "drawing", "layers", "project", "vector", "nodes", "path"),
+            readOnly(definition.name), keywords = setOf("studio", "image", "drawing", "layers", "project", "vector", "nodes", "path", "poster", "illustration", "preview"),
             presentation = ToolPresentation(title = "Studio", actionVerb = "Open"))
         "halo_studio_create", "halo_studio_edit", "halo_studio_save", "halo_studio_export", "halo_studio_insert", "halo_studio_open", "halo_studio_ai_draft" -> descriptor(
             definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("studio", "image", "drawing", "layers", "project", "export", "canvas", "vector", "weld", "trim", "intersect", "node"),
+            keywords = setOf("studio", "image", "drawing", "layers", "project", "export", "canvas", "frame", "poster", "illustration", "png", "vector", "weld", "trim", "intersect", "node"),
             presentation = ToolPresentation(title = "Studio", actionVerb = "Edit"))
         "halo_get_workspace_object" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
-            readOnly(definition.name), keywords = setOf("note", "workspace", "read"))
+            readOnly(definition.name), keywords = setOf("note", "workspace", "library", "read", "saved", "sheet", "canvas", "studio"))
         "halo_create_note", "halo_create_empty_note" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("note", "create", "write"),
             presentation = ToolPresentation(title = "Create a note", actionVerb = "Create note"))
         "halo_search_notebook" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
-            readOnly(definition.name), keywords = setOf("note", "search", "find"))
+            presentation = ToolPresentation(title = "Search saved work", actionVerb = "Search", sensitiveArguments = setOf("query")),
+            execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(timeoutMs = 60_000),
+            security = readOnly(definition.name), keywords = setOf("note", "notebook", "library", "search", "find", "saved", "recent",
+                "document", "sheet", "canvas", "studio", "scan", "result", "calculator", "translation", "semantic", "related",
+                "recording", "transcript", "measurement", "maps", "place"))
         "halo_save_screen_to_notebook" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("screen", "capture", "note"))
         "halo_note_attachments" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
@@ -431,6 +435,8 @@ object HaloToolDescriptors {
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
         "halo_study_sessions", "halo_study_state", "halo_study_card_get" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             readOnly(definition.name), keywords = setOf("study", "session", "practice", "card", "review", "learn"),
+            presentation = if (definition.name == "halo_study_sessions") ToolPresentation(title = "List Study sessions",
+                actionVerb = "Read", sensitiveArguments = setOf("query")) else null,
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
         "halo_study_delete", "halo_study_card_delete" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy.DESTRUCTIVE, keywords = setOf("study", "session", "practice", "card", "delete", "remove"),
@@ -457,6 +463,11 @@ object HaloToolDescriptors {
     fun file(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
         "halo_file_tool_capabilities", "halo_text_get", "halo_sheets_analyze", "halo_file_batch_status", "halo_pdf_page_info", "halo_pdf_annotation_get" -> descriptor(definition.name, definition, ToolCategory.FILES,
             readOnly(definition.name), keywords = setOf("file", "document", "csv", "pdf", "image"))
+        "halo_sheets_chart", "halo_sheets_report_status" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
+            dependencies = setOf(ToolId("halo_text_get")), keywords = setOf("chart", "spreadsheet", "sheet", "plot", "rows"))
+        "halo_sheets_save_report" -> descriptor(definition.name, definition, ToolCategory.FILES, reversible(ReplaySafety.NEVER_REPLAY),
+            dependencies = setOf(ToolId("halo_sheets_chart")), keywords = setOf("save", "chart", "report", "notebook", "sheet"),
+            presentation = ToolPresentation(title = "Save Sheet report to Notebook", actionVerb = "Save"))
         "halo_sheets_delete" -> descriptor(definition.name, definition, ToolCategory.FILES,
             ToolSecurityPolicy(ToolRiskClass.DESTRUCTIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("spreadsheet", "table", "csv", "delete", "row", "column"),
@@ -498,7 +509,13 @@ object HaloToolDescriptors {
         "halo_memory_page_link", "halo_memory_page_tag" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.REVERSIBLE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("memory", "link", "tag"), presentation = ToolPresentation(title = "Change memory page", actionVerb = "Review", targetArgument = "id"))
-        "halo_search_memory", "halo_read_memory", "halo_read_working_memory" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
+        "halo_search_memory" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
+            readOnly(definition.name), keywords = setOf("memory", "memories", "recall", "fact", "remember"),
+            presentation = ToolPresentation(title = "Check saved memories", actionVerb = "Search", sensitiveArguments = setOf("query")))
+        "halo_read_memory" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
+            readOnly(definition.name), keywords = setOf("memory", "recall", "fact"),
+            presentation = ToolPresentation(title = "Read saved memory", actionVerb = "Read", sensitiveArguments = setOf("id", "version")))
+        "halo_read_working_memory" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             readOnly(definition.name), keywords = setOf("memory", "recall", "fact"))
         "halo_set_working_memory" -> descriptor(definition.name,definition,ToolCategory.WORKSPACE,
             reversible(ReplaySafety.IDEMPOTENT_WITH_KEY),keywords=setOf("memory","working","temporary"))
@@ -786,13 +803,26 @@ object HaloToolDescriptors {
             com.halo.app.di.tools.host.NotebookOrganizationTools.descriptor(definition)
         in com.halo.app.di.tools.host.NotebookBatchTools.NAMES ->
             com.halo.app.di.tools.host.NotebookBatchTools.descriptor(definition)
+        in com.halo.app.wasm.ScriptReviewTools.names -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
+            ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
+            keywords = setOf("script", "review", "cancel", "status", "source", "chat", "python", "javascript", definition.name.substringAfterLast('_')),
+            requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))) + when (definition.name) {
+                com.halo.app.wasm.ScriptReviewTools.COPY -> setOf(ToolRequirement.Capability(CapabilityId("host.clipboard.write")))
+                com.halo.app.wasm.ScriptReviewTools.EXPORT -> setOf(ToolRequirement.Capability(CapabilityId("workspace.write")))
+                else -> emptySet()
+            },
+            presentation = ToolPresentation("Script review", actionVerb = definition.name.substringAfterLast('_'), targetArgument = "turnId"))
+            .copy(operability = com.halo.app.wasm.ScriptReviewTools.operability(definition.name))
         in com.halo.app.di.tools.host.SavedChatTools.names -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(
                 if (definition.name in setOf("halo_saved_chat_trash", "halo_saved_chat_restore")) ToolRiskClass.DESTRUCTIVE else ToolRiskClass.SENSITIVE,
                 ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("saved", "chat", "conversation", "history", "trash", "restore", "rename", "title"),
+            keywords = if (definition.name in setOf(com.halo.app.di.tools.host.SavedChatTools.CARDS, com.halo.app.di.tools.host.SavedChatTools.SELECT))
+                setOf("chat", "checklist", "quiz", "answer", "check", "row", "option") else setOf("saved", "chat", "conversation", "history", "trash", "restore", "rename", "title"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))),
-            presentation = if (definition.name == com.halo.app.di.tools.host.SavedChatTools.RENAME)
+            presentation = if (definition.name == com.halo.app.di.tools.host.SavedChatTools.SELECT)
+                ToolPresentation("Update answer card", actionVerb = "Set selection", targetArgument = "turnId")
+            else if (definition.name == com.halo.app.di.tools.host.SavedChatTools.RENAME)
                 ToolPresentation("Rename saved chat", actionVerb = "Rename", targetArgument = "conversationId",
                     sensitiveArguments = setOf("title"))
             else ToolPresentation("Saved chats", actionVerb = "Review", targetArgument = "conversationId",
@@ -957,6 +987,28 @@ object HaloToolDescriptors {
         return descriptor(definition.name, definition, if (query) ToolCategory.INFORMATION else ToolCategory.HOST_CONTROL,
             security, keywords = if(definition.name.startsWith("halo_knowledge_")) setOf("offline knowledge", "wiki", "Wikipedia", "ZIM", "archive", "dataset", "база знаний", "энциклопедия")
                 else if(definition.name == "halo_library_receipt_totals") setOf("receipt", "spent", "merchant", "total", "чек", "потратил")
+                else if (definition.name == "halo_source_query") setOf(
+                    "sources", "subscriptions", "following", "feeds", "RSS", "news", "headlines", "latest",
+                    "publishers", "articles", "stories", "read", "list",
+                    "avoti", "avotiem", "abonementi", "ziņas", "virsraksti", "virsrakstus", "jaunākās",
+                    "źródła", "źródeł", "subskrypcje", "wiadomości", "nagłówki", "najnowsze",
+                    "источники", "источников", "подписки", "новости", "заголовки", "последние")
+                else if (definition.name == "halo_source_get") setOf(
+                    "sources", "feeds", "read", "saved", "article", "story", "full text", "continue", "summary",
+                    "raksts", "rakstu", "lasīt", "teksts", "artykuł", "przeczytaj", "treść",
+                    "статья", "статью", "прочитай", "текст")
+                else if (definition.name == "halo_source_image") setOf(
+                    "article image", "source picture", "photo", "illustration", "attēls", "zdjęcie", "изображение")
+                else if (definition.name == "halo_source_keep_article") setOf(
+                    "save article", "keep story", "notebook", "saglabāt", "zapisz", "сохрани")
+                else if (definition.name == "halo_source_preview") setOf(
+                    "preview feed", "find RSS", "Atom", "validate URL", "priekšskatījums", "podgląd", "предпросмотр")
+                else if (definition.name == "halo_source_save") setOf(
+                    "subscribe", "add feed", "RSS", "enable source", "mute", "unmute", "follow",
+                    "pievienot avotu", "subskrybuj", "подписаться", "добавить источник")
+                else if (definition.name == "halo_source_action") setOf(
+                    "refresh sources", "update feeds", "clear cache", "unsubscribe", "remove source",
+                    "atjaunināt", "odśwież", "обнови", "отписаться")
                 else if(everyday) setOf("organizer","calendar","tasks","reminders","alarms","timer","world clock","weather","sources","news","brief","widget") else if (screen) setOf("screen", "layout", "card", "preset", "typography")
                 else setOf("saved device", "connection", "notification", "digest", "preferences", "voice", "learning", "routine", "provider", "study", "canvas", "review draft", "speech model"),
             requirements = setOf(ToolRequirement.Capability(contract.capabilityId)),
@@ -969,7 +1021,7 @@ object HaloToolDescriptors {
                     definition.name.startsWith("halo_notification_policy_") -> "packageName"
                     definition.name == "halo_knowledge_download" -> "packId"
                     else -> null
-                }, sensitiveArguments = (if(everyday) (definition.parameters["properties"] as Map<*,*>).keys.filterIsInstance<String>().toSet() else emptySet()) + setOf("settings", "topics", "name", "text", "sourceVersions", "trigger", "conditions", "actions", "delivery", "patch")))
+                }, sensitiveArguments = (if(everyday) (definition.parameters["properties"] as Map<*,*>).keys.filterIsInstance<String>().toSet() else emptySet()) + setOf("settings", "topics", "name", "text", "query", "sourceVersions", "trigger", "conditions", "actions", "delivery", "patch")))
             .copy(operability = contract)
     }
 
@@ -1171,5 +1223,12 @@ object HaloToolDescriptors {
         category = ToolCategory.SYSTEM,
         security = readOnly(definition.id),
         visibility = ToolVisibility.BOOTSTRAP,
-    )
+    ).copy(operability = ToolOperability(
+        capabilityId = CapabilityId("halo.skills.directory"),
+        owner = "ToolDiscoveryService",
+        operation = ToolOperation.QUERY,
+        resultEncoding = ToolResultEncoding.TEXT,
+        resultSchema = mapOf("type" to "string", "maxLength" to ToolExecutionPolicy.DEFAULT_MAX_OUTPUT),
+        limitations = setOf("Lists enabled and available operations in the current scope. Does not grant access or execute an action."),
+    ))
 }

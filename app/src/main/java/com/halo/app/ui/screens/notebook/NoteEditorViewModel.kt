@@ -38,7 +38,7 @@ import com.halo.app.data.workspace.NoteAttachment
 import com.halo.app.data.workspace.NotebookAssetRepository
 import com.halo.app.notebook.NotebookUseCases
 import com.halo.app.notebook.WorkspaceUseCases
-import com.halo.app.study.StartStudyRequest
+
 import com.halo.app.study.StudyStartResult
 import com.halo.app.study.StudyUseCases
 import com.halo.sdk.provider.AiContext
@@ -88,7 +88,6 @@ data class NoteEditorUiState(
     val canRedo: Boolean = false,
     val findQuery: String = "",
     val replaceText: String = "",
-    val matches: List<DocumentSelection> = emptyList(),
     val activeMatchIndex: Int = 0,
     val sourceDraft: String = "",
     val sourceLossy: Boolean = false,
@@ -116,6 +115,13 @@ data class NoteEditorUiState(
      */
     val structuredResult: com.halo.runtime.cognition.interaction.StructuredPresentation? = null,
 ) {
+    val matches: List<DocumentSelection> by lazy {
+        if (findQuery.isBlank()) emptyList() else DocumentSearch.find(blocks, findQuery)
+    }
+    val currentMatchIndex: Int get() = activeMatchIndex.coerceIn(0, matches.lastIndex.coerceAtLeast(0))
+    val currentMatch: DocumentSelection? get() = matches.getOrNull(currentMatchIndex)
+    val canReplaceMatches: Boolean get() = isEditable && !isGenerating && conflict == null
+    val canFindInDocument: Boolean get() = mode != EditorMode.SOURCE && status !in setOf(SaveStatus.LOADING, SaveStatus.MISSING)
     val sourceDirty: Boolean get() = mode == EditorMode.SOURCE && sourceDraft != NotebookDocumentCodec.serialize(blocks)
     val isEditable: Boolean
         get() = status != SaveStatus.LOADING && status != SaveStatus.MISSING &&
@@ -257,7 +263,11 @@ class NoteEditorViewModel(
     private var explicitTitle: String? = null
     private var focusToken: Long = 0
 
-    private data class EditorHistory(val blocks: List<NoteBlock>, val pageSettings: NotePageSettings)
+    private data class EditorHistory(
+        val blocks: List<NoteBlock>,
+        val pageSettings: NotePageSettings,
+        val selection: DocumentSelection?,
+    )
     private val undoStack = ArrayDeque<EditorHistory>()
     private val redoStack = ArrayDeque<EditorHistory>()
 
@@ -296,9 +306,18 @@ class NoteEditorViewModel(
         }
         if (document != null) {
             viewModelScope.launch {
-                document.observe(noteId).collect { snapshot ->
-                    if (snapshot == null || !loaded) return@collect
+                document.observe(noteId).collect { observed ->
+                    if (observed == null || !loaded || observed.revision < revision) return@collect
+                    if (localEditSequence != committedEditSequence) return@collect
+                    // Room observes the header and blocks separately. A commit can emit the new
+                    // revision with the previous text (or the reverse). Read an external change
+                    // back from storage and never replay old rows over our own acknowledged edit.
+                    val snapshot = if (observed.revision > revision) {
+                        document.load(noteId) ?: return@collect
+                    } else observed
                     val current = mutableUiState.value
+                    if (snapshot.revision < revision ||
+                        (snapshot.revision == revision && snapshot.blocks != current.blocks)) return@collect
                     // External writers (tools, restore) update the header; local unsaved blocks win.
                     if (localEditSequence != committedEditSequence || current.sourceDirty ||
                         current.status in setOf(SaveStatus.SAVING, SaveStatus.CONFLICT, SaveStatus.FAILED)) return@collect
@@ -496,6 +515,9 @@ class NoteEditorViewModel(
             else -> retainUntrackedEdits(current.blocks, reduction.blocks)
         }
         val normalized = DocumentReducer.normalize(blocks)
+        val request = reduction.focusBlockId?.let { blockId ->
+            EditorFocusRequest(blockId, reduction.focusOffset ?: 0, ++focusToken)
+        }
         mutableUiState.value = current.copy(
             blocks = normalized,
             body = NotebookDocumentCodec.serialize(normalized),
@@ -508,10 +530,8 @@ class NoteEditorViewModel(
             notice = current.notice?.takeUnless {
                 it == "Draft applied to your note. You can undo this change."
             },
-            focusRequest = reduction.focusBlockId?.let { blockId ->
-                focusToken += 1
-                EditorFocusRequest(blockId, reduction.focusOffset ?: 0, focusToken)
-            } ?: current.focusRequest,
+            selection = request?.let { DocumentSelection(it.blockId, it.offset, it.offset) } ?: current.selection,
+            focusRequest = request ?: current.focusRequest,
         )
         recomputeUnlinkedReferences()
         scheduleDraft(normalized, revision)
@@ -562,6 +582,17 @@ class NoteEditorViewModel(
 
     fun changeBlockType(blockId: String, type: NoteBlockType) = dispatch(DocumentCommand.SetType(blockId, type))
 
+    internal fun startList(blockId: String, type: NoteBlockType) {
+        if (!type.isList || mutableUiState.value.blankStarterBlock()?.id != blockId) return
+        changeBlockType(blockId, type)
+        val updated = mutableUiState.value
+        if (updated.blocks.singleOrNull()?.type != type) return
+        mutableUiState.value = updated.copy(
+            selection = DocumentSelection(blockId, 0, 0),
+            focusRequest = EditorFocusRequest(blockId, 0, ++focusToken),
+        )
+    }
+
     fun setBlockChecked(blockId: String, checked: Boolean) = dispatch(DocumentCommand.SetChecked(blockId, checked))
 
     fun removeBlock(blockId: String) = dispatch(DocumentCommand.DeleteBlock(blockId))
@@ -572,7 +603,18 @@ class NoteEditorViewModel(
 
     fun duplicateBlock(blockId: String) = dispatch(DocumentCommand.DuplicateBlock(blockId))
 
-    fun splitBlock(blockId: String, offset: Int) = dispatch(DocumentCommand.SplitBlock(blockId, offset))
+    /** Returns true only when the old text input must hand off to a newly created row. */
+    fun splitBlock(blockId: String, offset: Int): Boolean {
+        val before = mutableUiState.value
+        val block = before.blocks.firstOrNull { it.id == blockId } ?: return false
+        if (block.isPendingDeletion() || !before.isEditable) return false
+        when {
+            !block.type.isList || block.text.isNotEmpty() -> dispatch(DocumentCommand.SplitBlock(blockId, offset))
+            block.indent > 0 -> indentBlock(blockId, -1)
+            else -> changeBlockType(blockId, NoteBlockType.PARAGRAPH)
+        }
+        return mutableUiState.value.blocks.size > before.blocks.size
+    }
 
     fun mergeIntoPrevious(blockId: String) = dispatch(DocumentCommand.MergeIntoPrevious(blockId))
 
@@ -674,7 +716,8 @@ class NoteEditorViewModel(
     // ---- undo / redo --------------------------------------------------------------------------
 
     private fun pushUndo(blocks: List<NoteBlock>) {
-        undoStack.addLast(EditorHistory(blocks, mutableUiState.value.pageSettings))
+        val current = mutableUiState.value
+        undoStack.addLast(EditorHistory(blocks, current.pageSettings, current.selection))
         while (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
         redoStack.clear()
     }
@@ -682,14 +725,14 @@ class NoteEditorViewModel(
     fun undo() {
         val previous = undoStack.removeLastOrNull() ?: return
         val current = mutableUiState.value
-        redoStack.addLast(EditorHistory(current.blocks, current.pageSettings))
+        redoStack.addLast(EditorHistory(current.blocks, current.pageSettings, current.selection))
         applyHistorySnapshot(previous)
     }
 
     fun redo() {
         val next = redoStack.removeLastOrNull() ?: return
         val current = mutableUiState.value
-        undoStack.addLast(EditorHistory(current.blocks, current.pageSettings))
+        undoStack.addLast(EditorHistory(current.blocks, current.pageSettings, current.selection))
         applyHistorySnapshot(next)
     }
 
@@ -698,6 +741,11 @@ class NoteEditorViewModel(
         val normalized = DocumentReducer.normalize(snapshot.blocks)
         mutableUiState.value = mutableUiState.value.copy(
             blocks = normalized,
+            selection = snapshot.selection?.let { selection ->
+                normalized.firstOrNull { it.id == selection.blockId && !it.isPendingDeletion() }
+                    ?.let { selection.normalized(it.text.length) }
+            },
+            focusRequest = null,
             pageSettings = snapshot.pageSettings,
             body = NotebookDocumentCodec.serialize(normalized),
             outline = normalized.outline(),
@@ -776,13 +824,7 @@ class NoteEditorViewModel(
     // ---- find and replace ---------------------------------------------------------------------
 
     fun setFindQuery(query: String) {
-        val matches = if (query.isBlank()) emptyList() else DocumentSearch.find(mutableUiState.value.blocks, query)
-        mutableUiState.value = mutableUiState.value.copy(
-            findQuery = query,
-            matches = matches,
-            activeMatchIndex = 0,
-            focusRequest = matches.firstOrNull()?.let { focusFor(it) } ?: mutableUiState.value.focusRequest,
-        )
+        mutableUiState.value = mutableUiState.value.copy(findQuery = query, activeMatchIndex = 0)
     }
 
     fun setReplaceText(text: String) {
@@ -796,37 +838,30 @@ class NoteEditorViewModel(
     private fun rotateMatch(delta: Int) {
         val state = mutableUiState.value
         if (state.matches.isEmpty()) return
-        val index = (state.activeMatchIndex + delta).mod(state.matches.size)
-        mutableUiState.value = state.copy(
-            activeMatchIndex = index,
-            focusRequest = focusFor(state.matches[index]),
-        )
+        val index = (state.currentMatchIndex + delta).mod(state.matches.size)
+        mutableUiState.value = state.copy(activeMatchIndex = index)
     }
 
     fun replaceActiveMatch() {
         val state = mutableUiState.value
-        val match = state.matches.getOrNull(state.activeMatchIndex) ?: return
+        if (!state.canReplaceMatches) return
+        val match = state.currentMatch ?: return
         val block = state.blocks.firstOrNull { it.id == match.blockId } ?: return
         val range = match.normalized(block.text.length)
         val next = block.text.replaceRange(range.start, range.end, state.replaceText)
         dispatch(DocumentCommand.SetText(block.id, next))
-        setFindQuery(state.findQuery)
     }
 
     fun replaceAllMatches() {
         val state = mutableUiState.value
-        if (state.findQuery.isBlank() || state.matches.isEmpty()) return
+        if (!state.canReplaceMatches || state.findQuery.isBlank() || state.matches.isEmpty()) return
         val replaced = DocumentSearch.replaceAll(state.blocks, state.findQuery, state.replaceText)
         dispatch(DocumentCommand.ReplaceAll(replaced))
         setFindQuery(state.findQuery)
     }
 
-    private fun focusFor(selection: DocumentSelection): EditorFocusRequest {
-        focusToken += 1
-        return EditorFocusRequest(selection.blockId, selection.start, focusToken)
-    }
-
-    fun consumeFocusRequest() {
+    fun consumeFocusRequest(token: Long) {
+        if (mutableUiState.value.focusRequest?.token != token) return
         mutableUiState.value = mutableUiState.value.copy(focusRequest = null)
     }
 
@@ -1138,14 +1173,8 @@ class NoteEditorViewModel(
         return when (
             val result = if (range != null && range.end > range.start) studyUseCases.startNoteSelection(noteId, revision,
                 com.halo.sdk.runtime.study.StudyTextAnchor(range.blockId, range.start, range.end), goal)
-            else studyUseCases.start(
-                StartStudyRequest(
-                    sourceObjectId = noteId,
-                    goal = goal,
-                    strongestLanguage = null,
-                    explanationLanguage = null,
-                )
-            )
+            else studyUseCases.startMaterial(listOf(noteId), com.halo.sdk.runtime.study.StudyLanguagePreferences(), goal,
+                sourceReferences = mapOf(noteId to com.halo.sdk.runtime.study.StudySessionSource(noteId, revision.toString())))
         ) {
             is StudyStartResult.Started -> StudyHandoff.Started(result.session.id)
             is StudyStartResult.Unavailable ->
@@ -1233,6 +1262,10 @@ class NoteEditorViewModel(
      * during the write, which keeps "genuinely saved" and "looks saved" from diverging.
      */
     private suspend fun commitNow() = commitMutex.withLock {
+        // A flush can wait behind a save of the very same change.
+        if (mutableUiState.value.status == SaveStatus.SAVED && localEditSequence == committedEditSequence) {
+            return@withLock
+        }
         commitInFlight = true
         try {
             var pass = 0
@@ -1328,7 +1361,7 @@ class NoteEditorViewModel(
      */
     suspend fun flushBeforeStudy(): Boolean {
         if (mutableUiState.value.status == SaveStatus.SAVING) {
-            saveJob?.cancel()
+            if (!commitInFlight) saveJob?.cancel()
             if (document != null) commitNow()
             else persistBody(mutableUiState.value.body)
         }
@@ -1344,7 +1377,9 @@ class NoteEditorViewModel(
         }
         if (current.status in setOf(SaveStatus.SAVED, SaveStatus.MISSING, SaveStatus.TRASHED)) return true
         if (current.status == SaveStatus.LOADING) return false
-        saveJob?.cancel()
+        // A running Room transaction may already have advanced the revision. Let it finish
+        // before checking whether the latest keystroke still needs a commit.
+        if (!commitInFlight) saveJob?.cancel()
         if (current.status != SaveStatus.CONFLICT) {
             if (document != null) commitNow() else persistBody(mutableUiState.value.body)
         } else draftJob?.join()

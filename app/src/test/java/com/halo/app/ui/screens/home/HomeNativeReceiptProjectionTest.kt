@@ -57,6 +57,13 @@ class HomeNativeReceiptProjectionTest {
         assertNull(project(run = run.copy(steps = listOf(prepared, invocation, receipt.copy(toolCallId = "other")))))
     }
 
+    @Test fun clockAndPlannerKeepTheirPreciseReceipts() {
+        for (tool in listOf("halo_set_alarm", "halo_organizer_create", "halo_source_query")) {
+            assertNull(project(run = run.copy(steps = listOf(prepared, invocation.copy(toolId = tool),
+                receipt.copy(toolId = tool)))))
+        }
+    }
+
     @Test fun photoReferenceComesFromTheExactSingleActionAndItsOwnReceipt() {
         val requestId = "42fda246-7db8-4efb-871f-bf9fed3d7c37"
         val camera = invocation.copy(toolId = "halo_native_destination", argumentsJson = """{"destination":"photo_capture"}""")

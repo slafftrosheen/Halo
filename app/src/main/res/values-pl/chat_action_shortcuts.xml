@@ -1,0 +1,36 @@
+<resources>
+    <string name="chat_shortcut_actions">Akcje</string>
+    <string name="chat_shortcut_search">Szukaj</string>
+    <string name="chat_shortcut_back">Wróć do działań lokalnych</string>
+    <string name="chat_shortcut_filter">Szukaj działań</string>
+    <string name="chat_shortcut_notes">Notatki i nagrania</string>
+    <string name="chat_shortcut_notes_detail">Wyszukaj temat w zapisanych notatkach, skanach lub notatkach z nagrań.</string>
+    <string name="chat_shortcut_work">Tablice, projekty i arkusze</string>
+    <string name="chat_shortcut_work_detail">Znajdź zapisaną tablicę, projekt w Studio lub arkusz.</string>
+    <string name="chat_shortcut_results">Zapisane wyniki</string>
+    <string name="chat_shortcut_results_detail">Znajdź w bibliotece obliczenia, pomiary, tłumaczenia lub notatki na mapie.</string>
+    <string name="chat_shortcut_find_notes">Znajdź “lista rzeczy” w sekcji Notatki</string>
+    <string name="chat_shortcut_find_scans">Znajdź “paragon” w sekcji Skany</string>
+    <string name="chat_shortcut_find_record">Znajdź “spotkanie” w sekcji Nagrania</string>
+    <string name="chat_shortcut_find_canvas">Znajdź “pomysły” w sekcji Płótno</string>
+    <string name="chat_shortcut_find_studio">Znajdź “plakat” w sekcji Studio</string>
+    <string name="chat_shortcut_find_sheets">Znajdź “budżet” w sekcji Arkusze</string>
+    <string name="chat_shortcut_find_calculator">Znajdź “zniżka” w sekcji Obliczenia</string>
+    <string name="chat_shortcut_find_measure">Znajdź “kuchnia” w sekcji Pomiary</string>
+    <string name="chat_shortcut_find_translate">Znajdź “dworzec” w sekcji Tłumaczenia</string>
+    <string name="chat_shortcut_find_maps">Znajdź “muzeum” w sekcji Notatki na mapie</string>
+    <string name="chat_shortcut_planner">Planer</string>
+    <string name="chat_shortcut_planner_detail">Sprawdź swój plan, przypomnienia lub zadania.</string>
+    <string name="chat_shortcut_agenda">Pokaż plan na dziś</string>
+    <string name="chat_shortcut_reminders">Pokaż przypomnienia na jutro</string>
+    <string name="chat_shortcut_tasks">Pokaż moje zadania</string>
+    <string name="chat_shortcut_clock">Zegary światowe</string>
+    <string name="chat_shortcut_clock_detail">Sprawdź godzinę w zapisanych miastach.</string>
+    <string name="chat_shortcut_clocks">Pokaż zegary światowe</string>
+    <string name="chat_shortcut_focus">Minutnik skupienia</string>
+    <string name="chat_shortcut_focus_detail">Sprawdź stan sesji skupienia.</string>
+    <string name="chat_shortcut_focus_status">Sprawdź minutnik skupienia</string>
+    <string name="chat_shortcut_record">Stan nagrywania</string>
+    <string name="chat_shortcut_record_detail">Sprawdź, czy Halo nagrywa dźwięk.</string>
+    <string name="chat_shortcut_record_status">Czy nagrywam?</string>
+</resources>

@@ -14,8 +14,7 @@ import com.halo.sdk.provider.LocalComputeBackend
  *  - Every downloadable entry pins an immutable 40-character revision, an exact byte count and a
  *    64-character SHA-256. No mutable refs, no rounded sizes, no placeholder hashes.
  *  - Capability flags describe the *artifact* as Halo can prove it, never the base model family.
- *  - Gated artifacts (Gemma) are catalogued for identity/import canonicalization but are never
- *    exposed to the built-in downloader and are never mirrored.
+ *  - Gated artifacts require publisher approval and an authorized download or licensed import.
  */
 object LiteRtModelCatalog {
 
@@ -241,8 +240,23 @@ object LiteRtModelCatalog {
     )
 
     // -----------------------------------------------------------------------------------------
-    // Gated (catalogued, import-only)
+    // Gated text models
     // -----------------------------------------------------------------------------------------
+
+    val GEMMA3_270M_IT = LiteRtCatalogModel(
+        id = "gemma3-270m-it-q8", displayName = "Gemma 3 270M Instruct",
+        repoId = "litert-community/gemma-3-270m-it",
+        revision = "9d2093270fb5aa49a986b49b5779d763dde7b630",
+        filename = "gemma3-270m-it-q8.litertlm", expectedBytes = 304_005_120L,
+        sha256 = "757e9119fa5bd667a2774fb470ac4afcd3190a21c677f8e69a5d6bc908abdd63",
+        family = "Gemma3", license = "gemma", quantizationLabel = "q8",
+        access = LiteRtCatalogAccess.GATED_IMPORT_ONLY, maturity = LiteRtModelMaturity.EXPERIMENTAL,
+        contextWindowTokens = 1024, supportsVision = false, supportsTools = false,
+        minLiteRtLmVersion = "0.18.0", toolCallPreference = LiteRtToolCallPreference.NONE,
+        evaluationPurposes = setOf(LocalModelEvaluationPurpose.LATENCY, LocalModelEvaluationPurpose.GENERAL_CHAT),
+        runtimeProfile = LiteRtRuntimeProfile(preferredBackend = LocalComputeBackend.CPU,
+            knownContextTokens = 1024, defaultMaxOutputTokens = 256, contextFallbackLadder = listOf(1024)),
+    )
 
     const val GEMMA3_1B_IT_INT4_ID = "gemma3-1b-it-int4"
 
@@ -269,6 +283,7 @@ object LiteRtModelCatalog {
         supportsTools = false,
         minLiteRtLmVersion = "0.17.1",
         family = "Gemma3",
+        license = "gemma",
         quantizationLabel = "int4",
         access = LiteRtCatalogAccess.GATED_IMPORT_ONLY,
         maturity = LiteRtModelMaturity.DEVELOPMENT,
@@ -361,6 +376,34 @@ object LiteRtModelCatalog {
             defaultTopK = 64, defaultTopP = 0.95, defaultTemperature = 1.0),
     )
 
+    val EMBEDDINGGEMMA2_TEXT_270M = LiteRtCatalogModel(
+        id = "embeddinggemma2-text-270m", displayName = "EmbeddingGemma 2 270M · Text search",
+        repoId = "litert-community/embeddinggemma-2-text-270m-litert-lm",
+        revision = "9be6e8b90982095dc05c2bd162e4b954ee4dbac7",
+        filename = "embeddinggemma-2-text-270m.litertlm", expectedBytes = 164_626_432L,
+        sha256 = "2d079ee2f6f066b1f368e8d7c819f55214eaef1d0513b312321901f30ab286fb",
+        family = "EmbeddingGemma2", license = "apache-2.0", task = LiteRtArtifactTask.EMBEDDING,
+        contextWindowTokens = 2048, supportsVision = false, supportsTools = false,
+        minLiteRtLmVersion = "0.18.0", toolCallPreference = LiteRtToolCallPreference.NONE,
+        maturity = LiteRtModelMaturity.EXPERIMENTAL, tier = LiteRtModelTier.TINY,
+        runtimeProfile = LiteRtRuntimeProfile(preferredBackend = LocalComputeBackend.CPU,
+            knownContextTokens = 2048, defaultMaxOutputTokens = 1, contextFallbackLadder = listOf(2048, 1024)),
+    )
+
+    val PHI4_MINI_INSTRUCT = LiteRtCatalogModel(
+        id = "phi-4-mini-instruct-q8", displayName = "Phi 4 Mini Instruct",
+        repoId = "litert-community/Phi-4-mini-instruct",
+        revision = "56afc01737f19f1b3fc9713be1f9cc859e4684b6",
+        filename = "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm", expectedBytes = 3_910_090_752L,
+        sha256 = "7764d4deb53800578307be33039476b38a6c370fff71bedb3c0552563e23ab02",
+        family = "Phi4", license = "mit", quantizationLabel = "q8",
+        contextWindowTokens = 4096, supportsVision = false, supportsTools = false,
+        minLiteRtLmVersion = "0.18.0", toolCallPreference = LiteRtToolCallPreference.NONE,
+        maturity = LiteRtModelMaturity.EXPERIMENTAL, tier = LiteRtModelTier.LARGE,
+        evaluationPurposes = setOf(LocalModelEvaluationPurpose.GENERAL_CHAT, LocalModelEvaluationPurpose.REASONING),
+        runtimeProfile = LiteRtRuntimeProfile(preferredBackend = LocalComputeBackend.CPU, knownContextTokens = 4096),
+    )
+
     /** Every built-in catalog entry, including licensed artifacts. */
     val BUILT_IN_MODELS: List<LiteRtCatalogModel> = listOf(
         QWEN3_0_6B_DYNAMIC_INT4,
@@ -376,13 +419,16 @@ object LiteRtModelCatalog {
         GEMMA3N_E4B,
         GEMMA4_E2B,
         GEMMA4_E4B,
+        GEMMA3_270M_IT,
+        EMBEDDINGGEMMA2_TEXT_270M,
+        PHI4_MINI_INSTRUCT,
     )
 
     /** The development matrix: everything the built-in downloader is allowed to fetch. */
     val DIRECT_DOWNLOAD_MODELS: List<LiteRtCatalogModel> =
         BUILT_IN_MODELS.filter { it.directDownloadAllowed }
 
-    /** Artifacts that may only be acquired by importing a licensed file from the device. */
+    /** Legacy group for artifacts requiring additional access or licensed import. */
     val IMPORT_ONLY_MODELS: List<LiteRtCatalogModel> =
         BUILT_IN_MODELS.filterNot { it.directDownloadAllowed }
 

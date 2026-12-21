@@ -1,0 +1,23 @@
+<resources>
+    <string name="plot_title">Интерактивный график</string>
+    <string name="plot_edit">Изменить код графика</string>
+    <string name="plot_hint">Одно выражение с x и ползунками a, b по желанию. Доступны + − * / и Math.sin, cos, abs, sqrt, exp, log, pow, min, max, PI.</string>
+    <string name="plot_code">JavaScript · график</string>
+    <string name="plot_error">Проверьте выражение у символа %1$d.</string>
+    <string name="plot_reset">Сбросить</string>
+    <string name="plot_compile">Собрать</string>
+    <string name="plot_local">На устройстве</string>
+    <string name="plot_volatile">Изменения временны · Скопируйте код</string>
+    <string name="plot_undefined">Нет значений. Измените параметры или код.</string>
+    <string name="plot_bars">Столбцы</string>
+    <string name="plot_line">Линия</string>
+    <string name="plot_prompt">Построй интерактивный график синусоиды с ползунком амплитуды. Объясни изменения.</string>
+    <string name="chat_choose_provider">Провайдер чата</string>
+    <string name="chat_provider_notice">Выбор для всех чатов. У каждого провайдера сохраняется последняя модель. Для облака нужно разрешение.</string>
+    <string name="chat_provider_changed">Провайдер недоступен. Проверьте настройки.</string>
+    <string name="chat_provider_empty">Нет доступных провайдеров</string>
+    <string name="chat_provider_device">На устройстве</string>
+    <string name="chat_provider_network">Локальная сеть</string>
+    <string name="chat_provider_cloud">Облако</string>
+    <string name="chat_provider_setup">Настроить</string>
+</resources>

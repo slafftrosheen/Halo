@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_go_right">вправо</string>
+    <string name="measure_go_left">влево</string>
+    <string name="measure_go_down">вниз</string>
+    <string name="measure_go_up">вверх</string>
+    <string name="measure_wall_next">Стена %1$d идёт %2$s</string>
+    <string name="measure_fill_closing">Подставить %1$s м для замыкания</string>
+    <string name="measure_plot">Контур комнаты · стен %1$d</string>
+    <string name="measure_wall_list">Список стен</string>
+    <string name="measure_hide_list">Скрыть список</string>
+    <string name="measure_wall_row">Стена %1$d · %2$s м · %3$s</string>
+    <string name="measure_reset_wall">Сбросить правки стены</string>
+    <string name="measure_save_current">Сохранить текущий эскиз в библиотеке</string>
+</resources>

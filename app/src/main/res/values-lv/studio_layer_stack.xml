@@ -1,0 +1,10 @@
+<resources>
+    <string name="studio_stack_copy_name">Kopija · %1$s</string>
+    <string name="studio_stack_duplicate">Dublēt slāni</string>
+    <string name="studio_stack_position">Novietot slāni</string>
+    <string name="studio_stack_show">Rādīt %1$s</string>
+    <string name="studio_stack_hide">Paslēpt %1$s</string>
+    <string name="studio_stack_lock">Bloķēt %1$s</string>
+    <string name="studio_stack_unlock">Atbloķēt %1$s</string>
+    <string name="studio_stack_opacity">Necaurspīdīgums %1$d%%</string>
+</resources>

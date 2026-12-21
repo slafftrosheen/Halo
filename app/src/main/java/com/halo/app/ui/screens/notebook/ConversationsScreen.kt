@@ -1,5 +1,7 @@
 package com.halo.app.ui.screens.notebook
 
+import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.R
 import com.halo.app.ui.presence.BindShellChildPage
 import com.halo.app.ui.presence.ShellPageAction
 import com.halo.app.ui.icons.HaloGlyph
@@ -26,17 +28,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -120,7 +117,7 @@ fun ConversationsListScreen(
             onValueChange = { query = it.take(200) },
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             singleLine = true,
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            leadingIcon = { HaloIcon(R.drawable.halo_ic_search, contentDescription = null) },
             placeholder = { Text(uiText("Search chats")) }, kind = VoiceFieldKind.SEARCH, maxChars = 200, clearable = true)
 
         when {
@@ -212,8 +209,8 @@ private fun EmptyConversations(hasQuery: Boolean) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = if (hasQuery) Icons.Rounded.Search else Icons.Rounded.Forum,
+        HaloIcon(
+            resource = if (hasQuery) R.drawable.halo_ic_search else R.drawable.halo_ic_conversations,
             contentDescription = null,
             modifier = Modifier.size(44.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -259,8 +256,8 @@ private fun ConversationCard(savedTitle: String, turns: List<PersistedTurn>,
                 shape = com.halo.app.ui.design.HaloShapes.control,
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Forum,
+                HaloIcon(
+                    resource = R.drawable.halo_ic_conversations,
                     contentDescription = null,
                     modifier = Modifier.padding(9.dp).size(22.dp),
                     tint = MaterialTheme.colorScheme.onSecondaryContainer

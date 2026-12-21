@@ -1,0 +1,34 @@
+<resources>
+    <string name="home_search_saved">Przeszukaj zapisaną zawartość</string>
+    <string name="home_search_refine">Doprecyzuj wyszukiwanie</string>
+    <string name="home_search_scope">Wybierz miejsce wyszukiwania</string>
+    <string name="home_search_topic">Temat lub tytuł</string>
+    <string name="home_search_invalid">Podaj jeden temat do 100 znaków bez cudzysłowów ani poleceń.</string>
+    <string name="home_search_scope_hint">Przeszukaj tytuły i dostępny tekst ze wszystkich narzędzi w bibliotece.</string>
+    <string name="home_search_group_content">Zapisana zawartość</string>
+    <string name="home_search_group_names">Według nazwy, tytułu lub celu</string>
+    <string name="home_search_group_tools">Biblioteka według narzędzia</string>
+    <string name="home_search_back">Wróć do wyszukiwania</string>
+    <string name="home_search_preview">Wersja robocza wiadomości</string>
+    <string name="home_search_same_topic_hint">Użyj tylko słów z ostatniego wyszukiwania w tym czacie.</string>
+    <string name="home_search_invalid_name">Wpisz do 80 znaków. Zacznij od litery lub cyfry i pomiń polecenia oraz filtry.</string>
+    <string name="home_search_place_name">Nazwa miejsca</string>
+    <string name="home_search_goal">Cel nauki</string>
+    <string name="home_search_routine_name">Nazwa rutyny</string>
+    <string name="home_search_page_title">Tytuł strony</string>
+    <string name="home_search_places_hint">Szukaj w nazwach miejsc zapisanych w Mapach.</string>
+    <string name="home_search_study_hint">Szukaj w celach aktywnych sesji nauki.</string>
+    <string name="home_search_routines_hint">Znajdź zapisane rutyny według nazwy bez ich uruchamiania.</string>
+    <string name="home_search_pages_hint">Szukaj w tytułach stron zapisanych w sekcji Dzisiaj.</string>
+    <string name="home_search_maps_hint">Przeszukaj notatki z Map w bibliotece. Aby znaleźć nazwę miejsca, wybierz Zapisane miejsca.</string>
+    <string name="home_search_news_hint">Przeszukaj nagłówki zapisane z wybranych źródeł.</string>
+    <string name="home_search_memory_hint">Znajdź aktualne, zatwierdzone fakty.</string>
+    <string name="home_search_local_hint">Przeszukaj zapisane tytuły i dostępny tekst z tego narzędzia.</string>
+    <string name="memory_review_destination">Zapisz w pamięci</string>
+    <string name="memory_review_effect">Gdy pamięć jest włączona, HALO może używać tego faktu w przyszłych rozmowach.</string>
+    <string name="home_related_hint">Szukaj według znaczenia w notatkach, na tablicach i w sesjach nauki dopuszczonych do lokalnych odpowiedzi.</string>
+    <string name="home_result_remember">Zapamiętaj</string>
+    <string name="home_result_note">Zapisz notatkę</string>
+    <string name="home_result_memory_request">Zapamiętaj ten wynik</string>
+    <string name="home_result_note_request">Zapisz ten wynik w notatniku</string>
+</resources>

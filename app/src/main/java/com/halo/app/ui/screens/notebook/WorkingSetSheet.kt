@@ -1,6 +1,15 @@
 package com.halo.app.ui.screens.notebook
 
 import com.halo.app.language.uiText
+import com.halo.app.R
+import com.halo.app.ui.icons.HaloIcon
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -16,23 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DashboardCustomize
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.NoteAlt
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,114 +56,124 @@ fun WorkingSetSheet(
     ModalBottomSheet(onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = com.halo.app.ui.design.HaloShapes.hero) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = uiText("Halo context"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = uiText("Items available to Halo: %1\$d", items.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            item {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = uiText("Halo context"),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = uiText("Items available to Halo: %1\$d", items.size),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-                if (items.isNotEmpty()) {
-                    TextButton(onClick = onClearAll) {
-                        Text(uiText("Clear all"))
+                        if (items.isNotEmpty()) {
+                            TextButton(onClick = onClearAll) {
+                                Text(uiText("Clear all"))
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(uiText("Selected items take priority over older chat. Removing context keeps the original items."),
+                        style = MaterialTheme.typography.bodySmall)
+
+                    if (items.isEmpty()) {
+                        Text(
+                            text = uiText("Nothing added yet. Add a note, chat, file, or memory when you want Halo to use it in a conversation."),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
-            Text(uiText("Selected items take priority over older chat. Removing context keeps the original items."),
-                style = MaterialTheme.typography.bodySmall)
-
-            if (items.isEmpty()) {
-                Text(
-                    text = uiText("Nothing added yet. Add a note, chat, file, or memory when you want Halo to use it in a conversation."),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp)
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            items(items, key = { it.id.value }) { item ->
+                Surface(
+                    shape = com.halo.app.ui.design.HaloShapes.card,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(items, key = { it.id.value }) { item ->
-                        Surface(
-                            shape = com.halo.app.ui.design.HaloShapes.card,
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth()
+                    Column {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = when (item.type) {
-                                        WorkspaceObjectType.NOTE -> Icons.Rounded.NoteAlt
-                                        WorkspaceObjectType.CONVERSATION -> Icons.Rounded.Forum
-                                        WorkspaceObjectType.MEMORY -> Icons.Rounded.Psychology
-                                        WorkspaceObjectType.CANVAS -> Icons.Rounded.DashboardCustomize
-                                        WorkspaceObjectType.FILE,
-                                        WorkspaceObjectType.MEDIA,
-                                        WorkspaceObjectType.ARTIFACT -> Icons.Rounded.Description
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(26.dp),
-                                    tint = MaterialTheme.colorScheme.secondary
+                            HaloIcon(
+                                when (item.type) {
+                                    WorkspaceObjectType.NOTE -> R.drawable.ic_halo_type_note
+                                    WorkspaceObjectType.CONVERSATION -> R.drawable.ic_halo_type_conversation
+                                    WorkspaceObjectType.MEMORY -> R.drawable.ic_halo_memory_fact
+                                    WorkspaceObjectType.CANVAS -> R.drawable.ic_halo_type_canvas
+                                    WorkspaceObjectType.FILE,
+                                    WorkspaceObjectType.MEDIA,
+                                    WorkspaceObjectType.ARTIFACT -> R.drawable.ic_halo_type_file
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(Modifier.size(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Spacer(Modifier.size(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = uiText(when (item.type) {
-                                            WorkspaceObjectType.CONVERSATION -> "Saved chat"
-                                            WorkspaceObjectType.CANVAS -> "Canvas"
-                                            WorkspaceObjectType.NOTE -> "Note"
-                                            WorkspaceObjectType.FILE -> "File"
-                                            WorkspaceObjectType.MEMORY -> "Memory"
-                                            WorkspaceObjectType.MEDIA -> "Media"
-                                            WorkspaceObjectType.ARTIFACT -> "Artifact"
-                                        }),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = uiText(when (item.type) {
+                                        WorkspaceObjectType.CONVERSATION -> "Saved chat"
+                                        WorkspaceObjectType.CANVAS -> "Canvas"
+                                        WorkspaceObjectType.NOTE -> "Note"
+                                        WorkspaceObjectType.FILE -> "File"
+                                        WorkspaceObjectType.MEMORY -> "Memory"
+                                        WorkspaceObjectType.MEDIA -> "Media"
+                                        WorkspaceObjectType.ARTIFACT -> "Artifact"
+                                    }),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(uiText(if (remoteAllowed(item)) "Cloud allowed" else "Local only"),
-                                    Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = { onOpen(item) }) { Text(uiText("Open")) }
-                                TextButton(onClick = { onRemove(item.id.value) }) { Text(uiText("Remove from context")) }
-
+                        }
+                        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val remote = remoteAllowed(item)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                HaloIcon(if (remote) R.drawable.ic_halo_privacy_cloud else R.drawable.ic_halo_privacy_local,
+                                    null, Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(uiText(if (remote) "Cloud allowed" else "Local only"), style = MaterialTheme.typography.labelMedium)
                             }
+                            estimatedTokens[item.id.value]?.let { tokens ->
+                                Text(stringResource(R.string.notebook_tokens, tokens), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        FlowRow(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onOpen(item) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Open")) }
+                            TextButton(onClick = { onRemove(item.id.value) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(uiText("Remove from context"))
                             }
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -184,6 +194,7 @@ fun ContextTransparencySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Text(

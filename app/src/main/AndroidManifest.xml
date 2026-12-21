@@ -157,6 +157,8 @@
                 <action android:name="com.halo.lab.bridge.v1.BIND" />
             </intent-filter>
         </service>
+        <service android:name=".wasm.OfflineCommandService"
+            android:exported="false" android:isolatedProcess="true" android:process=":b2" />
         <service android:name=".lab.worker.HaloModelBenchService"
             android:exported="false"
             android:process=":modelbench" />

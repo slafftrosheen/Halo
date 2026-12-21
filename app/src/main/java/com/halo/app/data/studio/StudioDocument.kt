@@ -16,6 +16,7 @@ data class StudioSymmetry(val axis: StudioSymmetryAxis, val repeats: Int = 2) {
 }
 
 data class StudioRect(val x: Int = 0, val y: Int = 0, val width: Int = 1000, val height: Int = 1000) {
+    fun insidePoster() = x >= 0 && y >= 0 && x.toLong() + width <= 1000 && y.toLong() + height <= 1000
     fun requireValid() {
         require(x in -1000..2000 && y in -1000..2000 && width in 1..3000 && height in 1..3000)
     }
@@ -70,6 +71,7 @@ data class StudioDocument(
     val layers: List<StudioLayer> = emptyList(),
     val selectedLayerId: String? = null,
     val dpi: Int = 96,
+    val fixedPoster: Boolean = false,
 ) {
     fun requireValid() {
         require(width in 1..4096 && height in 1..4096 && width.toLong() * height <= 12_000_000)
@@ -77,12 +79,19 @@ data class StudioDocument(
         require(layers.size <= MAX_LAYERS && layers.map { it.id }.distinct().size == layers.size)
         require(selectedLayerId == null || layers.any { it.id == selectedLayerId })
         layers.forEach(StudioLayer::requireValid)
+        if (fixedPoster) {
+            require(width == POSTER_WIDTH && height == POSTER_HEIGHT)
+            require(recipe.crop == null && !recipe.squareCrop && recipe.quarterTurns % 2 == 0 && recipe.maxEdge >= height)
+            require(layers.all { it.bounds.insidePoster() }) { "Keep poster frames inside the page" }
+        }
         val points = layers.filter { it.kind == StudioLayerKind.INK }.sumOf { layer ->
             requireNotNull(InkCodec.decode(layer.ink)).strokes.sumOf { it.points.size }
         }
         require(points <= MAX_DOCUMENT_POINTS)
     }
     companion object {
+        const val POSTER_WIDTH = 1080
+        const val POSTER_HEIGHT = 1440
         const val MAX_LAYERS = 32
         const val MAX_DOCUMENT_POINTS = 65_536
         const val MAX_HISTORY = 16

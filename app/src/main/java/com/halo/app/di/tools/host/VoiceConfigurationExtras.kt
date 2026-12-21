@@ -22,7 +22,7 @@ class VoiceConfigurationExtras(
             kokoro: KokoroSpeechProvider?, wearNearbyChanged: (Boolean) -> Unit): VoiceConfigurationExtras =
             VoiceConfigurationExtras(read = {
                 val version = kokoro?.state?.value?.modelVersion
-                val count = if (version != null && kokoro?.canUseForSpeech("en") == true) if (kokoro.multilingualInstalled()) 103 else 11 else 0
+                val count = if (version != null && kokoro?.canUseForSpeech("en") == true) kokoro.voiceCount() else 0
                 VoiceAdditionalState(if (count > 0) kokoro?.selectedVoice() else null, version, count,
                     controlAction().name, controlRevision(), reading.followWords.value, reading.autoReadAnswers.value,
                     reading.speedPreference.value, true)

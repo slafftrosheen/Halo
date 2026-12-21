@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_pdf_select_pages">Izvēlies PDF lapas</string>
+    <string name="scan_pdf_available">Lappuses PDF failā · %1$d\nPievienojamo lappušu limits · %2$d</string>
+    <string name="scan_pdf_first">Pirmā lapa</string>
+    <string name="scan_pdf_last">Pēdējā lapa</string>
+    <string name="scan_pdf_invalid">Pārbaudi lapu numurus un pievienojamo lapu skaitu.</string>
+    <string name="scan_pdf_add">Pievienot lapas</string>
+    <string name="scan_review_previous">Iepriekšējā atbilstība</string>
+    <string name="scan_review_matches">Atbilstības · %1$d</string>
+    <string name="scan_review_limit">Lai saglabātu, saīsini tekstu līdz %1$d rakstzīmēm.</string>
+    <string name="translate_pack_missing">Jālejupielādē</string>
+    <string name="translate_pack_ready">Pieejama bezsaistē</string>
+    <string name="translate_pack_check_failed">Neizdevās pārbaudīt instalētās valodas.</string>
+    <string name="translate_recheck">Pārbaudīt vēlreiz</string>
+    <string name="translate_too_long">Lai tulkotu, saīsini tekstu līdz %1$d rakstzīmēm.</string>
+</resources>

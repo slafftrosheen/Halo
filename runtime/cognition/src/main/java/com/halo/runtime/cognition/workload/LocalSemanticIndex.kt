@@ -20,6 +20,18 @@ interface SemanticIndexStore {
     suspend fun replace(snapshot: SemanticSnapshot?)
 }
 
+/** Reopen a source once per revision in this phase. Never carry grants across an embedding call. */
+suspend fun List<SemanticChunk>.liveChunks(
+    permitted: suspend (String, String, String) -> Boolean,
+): List<SemanticChunk> {
+    val checks = mutableMapOf<Triple<String, String, String>, Boolean>()
+    return filter { chunk ->
+        currentCoroutineContext().ensureActive()
+        val key = Triple(chunk.workspace, chunk.sourceId, chunk.sourceVersion)
+        checks.getOrPut(key) { permitted(key.first, key.second, key.third) }
+    }
+}
+
 /** Caller-owned bounded work, local-only vectors, atomic publication after complete embedding. */
 class LocalSemanticIndex(private val provider: EmbeddingProvider,private val store: SemanticIndexStore,
     private val space: EmbeddingSpace,private val voiceBusy: ()->Boolean,
@@ -69,28 +81,54 @@ class LocalSemanticIndex(private val provider: EmbeddingProvider,private val sto
             }
             require(retained.size+prepared.size<=512)
             // Recheck ownership/version after potentially long native work; stale sources never publish.
-            val valid=prepared.filter { permitted(it.workspace,it.sourceId,it.sourceVersion) }
+            val valid=prepared.liveChunks(permitted)
             store.replace(SemanticSnapshot(space,retained+valid))
         } finally { operation.unlock() }
     }
     suspend fun delete(workspace: String,sourceId: String)=operation.withLock {
         store.read()?.let { store.replace(it.copy(chunks=it.chunks.filterNot { row -> row.workspace==workspace && row.sourceId==sourceId })) }
     }
-    suspend fun query(workspace: String,text: String,enabled: Boolean,limit: Int=8): List<SemanticReference> {
+    suspend fun query(workspace: String, text: String, enabled: Boolean, limit: Int = 8,
+        distinctSources: Boolean = false): List<SemanticReference> {
         require(enabled && text.length in 1..4096 && limit in 1..16)
         check(!voiceBusy()) { "VOICE_INTERACTION_ACTIVE" }
         val snapshot=operation.withLock { store.read() }?.takeIf { it.space==space } ?: return emptyList()
-        val allowed=snapshot.chunks.filter { it.workspace==workspace && permitted(workspace,it.sourceId,it.sourceVersion) }
+        val allowed=snapshot.chunks.filter { it.workspace==workspace }.liveChunks(permitted)
         if(allowed.isEmpty()) return emptyList()
         val vector=provider.embed(embeddingRequest(listOf(text),query=true))
         vector.requireCompatible(space)
-        return allowed.filter { permitted(workspace,it.sourceId,it.sourceVersion) }.map { row ->
-            val a=vector.vectors.single(); val b=row.vector
-            val dot=a.indices.sumOf { a[it].toDouble()*b[it] }
-            val norm=sqrt(a.sumOf { it.toDouble()*it }*b.sumOf { it.toDouble()*it })
-            SemanticReference(row.sourceId,row.sourceVersion,workspace,row.offset,row.text,row.provenance,
-                if(norm>0) dot/norm else 0.0)
-        }.sortedByDescending { it.score }.take(limit)
+        val query = vector.vectors.single()
+        val squared = query.sumOf { it.toDouble() * it }
+        // Keep only the best few candidates. In Chat, limit by source before taking
+        // the top hits so eight slices of one note cannot hide the next document.
+        val best = ArrayList<SemanticReference>(limit + 1)
+        for (row in allowed.liveChunks(permitted)) {
+            currentCoroutineContext().ensureActive()
+            if (row.vector.size != query.size) continue
+            var dot = 0.0
+            var rowSquared = 0.0
+            for (i in query.indices) {
+                val value = row.vector[i].toDouble()
+                dot += query[i] * value
+                rowSquared += value * value
+            }
+            val norm = sqrt(squared * rowSquared)
+            if (!norm.isFinite() || !dot.isFinite()) continue
+            val score = if (norm > 0) dot / norm else 0.0
+            if (best.size == limit && score <= best.last().score) continue
+            if (distinctSources) {
+                val existing = best.indexOfFirst { it.sourceId == row.sourceId }
+                if (existing >= 0) {
+                    if (best[existing].score >= score) continue
+                    best.removeAt(existing)
+                }
+            }
+            val before = best.indexOfFirst { it.score < score }.let { if (it < 0) best.size else it }
+            best.add(before, SemanticReference(row.sourceId, row.sourceVersion, workspace, row.offset, row.text,
+                row.provenance, score))
+            if (best.size > limit) best.removeAt(limit)
+        }
+        return best
     }
     companion object { private fun sha(text: String)=MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
         .joinToString("") { "%02x".format(it) } }

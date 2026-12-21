@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox_sleep_task">Включите таймер сна и спокойные звуки</string>
+    <string name="toolbox_link_hint">Укажите публичную ссылку на магазин без данных входа или корзины.</string>
+    <string name="toolbox_link_error">Нужна HTTPS-ссылка на магазин без данных входа, ? и #. До 1000 символов.</string>
+    <string name="toolbox_currency_error">Введите трёхбуквенный код валюты, например EUR.</string>
+    <string name="toolbox_amount_error">Введите положительную сумму. До 7 цифр перед запятой и %1$d после.</string>
+    <string name="toolbox_edit_details">Изменить данные</string>
+    <string name="toolbox_audio_error">Не удалось воспроизвести звук. Попробуйте ещё раз.</string>
+    <string name="toolbox_custom_time">Свой интервал</string>
+    <string name="toolbox_sleep_hint">Звук выключится по таймеру или при выходе с этого экрана.</string>
+    <string name="toolbox_speech_setup">Настроить голосовой поиск</string>
+    <string name="toolbox_guidance">Справка и советы</string>
+    <string name="toolbox_swap_hint">Нажмите +, чтобы заменить закреплённый инструмент. Сохраните кнопкой «Применить».</string>
+    <string name="toolbox_swap_title">Закрепить %1$s вместо…</string>
+</resources>

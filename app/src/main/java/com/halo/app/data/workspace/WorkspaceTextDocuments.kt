@@ -25,7 +25,13 @@ data class WorkspaceTextDocument(val document: NotebookDocument, val format: Wor
 /** Literal-file adapter onto the existing canonical note document and managed-file owners. */
 class WorkspaceTextDocuments(private val context: Context, private val database: AppDatabase,
     private val notes: NotebookRepository, val documents: NotebookDocumentRepository,
-    private val files: WorkspaceFileRepository, private val workspace: WorkspaceRepository) {
+    private val files: WorkspaceFileRepository, private val workspace: WorkspaceRepository,
+    private val sheetPolicy: WorkspaceMediaAiPolicy? = null) {
+    private fun protectCopy(source: String, target: String) {
+        sheetPolicy?.setAccess(target, if (sheetPolicy.access(source) == WorkspaceAiAccess.EXCLUDE_FROM_AI)
+            WorkspaceAiAccess.EXCLUDE_FROM_AI else WorkspaceAiAccess.LOCAL_ONLY)
+    }
+    internal val sheetReports = WorkspaceSheetReports(database, this, notes, sheetPolicy)
     private val versions = WorkspaceFileVersions(files, workspace)
     private val sheetRules by lazy { context.applicationContext.getSharedPreferences("halo_sheet_entry_rules_v1", Context.MODE_PRIVATE) }
     data class HistoryStatus(val canUndo: Boolean = false, val canRedo: Boolean = false)
@@ -55,6 +61,8 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         return WorkspaceTextDocument(document, format, block)
     }
     fun observe(id: String): Flow<WorkspaceTextDocument?> = documents.observe(id).map(::adapt)
+    internal fun observeSheetIds(): Flow<List<String>> =
+        database.notebookDocumentDao().observeSingleCodeNoteIds(WorkspaceTextFormat.CSV.blockLanguage)
     suspend fun get(id: String): WorkspaceTextDocument? = adapt(documents.load(id))
     private fun validate(format: WorkspaceTextFormat, text: String) {
         WorkspaceTextEncoding.validate(text)
@@ -155,6 +163,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         return database.withTransaction {
             requireSource(sourceId, requireNotNull(source.version))
             val document = create(source.displayName.take(120), format, text)
+            protectCopy(sourceId, document.id)
             database.workspaceContextDao().provenance(ObjectProvenance(document.id, sourceId, requireNotNull(source.version),
                 JSONObject().put("operation", "file-document-import").put("format", format.name)
                     .put("blockId", document.block.id).put("encoding", "UTF-8").toString()))
@@ -170,7 +179,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         val name = current.document.title.take(100).let { if (it.endsWith("." + target.extension, true)) it else it + "." + target.extension }
         return files.createManagedFile(name, target.mime, bytes, id, expectedRevision.toString(),
             JSONObject().put("operation", "file-document-export").put("format", target.name)
-                .put("blockId", current.block.id).put("encoding", "UTF-8").toString()) {
+                .put("blockId", current.block.id).put("encoding", "UTF-8").toString(), published = { protectCopy(id, it.objectId.value) }) {
             val observed = current(id, expectedRevision)
             check(observed.block == current.block)
         }
@@ -178,16 +187,22 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
     /** Explicit conversion of an ordinary rich note; managed literal-file blocks use exact export instead. */
     suspend fun exportNote(id: String, expectedRevision: Long, format: WorkspaceTextFormat): WorkspaceFile {
         get(id)?.let { return export(id, expectedRevision, format) }
-        require(format != WorkspaceTextFormat.CSV) { "An ordinary note is not a CSV table" }
         val document = requireNotNull(documents.load(id))
         require(document.lifecycle == WorkspaceLifecycle.ACTIVE && document.revision == expectedRevision)
-        val text = if (document.blocks.isEmpty()) requireNotNull(notes.getNote(id)).body
+        val table = if (format != WorkspaceTextFormat.CSV) null else {
+            val origin = requireNotNull(database.workspaceContextDao().provenanceFor(id))
+            val metadata = JSONObject(origin.metadata)
+            require(metadata.getString("operation") == "sheet-chart-report-v1")
+            document.blocks.single { it.id == metadata.getString("tableBlockId") && it.type == NoteBlockType.CODE && it.language == "csv" && !it.isPendingDeletion() }
+                .also { block -> WorkspaceCsv.parse(block.text).also { require(it.rows.size >= 2 && it.rows.all { row -> row.size == 2 }) } }
+        }
+        val text = table?.text ?: if (document.blocks.isEmpty()) requireNotNull(notes.getNote(id)).body
             else if (format == WorkspaceTextFormat.MARKDOWN) NotebookDocumentCodec.serialize(document.blocks)
             else NotebookDocumentCodec.plainText(document.blocks)
         val bytes = WorkspaceTextEncoding.encode(text)
         return files.createManagedFile(document.title.take(100) + "." + format.extension, format.mime, bytes, id,
             expectedRevision.toString(), JSONObject().put("operation", "file-note-export").put("format", format.name)
-                .put("projection", true).toString()) {
+                .put("projection", true).put("tableBlockId", table?.id).toString(), published = { protectCopy(id, it.objectId.value) }) {
             val current = requireNotNull(documents.load(id))
             require(current.lifecycle == WorkspaceLifecycle.ACTIVE && current.revision == expectedRevision)
         }
@@ -202,7 +217,8 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         }
         return files.createManagedFile(document.title.take(100) + ".pdf", "application/pdf", bytes, id,
             expectedRevision.toString(), JSONObject().put("operation", "file-note-layout-export")
-                .put("format", "PDF").put("projection", true).put("includeComments", includeComments).toString()) {
+                .put("format", "PDF").put("projection", true).put("includeComments", includeComments)
+                .put("firstPage", firstPage ?: JSONObject.NULL).put("lastPage", lastPage ?: JSONObject.NULL).toString(), published = { protectCopy(id, it.objectId.value) }) {
             val current = requireNotNull(documents.load(id))
             require(current.lifecycle == WorkspaceLifecycle.ACTIVE && current.revision == expectedRevision)
         }

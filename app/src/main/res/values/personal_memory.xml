@@ -1,0 +1,31 @@
+<resources>
+    <string name="personal_memory_search">Search or #tag</string>
+    <string name="personal_memory_tags">Choose a tag</string>
+    <string name="personal_memory_tag_hint">Enter # to see available tags or check your filters.</string>
+    <string name="personal_memory_filter_hint">Remove a filter to broaden the results.</string>
+    <string name="personal_memory_query_hint">Try fewer words or enter # to find a tag.</string>
+    <string name="personal_memory_remove_filter">Remove filter</string>
+    <string name="personal_memory_pending">Review suggestions (%1$d)</string>
+    <string name="personal_memory_no_suggestions">You can add a memory yourself or choose when Halo suggests one.</string>
+    <string name="personal_memory_browse">Open Memory</string>
+    <string name="personal_memory_inbox">Review learning suggestions</string>
+    <string name="personal_memory_updated">Updated · %1$s</string>
+    <string name="personal_memory_usage">Uses · %1$d</string>
+    <string name="personal_memory_last">Last used · %1$s</string>
+    <string name="personal_memory_scope_missing">Original scope unavailable</string>
+    <string name="personal_memory_invalid">Enter a fact without passwords or secret keys.</string>
+    <string name="personal_memory_evidence">Sources · %1$d</string>
+    <string name="personal_memory_strong">Strong evidence</string>
+    <string name="personal_memory_tentative">Tentative</string>
+    <string name="personal_memory_check_failed">Halo could not check for conflicting memories.</string>
+    <string name="personal_memory_multiple">Several memories conflict. Edit this suggestion or review the saved memories first.</string>
+    <string name="personal_memory_procedure">Procedure</string>
+    <string name="personal_memory_automation">Automation</string>
+    <string name="personal_memory_capability">Capability setup</string>
+    <string name="personal_memory_occurrences">Recent occurrences · %1$d</string>
+    <string name="personal_memory_default_name">Repeated workflow</string>
+    <string name="personal_memory_default_description">A workflow I reviewed and approved</string>
+    <string name="personal_memory_save_procedure">Save reviewed procedure</string>
+    <string name="personal_memory_review_procedure">Review procedure</string>
+    <string name="personal_memory_suppress">Halo will stop suggesting this item. Other suggestions can still appear.</string>
+</resources>

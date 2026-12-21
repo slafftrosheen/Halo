@@ -1,10 +1,14 @@
 package com.halo.app.data.workspace
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.util.Locale
 
 /** A literal, source-versioned table calculation. Values are never executed as formulas. */
-internal enum class SheetCalculation { TOTAL, HIGHEST, LOWEST }
+internal enum class SheetCalculation { TOTAL, HIGHEST, LOWEST, AVERAGE }
+
+internal fun sheetAverage(sum: BigDecimal, count: Int): BigDecimal? =
+    if (count <= 0) null else sum.divide(count.toBigDecimal(), MathContext.DECIMAL64).stripTrailingZeros()
 
 internal data class SheetNumber(val row: Int, val value: BigDecimal)
 internal data class SheetAnswer(
@@ -37,8 +41,9 @@ internal fun WorkspaceCsv.calculate(
         SheetCalculation.TOTAL -> numbers.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO) { sum, item -> sum + item.value }
         SheetCalculation.HIGHEST -> numbers.maxOfOrNull { it.value }
         SheetCalculation.LOWEST -> numbers.minOfOrNull { it.value }
+        SheetCalculation.AVERAGE -> sheetAverage(numbers.sumOf { it.value }, numbers.size)
     }
-    val matches = if (operation == SheetCalculation.TOTAL || value == null) emptyList()
+    val matches = if (operation == SheetCalculation.TOTAL || operation == SheetCalculation.AVERAGE || value == null) emptyList()
         else numbers.filter { it.value.compareTo(value) == 0 }.map { it.row }
     return SheetAnswer(operation, value, matches, numbers)
 }

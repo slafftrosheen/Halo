@@ -2,6 +2,10 @@ package com.halo.runtime.cognition.interaction
 
 import com.halo.runtime.cognition.agent.AgentInputRequest
 import com.halo.runtime.cognition.agent.AgentRun
+import com.halo.runtime.cognition.agent.AgentRunKind
+import com.halo.runtime.cognition.agent.AgentStep
+import com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer
+import com.halo.runtime.cognition.native.reminderLabel
 import com.halo.runtime.cognition.agent.ExpectedInput
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +48,55 @@ interface InteractionSurfaceFactory {
     fun forInput(request: AgentInputRequest, run: AgentRun): InteractionSurface
 }
 
+// Project only the exact pending invocation on the review surface. The request journal,
+// activity title and speech prompt keep their generic labels and contain no extra copy.
+private fun pendingArguments(request: AgentInputRequest.Approval, run: AgentRun): Map<String, Any?>? {
+    if (request.runId != run.id || run.steps.filterIsInstance<AgentStep.RunPrepared>().singleOrNull()
+            ?.let { it.kind == AgentRunKind.NATIVE && it.runId == run.id } != true) return null
+    val prepared = run.steps.filterIsInstance<AgentStep.ToolInvocationPrepared>().singleOrNull() ?: return null
+    if (prepared.runId != run.id || prepared.toolId != request.toolId.value ||
+        prepared.invocationId != request.invocationId || prepared.argumentsDigest != request.argumentsDigest ||
+        ToolArgumentCanonicalizer.digest(prepared.argumentsJson) != request.argumentsDigest) return null
+    return runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(prepared.argumentsJson) }.getOrNull()
+}
+
+private fun noteReview(request: AgentInputRequest.Approval, run: AgentRun): String? {
+    if (request.toolId.value != "halo_create_note" || request.risk != "REVERSIBLE" ||
+        !request.detail.isNullOrBlank() && request.detail != "Create note") return null
+    val args = pendingArguments(request, run) ?: return null
+    if (args.keys.any { it != "body" && it != "title" }) return null
+    fun literal(key: String, max: Int) = (args[key] as? String)?.takeIf { value ->
+        value.length <= max && value.isNotBlank() && value == value.trim() &&
+            value.none { it.isISOControl() || it in '\u2028'..'\u202E' || it in '\u2066'..'\u2069' }
+    }
+    val body = literal("body", 1600) ?: return null
+    if ("title" !in args) return body
+    val title = literal("title", 120) ?: return null
+    return "$title\n\n$body"
+}
+
+private fun memoryReview(request: AgentInputRequest.Approval, run: AgentRun): String? {
+    if (request.toolId.value != "halo_remember" || request.risk != "REVERSIBLE") return null
+    val args = pendingArguments(request, run) ?: return null
+    val fact = args["content"] as? String ?: return null
+    if (args.size != 1 || request.detail != "Review " + fact.take(160) ||
+        com.halo.cognition.language.PersonalRecallLanguage.fact("Remember that $fact") != fact ||
+        com.halo.runtime.cognition.memory.MemorySensitivityClassifier.classify(fact) ==
+        com.halo.runtime.cognition.memory.MemorySensitivity.SECRET) return null
+    return fact
+}
+
+private fun reminderReview(request: AgentInputRequest.Approval, run: AgentRun): String? {
+    if (request.toolId.value != "halo_organizer_create" ||
+        !request.detail.isNullOrBlank() && request.detail != "Apply") return null
+    val args = pendingArguments(request, run) ?: return null
+    val record = args["record"] as? Map<*, *> ?: return null
+    if (args.size != 1 || record["kind"] != "REMINDER" ||
+        record.keys.any { it !in setOf("kind", "title", "details", "time") }) return null
+    val label = reminderLabel(record) ?: return null
+    return if (record.containsKey("details")) "$label\nThe full reminder text will be saved in Planner." else label
+}
+
 class DefaultInteractionSurfaceFactory : InteractionSurfaceFactory {
 
     override fun forInput(request: AgentInputRequest, run: AgentRun): InteractionSurface {
@@ -65,14 +118,27 @@ class DefaultInteractionSurfaceFactory : InteractionSurfaceFactory {
 
         return when (request) {
             is AgentInputRequest.Approval -> {
+                val reminder = reminderReview(request, run)
+                val note = noteReview(request, run)
+                val memory = memoryReview(request, run)
                 val riskLevel = runCatching { InteractionRiskLevel.valueOf(request.risk) }
                     .getOrDefault(InteractionRiskLevel.EXTERNAL_SIDE_EFFECT)
                 val content = InteractionContent.Confirmation(
-                    subject = request.action,
-                    detail = request.detail,
+                    subject = when {
+                        reminder != null -> "Save reminder"
+                        note != null -> "Save to Notebook"
+                        memory != null -> "Save to Memory"
+                        else -> request.action
+                    },
+                    detail = reminder ?: note ?: memory ?: request.detail,
                     risk = InteractionRiskPresentation(
                         level = riskLevel,
-                        summary = request.detail,
+                        summary = when {
+                            reminder != null -> "Adds one reminder to Planner. Alerts depend on Android notification settings."
+                            note != null -> "Adds one note. You can edit or delete it later."
+                            memory != null -> "HALO can use this fact in future chats when Memory is enabled."
+                            else -> request.detail
+                        },
                     ),
                     speech = request.speechPrompt?.let { InteractionSpeechPresentation(prompt = it) },
                 )

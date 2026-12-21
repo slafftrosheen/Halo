@@ -12,7 +12,8 @@ import kotlin.math.sqrt
 data class SpeechDiagnosticTarget(val modelId: String, val displayName: String, val language: String)
 data class SpeechDiagnosticResult(val target: SpeechDiagnosticTarget, val temperature: String,
     val repetition: Int, val recognition: RecognitionResult?, val gate: String?, val score: SpeechScore?,
-    val stage: SpeechDiagnosticStage, val failure: String? = null)
+    val stage: SpeechDiagnosticStage, val failure: String? = null,
+    val speechError: SpeechErrorCode? = null, val sharingBlocked: Boolean = false)
 data class SpeechDiagnosticSession(val capture: DiagnosticAudioCapture, val language: String,
     val reference: String = "", val id: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(), val activity: SpeechActivityEstimate,
@@ -141,7 +142,9 @@ class SpeechDiagnosticRunner(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             return SpeechDiagnosticResult(target, temperature, repetition, null, null, null,
-                (error as? SpeechDiagnosticException)?.stage ?: stage, error.message).also { session.results.add(it) }
+                (error as? SpeechDiagnosticException)?.stage ?: stage, error.message,
+                speechError = (error as? SpeechProviderException)?.code,
+                sharingBlocked = error is RemoteDispatchBlocked).also { session.results.add(it) }
         } finally { withContext(NonCancellable + Dispatchers.Default) { provider.awaitQuiescent() } }
     }
 }

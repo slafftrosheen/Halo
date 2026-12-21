@@ -5,6 +5,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.halo.app.R
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -26,7 +28,7 @@ import kotlinx.coroutines.*
     var expanded by remember { mutableStateOf(false) }
     var voicesExpanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<Int?>(null) }
     val output = remember { Graph.haloSpeechOutputCoordinator }
     val outputTest by output.outputTest.collectAsStateWithLifecycle()
     var previewId by remember { mutableStateOf<String?>(null) }
@@ -41,12 +43,12 @@ import kotlinx.coroutines.*
             if (!state.configured) Text(uiText("Add your key in AI services."))
             Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.z6_voices_from_list), style = MaterialTheme.typography.bodySmall)
             com.halo.app.ui.components.CloudModeResolution()
-            OutlinedButton(enabled = !busy && mode == com.halo.app.ai.PrivacyMode.CLOUD, onClick = {
+            OutlinedButton(enabled = !busy && state.configured && mode == com.halo.app.ai.PrivacyMode.CLOUD, onClick = {
                 busy = true
                 scope.launch {
                     try { withContext(Dispatchers.IO) { control.refresh() }; notice = null }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { notice = "Could not load speech models. Check Power mode, your OpenRouter key and connection." }
+                    catch (error: Exception) { notice = speechCatalogError(error) }
                     finally { busy = false }
                 }
             }) { Text(uiText(if (busy) "Working..." else "Load speech models")) }
@@ -54,11 +56,11 @@ import kotlinx.coroutines.*
                 OutlinedButton(enabled = !busy && state.models.isNotEmpty(), onClick = { expanded = true }) {
                     Text(state.models.firstOrNull { it.id == model }?.name ?: uiText("Choose a speech model"))
                 }
-                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                    state.models.forEach { choice -> DropdownMenuItem(text = { Text(choice.name) }, onClick = {
-                        if (model != choice.id) voice = ""
-                        model = choice.id; expanded = false
-                    }) }
+                if (expanded) SpeechCatalogPicker(uiText("Choose a speech model"),
+                    remember(state.models) { state.models.map { SpeechChoice(it.id, it.name) } }, model, { expanded = false }) { id ->
+                    if (model != id) voice = ""
+                    model = id
+                    expanded = false
                 }
             }
             val selectedModel = state.models.firstOrNull { it.id == model }
@@ -67,10 +69,10 @@ import kotlinx.coroutines.*
                 OutlinedButton(enabled = !busy, onClick = { voicesExpanded = true }) {
                     Text(voice.takeIf { it in supportedVoices } ?: uiText("Choose a voice"))
                 }
-                DropdownMenu(voicesExpanded, onDismissRequest = { voicesExpanded = false }) {
-                    supportedVoices.forEach { supported -> DropdownMenuItem(text = { Text(supported) }, onClick = {
-                        voice = supported; voicesExpanded = false
-                    }) }
+                if (voicesExpanded) SpeechCatalogPicker(uiText("Choose a voice"),
+                    remember(supportedVoices) { supportedVoices.map { SpeechChoice(it) } }, voice, { voicesExpanded = false }) {
+                    voice = it
+                    voicesExpanded = false
                 }
             } else if (selectedModel != null) {
                 HaloTextField(value = voice, onValueChange = { voice = it.take(200) }, kind = VoiceFieldKind.URL_ID, enabled = !busy,
@@ -101,9 +103,9 @@ import kotlinx.coroutines.*
                             withContext(Dispatchers.IO) {
                                 control.configure(selectedModel, selectedVoice, revision, version)
                             }
-                            notice = "OpenRouter speech selected. Use Play test phrase to hear it."
+                            notice = R.string.ui_6053eaa0827d
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { notice = "Voice settings could not be saved. Load the models and try again." }
+                        catch (_: Exception) { notice = R.string.ui_31213e78230d }
                         finally { busy = false }
                     }
                 }) { Text(uiText("Use OpenRouter speech")) }
@@ -122,7 +124,7 @@ import kotlinx.coroutines.*
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 if (activeTest) TextButton(onClick = output::stopOutputTest) { Text(uiText("Stop")) }
             }
-            notice?.let { Text(uiText(it)) }
+            notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
     }
 }

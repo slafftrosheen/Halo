@@ -1,0 +1,21 @@
+<resources>
+    <string name="sheet_nav_filtered">Filtrs · %1$s</string>
+    <string name="sheet_nav_clear">Notīrīt rindu filtru</string>
+    <string name="sheet_nav_column">Izvēlēties kolonnu</string>
+    <string name="sheet_nav_hint">Pieskaries šūnai, lai rediģētu</string>
+    <string name="sheet_nav_blank">Tukša šūna</string>
+    <string name="sheet_nav_exit_range">Pabeigt diapazona atlasi</string>
+    <string name="sheet_nav_edit">Rediģēt %1$s</string>
+    <string name="sheet_nav_find">Atrast šūnu</string>
+    <string name="sheet_nav_query">Adrese, vērtība vai formula</string>
+    <string name="sheet_nav_jump">Pāriet uz %1$s</string>
+    <string name="sheet_nav_unhide">Notīrīt filtru un pāriet uz %1$s</string>
+    <string name="sheet_nav_explain">Ievadi adresi, piemēram, B3, vai meklē tekstu, rezultātu vai formulas daļu. Šūnas izvēle nemaina tās saturu.</string>
+    <string name="sheet_nav_none">Nav atbilstošu šūnu. Pārbaudi adresi vai saīsini meklējamo tekstu.</string>
+    <string name="sheet_nav_count">Atrastas šūnas · %1$d</string>
+    <string name="sheet_nav_ask">Formula šūnai %1$s</string>
+    <string name="sheet_nav_content">Vērtība vai formula</string>
+    <string name="sheet_nav_stale">Tabula ir mainīta. Atver šūnu vēlreiz, lai rediģētu jaunāko versiju.</string>
+    <string name="sheet_nav_formula_error">Formulu nevar aprēķināt. Pārbaudi diapazonu, atsauces un darbības.</string>
+    <string name="sheet_nav_save">Saglabāt šūnu</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="studio_stack_copy_name">Копия · %1$s</string>
+    <string name="studio_stack_duplicate">Дублировать слой</string>
+    <string name="studio_stack_position">Положение слоя</string>
+    <string name="studio_stack_show">Показать %1$s</string>
+    <string name="studio_stack_hide">Скрыть %1$s</string>
+    <string name="studio_stack_lock">Заблокировать %1$s</string>
+    <string name="studio_stack_unlock">Разблокировать %1$s</string>
+    <string name="studio_stack_opacity">Непрозрачность %1$d%%</string>
+</resources>

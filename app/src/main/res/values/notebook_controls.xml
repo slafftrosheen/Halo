@@ -1,0 +1,10 @@
+<resources>
+    <string name="notebook_zoom_percent">%1$d%%</string>
+    <string name="notebook_unchecked">Unchecked</string>
+    <string name="notebook_indent_more">Increase indent</string>
+    <string name="notebook_indent_less">Decrease indent</string>
+    <string name="notebook_empty_replacement">An empty replacement removes the matched text.</string>
+    <string name="notebook_remove_matches">Remove the matched text throughout this note? Matches found · %1$d</string>
+    <string name="notebook_replace_matches">Replace the matched text throughout this note? Matches found · %1$d</string>
+    <string name="notebook_tokens">Estimated tokens · %1$d</string>
+</resources>

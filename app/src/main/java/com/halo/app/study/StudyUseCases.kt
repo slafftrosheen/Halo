@@ -641,6 +641,32 @@ class StudyUseCases(
         )
     }
 
+    /** A learner's own wording is protected from regeneration and never scheduled until Keep. */
+    internal suspend fun writePracticeDraft(
+        lesson: StudySessionRecord,
+        question: String,
+        answer: String,
+        requireAuthority: () -> Unit,
+    ): StudyPracticeItem {
+        requireAuthority()
+        val front = question.trim()
+        val back = answer.trim()
+        require(front.length in 1..600 && back.length in 1..2000)
+        require(lesson.lifecycle == StudySessionLifecycle.ACTIVE)
+        return repository.withExactSession(lesson) {
+            requireAuthority()
+            val saved = repository.getPracticeItems(lesson.id).firstOrNull {
+                it.userEdited && it.sourceObjectId == null && it.question == front && it.answer == back
+            } ?: run {
+                val draft = repository.addPracticeDraft(lesson.id, front, back, null, null)
+                check(repository.updatePracticeItem(draft.id, front, back, accepted = false))
+                requireNotNull(repository.getPracticeItem(draft.id))
+            }
+            requireAuthority()
+            saved
+        }
+    }
+
     suspend fun addGroundedPracticeDrafts(sessionId: String, drafts: List<StudyCardDraft>) {
         repository.addGroundedPracticeDrafts(sessionId, drafts)
     }

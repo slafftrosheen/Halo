@@ -1,0 +1,36 @@
+<resources>
+    <string name="dailytool_find">Meklēt darbību</string>
+    <string name="dailytool_no_match">Darbības nav atrastas. Izmēģini īsāku vaicājumu.</string>
+    <string name="dailytool_available">Pieejamās darbības</string>
+    <string name="dailytool_unavailable">Pašlaik nav pieejams</string>
+    <string name="dailytool_show">Rādīt rīkjoslā</string>
+    <string name="dailytool_watch">Skatīt pamācību</string>
+    <string name="dailytool_minutes">%1$d min</string>
+    <string name="dailytool_times">Iestatīt ilgumu</string>
+    <string name="dailytool_work">Darba ilgums minūtēs</string>
+    <string name="dailytool_rest">Pārtraukuma ilgums minūtēs</string>
+    <string name="dailytool_range">Ievadi no 1 līdz 120 minūtēm.</string>
+    <string name="dailytool_apply">Lietot</string>
+    <string name="dailytool_timer_failed">Neizdevās atjaunināt taimeri. Mēģini vēlreiz.</string>
+    <string name="dailytool_note_end">Beigt ar piezīmi</string>
+    <string name="dailytool_select">Atlasīt fotoattēlus</string>
+    <string name="dailytool_chosen">Atlasīti %1$d no 5</string>
+    <string name="dailytool_leave">Atcelt atlasi</string>
+    <string name="dailytool_story_order">Pieskaries līdz pieciem attēliem atskaņošanas secībā.</string>
+    <string name="dailytool_story_full">Noņem atzīmi no viena attēla, lai pievienotu citu.</string>
+    <string name="dailytool_story_auto">Stāstā iekļauj līdz pieciem pirmās atrastās dienas fotoattēliem. Vari atlasīt citus.</string>
+    <string name="dailytool_story_order_index">Stāsta %1$d. fotoattēls</string>
+    <string name="dailytool_story_preview">Priekšskatīt stāstu (%1$d)</string>
+    <string name="dailytool_from">No</string>
+    <string name="dailytool_to">Uz</string>
+    <string name="dailytool_swap">Mainīt valodas vietām</string>
+    <string name="dailytool_copy">Kopēt tulkojumu</string>
+    <string name="dailytool_copied">Tulkojums nokopēts</string>
+    <string name="dailytool_same">Izvēlies divas dažādas valodas.</string>
+    <string name="dailytool_plan_search">Meklēt plānā</string>
+    <string name="dailytool_plan_apply">Rādīt rezultātus</string>
+    <string name="dailytool_plan_filter">Filtrs “%1$s”</string>
+    <string name="dailytool_add_event">Jauns pasākums</string>
+    <string name="dailytool_add_task">Jauns uzdevums</string>
+    <string name="dailytool_add_reminder">Jauns atgādinājums</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_polish_retry">Ponów zapis</string>
+    <string name="calc_polish_repeat">Powtórz %1$s</string>
+    <string name="calc_polish_read">Odczytaj wynik</string>
+    <string name="calc_polish_use">Użyj wyniku</string>
+    <string name="calc_polish_save">Zapisz</string>
+    <string name="calc_polish_hint">Dotknij działania, aby je edytować. Zaznacz wiersze, aby dodać ich wyniki.</string>
+    <string name="calc_polish_more">Pokaż kolejne (%1$d)</string>
+    <string name="calc_polish_selected">Zaznaczono (%1$d)</string>
+    <string name="calc_polish_unselect">Wyczyść zaznaczenie</string>
+    <string name="calc_polish_no_sum">Nie udało się potwierdzić sumy. Sprawdź zaznaczone działania.</string>
+    <string name="calc_polish_sum">Suma = %1$s</string>
+    <string name="calc_polish_use_sum">Użyj sumy</string>
+    <string name="calc_polish_keep_selected">Zapisz zaznaczone</string>
+    <string name="calc_polish_check">Zaznacz działanie %1$d</string>
+    <string name="calc_polish_edit">Edytuj działanie</string>
+</resources>

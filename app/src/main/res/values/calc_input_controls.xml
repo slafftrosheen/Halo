@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_quick_menu">Shortcuts</string>
+    <string name="calc_erase">Backspace</string>
+    <string name="calc_group">Add parentheses</string>
+    <string name="calc_close_group">Close parentheses</string>
+    <string name="calc_preview_hint">Press = to save to history</string>
+    <string name="calc_preview_value">Preview</string>
+    <string name="calc_final_value">Result</string>
+    <string name="calc_too_long">Use up to 180 characters. The previous expression is unchanged.</string>
+    <string name="calc_function_hint">Angles use radians. Select part of an expression first to apply a function to it.</string>
+    <string name="calc_try_example">Try an example</string>
+    <string name="calc_part_example" formatted="false">15% of 84</string>
+    <string name="calc_split_example">Split 62 by 3</string>
+    <string name="calc_sum_example">What is (8 + 4) × 3?</string>
+</resources>

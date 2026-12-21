@@ -55,6 +55,65 @@ class NoteStructuredRecoveryTest {
         document = documents, autosaveDelayMs = 60_000).also {
         owners.put("${count++}", it); await { it.uiState.value.status != SaveStatus.LOADING }
     }
+    @Test fun fastNumberedEntriesAndExitRoundTripWithoutExtraRowsOrTruncation() = runBlocking {
+        val id = notes.createNote().id
+        val editor = model(id)
+        val state = editor.uiState
+        editor.startList(state.value.blocks.single().id, NoteBlockType.NUMBERED_LIST)
+        val expected = listOf("Plan the layout", "Review the layers", "Ready for review.")
+        expected.forEachIndexed { index, text ->
+            val row = state.value.blocks.last().id
+            state.value.focusRequest?.let { editor.consumeFocusRequest(it.token) }
+            if (index == 2) assertFalse(editor.splitBlock(row, 0))
+            for (end in 1..text.length) editor.updateBlock(row, text.take(end))
+            if (index < 2) assertTrue(editor.splitBlock(row, text.length))
+        }
+        // Leave immediately while the last draft write is still queued on the test dispatcher.
+        val keep = async { editor.keepBeforeLeaving() }
+        await { keep.isCompleted }
+        assertTrue(keep.await())
+        val restored = model(id).uiState.value.blocks
+        assertEquals(expected, restored.map { it.text })
+        assertEquals(
+            listOf(NoteBlockType.NUMBERED_LIST, NoteBlockType.NUMBERED_LIST, NoteBlockType.PARAGRAPH),
+            restored.map { it.type },
+        )
+    }
+
+    @Test fun listStarterReusesBlankBlockAndEnterExitsListWithoutTrailingItems() = runBlocking {
+        val editor = model(notes.createNote().id)
+        val state = editor.uiState
+        val first = state.value.blocks.single().id
+        editor.startList(first, NoteBlockType.CHECKLIST)
+        assertEquals(first, state.value.blocks.single().id)
+        assertEquals(NoteBlockType.CHECKLIST, state.value.blocks.single().type)
+        val token = requireNotNull(state.value.focusRequest).token
+        editor.updateBlock(first, "Pack")
+        editor.startList(first, NoteBlockType.NUMBERED_LIST)
+        editor.splitBlock(first, 4)
+        val second = state.value.blocks.last()
+        assertEquals(NoteBlockType.CHECKLIST, second.type)
+        editor.consumeFocusRequest(token)
+        assertEquals(second.id, state.value.focusRequest?.blockId)
+        assertEquals(DocumentSelection(second.id, 0, 0), state.value.selection)
+        editor.undo()
+        assertEquals(first, state.value.blocks.single().id)
+        assertEquals(first, state.value.selection?.blockId)
+        assertNull(state.value.focusRequest)
+        editor.redo()
+        assertEquals(second.id, state.value.selection?.blockId)
+        assertNull(state.value.focusRequest)
+        editor.indentBlock(second.id, 1)
+        editor.splitBlock(second.id, 0)
+        assertEquals(second, state.value.blocks.last())
+        editor.splitBlock(second.id, 0)
+        assertEquals(2, state.value.blocks.size)
+        assertEquals(NoteBlockType.PARAGRAPH, state.value.blocks.last().type)
+        assertEquals("- [ ] Pack", state.value.body)
+        editor.undo()
+        assertEquals(second, state.value.blocks.last())
+    }
+
     @Test fun failedStructuredWritesStayOwnedByEditorAcrossExternalObservation() = runBlocking {
         val note = notes.createNote("Original")
         val model = model(note.id)

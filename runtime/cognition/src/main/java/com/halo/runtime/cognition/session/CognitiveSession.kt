@@ -1,6 +1,13 @@
 package com.halo.runtime.cognition.session
 
 import com.halo.runtime.cognition.agent.*
+import com.halo.runtime.cognition.native.directHaloRead
+import com.halo.runtime.cognition.native.directNote
+import com.halo.runtime.cognition.native.directMemory
+import com.halo.runtime.cognition.native.sheetReviewCommand
+import com.halo.runtime.cognition.native.keepResult
+import com.halo.runtime.cognition.native.referencedRead
+import com.halo.runtime.cognition.native.localReadTools
 import com.halo.cognition.language.InteractionId
 import java.util.Collections
 import java.util.UUID
@@ -90,6 +97,7 @@ class CognitiveSession(
     private val continuity: InteractionContinuityCoordinator? = null,
     private val voicePolicy: () -> com.halo.sdk.runtime.VoiceResponsePolicy = { com.halo.sdk.runtime.VoiceResponsePolicy() },
     private val selectedContext: (String?) -> List<ContextReference> = { emptyList() },
+    private val sourceSpeechRevision: (String?) -> Long = { -1L },
     private val localizeNativeReply: (String) -> String = { it },
 ) {
     constructor(
@@ -291,7 +299,14 @@ class CognitiveSession(
                  * is a value, it is traced, and everything the deterministic pipeline does
                  * not own is conversational unless positive action evidence requires tools.
                  */
-                val route = routeResolver.resolve(intent)
+                val chat = interpretation.metadata["conversationId"] ?: conversationStore.activeConversationId()
+                val previousList = nativeDispatcher?.previousList(interpretation, chat)
+                val localRead = nativeDispatcher != null && (interpretation.sheetReviewCommand() != null || ((previousList != null || interpretation.directHaloRead() != null ||
+                    interpretation.directNote() != null || interpretation.directMemory() != null ||
+                    interpretation.keepResult() != null || interpretation.referencedRead() != null) &&
+                    selectedContext(chat).isEmpty()))
+                val route = if (localRead) InterpretationExecutionRoute.DeterministicAction(intent, "runtime.native_capability")
+                    else routeResolver.resolve(intent)
                 println(
                     "[HALO_INTENT_CLASSIFIED] knowledgeId=$knowledgeId " +
                         "intent=${intent::class.simpleName} confidence=${interpretation.confidence}"
@@ -325,12 +340,12 @@ class CognitiveSession(
                 }
 
                 if (route is InterpretationExecutionRoute.DeterministicAction) {
-                    if (nativeDispatcher?.owns(intent) == true) {
+                    if (nativeDispatcher != null && (localRead || nativeDispatcher.owns(intent))) {
                         conversationStore.awaitReady()
                         val identity = InteractionId(interpretation.metadata["interactionId"] ?: interpretation.origin?.captureId ?: UUID.randomUUID().toString())
-                        val bound = interpretation.copy(metadata = interpretation.metadata +
+                        val bound = interpretation.copy(metadata = (interpretation.metadata - "previousNativeList") +
                             mapOf("interactionId" to identity.value) +
-                            listOfNotNull((interpretation.metadata["conversationId"] ?: conversationStore.activeConversationId())?.let { "conversationId" to it }).toMap())
+                            listOfNotNull(chat?.let { "conversationId" to it }, previousList?.let { "previousNativeList" to it }).toMap())
                         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                             val ownedJob = coroutineContext[Job]!!
                             var conversationLease: ConversationExecutionLease? = null
@@ -340,6 +355,7 @@ class CognitiveSession(
                                 val requestId = "native:${identity.value}"
                                 eventBus.publish(InteractionTurnChanged(state = InteractionTurnState.Preparing(identity.value)))
                                 eventBus.publish(CognitiveRequestStarted(requestId = requestId, interactionId = identity.value))
+                                val disclosureRevision = if (localRead) sourceSpeechRevision(bound.metadata["conversationId"]) else -1L
                                 val result = nativeDispatcher.dispatch(bound)
                                 val text = result?.responseText()?.let(localizeNativeReply)
                                     ?: (intent as? com.halo.cognition.language.NativeClarificationIntent)?.reason
@@ -351,6 +367,7 @@ class CognitiveSession(
                                     terminal = terminal, boundRunId = result?.runId,
                                     requestId = requestId, requestAlreadyStarted = true,
                                     reservedConversationId = bound.metadata["conversationId"],
+                                    sourceRevision = disclosureRevision,
                                     playbackControl = intent is com.halo.cognition.language.NativePlaybackControlIntent)
                                 // A waiting run is not a completed action. The response can be
                                 // presented or spoken while Activity retains its pending task.
@@ -469,6 +486,7 @@ class CognitiveSession(
         requestId: String? = null,
         requestAlreadyStarted: Boolean = false,
         reservedConversationId: String? = null,
+        sourceRevision: Long = -1L,
         playbackControl: Boolean = false,
     ) {
         conversationStore.awaitReady()
@@ -485,8 +503,13 @@ class CognitiveSession(
                 eventBus.publish(CognitiveRequestStarted(requestId = responseRequestId, interactionId = identity.value))
             responseCommitter.commit(CognitiveResponseCommit(boundRunId, identity, responseRequestId, interpretation.transcript,
                 AiResponse(text, providerId = "native"), route.delivery, route.target, route.fallback, interpretation.origin?.captureId,
-                mapOf("inputSurface" to if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) "WEARABLE" else "PHONE"),
-                conversationId = conversation, terminal = terminal, playbackControl = playbackControl))
+                mapOf("inputSurface" to if (interpretation.origin?.speechRoute is SpeechInputRoute.Device) "WEARABLE" else "PHONE") +
+                    interpretation.directHaloRead()?.let { mapOf("haloReadDomain" to it.kind.name) }.orEmpty(),
+                conversationId = conversation, terminal = terminal, playbackControl = playbackControl,
+                remoteProvenance = run?.steps?.filterIsInstance<AgentStep.ToolInvocationPrepared>()?.singleOrNull()
+                    ?.toolId?.takeIf { it in localReadTools || it == "halo_create_note" || it == "halo_remember" }?.let {
+                    com.halo.sdk.provider.RemoteDispatchProvenance(remoteToolResultCategories(it), sourceRevision)
+                }))
             // Pending work can present a requirement without completing the tool run.
             if (!terminal && !playbackControl && route.delivery == ResponseDelivery.SPEECH_AND_VISUAL) {
                 val spoken = TtsSanitizer.sanitize(text)
@@ -823,6 +846,16 @@ class CognitiveSession(
     }
 
     private fun mapProviderErrorMessage(e: AiProviderException): String {
+        if (e.details.providerCode == "HALO_TOOLS_OFF")
+            return "Skills and tools are off for this chat. Review the chat’s context settings."
+        if (e.details.providerCode == "HALO_WORKSPACE_OFF")
+            return "Workspace is off for this chat. Review the chat’s context settings or attach a permitted item."
+        if (e.details.providerCode == "HALO_CLOUD_WORKSPACE_OFF")
+            return "Power mode can’t read these saved items. Use Local mode or review Workspace sharing in the Power profile and this chat."
+        if (e.details.providerCode == "HALO_ACTION_MODE")
+            return "This mode only allows planning or reading. Switch to Auto or Agent to request a change."
+        if (e.details.providerCode == "HALO_TOOL_MODEL")
+            return "The selected model can’t use tools. Choose a model with tool support for Actions in AI settings."
         if (e.partialText != null) return "Response interrupted. The text below is incomplete; automatic retry was not attempted."
         if (e.requiresBillingAction) return "This provider requires credits or a billing update. Check the account before trying again."
         if (e.type == AiErrorType.CAPABILITY_DISABLED &&

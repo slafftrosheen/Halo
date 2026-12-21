@@ -11,13 +11,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 data class OpenRouterRecognitionModel(val id: String, val name: String)
 data class OpenRouterRecognitionState(val models: List<OpenRouterRecognitionModel> = emptyList(),
@@ -37,6 +34,11 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
     private val mutable = MutableStateFlow(OpenRouterRecognitionState())
     val state = mutable.asStateFlow()
     init { reloadConfigurationNow() }
+    /** The key is shared with chat. Returning from provider setup must not cancel an unrelated recording. */
+    fun refreshCredentialAvailability() {
+        val configured = !storage.getString(OpenRouterSpeechProvider.KEY).isNullOrBlank()
+        if (configured != state.value.configured) reloadConfigurationNow()
+    }
     fun reloadConfigurationNow() {
         stopCurrent()
         mutable.value = state.value.copy(modelId = storage.getString(MODEL),
@@ -52,15 +54,16 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
             .addQueryParameter("output_modalities", "transcription").build()), version, 4 * 1024 * 1024)
         val array = JSONObject(raw.decodeToString()).getJSONArray("data")
         require(array.length() <= 10000)
-        val models = (0 until array.length()).map { array.getJSONObject(it) }.filter { entry ->
+        val models = (0 until array.length()).mapNotNull { array.optJSONObject(it) }.filter { entry ->
             entry.optJSONObject("architecture")?.optJSONArray("output_modalities")?.let { outputs ->
                 (0 until outputs.length()).any { outputs.optString(it) == "transcription" }
             } == true
         }.mapNotNull { entry ->
-            val id = entry.getString("id")
-            if (id.length !in 1..200 || id.any(Char::isISOControl)) null else OpenRouterRecognitionModel(id,
+            val id = entry.opt("id") as? String ?: return@mapNotNull null
+            if (id.isBlank() || id.length > 200 || id.any(Char::isISOControl)) null else OpenRouterRecognitionModel(id,
                 entry.optString("name", id).filterNot(Char::isISOControl).take(200).ifBlank { id })
         }.distinctBy { it.id }
+        if (models.isEmpty()) throw SpeechProviderException(SpeechErrorCode.MODEL_NOT_AVAILABLE)
         ensureCurrent(version)
         mutable.value = state.value.copy(models = models, configured = true, sourceVersion = java.util.UUID.randomUUID().toString())
         return models
@@ -104,42 +107,25 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
     private suspend fun fetch(builder: Request.Builder, version: Long, limit: Int): ByteArray {
         ensureCurrent(version)
         val key = storage.getString(OpenRouterSpeechProvider.KEY)?.takeIf { it.isNotBlank() }
-            ?: error("Add your OpenRouter key in AI services")
-        return suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(builder.header("Authorization", "Bearer $key").build())
-            calls.add(call)
-            continuation.invokeOnCancellation { call.cancel(); calls.remove(call) }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    calls.remove(call)
-                    if (continuation.isActive) continuation.resumeWithException(if (call.isCanceled() || epoch.get() != version)
-                        CancellationException("Transcription cancelled") else IOException("OpenRouter transcription could not connect"))
+            ?: throw SpeechProviderException(SpeechErrorCode.NOT_CONFIGURED, "Add your OpenRouter key in AI services")
+        val call = client.newCall(builder.header("Authorization", "Bearer $key").build())
+        return call.awaitSpeechBytes(calls, isCurrent = {
+            epoch.get() == version && storage.getString(OpenRouterSpeechProvider.KEY) == key
+        }) { response ->
+            if (!response.isSuccessful) throw transcriptionFailure(response.code)
+            check(response.header("Content-Type")?.substringBefore(';')?.trim().equals("application/json", ignoreCase = true)) { "Invalid transcription response" }
+            val body = checkNotNull(response.body)
+            check(body.contentLength() <= limit) { "Transcription response is too large" }
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
+                while (true) {
+                    ensureCurrent(version)
+                    val count = input.read(buffer); if (count < 0) break
+                    check(output.size().toLong() + count <= limit) { "Transcription response is too large" }
+                    output.write(buffer, 0, count)
                 }
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching { response.use {
-                        if (!it.isSuccessful) throw transcriptionFailure(it.code)
-                        check(it.header("Content-Type")?.substringBefore(';')?.trim() == "application/json") { "Invalid transcription response" }
-                        val body = checkNotNull(it.body)
-                        check(body.contentLength() <= limit) { "Transcription response is too large" }
-                        body.byteStream().use { input ->
-                            val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                            while (true) {
-                                ensureCurrent(version)
-                                val count = input.read(buffer); if (count < 0) break
-                                check(output.size().toLong() + count <= limit) { "Transcription response is too large" }
-                                output.write(buffer, 0, count)
-                            }
-                            output.toByteArray()
-                        }
-                    } }
-                    calls.remove(call)
-                    if (continuation.isActive) {
-                        if (call.isCanceled() || epoch.get() != version || storage.getString(OpenRouterSpeechProvider.KEY) != key)
-                            continuation.resumeWithException(CancellationException("Transcription settings changed"))
-                        else result.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
-                    }
-                }
-            })
+                output.toByteArray()
+            }
         }
     }
 
@@ -152,7 +138,7 @@ class OpenRouterRecognitionProvider(private val storage: Storage, private val la
             "The selected OpenRouter transcription model is unavailable. Choose another in Speech settings.")
         429 -> SpeechProviderException(SpeechErrorCode.RATE_LIMITED,
             "OpenRouter transcription is rate limited. Wait a moment before trying again.")
-        in 500..599 -> SpeechProviderException(SpeechErrorCode.NETWORK_ERROR,
+        408, in 500..599 -> SpeechProviderException(SpeechErrorCode.NETWORK_ERROR,
             "OpenRouter transcription is temporarily unavailable. Try again shortly.")
         else -> SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE,
             "OpenRouter rejected this transcription request. Check the selected model in Speech settings.")

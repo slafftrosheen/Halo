@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_reader_large_text">Крупный текст</string>
+    <string name="source_reader_original">Исходный текст</string>
+    <string name="source_reader_page">Страница %1$d из %2$d</string>
+    <string name="source_reader_prev_page">Назад</string>
+    <string name="source_reader_next_page">Далее</string>
+    <string name="source_reader_feed_summary">Из ленты</string>
+</resources>

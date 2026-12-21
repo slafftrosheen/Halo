@@ -1,0 +1,8 @@
+<resources>
+    <string name="instrument_next_page">Następne narzędzia, strona %1$d z %2$d</string>
+    <string name="speech_catalog_find">Szukaj po nazwie lub ID</string>
+    <string name="speech_catalog_results">Znaleziono %1$d z %2$d</string>
+    <string name="speech_catalog_clear">Wyczyść wyszukiwanie</string>
+    <string name="check_power_needed">Aby wykonać test, włącz tryb Power.</string>
+    <string name="check_cloud_cost">Odtworzenie próbki wyśle krótkie zdanie do usługi głosowej i może zużyć kredyty.</string>
+</resources>

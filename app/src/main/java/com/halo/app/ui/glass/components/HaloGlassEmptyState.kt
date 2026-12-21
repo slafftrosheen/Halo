@@ -5,24 +5,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.halo.app.ui.glass.material.HaloGlassColors
 import com.halo.app.ui.glass.material.HaloGlassTokens
 import com.halo.app.ui.glass.material.HaloTypography
+import com.halo.app.ui.icons.HaloIcon
 
 @Composable
 fun HaloGlassEmptyState(
     title: String,
     modifier: Modifier = Modifier,
     description: String? = null,
-    icon: ImageVector? = null,
+    @androidx.annotation.DrawableRes icon: Int? = null,
     iconTint: Color = HaloGlassColors.TextMuted,
     action: @Composable (() -> Unit)? = null
 ) {
@@ -34,8 +33,8 @@ fun HaloGlassEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
+            HaloIcon(
+                resource = icon,
                 contentDescription = null,
                 tint = iconTint,
                 modifier = Modifier

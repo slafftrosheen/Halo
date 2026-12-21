@@ -1,0 +1,16 @@
+<resources>
+    <string name="rec_review_intro">Записывайте до %1$d минут. Остановите запись, чтобы прослушать, обрезать или сохранить её.</string>
+    <string name="rec_review_speech">Для субтитров нужен речевой модуль на телефоне. Запись возможна и без него.</string>
+    <string name="rec_review_jump">Перейти ко времени</string>
+    <string name="rec_review_bounds">Выберите время исходной записи от %1$s до %2$s.</string>
+    <string name="rec_review_minutes">Минуты</string>
+    <string name="rec_review_seconds">Секунды</string>
+    <string name="rec_review_invalid">Укажите время в этом диапазоне. Секунд должно быть меньше 60.</string>
+    <string name="rec_review_go">Перейти</string>
+    <string name="rec_review_seek">Позиция воспроизведения</string>
+    <string name="rec_review_earlier">Назад на 10 секунд</string>
+    <string name="rec_review_later">Вперёд на 10 секунд</string>
+    <string name="rec_review_here">К текущей строке</string>
+    <string name="rec_review_latest">К последним словам</string>
+    <string name="rec_review_position">Текущая строка</string>
+</resources>

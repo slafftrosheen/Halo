@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="note_find_position">Atbilstība %1$d no %2$d</string>
+    <string name="note_find_hide_replace">Paslēpt aizstāšanu</string>
+    <string name="note_find_replace_all">Aizstāt visas</string>
+    <string name="note_find_clear_hint">Izmēģiniet citu meklēšanas frāzi vai notīriet meklēšanu, lai skatītu šī skata vienumus.</string>
+    <string name="note_library_sort_by">Kārtot · %1$s</string>
+</resources>

@@ -15,10 +15,12 @@ import java.io.File
 import java.util.UUID
 
 /** Shared isolated canonical owners. No live graph, provider, profiles, user files or OS changes. */
-internal class WorkspaceFileToolsFixture : AutoCloseable {
+internal class WorkspaceFileToolsFixture(private val persistentId: UUID? = null) : AutoCloseable {
     val context = ApplicationProvider.getApplicationContext<Application>()
-    val root = File(context.cacheDir, "file-tools-fixture-" + UUID.randomUUID()).also { it.mkdirs() }
-    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+    val root = File(context.cacheDir, "file-tools-fixture-" + (persistentId ?: UUID.randomUUID())).also { it.mkdirs() }
+    val database = (if (persistentId == null) Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        else Room.databaseBuilder(context, AppDatabase::class.java, "file-tools-fixture-$persistentId.db"))
+        .allowMainThreadQueries().build()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val documents = NotebookDocumentRepository(database.notebookDocumentDao(), database)
     val notes = RoomNotebookRepository(database.notebookDao(), documents = documents)
@@ -46,7 +48,23 @@ internal class WorkspaceFileToolsFixture : AutoCloseable {
     fun reference(file: WorkspaceFile) = WorkspaceFileVersion(file.objectId.value, requireNotNull(file.version))
     override fun close() {
         scope.cancel(); database.close()
-        check(root.canonicalFile.parentFile == context.cacheDir.canonicalFile)
-        root.deleteRecursively()
+        if (persistentId == null) {
+            check(root.canonicalFile.parentFile == context.cacheDir.canonicalFile)
+            root.deleteRecursively()
+        }
+    }
+
+    companion object {
+        /** Each open creates new Room and domain owners over the same isolated database and managed bytes. */
+        suspend fun withPersistentStore(block: suspend (open: () -> WorkspaceFileToolsFixture) -> Unit) {
+            val id = UUID.randomUUID()
+            val context = ApplicationProvider.getApplicationContext<Application>()
+            try {
+                block { WorkspaceFileToolsFixture(id) }
+            } finally {
+                context.deleteDatabase("file-tools-fixture-$id.db")
+                File(context.cacheDir, "file-tools-fixture-$id").deleteRecursively()
+            }
+        }
     }
 }

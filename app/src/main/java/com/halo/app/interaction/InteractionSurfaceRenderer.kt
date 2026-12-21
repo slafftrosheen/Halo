@@ -194,7 +194,9 @@ private fun HaloApprovalEvidence(
         // The exact step and affected target must originate in runtime detail
         // or typed supplements. A UI host cannot synthesize a plan.
         content.detail?.takeIf(String::isNotBlank)?.let {
-            Text(approvalDetailCopy(it, content.subject), style = MaterialTheme.typography.bodyMedium)
+            val review = if (content.subject == "Save to Notebook" || content.subject == "Save to Memory")
+                Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()) else Modifier
+            Text(approvalDetailCopy(it, content.subject), modifier = review, style = MaterialTheme.typography.bodyMedium)
         }
         InteractionSupplements(surface)
         content.risk?.let { risk ->
@@ -204,7 +206,9 @@ private fun HaloApprovalEvidence(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Text(
-                    risk.summary?.takeIf(String::isNotBlank)?.let { approvalDetailCopy(it, content.subject) } ?: uiText(riskCopy(risk.level)),
+                    risk.summary?.takeIf { it.isNotBlank() && (it != content.detail ||
+                        content.subject == "Save to Notebook" || content.subject == "Read saved memory") }
+                        ?.let { approvalRiskCopy(it, content.subject) } ?: uiText(riskCopy(risk.level)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(12.dp),
@@ -291,7 +295,9 @@ private fun HaloConfirmationSurface(
                         shape = com.halo.app.ui.design.HaloShapes.control,
                     ) {
                         Text(
-                            risk.summary?.takeIf(String::isNotBlank)?.let { approvalDetailCopy(it, content.subject) } ?: uiText(riskCopy(risk.level)),
+                            risk.summary?.takeIf { it.isNotBlank() && (it != content.detail ||
+                                content.subject == "Save to Notebook" || content.subject == "Read saved memory") }
+                                ?.let { approvalRiskCopy(it, content.subject) } ?: uiText(riskCopy(risk.level)),
                             modifier = Modifier.padding(12.dp),
                             color = scheme.onSurface,
                             style = MaterialTheme.typography.bodyMedium,

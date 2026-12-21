@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_helper_formula">Formulas kļūda</string>
+    <string name="sheet_helper_original">Sākotnējā vērtība</string>
+    <string name="sheet_helper_clearing">Saglabājot šūna tiks notīrīta</string>
+    <string name="sheet_helper_restore">Atjaunot sākotnējo vērtību</string>
+    <string name="sheet_helper_summary">Redzamie skaitļi %1$d · Summa %2$s</string>
+    <string name="sheet_helper_select">Atlasīt %1$s</string>
+    <string name="sheet_helper_unhide">Notīrīt filtru un atlasīt %1$s</string>
+    <string name="sheet_helper_issues">Atrast formulu un ievades kļūdas</string>
+    <string name="sheet_helper_search">Atpakaļ uz meklēšanu</string>
+    <string name="sheet_helper_hint">Ievadiet šūnu, piemēram, B3, vai diapazonu, piemēram, B2:D8. Varat arī meklēt vērtību vai formulu. Lai atlasītu diapazonu, turiet nospiestu šūnu un pieskarieties citai.</string>
+    <string name="sheet_helper_clean">Formulu vai ievades kļūdas nav atrastas.</string>
+    <string name="sheet_helper_visible_clean">Redzamajās rindās nav formulu vai ievades kļūdu.</string>
+    <string name="sheet_helper_start_range">Sākt diapazonu šūnā %1$s</string>
+    <string name="sheet_helper_numbers">Ievadiet skaitli no %1$s līdz %2$s.</string>
+    <string name="sheet_helper_dates">Ievadiet datumu no %1$s līdz %2$s.</string>
+    <string name="sheet_helper_too_long">Saīsiniet ierakstu līdz %1$d rakstzīmēm.</string>
+    <string name="sheet_helper_limit">Ieraksts neietilpst lapā. Pārbaudiet tā garumu un noņemiet neatbalstītās rakstzīmes.</string>
+    <string name="sheet_helper_next">Pēc saglabāšanas rediģēt %1$s</string>
+    <string name="sheet_helper_clear">Notīrīt šūnas melnrakstu</string>
+</resources>

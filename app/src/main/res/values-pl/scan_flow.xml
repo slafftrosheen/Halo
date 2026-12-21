@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_flow_apply_removal">Usuń %1$d i zastosuj</string>
+    <string name="scan_flow_order">Dotknij strony, aby ją edytować. Numery wskazują pierwotną kolejność.</string>
+    <string name="scan_flow_preview">Oryginalna strona %1$d, obrót o %2$d°</string>
+    <string name="scan_flow_thumbnail">Oryginalna strona %1$d, pozycja %2$d</string>
+    <string name="scan_flow_earlier">Przenieś wcześniej</string>
+    <string name="scan_flow_later">Przenieś później</string>
+    <string name="scan_flow_rotate">Obróć o 90°</string>
+    <string name="scan_flow_remove">Usuń stronę</string>
+    <string name="scan_flow_reset">Cofnij zmiany</string>
+    <string name="scan_flow_failed">Nie udało się zastosować zmian. Strony pozostały bez zmian.</string>
+    <string name="scan_flow_discard">Rozpocząć nowe skanowanie?</string>
+    <string name="scan_flow_unsaved">Niezapisane strony · %1$d. Rozpoczęcie od nowa usunie je z tego skanu. Oryginalne pliki pozostaną bez zmian.</string>
+    <string name="scan_flow_clear">Odrzuć strony</string>
+    <string name="scan_flow_applying">Wprowadzanie zmian na stronach…</string>
+</resources>

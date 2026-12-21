@@ -1,5 +1,6 @@
 package com.halo.app.ui.glass.components
 
+import com.halo.app.R
 import com.halo.app.language.uiText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -9,14 +10,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,7 +38,7 @@ fun HaloGlassHeader(
     ) {
         if (onBack != null) {
             HaloGlassIconButton(
-                imageVector = Icons.Default.ChevronLeft,
+                resource = R.drawable.halo_ic_back,
                 contentDescription = uiText("Back"),
                 onClick = onBack,
                 size = 48.dp,

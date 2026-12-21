@@ -25,6 +25,29 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class HostActionToolsTest {
+    @Test fun dailyAlarmReachesClockWithAllDaysAndStillRequiresClockVerification() = runTest {
+        val clock = android.provider.AlarmClock.ACTION_SET_ALARM
+        val info = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                name = "test.Clock"
+                packageName = "test.clock"
+                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "test.clock" }
+            }
+        }
+        Shadows.shadowOf(context.packageManager).addResolveInfoForIntent(android.content.Intent(clock), info)
+        val args = requireNotNull(com.halo.cognition.language.AlarmCommand.parse("set an alarm for 6;40 am,daily...")?.arguments())
+        val result = AlarmTools(context).execute(ToolCall("daily", "halo_set_alarm", args))
+        assertTrue(result.toString(), result is ToolExecutionResult.Success)
+        assertEquals(com.halo.runtime.cognition.agent.ActionTruth.DISPATCHED,
+            (result as ToolExecutionResult.Success).actionTruth)
+        val intent = Shadows.shadowOf(context.applicationContext as android.app.Application).nextStartedActivity
+        assertEquals(clock, intent.action)
+        assertEquals(6, intent.getIntExtra(android.provider.AlarmClock.EXTRA_HOUR, -1))
+        assertEquals(40, intent.getIntExtra(android.provider.AlarmClock.EXTRA_MINUTES, -1))
+        assertEquals((1..7).toList(), intent.getIntegerArrayListExtra(android.provider.AlarmClock.EXTRA_DAYS))
+        assertFalse(intent.getBooleanExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true))
+    }
+
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 

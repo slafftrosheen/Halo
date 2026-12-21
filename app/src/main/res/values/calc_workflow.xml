@@ -1,0 +1,7 @@
+<resources>
+    <string name="calc_use_number">Use number in calculator</string>
+    <string name="calc_reuse_input">Use calculator input · %1$s</string>
+    <string name="calc_compare_units">Choose an equivalent</string>
+    <string name="calc_reset_range">Reset range</string>
+    <string name="calc_invalid_range">Set minimum x below maximum x. Keep both within ±1,000,000 and at least 0.000001 apart.</string>
+</resources>

@@ -1,0 +1,17 @@
+<resources>
+    <string name="study_deck_all">Visas · %1$d</string>
+    <string name="study_deck_due">Jāatkārto · %1$d</string>
+    <string name="study_deck_again">Vēlreiz · %1$d</string>
+    <string name="study_deck_drafts">Melnraksti · %1$d</string>
+    <string name="study_deck_write">Izveidot kartīti</string>
+    <string name="study_deck_explain">Ieraksti jautājumu un atbildi bezsaistē. Pārskati melnrakstu un paturi kartīti, lai to iekļautu atkārtošanas plānā.</string>
+    <string name="study_deck_search">Meklēt jautājumos</string>
+    <string name="study_deck_reset_query">Notīrīt meklēšanu</string>
+    <string name="study_deck_empty">Šajā skatā nav atbilstošu kartīšu.</string>
+    <string name="study_deck_reset">Rādīt visas kartītes</string>
+    <string name="study_deck_again_hint">Kartītes, kuru atbildes iepriekš neatcerējies vai atcerējies daļēji.</string>
+    <string name="study_deck_more">Rādīt vēl · atlikušas %1$d</string>
+    <string name="study_deck_save">Saglabāt melnrakstu</string>
+    <string name="study_deck_remaining">Atlikušas · %1$d   /   Izlaistas · %2$d</string>
+    <string name="study_review_totals">Atkārtošanā · %1$d  /  Apgūts · %2$d</string>
+</resources>

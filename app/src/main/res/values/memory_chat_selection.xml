@@ -1,0 +1,22 @@
+<resources>
+    <string name="mem_chat_add">Add to chat context</string>
+    <string name="mem_chat_remove">Remove from chat context</string>
+    <string name="mem_chat_failed">Could not change chat context. Check the memory, its source and privacy settings, then try again.</string>
+    <string name="mem_chat_selected_off">Selected for chat. Memory use is currently off.</string>
+    <string name="mem_chat_selected">Selected for chat. Halo considers up to 20 recent selections when permitted.</string>
+    <string name="mem_chat_off">To add this fact, enable memory for conversations in Memory.</string>
+    <string name="mem_chat_review_first">Confirm or correct this memory before adding it.</string>
+    <string name="mem_chat_add_title">Add this memory to chat context?</string>
+    <string name="mem_chat_remove_title">Remove this memory from chat context?</string>
+    <string name="mem_chat_changed">This memory or its permissions changed. Review it again.</string>
+    <string name="mem_chat_effect">Halo saves a link for future chats. Edits to this memory carry over. Adding it sends nothing.</string>
+    <string name="mem_chat_remove_effect">The memory stays saved. Halo can still recall it automatically when allowed.</string>
+    <string name="mem_chat_cloud">Your settings allow Halo to send this memory to a cloud AI provider as context for eligible chats.</string>
+    <string name="mem_chat_local">Your settings currently block sending this selection to a cloud AI provider as chat context.</string>
+    <string name="mem_chat_organize">Tags and links</string>
+    <string name="mem_chat_tag_tool">Edit tags</string>
+    <string name="mem_chat_link_tool">Edit links</string>
+    <string name="mem_chat_map_tool">Explore connections</string>
+    <string name="mem_chat_page_changed">This memory changed. Close and reopen it to continue.</string>
+    <string name="mem_chat_reuse">Choose an existing tag</string>
+</resources>

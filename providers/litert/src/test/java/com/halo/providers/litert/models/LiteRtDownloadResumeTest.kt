@@ -294,6 +294,33 @@ class LiteRtDownloadResumeTest {
     }
 
     @Test
+    fun `gated resume still needs license acknowledgment and keeps bytes when the Hub denies access`() {
+        val root = tempRoot("gated-resume")
+        val gated = catalogEntry().copy(access = LiteRtCatalogAccess.GATED_IMPORT_ONLY)
+        writePartial(root, half)
+        val manager = LiteRtModelManager(context, modelRoot = root, downloader = downloader(),
+            catalog = listOf(gated), dispatchPolicy = TestDownloadPolicy)
+        assertTrue(manager.applyHubToken("hf_fixture"))
+        manager.downloadCatalogModel(gated)
+        val blocked = manager.downloadStates.value[ENTRY_ID] as DownloadState.Failed
+        assertEquals(ModelDownloadFailure.AUTH_REQUIRED, blocked.kind)
+        assertTrue(blocked.resumable)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(403))
+        manager.downloadCatalogModel(gated, licenseAcknowledged = true)
+        val denied = awaitState(manager, ENTRY_ID) { it is DownloadState.Failed } as DownloadState.Failed
+        assertEquals(ModelDownloadFailure.AUTH_REQUIRED, denied.kind)
+        assertTrue(denied.resumable)
+        assertEquals(half.toLong(), partOf(root).length())
+        assertEquals(1, server.requestCount)
+        manager.clearHubToken()
+        manager.downloadCatalogModel(gated, licenseAcknowledged = true)
+        assertEquals(1, server.requestCount)
+        assertFalse(manager.hubTokenApplied.value)
+    }
+
+    @Test
     fun `a gated artifact never enters the downloader`() {
         val root = tempRoot("gated")
         val manager = LiteRtModelManager(

@@ -91,7 +91,7 @@ class LiteRtModelManager(
     suspend fun syncCatalog(query: String = "", revision: Long = dispatchPolicy.modelAcquisitionRevision()) = catalogSyncMutex.withLock {
         catalogSyncState.value = "Syncing models…"
         try {
-            val discovered = HuggingFaceLiteRtCatalog(client = downloadClient(), authToken = { sessionHubToken },
+            val discovered = HuggingFaceLiteRtCatalog(client = downloadClient(),
                 expectedRevision = revision).discover(query)
             val merged = (mutableCatalog.value + discovered).distinctBy { it.sha256 }.take(1000)
             withContext(Dispatchers.IO) {
@@ -330,7 +330,11 @@ class LiteRtModelManager(
             return
         }
         Log.i(TAG, "$EVENT_REQUESTED id=${model.id}")
-        val token = hubToken?.trim()?.takeIf { it.isNotBlank() } ?: sessionHubToken
+        // A session token must not make public downloads depend on a working Hub login
+        // or move them out of the persistent Android download queue.
+        val token = if (model.requiresLicenseAcceptance) {
+            hubToken?.trim()?.takeIf { it.isNotBlank() } ?: sessionHubToken
+        } else null
         val validToken = token?.takeIf(::isHuggingFaceReadToken)
         val authenticatedGate = model.access == LiteRtCatalogAccess.GATED_IMPORT_ONLY && licenseAcknowledged && validToken != null
         if (!model.directDownloadAllowed && !authenticatedGate) {
@@ -349,7 +353,7 @@ class LiteRtModelManager(
                     ModelDownloadFailure.AUTH_REQUIRED,
                     model.importGuidance ?: "This artifact must be imported from device.",
                     "access=${model.access}",
-                    resumable = false,
+                    resumable = partialDownloadBytes(model.id) != null,
                 ),
             )
             return
@@ -974,12 +978,16 @@ class LiteRtModelManager(
     // Deletion
     // ---------------------------------------------------------------------------------------
 
-    suspend fun deleteModel(modelId: String, expectedAcquisitionOwner: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun deleteModel(modelId: String, expectedAcquisitionOwner: String? = null,
+        expectedFile: LocalModelDescriptor? = null): Boolean = withContext(Dispatchers.IO) {
         if (residentModelIdProvider() == modelId || isDownloading(modelId)) return@withContext false
         val mutationLease = ModelArtifactFileLocks.tryAcquireWrite(modelRoot, modelId) ?: return@withContext false
         try {
         val descriptor = resolveModel(modelId) ?: return@withContext false
         val modelFile = File(descriptor.path)
+        // Recheck the file the user saw after obtaining the write lease.
+        if (expectedFile != null && (descriptor != expectedFile || modelFile.length() != expectedFile.bytes ||
+                modelFile.lastModified() != expectedFile.modifiedAt)) return@withContext false
         val sidecarFile = File(modelRoot, "$modelId.halo-model.json")
         val cacheFolder = File(context.filesDir, "litertlm_cache")
         if (expectedAcquisitionOwner != null) {
@@ -989,8 +997,7 @@ class LiteRtModelManager(
             if (metadata.acquisitionOwner != expectedAcquisitionOwner || metadata.sha256 != physicalFingerprint(modelFile).sha256 || metadata.bytes != modelFile.length()) return@withContext false
         }
 
-        var deleted = false
-        if (modelFile.exists()) deleted = modelFile.delete()
+        if (!modelFile.delete()) return@withContext false
         if (sidecarFile.exists()) sidecarFile.delete()
         val partFile = File(modelRoot, "$modelId.litertlm.part")
         val partialMetadata = LiteRtPartialDownloadMetadata.sidecarFor(partFile)
@@ -1009,7 +1016,7 @@ class LiteRtModelManager(
         }
 
         refresh(ModelInventoryRefreshReason.INVALIDATED)
-        deleted
+        true
         } finally {
             mutationLease.close()
         }

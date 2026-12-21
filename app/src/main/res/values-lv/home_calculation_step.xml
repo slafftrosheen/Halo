@@ -1,0 +1,15 @@
+<resources>
+    <string name="home_calculate_next">Turpināt aprēķinu</string>
+    <string name="home_step_hint">Izmanto pēdējā aprēķina pilno rezultātu šajā sarunā. Pirms nosūtīšanas pārbaudi melnrakstu.</string>
+    <string name="home_step_add">Pieskaitīt</string>
+    <string name="home_step_subtract">Atņemt</string>
+    <string name="home_step_multiply">Reizināt</string>
+    <string name="home_step_divide">Dalīt</string>
+    <string name="home_step_portion">Procenti no summas</string>
+    <string name="home_step_increase">Palielināt par procentiem</string>
+    <string name="home_step_discount">Samazināt par procentiem</string>
+    <string name="home_step_percent">Procenti</string>
+    <string name="home_step_number">Skaitlis</string>
+    <string name="home_step_zero">Izvēlies dalītāju, kas lielāks par nulli.</string>
+    <string name="home_step_invalid">Ievadi līdz 12 cipariem un līdz 8 zīmēm aiz komata.</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="canvas_poster">Canvas poster</string>
+    <string name="canvas_new_poster">New poster · 1080 × 1440</string>
+    <string name="canvas_saved_posters">Editable posters</string>
+    <string name="poster_frame_title">Poster design frame</string>
+    <string name="poster_frame_kind">Poster design frame · 1080 × 1440</string>
+    <string name="poster_frame_add">Link a poster design frame</string>
+    <string name="poster_frame_review">Review poster frame: %1$s</string>
+    <string name="poster_frame_choice">%1$s · ID %2$s · revision %3$d</string>
+    <string name="poster_frame_link">Link poster: %1$s</string>
+    <string name="poster_frame_open">Open in Studio</string>
+    <string name="poster_frame_export">Save frame PNG to Workspace</string>
+    <string name="poster_frame_empty">Create a poster in the Canvas library first.</string>
+    <string name="poster_frame_unavailable">Linked poster or frame unavailable.</string>
+    <string name="poster_frame_failed">Could not confirm this action. Check the board and Workspace before trying again.</string>
+    <string name="poster_frame_linked">Frame linked to this poster.</string>
+    <string name="poster_frame_requested">Studio open requested.</string>
+    <string name="poster_frame_saved">Saved frame PNG to Workspace: %1$s</string>
+    <string name="poster_frame_loading">Loading poster details…</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="home_read_previous_part">Przeczytaj poprzednią stronę</string>
+    <string name="home_read_next_part">Czytaj dalej</string>
+    <string name="home_read_back_to_results">Wróć do wyników</string>
+    <string name="home_read_more_results">Pokaż więcej wyników</string>
+    <string name="home_read_draft_action">Dodaj do wersji roboczej</string>
+    <string name="home_read_draft_hint">Wybierz pozycję do przeczytania</string>
+    <string name="home_read_item">Przeczytaj pozycję %1$d</string>
+    <string name="home_read_draft_review">Sprawdź nową wiadomość. Możesz ją edytować przed wysłaniem.</string>
+    <string name="home_read_use_draft">Użyj tej wiadomości</string>
+    <string name="note_review_destination">Zapisz w notatniku</string>
+    <string name="note_review_effect">Powstanie jedna notatka. Możesz ją później edytować lub usunąć.</string>
+    <string name="home_read_from_list">Przeczytaj wynik z tej samej listy</string>
+    <string name="memory_read_title">Odczytaj zapisaną informację</string>
+    <string name="memory_read_detail">HALO odczyta wybrany wpis, aby przygotować odpowiedź.</string>
+    <string name="memory_read_privacy">Odpowiedź może zawierać dane osobowe.</string>
+    <string name="speech_repetition_title">Wykryto powtórzenia</string>
+    <string name="speech_repetition_recovery">Nic nie wysłano. Spróbuj użyć krótszej frazy lub popraw poniższy tekst przed wysłaniem.</string>
+</resources>

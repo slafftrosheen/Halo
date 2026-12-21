@@ -1,0 +1,16 @@
+<resources>
+    <string name="note_nav_title">В этой заметке</string>
+    <string name="note_nav_sections">Заголовки</string>
+    <string name="note_nav_tasks">Список задач</string>
+    <string name="note_nav_progress">Готово %1$d из %2$d</string>
+    <string name="note_nav_close">Закрыть навигацию по заметке</string>
+    <string name="note_nav_remaining">Только невыполненные</string>
+    <string name="note_nav_complete">Все задачи выполнены</string>
+    <string name="note_nav_no_tasks">Добавьте в заметку список задач, чтобы следить за их выполнением.</string>
+    <string name="note_nav_no_sections">Примените к абзацу стиль заголовка, чтобы переходить к нему отсюда.</string>
+    <string name="note_nav_untitled_task">Задача без названия</string>
+    <string name="note_nav_untitled_section">Раздел без названия</string>
+    <string name="note_nav_go">Перейти к строке</string>
+    <string name="note_nav_copy">Скопировать раздел «%1$s»</string>
+    <string name="note_nav_copied">Раздел скопирован</string>
+</resources>

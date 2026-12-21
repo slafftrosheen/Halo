@@ -1,0 +1,34 @@
+<resources>
+    <string name="translate_quick_ready">Ten zwrot jest dostępny offline.</string>
+    <string name="translate_quick_phrases">Gotowe zwroty</string>
+    <string name="translate_quick_hint">Dotknij zwrotu, aby go skopiować, odsłuchać lub zapisać. Pakiety językowe nie są potrzebne.</string>
+    <string name="translate_close_phrases">Zamknij zwroty</string>
+    <string name="translate_quick_pair">%1$s → %2$s</string>
+    <string name="translate_quick_search">Szukaj w obu językach</string>
+    <string name="translate_quick_clear">Wyczyść wyszukiwanie</string>
+    <string name="translate_quick_empty">Brak wyników. Wpisz słowo w jednym z dwóch języków.</string>
+    <string name="translate_quick_hide">Rozwinięte</string>
+    <string name="translate_quick_show">Zwinięte</string>
+    <string name="halo11_translate_title">Tłumacz</string>
+    <string name="halo11_translate_swap">Zamień</string>
+    <string name="halo11_translate_turns">Korzystajcie na zmianę ze swoich pól.</string>
+    <string name="halo11_translate_spoken_turns">Tłumacz automatycznie każdą wypowiedź</string>
+    <string name="halo11_translate_cloud_voice">Zezwól na odczytywanie tłumaczeń za pomocą głosu w chmurze</string>
+    <string name="halo11_translate_speaker">Mów lub pisz (%1$s)</string>
+    <string name="halo11_translate_say_turns">Czytaj tłumaczenia na głos</string>
+    <string name="halo11_translate_local">Tłumaczenie odbywa się na tym telefonie.</string>
+    <string name="halo11_translate_pack_needed">Pobierz pakiety językowe, aby tłumaczyć offline.</string>
+    <string name="halo11_translate_checking">Sprawdzanie zainstalowanych języków…</string>
+    <string name="halo11_translate_packs">Języki offline</string>
+    <string name="halo11_translate_input">Wpisz tekst</string>
+    <string name="halo11_translate_listen">Czytaj na głos</string>
+    <string name="halo11_translate_keep">Zapisz zwrot</string>
+    <string name="halo11_translate_saved">Otwórz zapisany zwrot</string>
+    <string name="halo11_translate_packs_explain">Pakiety językowe są pobierane przez Wi-Fi. Podczas tłumaczenia tekst pozostaje na tym telefonie.</string>
+    <string name="halo11_translate_download">Pobierz przez Wi-Fi</string>
+    <string name="halo11_translate_phrasebook">Rozmówki</string>
+    <string name="halo11_translate_review">%1$s\n\n%2$s</string>
+    <string name="halo11_translate_pack_failed">Nie udało się pobrać pakietu językowego. Połącz się z Wi-Fi i spróbuj ponownie.</string>
+    <string name="halo11_translate_failed">Nie udało się przetłumaczyć tekstu. Spróbuj ponownie.</string>
+    <string name="halo11_translate_keep_failed">Nie udało się zapisać zwrotu. Spróbuj ponownie.</string>
+</resources>

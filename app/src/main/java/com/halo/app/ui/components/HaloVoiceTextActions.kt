@@ -24,14 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,6 +99,8 @@ fun HaloVoiceTextActions(
     fieldContent: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     holdToTalk: Boolean = false,
     recognitionLanguage: String? = null,
+    compactSpeechSetup: Boolean = false,
+    speechSetupLabel: String? = null,
 ) {
     // Design previews have no Android speech host. Keep the editable field available
     // without constructing microphone, playback or provider services.
@@ -433,6 +430,8 @@ fun HaloVoiceTextActions(
             onReadRequestConsumed()
         }
     }
+    val setupOnTap = compactSpeechSetup && !localReady && !holdToTalk && phase == "IDLE"
+    var showSpeechSetup by remember(setupOnTap) { mutableStateOf(false) }
     val actions: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (showReadAction && !readText.isNullOrBlank()) {
@@ -460,7 +459,12 @@ fun HaloVoiceTextActions(
                 val label = uiText(if (phase == "RECORDING") "Finish speaking" else
                     if (teachNoteDictation) "Dictate" else "Speak instead of typing")
                 val noteGuide = if (coach != null) Modifier.haloGestureAnchor(HaloGesture.NOTES_DICTATE).haloGuideControl("dictate") else Modifier
-                if (holdToTalk) {
+                if (setupOnTap) {
+                    IconToggleButton(checked = showSpeechSetup, onCheckedChange = { showSpeechSetup = it },
+                        enabled = enabled, modifier = Modifier.size(if (kidsPrivate) 72.dp else 48.dp)) {
+                        HaloIcon(HaloGlyph.LISTEN, speechSetupLabel ?: stringResource(R.string.toolbox_speech_setup))
+                    }
+                } else if (holdToTalk) {
                     val holdLabel = if (phase == "RECORDING") label else stringResource(R.string.mk13_hold_to_talk)
                     Box(Modifier.size(56.dp)
                         .pointerInput(Unit) {
@@ -509,7 +513,7 @@ fun HaloVoiceTextActions(
         }
     }
     if (fieldContent != null) fieldContent(actions) else actions()
-    if (allowDictation && !localReady) {
+    if (allowDictation && !localReady && (!setupOnTap || showSpeechSetup)) {
         Text(uiText("Install a local speech model in Voice settings."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = {
@@ -518,7 +522,7 @@ fun HaloVoiceTextActions(
                 com.halo.app.ui.mini.MiniHaloEntry.pendingDraft.value = latestText.take(2048)
             ManualDependencyGraph.requestedHaloScreen.value = "settings/voice/input"
         }, modifier = Modifier.heightIn(min = if (kidsPrivate) 56.dp else 48.dp)) { Text(uiText("Get speech model")) }
-    } else if (allowDictation && allowLongDictation && fieldContent != null && phase == "IDLE")
+    } else if (allowDictation && localReady && allowLongDictation && fieldContent != null && phase == "IDLE")
         Text(uiText("Hold the microphone for long dictation."), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (phase == "RECOGNIZING" || phase == "CANCELLING") {

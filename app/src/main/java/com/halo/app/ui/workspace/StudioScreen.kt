@@ -16,14 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import com.halo.app.ui.icons.HaloIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,10 +54,14 @@ private data class StudioVersionPreview(val baseRevision: Long, val version: Stu
 fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (WorkspaceFile) -> Unit,
     onInsertOutput: (WorkspaceFile) -> Unit, onCamera: (StudioProject) -> Unit, onAiDraft: (StudioProject) -> Unit,
     onRecoverCamera: ((StudioProject) -> Unit)? = null, externalBusy: Boolean = false,
-    onOpenCanvas: ((String) -> Unit)? = null, canvasLibrary: Boolean = false) {
+    onOpenCanvas: ((String) -> Unit)? = null, canvasLibrary: Boolean = false,
+    onSwitchLibrary: (() -> Unit)? = null, onOpenPoster: ((String) -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val canvases by viewModel.canvases.collectAsStateWithLifecycle()
+    val posters = if (canvasLibrary && onOpenPoster != null) remember(viewModel) {
+        viewModel.service.projects.observePosters()
+    }.collectAsStateWithLifecycle(emptyList()).value else emptyList()
     val library by viewModel.libraryStatus.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
     val latestPixelSelection by viewModel.service.pixelSelection.collectAsStateWithLifecycle()
@@ -96,11 +100,13 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         onDispose { token?.let(viewModel.service::detachProject) }
     }
     val defaultName = stringResource(R.string.studio_new_project)
+    var pngReview by remember(projectId) { mutableStateOf<StudioProject?>(null) }
     var discardTarget by remember(projectId) { mutableStateOf<StudioProject?>(null) }
     val requestDiscard: () -> Unit = { if (!busy) discardTarget = viewModel.state.value.project }
-    var naming by remember(projectId) { mutableStateOf<String?>(null) }
-    var namingTitle by remember(projectId) { mutableStateOf("") }
-    var namingRevision by remember(projectId) { mutableStateOf<Long?>(null) }
+    var naming by rememberSaveable(projectId) { mutableStateOf<String?>(null) }
+    var startPreset by rememberSaveable(projectId) { mutableStateOf(StudioPreset.BLANK) }
+    var namingTitle by rememberSaveable(projectId) { mutableStateOf("") }
+    var namingRevision by rememberSaveable(projectId) { mutableStateOf<Long?>(null) }
     fun nameProject(mode: String) {
         viewModel.state.value.project?.let { current ->
             namingTitle = current.title; namingRevision = current.revision; naming = mode
@@ -139,7 +145,18 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     var layers by remember(projectId) { mutableStateOf(false) }
     var addingLayer by remember(projectId) { mutableStateOf(false) }
     var removingLayer by remember(projectId) { mutableStateOf<StudioLayerEdit?>(null) }
-    var librarySection by rememberSaveable(canvasLibrary) { mutableStateOf(if (canvasLibrary) "canvases" else "projects") }
+    val librarySection = if (canvasLibrary) "canvases" else "projects"
+    val showingBoards = canvasLibrary
+    var titleFilter by rememberSaveable(librarySection) { mutableStateOf("") }
+    var orderByName by rememberSaveable(librarySection) { mutableStateOf(false) }
+    val libraryLocale = LocalConfiguration.current.locales[0]
+    val libraryItems = remember(showingBoards, projects, canvases) {
+        if (showingBoards) canvases.map { StudioLibraryItem(it.id.value, it.title, it.updatedAt) }
+        else projects.map { StudioLibraryItem(it.id, it.title, it.updatedAt) }
+    }
+    val matchingItems = remember(libraryItems, titleFilter, orderByName, libraryLocale) {
+        studioLibraryRows(libraryItems, titleFilter, orderByName, libraryLocale)
+    }
     var historyOpen by remember(projectId) { mutableStateOf(false) }
     var versionPreview by remember(projectId) { mutableStateOf<StudioVersionPreview?>(null) }
     var restoring by remember(projectId) { mutableStateOf(false) }
@@ -228,7 +245,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         }) },
         selectionIds = listOfNotNull(selectedLayerId),
         helpDescription = stringResource(R.string.zone5_help_studio),
-        guidanceBlocked = lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
+        guidanceBlocked = pngReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
             background != null || transforms != null || choosingShape || combineRevision != null || vectorExport || vectorEditing != null || moveTarget != null || eyedropper != null ||
             fillTarget != null || pixelTarget != null || eraseTarget != null || wheelOpen || symmetryOpen || paletteOpen ||
             referenceOpen || lightTarget != null || layers || removingLayer != null || historyOpen || activeInk != null || state.aiReview || state.output != null,
@@ -250,7 +267,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             com.halo.app.ui.presence.ShellNextStep(if (project != null) "studio-layer.v1" else if (canvasLibrary) "canvas-new.v1" else "studio-new.v1",
                 if (project != null) "page.studio.add-layer" else if (canvasLibrary) "page.studio.new-canvas" else "page.studio.new",
                 stringResource(if (project != null) R.string.zone5_guide_studio_layer else if (canvasLibrary) R.string.zone5_guide_canvas_new else R.string.zone5_guide_studio)) else null,
-        canonicalToolIds = if (project == null && librarySection == "canvases") listOf("halo_canvas_create", "halo_canvas_get")
+        canonicalToolIds = if (project == null && librarySection == "canvases") listOf("halo_canvas_create", "halo_canvas_get", "halo_studio_create", "halo_studio_list")
             else listOf("halo_studio_current", "halo_studio_get", "halo_studio_list", "halo_studio_create", "halo_studio_edit", "halo_studio_save", "halo_studio_export"),
         activeToolId = if (project == null) librarySection else "project",
         defaultDisabledActionReason = stringResource(if (state.loading) R.string.action_loading else R.string.action_wait),
@@ -269,7 +286,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         ) else listOf(
             ShellPageAction("page.studio.add-layer", stringResource(R.string.zone5_add_layer), HaloGlyph.NOTE, !busy) { addingLayer = true },
             ShellPageAction("page.studio.layers", stringResource(R.string.studio_layers), HaloGlyph.NOTE, !busy) { layers = true },
-            ShellPageAction("page.studio.export", stringResource(R.string.studio_export_png), HaloGlyph.FILE, !busy) { viewModel.export(CanvasImageFormat.PNG) },
+            ShellPageAction("page.studio.export", stringResource(R.string.studio_export_png), HaloGlyph.FILE, !busy) { pngReview = project },
             ShellPageAction("page.studio.versions", stringResource(R.string.studio_versions), HaloGlyph.ACTIVITY, !busy, showVersions),
             ShellPageAction("page.studio.rename", uiText("Rename"), HaloGlyph.NOTE, !busy) { nameProject("rename") },
             ShellPageAction("page.studio.save", stringResource(R.string.studio_save), HaloGlyph.NOTE, !busy && project.hasUnsavedChanges) { viewModel.save() },
@@ -290,7 +307,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             },
             ShellPageAction("page.studio.new", stringResource(R.string.studio_presets), HaloGlyph.NOTE, !busy) { naming = "new" },
             ShellPageAction("page.studio.copy", stringResource(R.string.studio_save_as), HaloGlyph.FILE, !busy) { nameProject("copy") },
-            ShellPageAction("page.studio.export-jpeg", stringResource(R.string.studio_export_jpeg), HaloGlyph.FILE, !busy) { viewModel.export(CanvasImageFormat.JPEG) },
+            ShellPageAction("page.studio.export-jpeg", stringResource(R.string.studio_export_jpeg), HaloGlyph.FILE, !busy) { viewModel.export(CanvasImageFormat.JPEG, project) },
             ShellPageAction("page.studio.discard", stringResource(R.string.studio_discard), HaloGlyph.TRASH,
                 !busy && project.hasUnsavedChanges, requestDiscard),
         )
@@ -299,6 +316,19 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         preferredIds.indexOf(action.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
     }
     BindShellPageActions(pageOwner, if (canvasLibrary) sortedActions else sortedActions + editPage)
+    pngReview?.let { target ->
+        var rendered by remember(target.id, target.revision) { mutableStateOf(false) }
+        val current = projectId == target.id && projectRevision == target.revision
+        StudioAlertDialog(onDismissRequest = { pngReview = null }, title = { Text(stringResource(R.string.studio_export_png)) }, text = {
+            if (current) StudioDocumentPreview(viewModel.service, target.session.current,
+                Modifier.fillMaxWidth().height(220.dp), source = target, onRendered = { rendered = true })
+            else Text(stringResource(R.string.zone5_document_changed))
+        }, confirmButton = { Button(enabled = !busy && current && rendered, onClick = {
+            pngReview = null; viewModel.export(CanvasImageFormat.PNG, target)
+        }) { Text(stringResource(R.string.studio_export_png)) } }, dismissButton = {
+            TextButton(onClick = { pngReview = null }) { Text(stringResource(R.string.studio_cancel)) }
+        })
+    }
     discardTarget?.let { target ->
         StudioAlertDialog(onDismissRequest = { discardTarget = null },
             title = { Text(stringResource(R.string.studio_discard_confirm)) },
@@ -317,7 +347,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         pickerProjectId = null; pickerProjectRevision = null
         if (uri != null) {
             val current = viewModel.state.value.project
-            if (current != null && targetId != null && targetRevision != null && current.id == targetId && current.revision == targetRevision) viewModel.importUri(uri)
+            if (current != null && targetId != null && targetRevision != null && current.id == targetId && current.revision == targetRevision) viewModel.importUri(uri, current)
             else viewModel.reportError(StudioOperation.IMPORT, StudioFailureReason.CHANGED)
         }
     }
@@ -369,8 +399,8 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     onBackground = { background = project }, onPresets = { naming = "new" },
                     onSaveAs = { nameProject("copy") }, onVersions = showVersions,
                     onDiscard = requestDiscard,
-                    onExportPng = { viewModel.export(CanvasImageFormat.PNG) },
-                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG) },
+                    onExportPng = { pngReview = project },
+                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG, project) },
                     onAiDraft = { onAiDraft(project) },
                     onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
         }
@@ -378,25 +408,25 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     Scaffold(containerColor = com.halo.app.ui.theme.haloWorkspaceBackground(), topBar = {
         if (!shellOwnsOrb) TopAppBar(title = { Text(projectTitle ?: stringResource(if (canvasLibrary) R.string.zone5_tool_canvas else R.string.zone5_tool_studio), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = { if (project != null) viewModel.closeProject() else onBack() }, enabled = !busy) {
-                Icon(Icons.Default.ArrowBack, stringResource(R.string.studio_close))
+                HaloIcon(R.drawable.ic_halo_action_back, stringResource(R.string.studio_close))
             } }, actions = {
                 if (project != null) IconButton(onClick = viewModel::save, enabled = !busy && project.hasUnsavedChanges) {
-                    Icon(Icons.Default.Save, stringResource(R.string.studio_save), tint = MaterialTheme.colorScheme.primary)
+                    HaloIcon(R.drawable.ic_halo_action_save, stringResource(R.string.studio_save))
                 }
                 if (project != null) StudioOverflowMenu(busy, project.hasUnsavedChanges,
                     onBackground = { background = project }, onPresets = { naming = "new" },
                     onSaveAs = { nameProject("copy") }, onVersions = showVersions,
                     onDiscard = requestDiscard,
-                    onExportPng = { viewModel.export(CanvasImageFormat.PNG) },
-                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG) },
+                    onExportPng = { pngReview = project },
+                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG, project) },
                     onAiDraft = { onAiDraft(project) },
                     onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
                 if (project == null && !canvasLibrary) TextButton(onClick = ::customize,
                     enabled = !busy && studioLook != null) { Text(studioSettingsLabel) }
             })
     }) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            if (project != null) Column(Modifier.fillMaxSize().padding(16.dp).testTag("studio-content")) {
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (project != null) Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp).testTag("studio-content")) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 StudioRecoveryNotice(state, viewModel::retry, viewModel::dismissError)
                 val document = project.session.current
@@ -427,7 +457,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                         document.layers.any { it.kind == StudioLayerKind.RECTANGLE || it.kind == StudioLayerKind.ELLIPSE })),
                     "studio.text" to HaloInstrumentAction({ add(StudioLayerKind.TEXT, textName) }, ready && canAdd),
                     "studio.transform" to HaloInstrumentAction({ selectedLayer?.let { editing = StudioLayerEdit(project.revision, it, geometryFirst = true) } }, ready && selectedLayer != null),
-                    "studio.crop" to HaloInstrumentAction(::openCrop, ready),
+                    "studio.crop" to HaloInstrumentAction(::openCrop, ready && !document.fixedPoster),
                     "studio.layers_panel" to HaloInstrumentAction({ layers = true }, ready),
                     "studio.symmetry" to HaloInstrumentAction({ symmetryOpen = true }, ready && canAdd),
                     "studio.reference_image" to HaloInstrumentAction({ referenceOpen = true }, ready, selected = pinnedReference != null),
@@ -444,23 +474,47 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                         onClear = { viewModel.edit(project.revision, "clear_pixel_selection") },
                     )
                 }
-                StudioWorkbench(viewModel.service, project, busy, ::draw, { add(StudioLayerKind.TEXT, textName) },
+                StudioWorkbench(viewModel.service, project, !ready, ::draw, { add(StudioLayerKind.TEXT, textName) },
                     { choosingShape = true }, ::pickPicture,
                     { layers = true }, ::openImageTransforms,
                     { id -> viewModel.command(project.revision, StudioCommand.Select(id)) },
                     { layer -> editing = StudioLayerEdit(project.revision, layer) }, Modifier.weight(1f),
-                    appearance = appearance, onUndo = { viewModel.edit(project.revision, "undo") }, pixelSelection = pixelSelection?.mask, reference = {
+                    appearance = appearance, onUndo = { viewModel.edit(project.revision, "undo") },
+                    onRedo = { viewModel.edit(project.revision, "redo") },
+                    pixelSelection = pixelSelection?.mask, reference = {
                         pinnedReference?.let { file ->
                             StudioReferenceOverlay(file, referenceOpacity, ::unpinReference, Modifier.align(Alignment.TopEnd).padding(6.dp))
                         }
                     })
             } else LazyColumn(Modifier.fillMaxSize().testTag("studio-content"), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (shellOwnsOrb) item("studio-heading") { Zone5InstrumentHeading(stringResource(R.string.studio_title), if (canvasLibrary) "tool_canvas" else "tool_studio", projectTitle,
-                    state = if (project == null) stringResource(if (canvasLibrary) R.string.zone5_canvas_purpose else R.string.zone5_graphics_intro) else stringResource(
-                        if (project.hasUnsavedChanges) R.string.studio_local_draft else R.string.studio_saved)) }
                 if (state.loading) item { CircularProgressIndicator(); Text(stringResource(R.string.studio_loading)) }
                 if (state.error) item { StudioRecoveryNotice(state, viewModel::retry, viewModel::dismissError) }
+                if (!state.loading) item("studio-library-heading") {
+                    val empty = if (showingBoards) !library.canvasesLoading && !library.canvasesError && canvases.isEmpty()
+                        else !library.projectsLoading && !library.projectsError && projects.isEmpty()
+                    StudioLibraryHeader(showingBoards, empty, !busy, onSwitchLibrary)
+                }
+                if (!state.loading) item("studio-create") {
+                    Button(onClick = { naming = if (showingBoards) "canvas" else "new" },
+                        enabled = !busy && (!showingBoards || onOpenCanvas != null),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Zone5Icon("action_add", HaloGlyph.ACTION, Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (showingBoards) stringResource(R.string.studio_new_board) else stringResource(R.string.studio_new_project))
+                    }
+                }
+                if (showingBoards && !state.loading && onOpenPoster != null) {
+                    item("new-poster") {
+                        OutlinedButton(onClick = { naming = "poster" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.canvas_new_poster))
+                        }
+                    }
+                    if (posters.isNotEmpty()) item("poster-heading") { Text(stringResource(R.string.canvas_saved_posters)) }
+                    items(posters, key = { "poster:${it.id}" }) { row ->
+                        StudioLibraryRow(StudioLibraryItem(row.id, row.title, row.updatedAt), false, !busy) { onOpenPoster(row.id) }
+                    }
+                }
                 if (project == null && !state.loading && librarySection == "canvases") {
                     item {
                         if (library.canvasesLoading && canvases.isEmpty()) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(uiText("Loading…")) }
@@ -468,34 +522,32 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                             Text(stringResource(R.string.studio_error), color = MaterialTheme.colorScheme.error)
                             TextButton(viewModel::retryLibrary) { Text(uiText("Try again")) }
                         }
-                        if (!library.canvasesLoading && !library.canvasesError && canvases.isEmpty()) Text(stringResource(R.string.zone5_no_canvases))
-                        if (!shellOwnsOrb || !library.canvasesLoading && !library.canvasesError && canvases.isEmpty())
-                            Zone5ActionButton(uiText("New canvas"), "action_add", !busy && onOpenCanvas != null) { naming = "canvas" }
                         if (onOpenCanvas == null) Text(stringResource(R.string.zone5_host_unavailable))
-                    }
-                    items(canvases, key = { it.id.value }) { canvas ->
-                        TextButton(onClick = { onOpenCanvas?.invoke(canvas.id.value) }, enabled = !busy && onOpenCanvas != null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                            Zone5Icon("type_canvas", HaloGlyph.NOTE, Modifier.size(24.dp)); Spacer(Modifier.width(12.dp))
-                            Text(canvas.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface)
-                        }
                     }
                 } else if (project == null && !state.loading) {
                     item {
                         if (!shellOwnsOrb) Text(stringResource(R.string.studio_local), style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(false, true).forEach { dxf ->
-                                TextButton(onClick = {
+                                OutlinedButton(onClick = {
                                     val graph = com.halo.app.di.ManualDependencyGraph
                                     restoreLease = runCatching { graph.kidsPreferences.adultActionRevision() }.getOrNull()
                                     if (restoreLease != null && !graph.isHaloPaused()) {
                                         restoreDxf = dxf
-                                        packagePicker.launch(if (dxf) arrayOf("application/dxf", "application/x-dxf",
-                                            "image/vnd.dxf", "text/plain", "application/octet-stream")
-                                            else arrayOf("application/zip", "application/octet-stream"))
+                                        try {
+                                            packagePicker.launch(if (dxf) arrayOf("application/dxf", "application/x-dxf",
+                                                "image/vnd.dxf", "text/plain", "application/octet-stream")
+                                                else arrayOf("application/zip", "application/octet-stream"))
+                                        } catch (_: android.content.ActivityNotFoundException) {
+                                            restoreLease = null
+                                            viewModel.reportError(StudioOperation.IMPORT)
+                                        }
+                                    } else {
+                                        restoreLease = null
+                                        viewModel.reportError(StudioOperation.IMPORT, StudioFailureReason.ACCESS)
                                     }
-                                }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                                }, enabled = !busy, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)) {
                                     Text(uiText(if (dxf) "Open DXF" else "Open Halo project"))
                                 }
                             }
@@ -505,30 +557,42 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                             Text(stringResource(R.string.studio_error), color = MaterialTheme.colorScheme.error)
                             TextButton(viewModel::retryLibrary) { Text(uiText("Try again")) }
                         }
-                        if (!shellOwnsOrb || !library.projectsLoading && !library.projectsError && projects.isEmpty())
-                            Button(onClick = { naming = "new" }, enabled = !busy,
-                                modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.studio_new_project)) }
                     }
-                    items(projects, key = { it.id }) { item ->
-                        OutlinedCard(onClick = { viewModel.open(item.id) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Zone5Icon("type_image", HaloGlyph.FILE, Modifier.size(32.dp))
-                                Text(item.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Zone5Icon("action_forward", HaloGlyph.NEXT, Modifier.size(20.dp))
+                }
+                if (!showingBoards && !state.loading && !library.projectsLoading && !library.projectsError && projects.isEmpty()) {
+                    item("studio-start-templates") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(stringResource(R.string.studio_presets), style = MaterialTheme.typography.titleMedium)
+                            StudioTemplateChoices(viewModel.service, defaultName, null, enabled = !busy) { preset ->
+                                startPreset = preset
+                                naming = "new"
                             }
                         }
                     }
                 }
+                if (!state.loading && libraryItems.isNotEmpty()) {
+                    item("studio-filter") {
+                        StudioLibraryFilter(showingBoards, titleFilter, { titleFilter = it }, orderByName,
+                            { orderByName = it }, matchingItems.size)
+                    }
+                    items(matchingItems, key = { "recent:${it.id}" }) { entry ->
+                        StudioLibraryRow(entry, showingBoards, !busy && (!showingBoards || onOpenCanvas != null)) {
+                            if (showingBoards) onOpenCanvas?.invoke(entry.id) else viewModel.open(entry.id)
+                        }
+                    }
+                }
                 if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                item { Text(stringResource(R.string.studio_limits), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!showingBoards && !state.loading) item("studio-limits") { StudioLibraryLimits() }
             }
         }
     }
     naming?.let { mode ->
         if (mode == "new") StudioCreateDialog(viewModel.service, defaultName, { title, preset ->
-            viewModel.create(title, preset); naming = null
-        }, { naming = null })
+            viewModel.create(title, preset); naming = null; startPreset = StudioPreset.BLANK
+        }, { naming = null; startPreset = StudioPreset.BLANK }, initialPreset = startPreset)
+        else if (mode == "poster") StudioNameDialog(stringResource(R.string.canvas_poster), { title ->
+            viewModel.createPoster(title); naming = null
+        }, { naming = null }, enabled = !busy, title = stringResource(R.string.canvas_new_poster))
         else if (mode == "canvas") StudioCanvasNameDialog({ title -> viewModel.createCanvas(title); naming = null }, { naming = null })
         else StudioNameDialog(namingTitle, { title ->
             val live = viewModel.state.value.project
@@ -666,109 +730,26 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     }
     background?.let { snapshot -> StudioBackgroundDialog(snapshot.session.current.background,
         { viewModel.command(snapshot.revision, StudioCommand.Background(it)) }, { background = null }) }
-    editing?.let { draft -> StudioLayerDialog(draft.layer, { updated ->
+    editing?.let { draft -> StudioLayerDialog(draft.layer, applyLayer@{ updated ->
+        if (!draft.adding && updated == draft.layer) return@applyLayer
         val command = if (draft.adding) StudioCommand.Add(updated) else if (draft.layer.locked && !updated.locked)
             StudioCommand.Batch(listOf(StudioCommand.Replace(draft.layer.copy(locked = false)), StudioCommand.Replace(updated)))
             else StudioCommand.Replace(updated)
         viewModel.command(draft.revision, command)
-    }, { editing = null }, geometryFirst = draft.geometryFirst) }
+    }, { editing = null }, geometryFirst = draft.geometryFirst, fixedPoster = document?.fixedPoster == true,
+        current = !busy && projectRevision == draft.revision) }
     transforms?.let { draft -> StudioTransformDialog(viewModel.service, draft.session.current,
         { viewModel.command(draft.revision, it) }, { transforms = null }, cropOnly = cropOnly) }
     if (layers && project != null) com.halo.app.ui.zone6.Zone6ButtonSheet(
         stringResource(R.string.z6_sheet_layers), { layers = false }) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(bottom = 24.dp)) {
-            item {
-                TextButton(onClick = { layers = false; addingLayer = true }, enabled = !busy,
-                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp)) {
-                    Text(stringResource(R.string.z6_sheet_layers_add))
-                }
-            }
-            if (project.session.current.layers.isEmpty()) item { Text(stringResource(R.string.zone5_no_layers), Modifier.padding(16.dp)) }
-            items(project.session.current.layers.asReversed(), key = { it.id }) { layer ->
-                val selected = project.session.current.selectedLayerId == layer.id
-                var layerMenuOpen by remember(layer.id) { mutableStateOf(false) }
-                val pinnedImage = layer.source?.let { source -> images.firstOrNull {
-                    it.objectId.value == source.objectId && it.version == source.version
-                } }
-                Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { viewModel.command(project.revision, StudioCommand.Select(layer.id)) },
-                            enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                if (pinnedImage != null) CanvasAnnotatedFilePreview(pinnedImage, "", Modifier.size(40.dp), maxDimension = 96)
-                                else Surface(Modifier.size(40.dp), shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                        val glyph = when (layer.kind) {
-                                            StudioLayerKind.TEXT -> HaloGlyph.NOTE
-                                            StudioLayerKind.IMAGE -> HaloGlyph.FILE
-                                            else -> HaloGlyph.TOOL
-                                        }
-                                        com.halo.app.ui.icons.HaloIcon(glyph, null, Modifier.size(20.dp))
-                                    }
-                                }
-                                Column {
-                                    Text(layer.name, maxLines = 2)
-                                    Text(uiText(layer.kind.name.lowercase().replaceFirstChar(Char::uppercaseChar)),
-                                        style = MaterialTheme.typography.bodySmall)
-                                    if (layer.locked) Text(uiText("Locked"), style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        Switch(layer.visible, { visible ->
-                            viewModel.command(project.revision, StudioCommand.Replace(layer.copy(visible = visible)))
-                        }, enabled = !busy && !layer.locked, modifier = Modifier.semantics {
-                            contentDescription = layer.name
-                        })
-                        Box {
-                            IconButton(onClick = { layerMenuOpen = true }, enabled = !busy) {
-                                Icon(Icons.Default.MoreVert, stringResource(R.string.z6_sheet_more))
-                            }
-                            val index = project.session.current.layers.indexOf(layer)
-                            val duplicateName = uiText("Copy of %1\$s", layer.name).take(120)
-                            DropdownMenu(expanded = layerMenuOpen, onDismissRequest = { layerMenuOpen = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.studio_edit_layer)) }, onClick = {
-                                    layerMenuOpen = false
-                                    editing = StudioLayerEdit(project.revision, layer)
-                                    layers = false
-                                })
-                                DropdownMenuItem(text = { Text(uiText("Duplicate layer")) },
-                                    enabled = !busy && !layer.locked && project.session.current.layers.size < StudioDocument.MAX_LAYERS,
-                                    onClick = {
-                                        layerMenuOpen = false
-                                        viewModel.command(project.revision, StudioCommand.Duplicate(layer.id, duplicateName))
-                                    })
-                                DropdownMenuItem(text = { Text(uiText("Position layer")) }, enabled = !layer.locked,
-                                    onClick = {
-                                        layerMenuOpen = false
-                                        moveTarget = project to layer
-                                        layers = false
-                                    })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.studio_move_up)) }, enabled = !layer.locked && index < project.session.current.layers.lastIndex,
-                                    onClick = { layerMenuOpen = false; viewModel.command(project.revision, StudioCommand.Move(layer.id, index + 1)) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.studio_move_down)) }, enabled = !layer.locked && index > 0,
-                                    onClick = { layerMenuOpen = false; viewModel.command(project.revision, StudioCommand.Move(layer.id, index - 1)) })
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.z6_sheet_delete), color = MaterialTheme.colorScheme.error) },
-                                    enabled = !layer.locked,
-                                    onClick = {
-                                        layerMenuOpen = false
-                                        removingLayer = StudioLayerEdit(project.revision, layer)
-                                        layers = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                }
-            }
+        StudioLayerPanel(project, busy, images, onCommand = { viewModel.command(project.revision, it) },
+            onAdd = { layers = false; addingLayer = true },
+            onEdit = { layer -> layers = false; editing = StudioLayerEdit(project.revision, layer) },
+            onPosition = { layer -> layers = false; moveTarget = project to layer },
+            onRemove = { layer -> layers = false; removingLayer = StudioLayerEdit(project.revision, layer) },
+            undo = { viewModel.edit(project.revision, "undo") },
+            redo = { viewModel.edit(project.revision, "redo") }) {
+            StudioDocumentPreview(viewModel.service, project.session.current, Modifier.fillMaxWidth().height(104.dp))
         }
     }
     removingLayer?.let { target ->
@@ -802,7 +783,9 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 items(images, key = { it.objectId.value }) { image ->
                     ListItem(headlineContent = { Text(image.displayName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { CanvasAnnotatedFilePreview(image, "", Modifier.size(48.dp), maxDimension = 128) },
-                        modifier = Modifier.clickable(enabled = !busy && valid) { viewModel.importExisting(image.objectId.value, requireNotNull(image.version)); importing = false })
+                        modifier = Modifier.clickable(enabled = !busy && valid) { project?.takeIf { it.revision == importBaseRevision }?.let { target ->
+                            viewModel.importExisting(image.objectId.value, requireNotNull(image.version), target)
+                        }; importing = false })
                 }
             }
         }
@@ -859,7 +842,7 @@ private fun StudioCanvasNameDialog(onCreate: (String) -> Unit, onDismiss: () -> 
 }
 
 @Composable
-private fun StudioNameDialog(initial: String, onApply: (String) -> Unit, onDismiss: () -> Unit,
+internal fun StudioNameDialog(initial: String, onApply: (String) -> Unit, onDismiss: () -> Unit,
     enabled: Boolean = true, title: String = "") {
     var value by rememberSaveable(initial) { mutableStateOf(initial) }
     StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(title.ifBlank { stringResource(R.string.studio_project_name) }) },

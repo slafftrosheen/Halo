@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="translate_pick_language">Choose a language</string>
+    <string name="translate_find_language">Find a language</string>
+    <string name="translate_language_missing">No match. Try a language name or its two-letter code.</string>
+    <string name="translate_phrase_count">%1$d of %2$d phrases</string>
+    <string name="translate_phrase_edit">Edit phrase</string>
+    <string name="translate_phrase_replace">Replace your draft with this phrase?</string>
+    <string name="translate_clear_text">Clear text</string>
+    <string name="translate_restore_text">Restore text</string>
+</resources>

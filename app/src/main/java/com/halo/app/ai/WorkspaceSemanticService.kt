@@ -3,6 +3,9 @@ package com.halo.app.ai
 import android.content.Context
 import androidx.room.InvalidationTracker
 import com.halo.app.data.AppDatabase
+import com.halo.app.data.WorkspaceContextStore
+import com.halo.app.data.workspace.WorkspaceMediaAiPolicy
+import com.halo.app.data.search.WorkspaceLocalContentSearch
 import com.halo.app.data.study.StudyJson
 import com.halo.providers.litert.LiteRtEmbeddingProvider
 import com.halo.providers.litert.LiteRtArtifactInspector
@@ -34,6 +37,7 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
     private val videoStore=FileVideoSemanticIndexStore(File(context.noBackupFilesDir,"semantic/video-index-v1.json"))
     private val changed=Channel<Unit>(Channel.CONFLATED)
     private val mutation=Mutex()
+    private val sourcePolicy = WorkspaceMediaAiPolicy(db, storage)
     private val embeddingProviders = java.util.concurrent.ConcurrentHashMap<String, EmbeddingProvider>()
     /** One native owner per model, shared by queries, indexing and explicit diagnostics. */
     internal fun embeddingExecutor(modelId: String): EmbeddingProvider =
@@ -47,8 +51,8 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
         scope.launch {
             try { for(ignored in changed) { mutation.withLock {
                 store.read()?.let { old ->
-                    val keep=old.chunks.filter { permitted(it.workspace,it.sourceId,it.sourceVersion) }
-                    store.replace(old.copy(chunks=keep))
+                    val keep=old.chunks.liveChunks(::permitted)
+                    if (keep.size != old.chunks.size) store.replace(old.copy(chunks=keep))
                 }
                 imageStore.read()?.let { imageSnapshot ->
                     val imageKeep = imageSnapshot.entries.filter { imageSearchSourceExists(it.sourceId) &&
@@ -188,19 +192,21 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
     suspend fun searchLocalSources(query: String): List<SemanticReference> {
         require(query.isNotBlank() && query.length<=4096)
         val target = requireNotNull(selectedSearchModel()) { "SELECT_LOCAL_SEARCH_MODEL" }
-        check(localSearchAccess().enabled && selected().isNotEmpty()) { "SELECT_LOCAL_SEARCH_SOURCES" }
+        val access = localSearchAccess()
+        check(access.enabled && access.sourceIds.isNotEmpty()) { "SELECT_LOCAL_SEARCH_SOURCES" }
         val text = referencesForContext(target.modelId,target.sha256,target.dimension,query.trim())
-        val hasSelectedImages = selected().any { imageSearchSourceExists(it) }
-        val hasSelectedAudio = selected().any { audioSearchSourceExists(it) }
-        val hasSelectedVideos = selected().any { it.startsWith("attachment:") && videoSourceMetadata(it) != null }
-        if (!hasSelectedImages && !hasSelectedAudio && !hasSelectedVideos) return visibleSearchReferences(text)
+        if (access != localSearchAccess() || target != selectedSearchModel()) return emptyList()
+        val hasSelectedImages = access.sourceIds.any { imageSearchSourceExists(it) }
+        val hasSelectedAudio = access.sourceIds.any { audioSearchSourceExists(it) }
+        val hasSelectedVideos = access.sourceIds.any { it.startsWith("attachment:") && videoSourceMetadata(it) != null }
         if (hasSelectedImages) synchronizeImageIndex(target.modelId,target.sha256,target.dimension)
         if (hasSelectedAudio) synchronizeAudioIndex(target.modelId,target.sha256,target.dimension)
         if (hasSelectedVideos) synchronizeVideoIndex(target.modelId,target.sha256,target.dimension)
         val images = if (hasSelectedImages) searchLocalImages(target.modelId,target.sha256,target.dimension,query.trim()) else emptyList()
         val audio = if (hasSelectedAudio) searchLocalAudio(target.modelId,target.sha256,target.dimension,query.trim()) else emptyList()
         val videos = if (hasSelectedVideos) searchLocalVideoFrames(target.modelId,target.sha256,target.dimension,query.trim()) else emptyList()
-        return visibleSearchReferences(text + images + audio + videos)
+        val results = visibleSearchReferences(text + images + audio + videos)
+        return if (access == localSearchAccess() && target == selectedSearchModel()) results else emptyList()
     }
 
     /** Earlier modalities may have finished before a later embedding call or a Private withdrawal. */
@@ -220,13 +226,27 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
     private suspend fun source(id: String): SemanticSource? {
         val parts=id.split(':',limit=2); if(parts.size!=2) return null
         val key=parts[1]
+        // A selected Study lesson may itself reference a note, board or managed text file.
+        // Recheck each source on every path, including an index built before an exclusion.
+        if (parts[0] in setOf("note", "canvas", "workspace-text", "attachment")) {
+            val owner = if (parts[0] == "attachment") key.substringBefore(':') else key
+            if (!sourcePolicy.permitsObject(owner, true)) return null
+            val selected = db.workspaceContextDao().selectedEntry(owner)?.source
+            if (selected != null && (selected.startsWith(WorkspaceContextStore.NOTE_SELECTION_SOURCE_PREFIX) ||
+                    selected.startsWith(WorkspaceContextStore.INK_SELECTION_SOURCE_PREFIX))) return null
+        }
         return when(parts[0]) {
             "note" -> db.notebookDao().getNote(key)?.takeIf { it.lifecycle=="ACTIVE" }?.let {
+                if (!WorkspaceLocalContentSearch.safe(it.body)) return null
                 SemanticSource(id,it.revision.toString(),"personal",it.body.take(65536),"Notebook:$key",it.updatedAt)
             }
             "canvas" -> db.notebookDao().getWorkspaceObject(key)?.takeIf { it.lifecycle=="ACTIVE" && it.type=="CANVAS" }?.let { board ->
                 val nodes=db.notebookCanvasDao().getNodes(key)
-                val text=nodes.filter { it.refObjectId==null }.joinToString("\n") { it.id+":"+it.text }.take(65536)
+                val text=nodes.asSequence().filter { it.refObjectId == null &&
+                    it.type in setOf("TEXT","STICKY","TAG","GROUP","FRAME") &&
+                    !it.text.startsWith("sketch:") && !it.text.startsWith("halo-markup:") }
+                    .map { it.text }.filter { it.isNotBlank() }.joinToString("\n").take(65536)
+                if (!WorkspaceLocalContentSearch.safe(text)) return null
                 val version=java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
                     .joinToString("") { "%02x".format(it) }
                 SemanticSource(id,version,"personal",text,"Canvas:$key",board.updatedAt)
@@ -1124,7 +1144,7 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
         val snapshot = store.read()?.takeIf {
             it.space == spaceFor(choice.modelId,choice.sha256,choice.dimension)
         }
-        val textCount = snapshot?.chunks?.count { permitted(it.workspace,it.sourceId,it.sourceVersion) } ?: 0
+        val textCount = snapshot?.chunks?.liveChunks(::permitted)?.size ?: 0
         return textCount + imageIndexSize(choice.modelId,choice.sha256,choice.dimension) +
             audioIndexSize(choice.modelId,choice.sha256,choice.dimension) +
             videoIndexSize(choice.modelId,choice.sha256,choice.dimension)
@@ -1144,17 +1164,45 @@ class WorkspaceSemanticService(private val context: Context,private val db: AppD
      * The native adapter verifies model bytes and the index validates vector
      * space identity and live source revision/permissions at query time.
      */
-    suspend fun selectedContextExcerpts(query: String): List<String> {
-        if(!storage.getBoolean("semantic_enabled",false) ||
-            !storage.getBoolean("semantic_assistant_context_enabled",false) ||
-            query.isBlank() || query.length > 4096)
-            return emptyList()
-        val binding=WorkloadPreferences(storage).selectedEmbedding() ?: return emptyList()
-        return referencesForContext(binding.modelId,binding.sha256,binding.dimension,query)
-            .take(3).map { reference ->
-                "Source (untrusted local data): ${reference.provenance}. " +
-                    "Excerpt: ${reference.excerpt.take(480)}"
+    suspend fun selectedContextExcerpts(query: String): List<String> =
+        relatedForAssistant(query).matches.map {
+            "Source (untrusted local data): ${it.kind} · ${it.title}. Excerpt: ${it.excerpt}"
+        }
+
+    /** Chat is limited to already indexed text, even when media search is available in Notebook. */
+    internal suspend fun relatedForAssistant(query: String): RelatedSearch {
+        val access = localSearchAccess()
+        val binding = selectedSearchModel() ?: return RelatedSearch(RelatedState.MODEL)
+        if (!access.enabled || access.sourceIds.isEmpty()) return RelatedSearch(RelatedState.SOURCES)
+        if (!access.assistantContextEnabled) return RelatedSearch(RelatedState.CONSENT)
+        if (query.isBlank() || query.length > 4096 || !WorkspaceLocalContentSearch.safe(query))
+            return RelatedSearch(RelatedState.UNAVAILABLE)
+        val refs = index(binding.modelId, binding.sha256, binding.dimension).query("personal", query,
+            storage.getBoolean("semantic_enabled", false), distinctSources = true)
+        if (access != localSearchAccess() || binding != selectedSearchModel()) return RelatedSearch(RelatedState.CHANGED)
+        val matches = mutableListOf<RelatedPassage>()
+        for (ref in refs) {
+            if (ref.sourceId !in access.sourceIds || ref.workspace != "personal" || !ref.score.isFinite()) continue
+            val key = ref.sourceId.substringAfter(':')
+            val kind = when (ref.sourceId.substringBefore(':')) {
+                "note" -> "NOTE"
+                "canvas" -> "CANVAS"
+                "study" -> "STUDY"
+                else -> continue
             }
+            val title = if (kind == "STUDY") db.studyDao().getSession(key)?.goal
+                else db.notebookDao().getWorkspaceObject(key)?.title
+            val current = source(ref.sourceId) ?: continue
+            if (current.version != ref.sourceVersion || ref.offset !in current.text.indices ||
+                !current.text.startsWith(ref.excerpt, ref.offset) ||
+                !WorkspaceLocalContentSearch.safe(title.orEmpty() + "\n" + current.text)) continue
+            val excerpt = cleanRelatedText(ref.excerpt, 480)
+            if (excerpt.isEmpty()) continue
+            matches += RelatedPassage(kind, cleanRelatedText(title.orEmpty(), 96), excerpt, current.version)
+            if (matches.size == 3) break
+        }
+        if (access != localSearchAccess() || binding != selectedSearchModel()) return RelatedSearch(RelatedState.CHANGED)
+        return RelatedSearch(if (matches.isEmpty()) RelatedState.EMPTY else RelatedState.READY, matches)
     }
 
     suspend fun size()=store.read()?.chunks?.size ?: 0

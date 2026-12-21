@@ -1,0 +1,9 @@
+<resources>
+    <string name="map_trip_stop">Pietura %1$d</string>
+    <string name="map_trip_pick">Izvēlies punktu, tad atlasi saglabātu vietu vai pieskaries punktam diagrammā.</string>
+    <string name="map_trip_hint">Katram punktam ievadi platuma un garuma grādus, piemēram, 56.95, 24.11. Attālumu mēra taisnā līnijā.</string>
+    <string name="map_trip_earlier">Pārvietot pieturu %1$d agrāk</string>
+    <string name="map_trip_later">Pārvietot pieturu %1$d vēlāk</string>
+    <string name="map_trip_remove">Noņemt pieturu %1$d</string>
+    <string name="map_trip_direct">Bez pieturām · %1$s %2$s</string>
+</resources>

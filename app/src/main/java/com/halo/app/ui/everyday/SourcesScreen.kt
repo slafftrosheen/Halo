@@ -26,6 +26,7 @@ import com.halo.app.ui.components.HaloReadAloud
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.presence.*
 import com.halo.app.ui.screens.home.HaloHomeBlock
 import com.halo.app.ui.screens.home.HaloHomeBlockDeck
@@ -103,11 +104,17 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     }
     LaunchedEffect(kids) { if (kids) { adding = false; showingKnowledge = false; showingMix = false; cityKind = null; removing = null; clearing = null; article = null } }
     val savedArticle = (current?.snapshot?.payload as? CollectorPayload.Articles)?.items?.firstOrNull { it.id == itemId }
-    val fullArticle by produceState<ArticleContent?>(null, savedArticle?.contentKey) {
-        value = savedArticle?.let { withContext(Dispatchers.IO) { Graph.articleContentStore.read(it.contentKey) } }
+    val articleRevision = current?.snapshot?.contentRevision
+    val fullArticle = key(sourceId, itemId, articleRevision, savedArticle?.contentKey) {
+        val content by produceState<ArticleContent?>(null) {
+            val contentKey = savedArticle?.contentKey ?: return@produceState
+            value = withContext(Dispatchers.IO) { Graph.articleContentStore.read(contentKey) }
+        }
+        content
     }
+    val reader = remember(savedArticle, fullArticle) { savedArticle?.readerCopy(fullArticle) }
     val articleDraftPrompt = uiText("Summarize this saved article using Sources.")
-    var articleReading by remember(itemId) { mutableStateOf(false) }
+    var articleReading by remember(sourceId, itemId, articleRevision) { mutableStateOf(false) }
     val articleScope = rememberCoroutineScope()
     var workspaceArticle by remember(sourceId, itemId) { mutableStateOf<SavedArticleIdentity?>(null) }
     var sendingArticle by remember(sourceId, itemId) { mutableStateOf(false) }
@@ -213,7 +220,7 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     }
     if (articleReading && savedArticle != null) com.halo.app.ui.zone6.Zone6ButtonSheet(
         uiText("Read aloud"), { articleReading = false }) {
-        com.halo.app.ui.components.HaloReadAloud((fullArticle?.text ?: savedArticle.text).ifBlank { savedArticle.title })
+        com.halo.app.ui.components.HaloReadAloud((reader?.reading ?: savedArticle.text).ifBlank { savedArticle.title })
     }
     if (LocalShellHaloOrb.current) BindShellUtilityBand(owner) {
         ToolZoneHeader(if (sourceId == null) heading else uiText("Saved source"), onBack)
@@ -229,7 +236,8 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
     }
     if (showingKnowledge && canShow && !kids) OfflineKnowledgeSheet(power, { showingKnowledge = false }, ::external)
     if (showingMix && canShow && !kids) SourceMixSheet(state.sources, dismiss = { showingMix = false })
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val listState = key(sourceId, itemId) { androidx.compose.foundation.lazy.rememberLazyListState() }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), state = listState, contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (savedArticle == null) item {
             Zone5PageHeading(current?.source?.title ?: heading,
                 if (current == null && !readsOnly) stringResource(R.string.sp13_sources_sub)
@@ -304,7 +312,25 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                     TextButton({ removing = source }, enabled = !state.busy) { Text(uiText("Remove source")) }
                 }
                 if (itemId != null) TextButton({ onSource(source.id, null) }, Modifier.heightIn(min = 56.dp)) { Text(uiText("Back to saved source")) }
-                if (!kids && articleIdentity != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            } else item {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ onSource(source.id, null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        HaloIcon(R.drawable.halo_ic_back, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(uiText("Back to saved source"))
+                    }
+                    FilledTonalButton({ articleReading = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        HaloIcon(HaloGlyph.SPEAK, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(uiText("Read aloud"))
+                    }
+                }
+            }
+            collectorContent(current, itemId, now, locale, kids, { onSource(source.id, it) }, { external(it) }, { entry ->
+                current.snapshot?.let { article = ArticleReminderReview(source.id, source.version, it.contentRevision, entry) }
+            }, onLocal, picturesVisible, reader)
+            if (!kids && articleIdentity != null) item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = ::askArticle, enabled = !sendingArticle, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(uiText("Ask halo about this article"))
                     }
@@ -320,9 +346,6 @@ fun SourcesScreen(model: SourcesViewModel, sourceId: String?, itemId: String?, o
                         color = MaterialTheme.colorScheme.error)
                 }
             }
-            collectorContent(current, itemId, now, locale, kids, { onSource(source.id, it) }, { external(it) }, { entry ->
-                current.snapshot?.let { article = ArticleReminderReview(source.id, source.version, it.contentRevision, entry) }
-            }, onLocal, picturesVisible)
         } else if (sourceId == null && canShow) {
             item {
                 if (!kids && !readsOnly) Button({ adding = true }, enabled = !state.busy,

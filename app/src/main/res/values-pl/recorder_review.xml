@@ -1,0 +1,16 @@
+<resources>
+    <string name="rec_review_intro">Nagrywaj do %1$d minut. Zatrzymaj nagranie, aby je odsłuchać, przyciąć lub zapisać.</string>
+    <string name="rec_review_speech">Napisy na żywo wymagają modelu mowy w telefonie. Bez niego też możesz nagrywać.</string>
+    <string name="rec_review_jump">Przejdź do czasu</string>
+    <string name="rec_review_bounds">Wybierz czas w oryginalnym nagraniu od %1$s do %2$s.</string>
+    <string name="rec_review_minutes">Minuty</string>
+    <string name="rec_review_seconds">Sekundy</string>
+    <string name="rec_review_invalid">Podaj czas z tego zakresu. Liczba sekund musi być mniejsza niż 60.</string>
+    <string name="rec_review_go">Przejdź</string>
+    <string name="rec_review_seek">Pozycja odtwarzania</string>
+    <string name="rec_review_earlier">Cofnij o 10 sekund</string>
+    <string name="rec_review_later">Przewiń o 10 sekund</string>
+    <string name="rec_review_here">Pokaż bieżący wiersz</string>
+    <string name="rec_review_latest">Najnowsze słowa</string>
+    <string name="rec_review_position">Bieżący wiersz</string>
+</resources>

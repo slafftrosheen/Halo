@@ -150,8 +150,9 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
                     cursor = cursor.plusDays(1)
                 }
             }
-            Triple(rowsByDay.mapValues { (_, entries) -> entries.filter { matches(it.record) } },
-                rowsByDay.mapValues { (_, entries) -> entries.count { !it.completed } },
+            val matchedDays = rowsByDay.mapValues { (_, entries) -> entries.filter { matches(it.record) } }
+            Triple(matchedDays,
+                matchedDays.mapValues { (_, entries) -> entries.count { !it.completed } },
                 plannerConflictKeys(occurrences))
         }
         val receipts = current?.let { Graph.organizerRepository.receipts(it.id) }.orEmpty()

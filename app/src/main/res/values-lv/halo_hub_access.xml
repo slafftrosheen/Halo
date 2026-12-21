@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hub_download_intro">Izvēlieties modeli, lejupielādējiet to un pārbaudiet atbildi pirms lietošanas sarunā.</string>
+    <string name="hub_show_voice">Balss un pieprasījumu atpazīšanas iestatījumi</string>
+    <string name="hub_hide_voice">Paslēpt balss iestatījumus</string>
+    <string name="hub_open_access">Iegūt piekļuvi Hugging Face</string>
+    <string name="hub_access_steps">Pārlūkā pierakstieties Hugging Face. Modeļa lapā piekrītiet licences noteikumiem un sagaidiet piekļuvi.</string>
+    <string name="hub_sign_in">Pierakstīties Hugging Face</string>
+    <string name="hub_model_page">Atvērt modeļa lapu</string>
+    <string name="hub_confirm_access">Es piekritu licences noteikumiem un saņēmu piekļuvi</string>
+    <string name="hub_session_token">Atstājiet lauku tukšu, lai izmantotu sesijas pilnvaru, vai ievadiet tā paša konta lasīšanas pilnvaru.</string>
+    <string name="hub_token_steps">Ielīmējiet tā paša konta lasīšanas pilnvaru ar piekļuvi šim modelim. halo to izmantos tikai šai lejupielādei.</string>
+    <string name="hub_get_token">Izveidot lasīšanas pilnvaru</string>
+    <string name="hub_browser_error">Neizdevās atvērt saiti. Pārbaudiet, vai ir pieejams pārlūks.</string>
+    <string name="hub_token_label">Lasīšanas pilnvara</string>
+    <string name="hub_token_invalid">Ievadiet Hugging Face pilnvaru, kas sākas ar hf_.</string>
+    <string name="hub_access_error">Hugging Face liedza piekļuvi. Pārbaudiet konta piekļuvi modelim un pilnvaras lasīšanas tiesības.</string>
+</resources>

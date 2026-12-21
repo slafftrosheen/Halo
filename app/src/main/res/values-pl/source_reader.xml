@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_reader_large_text">Większy tekst</string>
+    <string name="source_reader_original">Tekst oryginalny</string>
+    <string name="source_reader_page">Strona %1$d z %2$d</string>
+    <string name="source_reader_prev_page">Poprzednia strona</string>
+    <string name="source_reader_next_page">Następna strona</string>
+    <string name="source_reader_feed_summary">Z kanału</string>
+</resources>

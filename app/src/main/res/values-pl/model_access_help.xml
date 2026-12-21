@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_access_local">Zainstalowane modele działają offline. Aby pobrać pliki, włącz Power i zezwól na połączone usługi.</string>
+    <string name="model_access_online">Aby pobrać pliki, zezwól na połączone usługi w profilu Power. Następnie ponownie wybierz pobieranie.</string>
+    <string name="model_access_power">Włącz Power do pobierania</string>
+    <string name="model_access_services">Sprawdź połączone usługi</string>
+    <string name="model_access_storage">Zainstalowano %1$d · Wolne %2$s</string>
+    <string name="access_provider_policy">Halo zablokowało żądanie. Sprawdź tryb Power i zezwól na rozmowy i narzędzia modeli przed ponowną próbą.</string>
+    <string name="access_provider_network">Sprawdź połączenie z internetem. Jeśli podano własny adres, sprawdź też jego pisownię.</string>
+    <string name="access_provider_later">Spróbuj ponownie za chwilę. Jeśli problem nie ustąpi, wybierz innego dostawcę.</string>
+    <string name="access_provider_limit">Dostawca ograniczył liczbę żądań. Poczekaj lub sprawdź limity konta.</string>
+    <string name="access_provider_empty">Model nie zwrócił końcowego tekstu. Wypróbuj inny model tekstowy.</string>
+</resources>

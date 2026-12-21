@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -275,8 +276,15 @@ internal fun HaloZone5OrbLauncher(
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 HaloSignalFace(shownSignal, Modifier.clearAndSetSemantics { }, size = size, zone5 = true,
                     kids = navigation.kids, interactionSource = interactions, dock = true)
-                if (!(navigation.compact && navigation.composer)) Text(caption, style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
+                if (!(navigation.compact && navigation.composer)) {
+                    BoxWithConstraints {
+                        val style = MaterialTheme.typography.labelMedium
+                        val measure = rememberTextMeasurer()
+                        if (measure.measure(caption, style).size.width <= constraints.maxWidth) {
+                            Text(caption, style = style, textAlign = TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
+                        }
+                    }
+                }
             }
         }
         if (navigation.compact && navigation.composer) face()
@@ -311,6 +319,9 @@ internal fun HaloZone5OrbLauncher(
             }
             val openActionMenu: (() -> Unit)? = if (hasActionDisclosure) ({ open("actions", "actions") }) else null
             if (navigation.compact) {
+                // Reserve three complete action targets before expanding the two navigation controls.
+                val sideWidth = ((maxWidth - targetSize * 3 - Zone6DockTokens.gap * 2 - 12.dp) / 2)
+                    .coerceIn(targetSize, 72.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
@@ -321,8 +332,8 @@ internal fun HaloZone5OrbLauncher(
                             onAction = { action -> act { onAction(action) } }, moreModifier = Modifier.focusRequester(actionsFocus),
                             reducedMotion = reduce || signal.reducedMotion)
                     }
-                    face()
-                    Box(Modifier.widthIn(min = 48.dp, max = 108.dp)) { places() }
+                    Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) { face() }
+                    Box(Modifier.width(sideWidth)) { places() }
                 }
                 return@BoxWithConstraints
             }

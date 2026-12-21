@@ -58,6 +58,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,25 +67,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.BrokenImage
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FormatBold
-import androidx.compose.material.icons.rounded.FormatItalic
-import androidx.compose.material.icons.rounded.FormatStrikethrough
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Search
 import com.halo.app.ui.components.HaloAlertDialog as AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -91,7 +74,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -109,17 +91,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -147,7 +136,6 @@ import com.halo.app.data.notebook.NotebookDocumentCodec
 import com.halo.app.data.notebook.InlineStyle
 import com.halo.app.data.notebook.NoteBlock
 import com.halo.app.data.notebook.NoteBlockType
-import com.halo.app.data.notebook.NotebookSectionTools
 import com.halo.app.data.notebook.WorkspaceLifecycle
 import com.halo.app.data.notebook.WorkspaceObject
 import com.halo.app.data.workspace.NoteAttachment
@@ -197,11 +185,13 @@ fun NoteEditorScreen(
     val readScroll = rememberSaveable(viewModel.noteId, saver = androidx.compose.foundation.ScrollState.Saver) {
         androidx.compose.foundation.ScrollState(0)
     }
+    val readOffsets = remember(viewModel.noteId, state.mode) { mutableStateMapOf<String, Int>() }
     var exportDialog by rememberSaveable(viewModel.noteId) { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var exportFailed by remember { mutableStateOf(false) }
     var exportedRevision by rememberSaveable(viewModel.noteId) { mutableStateOf<Long?>(null) }
     var exported by remember { mutableStateOf<com.halo.app.data.workspace.WorkspaceFile?>(null) }
+    var pdfRevision by remember(viewModel.noteId) { mutableStateOf<Long?>(null) }
     var pdfExportReview by remember(viewModel.noteId) { mutableStateOf(false) }
     var noteReview by remember(viewModel.noteId) { mutableStateOf<NoteReviewRequest?>(null) }
     val openNoteReview: (NoteReviewInstrument, String?) -> Unit = { instrument, preferredBlock ->
@@ -225,7 +215,14 @@ fun NoteEditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val referenceCandidates by viewModel.referenceCandidates.collectAsStateWithLifecycle()
 
-    var showOutline by remember { mutableStateOf(false) }
+    var showOutline by rememberSaveable(viewModel.noteId) { mutableStateOf(false) }
+    var startWithTasks by rememberSaveable(viewModel.noteId) { mutableStateOf(false) }
+    val canNavigateNote = state.mode != EditorMode.SOURCE && literalFileFormat == null &&
+        state.status !in setOf(SaveStatus.LOADING, SaveStatus.MISSING)
+    val openNavigator: (Boolean) -> Unit = { tasks ->
+        startWithTasks = tasks
+        showOutline = true
+    }
     var showTemplates by remember(viewModel.noteId) { mutableStateOf(false) }
     var tableTarget by remember(viewModel.noteId) { mutableStateOf<Pair<String?, Int>?>(null) }
     var dictationRequest by remember(viewModel.noteId) { mutableStateOf(0L) }
@@ -247,7 +244,23 @@ fun NoteEditorScreen(
     var showReferencePicker by remember { mutableStateOf(false) }
     // Non-null while the picker is repairing an existing reference block instead of inserting one.
     var relinkBlockId by remember { mutableStateOf<String?>(null) }
-    var showFindBar by remember { mutableStateOf(false) }
+    var showFindBar by rememberSaveable(viewModel.noteId) { mutableStateOf(false) }
+    LaunchedEffect(state.mode) { if (state.mode == EditorMode.SOURCE) showFindBar = false }
+    val searchTarget = if (showFindBar && state.canFindInDocument) state.currentMatch else null
+    LaunchedEffect(searchTarget, state.mode) {
+        val target = searchTarget ?: return@LaunchedEffect
+        when (state.mode) {
+            EditorMode.READ -> readScroll.scrollTo(snapshotFlow { readOffsets[target.blockId] }.filterNotNull().first())
+            EditorMode.EDIT -> state.noteListIndex(target.blockId, toolsExpanded && literalFileFormat == null)?.let { index ->
+                val layout = editScroll.layoutInfo
+                val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                if (item == null || item.offset < layout.viewportStartOffset || item.offset + item.size > layout.viewportEndOffset) {
+                    editScroll.scrollToItem(index)
+                }
+            }
+            EditorMode.SOURCE -> Unit
+        }
+    }
     var showImageStudio by remember { mutableStateOf(false) }
     var showAssistMenu by remember { mutableStateOf(false) }
     var showHaloSheet by remember { mutableStateOf(false) }
@@ -273,7 +286,7 @@ fun NoteEditorScreen(
         canonicalSourceVersion = state.revision.toString().takeIf { state.status == SaveStatus.SAVED },
         selectionIds = listOfNotNull(state.selection?.blockId),
         helpDescription = stringResource(R.string.zone5_help_note),
-        guidanceBlocked = pendingMode != null || noteReview != null || state.isGenerating || exporting || exportDialog || pdfExportReview ||
+        guidanceBlocked = showOutline || pendingMode != null || noteReview != null || state.isGenerating || exporting || exportDialog || pdfExportReview ||
             exported != null || state.status in setOf(SaveStatus.LOADING, SaveStatus.FAILED, SaveStatus.CONFLICT, SaveStatus.MISSING, SaveStatus.TRASHED) ||
             insertTarget != null || captureTarget != null || drawingTarget != null || existingDrawingTarget != null || linkTarget != null || tableTarget != null || showTemplates || insertingFile || insertFeedback != null || showRename || toolsExpanded || showHaloSheet || showAssistMenu || showReferencePicker || showFindBar || showImageStudio || showNoteAppearance,
         completedGuideIds = if (state.displayBody.isNotBlank() && (state.draftKept || state.status == SaveStatus.SAVED)) setOf("note-insert.v1", "library-new.v1") else emptySet(),
@@ -324,8 +337,9 @@ fun NoteEditorScreen(
             if (current.isEditable && current.mode == EditorMode.EDIT && !current.isGenerating)
                 insertTarget = (current.selection?.blockId ?: current.blocks.lastOrNull()?.id) to noteInsertSignature(current)
         },
-        ShellPageAction("page.note.outline", "Outline", HaloGlyph.NOTE, state.status !in setOf(SaveStatus.LOADING, SaveStatus.MISSING)) { showOutline = true },
-        ShellPageAction("page.note.find", "Find and replace", HaloGlyph.SEARCH, state.status !in setOf(SaveStatus.LOADING, SaveStatus.MISSING)) { showFindBar = !showFindBar },
+        ShellPageAction("page.note.outline", stringResource(R.string.note_nav_title), HaloGlyph.NOTE, canNavigateNote) { openNavigator(false) },
+        ShellPageAction("page.note.find", if (state.canReplaceMatches) uiText("Find and replace") else uiText("Find"),
+            HaloGlyph.SEARCH, state.canFindInDocument) { showFindBar = !showFindBar },
         ShellPageAction("page.note.rename", "Rename", HaloGlyph.NOTE, state.isEditable) { titleDraft = state.title; showRename = true },
         ShellPageAction("page.note.assist", "Think with halo", HaloGlyph.TOOL, state.isEditable) { showHaloSheet = true },
         ShellPageAction("page.note.export", stringResource(R.string.note_export_copy), HaloGlyph.FILE,
@@ -473,10 +487,9 @@ fun NoteEditorScreen(
             val current = viewModel.uiState.value
             if (current.isEditable && current.mode == EditorMode.EDIT && !current.isGenerating) {
                 val blocks = NotebookDocumentCodec.parse(template) { java.util.UUID.randomUUID().toString() }.blocks
-                val index = current.blocks.indexOfFirst { it.id == current.selection?.blockId }
-                    .takeIf { it >= 0 }?.plus(1) ?: current.blocks.size
-                if (current.blocks.size + blocks.size <= com.halo.app.data.notebook.DocumentReducer.MAX_BLOCKS)
-                    viewModel.dispatch(DocumentCommand.ReplaceAll(current.blocks.take(index) + blocks + current.blocks.drop(index)))
+                val next = current.withTemplate(blocks)
+                if (next.size <= com.halo.app.data.notebook.DocumentReducer.MAX_BLOCKS)
+                    viewModel.dispatch(DocumentCommand.ReplaceAll(next))
                 else insertFeedback = "This note has reached its block limit."
             }
         }
@@ -570,6 +583,8 @@ fun NoteEditorScreen(
                     insertTarget = null
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Zone5ActionButton(uiText("Heading 1"), "action_add", valid) { insert(NoteBlockType.HEADING) }
+                    Zone5ActionButton(uiText("Heading 2"), "action_add", valid) { insert(NoteBlockType.HEADING_2) }
                     Zone5ActionButton(uiText("Checklist"), "action_add", valid) { insert(NoteBlockType.CHECKLIST) }
                     Zone5ActionButton(uiText("Table"), "action_add", valid) {
                         insertTarget = null
@@ -632,6 +647,7 @@ fun NoteEditorScreen(
 
     // Predicted-back and system back go through the same durable flush before leaving the note.
     BackHandler(enabled = true, onBack = leaveSafely)
+    BackHandler(enabled = showFindBar) { showFindBar = false }
 
     val startStudy: (String?) -> Unit = remember(viewModel, onOpenStudy, onStartStudySetup) {
         { passage ->
@@ -654,15 +670,29 @@ fun NoteEditorScreen(
         }
     }
 
-    if (showOutline) {
-        OutlineSheet(
-            state = state,
-            onJump = { blockId ->
-                showOutline = false
-                viewModel.setSelection(DocumentSelection(blockId, 0, 0))
-            },
-            onDismiss = { showOutline = false },
-        )
+    if (showOutline && canNavigateNote) {
+        ModalBottomSheet(onDismissRequest = { showOutline = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            NoteNavigator(state, startWithTasks, editTasks = insertEnabled && state.conflict == null,
+                onCheck = { task, checked ->
+                    val current = viewModel.uiState.value
+                    if (current.isEditable && !current.isGenerating && current.conflict == null &&
+                        current.blocks.any { it == task && !it.isPendingDeletion() }) {
+                        viewModel.setBlockChecked(task.id, checked)
+                    }
+                },
+                onJump = { id ->
+                    showOutline = false
+                    val current = viewModel.uiState.value
+                    if (current.mode == EditorMode.READ) {
+                        readOffsets[id]?.let { offset -> scope.launch { readScroll.scrollTo(offset) } }
+                    } else current.noteListIndex(id, toolsExpanded)?.let { index ->
+                        viewModel.setSelection(DocumentSelection(id, 0, 0))
+                        scope.launch { editScroll.scrollToItem(index) }
+                    }
+                },
+                onDismiss = { showOutline = false })
+        }
     }
     if (showReferencePicker) {
         val targetBlockId = relinkBlockId
@@ -701,7 +731,7 @@ fun NoteEditorScreen(
                 onValueChange = { titleDraft = it.take(160) },
                 singleLine = true,
                 label = { Text(uiText("Title")) },
-                modifier = Modifier.fillMaxWidth(), kind = VoiceFieldKind.SHORT, maxChars = 160)
+                modifier = Modifier.fillMaxWidth(), kind = VoiceFieldKind.SHORT, maxChars = 160, compactSpeechSetup = true)
         },
         confirmButton = {
             TextButton(
@@ -813,7 +843,7 @@ fun NoteEditorScreen(
             }
             HorizontalDivider()
             Text(stringResource(R.string.zone5_group_edit), style = MaterialTheme.typography.titleSmall)
-            EditorToolbar(state, { toolsExpanded = false; showOutline = true }, { toolsExpanded = false; showFindBar = !showFindBar },
+            EditorToolbar(state, canNavigateNote, { toolsExpanded = false; openNavigator(false) }, { toolsExpanded = false; showFindBar = !showFindBar },
                 viewModel::undo, viewModel::redo)
             if (state.mode == EditorMode.EDIT && state.isEditable) NoteFocusDock(state, viewModel,
                 onAdd = { filePicker.launch(arrayOf("image/*", "application/pdf", "text/*", "audio/*", "video/*")) },
@@ -839,7 +869,7 @@ fun NoteEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(com.halo.app.ui.theme.haloWorkspaceBackground())
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             // Keep the selection toolbar directly above the keyboard instead of under it.
             .then(if (shellOwnsOrb) Modifier else Modifier.imePadding())
     ) {
@@ -869,7 +899,11 @@ fun NoteEditorScreen(
             val noteTarget = state.noteInstrumentTarget()
             val canRead = noteAppearance.readBack && state.mode != EditorMode.SOURCE && state.displayBody.isNotBlank()
             val canExport = onExportCopy != null && state.status == SaveStatus.SAVED && state.mode != EditorMode.SOURCE && !state.isGenerating && !exporting
-            HaloInstrumentBar("notes", mapOf(
+            if (shellOwnsOrb && !showFindBar && state.mode != EditorMode.SOURCE) {
+                EditorToolbar(state, canNavigateNote, { openNavigator(false) }, { showFindBar = true },
+                    viewModel::undo, viewModel::redo, showStatus = true)
+            }
+            if (!showFindBar) HaloInstrumentBar("notes", mapOf(
                 "notes.draw" to HaloInstrumentAction({
                     failedDrawing = false
                     drawingTarget = currentInsertTarget()
@@ -892,12 +926,18 @@ fun NoteEditorScreen(
                 "notes.table" to HaloInstrumentAction({ tableTarget = currentInsertTarget() }, insertEnabled),
                 "notes.link" to HaloInstrumentAction({ if (viewModel.uiState.value.selection != null) formatLink = true else linkTarget = currentInsertTarget() }, insertEnabled),
                 "notes.spelling_easier_words" to HaloInstrumentAction({ viewModel.requestAssistance(DocumentOperation.REVIEW) }, insertEnabled && state.displayBody.isNotBlank(), working = state.isGenerating),
-                "notes.find_replace" to HaloInstrumentAction({ showFindBar = !showFindBar }, selected = showFindBar),
-                "notes.outline" to HaloInstrumentAction({ showOutline = true }),
+                "notes.find_replace" to HaloInstrumentAction({ showFindBar = !showFindBar }, state.canFindInDocument, selected = showFindBar),
+                "notes.outline" to HaloInstrumentAction({ openNavigator(false) }, canNavigateNote),
                 "notes.read_aloud" to HaloInstrumentAction({ readRequest++ }, canRead),
                 "notes.dictate" to HaloInstrumentAction({
-                    dictationTarget = currentInsertTarget(); dictationSelection = viewModel.uiState.value.selection; dictationRequest++
-                }, insertEnabled && localSpeechReady && noteAppearance.dictation),
+                    if (localSpeechReady) {
+                        dictationTarget = currentInsertTarget()
+                        dictationSelection = viewModel.uiState.value.selection
+                        dictationRequest++
+                    } else {
+                        com.halo.app.di.ManualDependencyGraph.requestedHaloScreen.value = "settings/voice/input"
+                    }
+                }, insertEnabled && noteAppearance.dictation),
                 "notes.templates" to HaloInstrumentAction({ showTemplates = true }, insertEnabled),
                 "notes.export" to HaloInstrumentAction({ exportDialog = true }, canExport, working = exporting),
             ), primary = "notes.paragraph_styles")
@@ -919,7 +959,7 @@ fun NoteEditorScreen(
                     } else viewModel.insertBlock(target.first, text = spoken)
                 } else insertFeedback = "The note changed. Dictate again."
                 dictationTarget = null
-            }, enabled = !state.isGenerating, allowDictation = insertEnabled && noteAppearance.dictation,
+            }, enabled = !state.isGenerating, allowDictation = insertEnabled && noteAppearance.dictation && localSpeechReady,
                 dictationRequest = dictationRequest, onRequestConsumed = { dictationRequest = 0 },
                 readText = readFromSelection.takeIf { canRead }, readRequest = readRequest, onReadRequestConsumed = { readRequest = 0 },
                 readSourceIds = setOf(viewModel.noteId), showReadAction = false, fieldContent = {})
@@ -959,18 +999,22 @@ fun NoteEditorScreen(
             StatusBanner(error, MaterialTheme.colorScheme.errorContainer) { viewModel.clearNotice() }
         }
 
-        if (showFindBar) {
-            FindReplaceBar(state, viewModel, onClose = { showFindBar = false })
+        if (showFindBar && state.canFindInDocument) {
+            NoteFindBar(state, viewModel::setFindQuery, viewModel::findPrevious, viewModel::findNext,
+                viewModel::setReplaceText, viewModel::replaceActiveMatch, viewModel::replaceAllMatches,
+                onClose = { showFindBar = false })
         }
 
         CompositionLocalProvider(LocalNotePresentation provides noteAppearance) { when (state.mode) {
             EditorMode.SOURCE -> SourceModeEditor(state, viewModel) { requestMode(EditorMode.EDIT) }
-            EditorMode.READ -> ReadModeView(state, readScroll, viewModel.noteId, Modifier.weight(1f), onOpenCanvas) {
+            EditorMode.READ -> ReadModeView(state, readScroll, viewModel.noteId, Modifier.weight(1f), onOpenCanvas, openNavigator, readOffsets) {
                 openNoteReview(NoteReviewInstrument.COMMENTS, it)
             }
             EditorMode.EDIT -> EditModeView(
                 state = state,
                 listState = editScroll,
+                onTemplates = if (insertEnabled && !showFindBar) ({ showTemplates = true }) else null,
+                onNavigate = openNavigator,
                 onOpenComments = { openNoteReview(NoteReviewInstrument.COMMENTS, it) },
                 viewModel = viewModel,
                 showTools = toolsExpanded && literalFileFormat == null,
@@ -1020,9 +1064,12 @@ fun NoteEditorScreen(
                 if (exporting) CircularProgressIndicator()
                 if (exportFailed) Text(stringResource(R.string.note_export_failed), color = MaterialTheme.colorScheme.error)
                 val formats = literalFileFormat?.let(::listOf) ?: listOf(
-                    com.halo.app.data.workspace.WorkspaceTextFormat.MARKDOWN, com.halo.app.data.workspace.WorkspaceTextFormat.TXT)
+                    com.halo.app.data.workspace.WorkspaceTextFormat.MARKDOWN, com.halo.app.data.workspace.WorkspaceTextFormat.TXT) +
+                    listOfNotNull(com.halo.app.data.workspace.WorkspaceTextFormat.CSV.takeIf {
+                        state.blocks.count { block -> block.type == NoteBlockType.CODE && block.language == "csv" } == 1
+                    }) // The owner verifies the report's recorded block ID before exporting anything.
                 if (literalFileFormat == null && onExportPaginatedNote != null) {
-                    TextButton(onClick = { pdfExportReview = true }, enabled = !exporting,
+                    TextButton(onClick = { pdfRevision = state.revision; pdfExportReview = true }, enabled = !exporting,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("PDF · print layout")) }
                 }
                 formats.forEach { format -> TextButton(onClick = {
@@ -1048,7 +1095,8 @@ fun NoteEditorScreen(
             scope.launch {
                 try {
                     check(viewModel.flushBeforeStudy())
-                    val sourceRevision = viewModel.uiState.value.revision
+                    val sourceRevision = requireNotNull(pdfRevision)
+                    check(viewModel.uiState.value.revision == sourceRevision)
                     exported = onExportPaginatedNote(viewModel.noteId, sourceRevision, comments, first, last)
                     exportedRevision = sourceRevision
                     exportDialog = false
@@ -1101,30 +1149,46 @@ internal fun NoteHaloAction(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun EditorToolbar(
+internal fun EditorToolbar(
     state: NoteEditorUiState,
+    canNavigateNote: Boolean,
     onToggleOutline: () -> Unit,
     onToggleFind: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    showStatus: Boolean = false,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val bar = if (showStatus) Modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large)
+        .padding(start = 12.dp, end = 4.dp) else Modifier.fillMaxWidth()
+    Row(bar, horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onUndo, enabled = state.canUndo, modifier = Modifier.size(48.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.halo_ic_undo),
-                contentDescription = uiText("Undo"))
+        if (showStatus) {
+            Text(uiText(noteSaveLabel(state)), modifier = Modifier.weight(1f),
+                color = when (state.status) {
+                    SaveStatus.FAILED, SaveStatus.CONFLICT -> MaterialTheme.colorScheme.error
+                    SaveStatus.SAVED -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }, style = MaterialTheme.typography.labelMedium)
         }
-        IconButton(onClick = onRedo, enabled = state.canRedo, modifier = Modifier.size(48.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.halo_ic_redo),
-                contentDescription = uiText("Redo"))
+        if (state.isEditable) {
+            val historyEnabled = !state.isGenerating && state.conflict == null
+            IconButton(onClick = onUndo, enabled = historyEnabled && state.canUndo, modifier = Modifier.size(48.dp)) {
+                HaloIcon(R.drawable.halo_ic_undo,
+                    contentDescription = uiText("Undo"))
+            }
+            IconButton(onClick = onRedo, enabled = historyEnabled && state.canRedo, modifier = Modifier.size(48.dp)) {
+                HaloIcon(R.drawable.halo_ic_redo,
+                    contentDescription = uiText("Redo"))
+            }
         }
-        IconButton(onClick = onToggleOutline, modifier = Modifier.size(48.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.halo_ic_bullet_list),
+        IconButton(onClick = onToggleOutline, enabled = canNavigateNote, modifier = Modifier.size(48.dp)) {
+            HaloIcon(R.drawable.halo_ic_bullet_list,
                 contentDescription = uiText("Outline"))
         }
-        IconButton(onClick = onToggleFind, modifier = Modifier.size(48.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.halo_ic_find_replace),
-                contentDescription = uiText("Find and replace"))
+        IconButton(onClick = onToggleFind, enabled = state.canFindInDocument, modifier = Modifier.size(48.dp)) {
+            HaloIcon(R.drawable.halo_ic_find_replace,
+                contentDescription = if (state.canReplaceMatches) uiText("Find and replace") else uiText("Find"))
         }
     }
 }
@@ -1188,7 +1252,7 @@ private fun StatusBanner(
             onUndo?.let { undo -> TextButton(onClick = undo,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Undo")) } }
             onDismiss?.let { dismiss ->
-                IconButton(onClick = dismiss) { Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_close), contentDescription = uiText("Dismiss")) }
+                IconButton(onClick = dismiss) { HaloIcon(R.drawable.halo_ic_close, contentDescription = uiText("Dismiss")) }
             }
         }
     }
@@ -1248,6 +1312,8 @@ private fun ConflictBanner(
 private fun ColumnScope.EditModeView(
     state: NoteEditorUiState,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    onTemplates: (() -> Unit)?,
+    onNavigate: (Boolean) -> Unit,
     showTools: Boolean,
     viewModel: NoteEditorViewModel,
     onAddAttachment: () -> Unit,
@@ -1266,14 +1332,34 @@ private fun ColumnScope.EditModeView(
     val enabled = state.isEditable
     val appearance = LocalNotePresentation.current
     val inkCanvasTarget = remember(state.body) { com.halo.app.data.notebook.InkSelectionStudyMaterial.canvasTarget(state.body) }
+    val markers = remember(state.blocks) { noteListMarkers(state.blocks) }
+    val starter = if (!showTools && onTemplates != null) state.blankStarterBlock() else null
+
+    // Offscreen rows cannot consume a focus request until the lazy list composes them.
+    // Leave the scroll position alone when the target is already on screen.
+    LaunchedEffect(state.focusRequest?.token) {
+        val request = state.focusRequest ?: return@LaunchedEffect
+        val index = state.noteListIndex(request.blockId, showTools) ?: return@LaunchedEffect
+        // A split may still be waiting for its first layout. Let a newly visible field
+        // handle focus itself instead of pinning every new line to the top of the page.
+        androidx.compose.runtime.withFrameNanos { }
+        if (viewModel.uiState.value.focusRequest == request &&
+            listState.layoutInfo.visibleItemsInfo.none { it.key == request.blockId }) {
+            listState.scrollToItem(index)
+        }
+    }
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.background)
+        modifier = Modifier.fillMaxWidth().weight(1f)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f), MaterialTheme.shapes.large)
             .notePaper(appearance.paper, MaterialTheme.colorScheme.outline.copy(alpha = .22f)),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (showTools || state.isGenerating || state.attachments.isNotEmpty()) item(key = "editor-controls") {
+        if (state.hasNoteControls(showTools)) item(key = "editor-controls") {
             Column {
     inkCanvasTarget?.let { (canvasId, selectionId) ->
         TextButton(onClick = { onOpenCanvas(canvasId, selectionId) }) {
@@ -1354,7 +1440,7 @@ private fun ColumnScope.EditModeView(
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_attach), contentDescription = uiText("Add file"), modifier = Modifier.size(16.dp))
+                HaloIcon(R.drawable.halo_ic_attach, contentDescription = uiText("Add file"), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
                 Text(uiText("Attach"), style = MaterialTheme.typography.labelMedium)
             }
@@ -1367,7 +1453,7 @@ private fun ColumnScope.EditModeView(
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_link), contentDescription = null, modifier = Modifier.size(16.dp))
+                HaloIcon(R.drawable.halo_ic_link, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
                 Text(uiText("Insert object"), style = MaterialTheme.typography.labelMedium)
             }
@@ -1387,13 +1473,17 @@ private fun ColumnScope.EditModeView(
                 CircularProgressIndicator()
             }
         }
-        item(key = "page-header") { NotePageFurniture(state.pageSettings, top = true) }
+        item(key = "page-header") {
+            NoteNavigatorShortcuts(state.blocks, onNavigate)
+            NotePageFurniture(state.pageSettings, top = true)
+        }
         items(state.blocks, key = NoteBlock::id) { block ->
             Column {
             NoteInlineReview(block)
             if (!block.isPendingDeletion()) {
             NoteBlockEditor(
                 block = block,
+                marker = markers[block.id],
                 showTools = showTools,
                 enabled = enabled,
                 canMoveUp = block.position > 0,
@@ -1422,6 +1512,12 @@ private fun ColumnScope.EditModeView(
             }
             if (!block.isPendingDeletion()) LinkedNoteDrawing(block, onOpenCanvas)
             NoteAnchoredCommentMarkers(block) { onOpenComments(block.id) }
+            if (starter?.id == block.id && onTemplates != null) {
+                NoteWritingStarters(
+                    onList = { viewModel.startList(block.id, it) },
+                    onTemplates = onTemplates,
+                )
+            }
             }
         }
         item(key = "page-footer") { NotePageFurniture(state.pageSettings, top = false) }
@@ -1466,20 +1562,20 @@ private fun SelectionToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val hasSelection = state.selection != null
-        IconButton(onClick = viewModel::undo, enabled = state.canUndo) { Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_undo), uiText("Undo")) }
-        IconButton(onClick = viewModel::redo, enabled = state.canRedo) { Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_redo), uiText("Redo")) }
-        if (onAttach != null) IconButton(onClick = onAttach) { Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_attach), uiText("Attach")) }
+        IconButton(onClick = viewModel::undo, enabled = state.canUndo) { HaloIcon(R.drawable.halo_ic_undo, uiText("Undo")) }
+        IconButton(onClick = viewModel::redo, enabled = state.canRedo) { HaloIcon(R.drawable.halo_ic_redo, uiText("Redo")) }
+        if (onAttach != null) IconButton(onClick = onAttach) { HaloIcon(R.drawable.halo_ic_attach, uiText("Attach")) }
         IconButton(onClick = { viewModel.toggleInlineStyle(InlineStyle.BOLD) }, enabled = hasSelection) {
-            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_bold), contentDescription = uiText("Bold"))
+            HaloIcon(R.drawable.halo_ic_bold, contentDescription = uiText("Bold"))
         }
         IconButton(onClick = { viewModel.toggleInlineStyle(InlineStyle.ITALIC) }, enabled = hasSelection) {
-            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_italic), contentDescription = uiText("Italic"))
+            HaloIcon(R.drawable.halo_ic_italic, contentDescription = uiText("Italic"))
         }
         IconButton(onClick = { viewModel.toggleInlineStyle(InlineStyle.STRIKE) }, enabled = hasSelection) {
-            Icon(Icons.Rounded.FormatStrikethrough, contentDescription = uiText("Strikethrough"))
+            HaloIcon(R.drawable.halo_control_strikethrough, contentDescription = uiText("Strikethrough"))
         }
         IconButton(onClick = { linkDialog = true }, enabled = hasSelection) {
-            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_link), contentDescription = uiText("Add link"))
+            HaloIcon(R.drawable.halo_ic_link, contentDescription = uiText("Add link"))
         }
         Spacer(Modifier.width(4.dp))
         BlockTypeQuickButtons(enabled = hasSelection) { type ->
@@ -1503,30 +1599,30 @@ private fun SelectionToolbar(
 }
 
 @Composable
-private fun BlockTypeQuickButtons(enabled: Boolean, onPick: (NoteBlockType) -> Unit) {
+internal fun BlockTypeQuickButtons(enabled: Boolean, onPick: (NoteBlockType) -> Unit) {
     val quick = listOf(
-        NoteBlockType.HEADING to "H1",
-        NoteBlockType.HEADING_2 to "H2",
-        NoteBlockType.BULLET_LIST to "•",
-        NoteBlockType.NUMBERED_LIST to "1.",
-        NoteBlockType.CHECKLIST to "☑",
-        NoteBlockType.QUOTE to "❝",
-        NoteBlockType.CODE to "</>",
+        NoteBlockType.HEADING, NoteBlockType.HEADING_2, NoteBlockType.HEADING_3,
+        NoteBlockType.BULLET_LIST, NoteBlockType.NUMBERED_LIST, NoteBlockType.CHECKLIST,
+        NoteBlockType.QUOTE, NoteBlockType.CODE,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        quick.forEach { (type, label) ->
-            Surface(
-                onClick = { onPick(type) },
-                enabled = enabled,
-                shape = com.halo.app.ui.design.HaloShapes.control,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Text(
-                    label,
-                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        quick.forEach { type ->
+            val label = uiText(type.label)
+            val icon = when (type) {
+                NoteBlockType.BULLET_LIST -> R.drawable.ic_halo_office_bullets
+                NoteBlockType.CHECKLIST -> R.drawable.ic_halo_office_checklist
+                NoteBlockType.CODE -> R.drawable.halo_ic_code
+                else -> null
+            }
+            if (icon != null) {
+                IconButton(onClick = { onPick(type) }, enabled = enabled, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(icon, label)
+                }
+            } else {
+                TextButton(onClick = { onPick(type) }, enabled = enabled,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label }) {
+                    Text(if (type.isHeading) "H${type.headingLevel}" else label, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
@@ -1658,73 +1754,6 @@ private fun ProposalCard(
 }
 
 @Composable
-private fun FindReplaceBar(state: NoteEditorUiState, viewModel: NoteEditorViewModel, onClose: () -> Unit) {
-    var replaceExpanded by rememberSaveable { mutableStateOf(false) }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        shape = com.halo.app.ui.design.HaloShapes.card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                HaloTextField(
-                    value = state.findQuery,
-                    onValueChange = viewModel::setFindQuery,
-                    singleLine = true,
-                    label = { Text(uiText("Find")) },
-                    modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.bodyMedium, kind = VoiceFieldKind.SEARCH)
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_close),
-                        contentDescription = uiText("Close find"))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${if (state.matches.isEmpty()) 0 else state.activeMatchIndex.coerceAtLeast(0) + 1} / ${state.matches.size}",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = viewModel::findPrevious, enabled = state.matches.isNotEmpty(),
-                    modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = uiText("Previous match"))
-                }
-                IconButton(onClick = viewModel::findNext, enabled = state.matches.isNotEmpty(),
-                    modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.ArrowDownward, contentDescription = uiText("Next match"))
-                }
-                TextButton(onClick = { replaceExpanded = !replaceExpanded },
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(uiText("Replace with"))
-                }
-            }
-            if (replaceExpanded) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    HaloTextField(
-                        value = state.replaceText,
-                        onValueChange = viewModel::setReplaceText,
-                        singleLine = true,
-                        label = { Text(uiText("Replace with")) },
-                        modifier = Modifier.widthIn(min = 140.dp), kind = VoiceFieldKind.TEXT)
-                    TextButton(onClick = viewModel::replaceActiveMatch,
-                        enabled = state.matches.isNotEmpty() && state.isEditable,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(uiText("Replace"))
-                    }
-                    TextButton(onClick = viewModel::replaceAllMatches,
-                        enabled = state.matches.isNotEmpty() && state.isEditable,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(uiText("All"))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ColumnScope.SourceModeEditor(state: NoteEditorUiState, viewModel: NoteEditorViewModel, onCancel: () -> Unit) {
     Column(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.background)) {
         Text(
@@ -1761,7 +1790,7 @@ private fun ColumnScope.SourceModeEditor(state: NoteEditorUiState, viewModel: No
         )
         HaloVoiceTextActions(text=state.sourceDraft,onText=viewModel::updateSourceDraft,
             maxChars=12000,enabled=state.status!=SaveStatus.LOADING,
-            readText=state.sourceDraft)
+            readText=state.sourceDraft, compactSpeechSetup = true, speechSetupLabel = uiText("Set up voice"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { viewModel.applySource(force = false) }) { Text(uiText("Apply to note")) }
             TextButton(onClick = { viewModel.applySource(force = true) }) { Text(uiText("Apply anyway")) }
@@ -1772,11 +1801,14 @@ private fun ColumnScope.SourceModeEditor(state: NoteEditorUiState, viewModel: No
 
 @Composable
 private fun ReadModeView(state: NoteEditorUiState, scrollState: androidx.compose.foundation.ScrollState,
-    noteId: String, modifier: Modifier = Modifier, onOpenCanvas: (String, String) -> Unit, onOpenComments: (String) -> Unit) {
+    noteId: String, modifier: Modifier = Modifier, onOpenCanvas: (String, String) -> Unit,
+    onNavigate: (Boolean) -> Unit, readOffsets: MutableMap<String, Int>, onOpenComments: (String) -> Unit) {
     val appearance = LocalNotePresentation.current
+    val markers = remember(state.blocks) { noteListMarkers(state.blocks) }
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
         .notePaper(appearance.paper, MaterialTheme.colorScheme.outline.copy(alpha = .22f))
         .verticalScroll(scrollState).padding(bottom = 20.dp)) {
+        NoteNavigatorShortcuts(state.blocks, onNavigate)
         /*
          * MINING-P2-001 Part O: when this object was saved from a structured assistant answer, show
          * how it looked at capture time. It is a read-only view of the original presentation; the note
@@ -1801,8 +1833,10 @@ private fun ReadModeView(state: NoteEditorUiState, scrollState: androidx.compose
         NotePageFurniture(state.pageSettings, top = true)
         state.blocks.forEach { block ->
             if (!block.isPendingDeletion()) {
-                ReadBlock(block)
-                LinkedNoteDrawing(block, onOpenCanvas)
+                Column(Modifier.onPlaced { readOffsets[block.id] = it.positionInParent().y.toInt() }) {
+                    ReadBlock(block, markers[block.id])
+                    LinkedNoteDrawing(block, onOpenCanvas)
+                }
             }
             NoteAnchoredCommentMarkers(block) { onOpenComments(block.id) }
         }
@@ -1811,7 +1845,7 @@ private fun ReadModeView(state: NoteEditorUiState, scrollState: androidx.compose
 }
 
 @Composable
-private fun ReadBlock(block: NoteBlock) {
+private fun ReadBlock(block: NoteBlock, marker: String?) {
     val indent = 16.dp * block.indent
     val appearance = LocalNotePresentation.current
     val body = noteParagraphStyle(appearance.textStyle(MaterialTheme.typography.bodyMedium), block.presentation)
@@ -1858,12 +1892,12 @@ private fun ReadBlock(block: NoteBlock) {
             Modifier.padding(start = indent, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (block.checked) Icons.Rounded.Check else Icons.Rounded.Close,
-                contentDescription = if (block.checked) "Checked" else "Not checked",
-                modifier = Modifier.size(16.dp),
-                tint = if (block.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val checkedLabel = uiText("Checked")
+            val uncheckedLabel = stringResource(R.string.notebook_unchecked)
+            Checkbox(checked = block.checked, onCheckedChange = null,
+                modifier = Modifier.semantics {
+                    contentDescription = if (block.checked) checkedLabel else uncheckedLabel
+                })
             Spacer(Modifier.width(8.dp))
             Text(renderInline(block.text, MaterialTheme.colorScheme.primary, styles), Modifier.weight(1f), style = body)
         }
@@ -1872,7 +1906,7 @@ private fun ReadBlock(block: NoteBlock) {
             verticalAlignment = Alignment.Top,
         ) {
             Text(
-                if (block.type == NoteBlockType.BULLET_LIST) "•" else "${block.position + 1}.",
+                marker.orEmpty(),
                 style = body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1900,19 +1934,21 @@ private fun ReadBlock(block: NoteBlock) {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun NoteBlockEditor(
     block: NoteBlock,
+    marker: String?,
     showTools: Boolean,
     enabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     canRemove: Boolean,
     focusRequest: EditorFocusRequest?,
-    onFocusHandled: () -> Unit,
+    onFocusHandled: (Long) -> Unit,
     onTextChange: (String) -> Unit,
     currentText: () -> String?,
     onSelectionChange: (Int, Int) -> Unit,
-    onNewlineSplit: (Int) -> Unit,
+    onNewlineSplit: (Int) -> Boolean,
     onBackspaceAtStart: () -> Unit,
     onTypeChange: (NoteBlockType) -> Unit,
     onCheckedChange: (Boolean) -> Unit,
@@ -1930,6 +1966,14 @@ private fun NoteBlockEditor(
     val focusRequester = remember(block.id) { FocusRequester() }
     val haptics = LocalHapticFeedback.current
     var fieldValue by remember(block.id) { mutableStateOf(TextFieldValue(block.text)) }
+    val input = remember(block.id) { NoteFieldInputSession() }
+    fun enter() {
+        input.split(fieldValue) { line ->
+            if (line.text != fieldValue.text) onTextChange(line.text)
+            fieldValue = line
+            onNewlineSplit(line.selection.end)
+        }
+    }
 
     // External updates (AI apply, undo, source conversion) replace the field content, but a local
     // edit echo must not reset the caret.
@@ -1941,11 +1985,11 @@ private fun NoteBlockEditor(
     LaunchedEffect(focusRequest?.token) {
         val request = focusRequest ?: return@LaunchedEffect
         runCatching {
-            focusRequester.requestFocus()
             val text = currentText() ?: fieldValue.text
             fieldValue = TextFieldValue(text, TextRange(request.offset.coerceIn(0, text.length)))
+            focusRequester.requestFocus()
         }
-        onFocusHandled()
+        onFocusHandled(request.token)
     }
 
     Surface(
@@ -1954,20 +1998,20 @@ private fun NoteBlockEditor(
         color = when (block.type) {
             NoteBlockType.CODE -> MaterialTheme.colorScheme.surfaceVariant
             NoteBlockType.QUOTE -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.34f)
-            else -> if (appearance.paper == NotePaper.PLAIN) MaterialTheme.colorScheme.background else Color.Transparent
+            else -> Color.Transparent
         },
         border = if (showTools || block.type in setOf(NoteBlockType.CODE, NoteBlockType.QUOTE, NoteBlockType.REFERENCE))
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)) else null,
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            if (showTools) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
+            if (showTools) FlowRow(
+                Modifier.fillMaxWidth(),
             ) {
                 Box {
                     TextButton(onClick = { typeMenu = true }, enabled = enabled,
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(uiText(block.type.label))
+                        HaloIcon(R.drawable.ic_halo_action_down, null, Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         NoteBlockType.entries.forEach { type ->
@@ -1983,28 +2027,27 @@ private fun NoteBlockEditor(
                 }
                 if (block.type.isList) {
                     IconButton(onClick = { onIndent(-1) }, enabled = enabled && block.indent > 0, modifier = Modifier.size(48.dp)) {
-                        Text(uiText("⇤"), style = MaterialTheme.typography.labelMedium)
+                        HaloIcon(R.drawable.halo_control_indent_decrease, stringResource(R.string.notebook_indent_less))
                     }
                     IconButton(
                         onClick = { onIndent(1) },
                         enabled = enabled && block.indent < 3,
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Text(uiText("⇥"), style = MaterialTheme.typography.labelMedium)
+                        HaloIcon(R.drawable.halo_control_indent_increase, stringResource(R.string.notebook_indent_more))
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 IconButton(onClick = onMoveUp, enabled = enabled && canMoveUp, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = uiText("Move block up"), modifier = Modifier.size(17.dp))
+                    HaloIcon(R.drawable.ic_halo_action_up, contentDescription = uiText("Move block up"), modifier = Modifier.size(24.dp))
                 }
                 IconButton(onClick = onMoveDown, enabled = enabled && canMoveDown, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.ArrowDownward, contentDescription = uiText("Move block down"), modifier = Modifier.size(17.dp))
+                    HaloIcon(R.drawable.ic_halo_action_down, contentDescription = uiText("Move block down"), modifier = Modifier.size(24.dp))
                 }
                 IconButton(onClick = onDuplicate, enabled = enabled, modifier = Modifier.size(48.dp)) {
-                    Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_add), contentDescription = uiText("Duplicate block"), modifier = Modifier.size(17.dp))
+                    HaloIcon(R.drawable.ic_halo_action_duplicate, contentDescription = uiText("Duplicate block"), modifier = Modifier.size(24.dp))
                 }
                 IconButton(onClick = onRemove, enabled = enabled && canRemove, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = uiText("Delete block"), modifier = Modifier.size(17.dp))
+                    HaloIcon(R.drawable.halo_ic_trash, contentDescription = uiText("Delete block"), modifier = Modifier.size(24.dp))
                 }
             }
             if (unlinkedReference) {
@@ -2028,6 +2071,14 @@ private fun NoteBlockEditor(
             }
             Row(modifier = Modifier.heightIn(min = if (appearance.easyView && block.type == NoteBlockType.CHECKLIST) 50.dp else 0.dp),
                 verticalAlignment = Alignment.Top) {
+                if (marker != null) {
+                    Text(
+                        marker,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp),
+                        style = appearance.textStyle(MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (block.type == NoteBlockType.CHECKLIST) {
                     Checkbox(
                         checked = block.checked,
@@ -2041,16 +2092,9 @@ private fun NoteBlockEditor(
                 BasicTextField(
                     value = fieldValue,
                     onValueChange = { value ->
-                        val caret = value.selection.end
-                        val insertedNewline = value.text.length == fieldValue.text.length + 1 &&
-                            caret > 0 && value.text.getOrNull(caret - 1) == '\n'
-                        if (insertedNewline && block.type != NoteBlockType.CODE) {
-                            // Enter splits the block instead of embedding a hard break.
-                            val splitAt = caret - 1
-                            val withoutNewline = value.text.removeRange(splitAt, splitAt + 1)
-                            fieldValue = TextFieldValue(withoutNewline, TextRange(splitAt))
-                            onTextChange(withoutNewline)
-                            onNewlineSplit(splitAt)
+                        if (!input.acceptsEdits()) return@BasicTextField
+                        if (block.type != NoteBlockType.CODE && fieldValue.isEnterEdit(value)) {
+                            enter()
                             return@BasicTextField
                         }
                         val deletedEverythingFromStart = value.text.isEmpty() &&
@@ -2081,24 +2125,43 @@ private fun NoteBlockEditor(
                         ))
                     }, block.presentation),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)
-                        .focusRequester(focusRequester),
-                    decorationBox = { inner ->
-                        if (block.text.isEmpty()) {
-                            Text(
-                                if (com.halo.app.data.workspace.WorkspaceTextFormat.fromLanguage(block.language) != null)
-                                    stringResource(R.string.file52_document_text) else uiText(placeholderFor(block.type)),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 8.dp)
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent { key ->
+                            val event = key.nativeKeyEvent
+                            if (!enabled || block.type == NoteBlockType.CODE ||
+                                (event.keyCode != android.view.KeyEvent.KEYCODE_ENTER &&
+                                    event.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
+                            ) return@onPreviewKeyEvent false
+                            // Handling the key before BasicTextField avoids a transient newline
+                            // being committed again when the IME finishes composing on blur.
+                            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) enter()
+                            true
                         }
-                        inner()
+                        .onFocusChanged { focus ->
+                            input.focusChanged(focus.isFocused)
+                            // Tapping an empty line doesn't fire onValueChange. Formatting
+                            // and insertion should still target the line that has the caret.
+                            if (focus.isFocused) onSelectionChange(fieldValue.selection.start, fieldValue.selection.end)
+                        },
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            if (block.text.isEmpty()) {
+                                Text(
+                                    if (com.halo.app.data.workspace.WorkspaceTextFormat.fromLanguage(block.language) != null)
+                                        stringResource(R.string.file52_document_text) else uiText(placeholderFor(block.type)),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            inner()
+                        }
                     },
                 )
             }
             if (showTools && (appearance.dictation || appearance.readBack)) {
                 HaloVoiceTextActions(text=block.text,onText=onTextChange,
                     enabled=enabled,readText=block.text.takeIf { appearance.readBack },maxChars=12000,
-                    allowDictation = appearance.dictation,
+                    allowDictation = appearance.dictation, compactSpeechSetup = true, speechSetupLabel = uiText("Set up voice"),
                     appendSeparator=" ")
             }
             if (showTools) Row(
@@ -2106,7 +2169,7 @@ private fun NoteBlockEditor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onAddBelow, enabled = enabled) {
-                    Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_add), contentDescription = null, modifier = Modifier.size(16.dp))
+                    HaloIcon(R.drawable.halo_ic_add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(6.dp))
                     Text(uiText("Add block"))
                 }
@@ -2153,7 +2216,7 @@ private fun AttachmentCard(attachment: NoteAttachment, onOpen: () -> Unit, onRem
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(32.dp))
+                    HaloIcon(R.drawable.ic_halo_type_file, contentDescription = null, modifier = Modifier.size(32.dp))
                     Column(Modifier.weight(1f)) {
                         Text(attachment.displayName ?: "Attached file", style = MaterialTheme.typography.titleSmall, maxLines = 2)
                         Text(
@@ -2177,7 +2240,7 @@ private fun AttachmentCard(attachment: NoteAttachment, onOpen: () -> Unit, onRem
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = uiText("Remove attachment"), modifier = Modifier.size(19.dp))
+                    HaloIcon(R.drawable.halo_ic_trash, contentDescription = uiText("Remove attachment"), modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -2190,65 +2253,6 @@ private fun AttachmentImage(attachment: NoteAttachment) {
         Modifier.fillMaxWidth().height(170.dp))
 }
 
-@Composable
-private fun OutlineSheet(
-    state: NoteEditorUiState,
-    onJump: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(uiText("Outline")) },
-        text = {
-            if (state.outline.isEmpty()) {
-                Text(uiText("Add a heading to build an outline of this note."))
-            } else {
-                val sections = remember(state.blocks) { NotebookSectionTools.sections(state.blocks) }
-                val sectionById = remember(sections) { sections.associateBy { it.headingId } }
-                var expandedId by remember { mutableStateOf<String?>(null) }
-                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    state.outline.forEach { entry ->
-                        val section = sectionById[entry.blockId]
-                        Surface(
-                            onClick = { expandedId = if (expandedId == entry.blockId) null else entry.blockId },
-                            color = MaterialTheme.colorScheme.background,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                Modifier.padding(start = (12 * (entry.level - 1)).dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(entry.title, Modifier.weight(1f),
-                                    style = when (entry.level) {
-                                        1 -> MaterialTheme.typography.titleMedium
-                                        2 -> MaterialTheme.typography.titleSmall
-                                        else -> MaterialTheme.typography.bodyMedium
-                                    })
-                                Text(section?.let { "${it.blockCount} blocks" }.orEmpty(),
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        if (expandedId == entry.blockId && section != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)) {
-                                TextButton(onClick = { onJump(entry.blockId) }) {
-                                    Text(uiText("Go to section"))
-                                }
-                                TextButton(onClick = {
-                                    val extracted = NotebookSectionTools.extract(state.blocks, entry.blockId)
-                                    val plainText = extracted.joinToString("\\n\\n") { it.text }
-                                    clipboard.setText(AnnotatedString(plainText))
-                                }) { Text(uiText("Copy section")) }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(uiText("Close")) } },
-    )
-}
 
 // ---------------------------------------------------------------------------------------------
 // Status bar and helpers
@@ -2436,7 +2440,7 @@ private fun NoteFocusDock(state: NoteEditorUiState, viewModel: NoteEditorViewMod
             }, onAttachment = onAdd) }
             TextButton(onClick = { viewModel.toggleInlineStyle(InlineStyle.BOLD) }, enabled = state.selection != null,
                 modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(painterResource(R.drawable.halo_ic_bold), null, Modifier.size(24.dp)); Spacer(Modifier.width(8.dp)); Text(uiText("Bold"))
+                HaloIcon(R.drawable.halo_ic_bold, null, Modifier.size(24.dp)); Spacer(Modifier.width(8.dp)); Text(uiText("Bold"))
             }
             Zone5ActionButton(uiText("List"), "office_bullets", state.selection != null) { viewModel.convertSelectionTo(NoteBlockType.BULLET_LIST) }
             }

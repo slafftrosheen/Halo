@@ -9,6 +9,24 @@ import java.nio.file.Files
 import java.security.MessageDigest
 
 class SpeechDownloadResumeTest {
+    @Test fun inventoryRestoresOnlyCurrentPartialFilesAcrossSessions() = runBlocking {
+        val root = Files.createTempDirectory("speech-inventory").toFile()
+        try {
+            val spec = SherpaSpeechModelCatalog.whisperBase
+            val directory = root.resolve(spec.directoryName).apply { mkdirs() }
+            val file = spec.files.first()
+            directory.resolve("${file.name}.other.download").writeBytes(ByteArray(120))
+            val partial = directory.resolve("${file.name}.${file.sha256 ?: spec.revision}.download")
+            partial.writeBytes(ByteArray(240))
+            val inventory = DefaultSpeechModelInventoryRepository({ root })
+            inventory.refresh()
+            assertEquals(mapOf(spec.id to 240L), inventory.state.value.savedDownloadBytes)
+            assertFalse(inventory.state.value.installed)
+            assertTrue(partial.delete())
+            inventory.refresh()
+            assertTrue(inventory.state.value.savedDownloadBytes.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
     @Test fun `speech prefix resumes and installed files avoid redownload`() = runBlocking {
         val root=Files.createTempDirectory("speech-resume").toFile()
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)

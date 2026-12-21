@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_show_table">Показать таблицу</string>
+    <string name="chat_hide_table">Скрыть таблицу</string>
+    <string name="chat_show_chart_data">Показать данные диаграммы</string>
+    <string name="chat_hide_chart_data">Скрыть данные диаграммы</string>
+    <string name="chat_table_expanded">Развёрнуто</string>
+    <string name="chat_table_collapsed">Свёрнуто</string>
+    <string name="chat_table_count">Строк: %1$d</string>
+    <string name="chat_table_preview_count">Строк: %1$d · Предпросмотр: первые %2$d</string>
+</resources>

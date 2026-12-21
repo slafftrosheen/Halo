@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="note_find_position">Совпадение %1$d из %2$d</string>
+    <string name="note_find_hide_replace">Скрыть замену</string>
+    <string name="note_find_replace_all">Заменить все</string>
+    <string name="note_find_clear_hint">Попробуйте другой запрос или очистите поиск, чтобы увидеть содержимое этого раздела.</string>
+    <string name="note_library_sort_by">Сортировка · %1$s</string>
+</resources>

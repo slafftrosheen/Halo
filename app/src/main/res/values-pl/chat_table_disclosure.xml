@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_show_table">Pokaż tabelę</string>
+    <string name="chat_hide_table">Ukryj tabelę</string>
+    <string name="chat_show_chart_data">Pokaż dane wykresu</string>
+    <string name="chat_hide_chart_data">Ukryj dane wykresu</string>
+    <string name="chat_table_expanded">Rozwinięte</string>
+    <string name="chat_table_collapsed">Zwinięte</string>
+    <string name="chat_table_count">Liczba wierszy: %1$d</string>
+    <string name="chat_table_preview_count">Liczba wierszy: %1$d · W podglądzie: pierwsze %2$d</string>
+</resources>

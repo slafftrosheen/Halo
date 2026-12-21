@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_task_studio">Draw or edit an image</string>
+    <string name="search_task_canvases">Arrange ideas on a board</string>
+    <string name="search_task_sheets">Make a table or chart</string>
+    <string name="search_task_files">Write and edit notes</string>
+    <string name="search_task_scan">Copy text from a photo</string>
+    <string name="search_task_record">Record and transcribe audio</string>
+    <string name="search_task_album">Organize photos</string>
+    <string name="search_task_planner">Plan events and reminders</string>
+    <string name="search_task_study">Review flashcards or start a lesson</string>
+    <string name="search_task_memory">Find saved facts and connections</string>
+    <string name="search_task_maps">Find a place or plan a route</string>
+    <string name="search_task_coach">Get homework help from a photo</string>
+    <string name="search_task_calc">Calculate percentages or convert units</string>
+    <string name="search_task_measure">Measure distances or draw a room</string>
+    <string name="search_task_translate">Translate text, speech or photos</string>
+    <string name="search_task_focus">Start a focus timer</string>
+    <string name="search_task_checkout">Review a checkout request</string>
+    <string name="search_choose_task">What would you like to do?</string>
+    <string name="search_browse_tools">Browse all tools</string>
+    <string name="search_study_with_coach">Review flashcards or get help with homework from a photo</string>
+</resources>

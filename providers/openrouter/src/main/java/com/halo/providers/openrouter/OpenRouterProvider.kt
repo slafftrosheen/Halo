@@ -218,13 +218,14 @@ class OpenRouterProvider(
                     ?: throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter returned no choices")
                 if (choices.length() == 0) throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter returned no choices")
                 val first = choices.getJSONObject(0)
+                checkChoice(first)
                 val message = first.getJSONObject("message")
                 val text = message.optionalString("content").orEmpty()
                 if (text.length > OpenRouterTransportBounds.TEXT_CHARS) OpenRouterTransportBounds.exceeded()
                 val resolvedModel = responseJson.optionalString("model") ?: actualModel
                 val result = AiResponse(
                     text = text,
-                    toolCalls = parseToolCalls(message.optJSONArray("tool_calls")),
+                    toolCalls = checkedCalls(parseToolCalls(message.optJSONArray("tool_calls")), first.optionalString("finish_reason")),
                     finishReason = first.optionalString("finish_reason"),
                     providerId = id,
                     modelId = actualModel,
@@ -325,6 +326,7 @@ class OpenRouterProvider(
                     val choices = event.optJSONArray("choices") ?: continue
                     if (choices.length() == 0) continue
                     val choice = choices.getJSONObject(0)
+                    checkChoice(choice)
                     finish = choice.optString("finish_reason").takeIf {
                         it.isNotBlank() && it != "null"
                     } ?: finish
@@ -345,10 +347,12 @@ class OpenRouterProvider(
                             val assembled = tools.getOrPut(index) { StreamToolCall() }
                             tc.optionalString("id")?.takeIf { it.isNotBlank() }?.let {
                                 if (it.length > 512) OpenRouterTransportBounds.exceeded()
+                                if (assembled.id != null && assembled.id != it) invalidToolIdentity()
                                 assembled.id = it
                             }
                             fn?.optionalString("name")?.takeIf { it.isNotBlank() }?.let {
                                 if (it.length > 240) OpenRouterTransportBounds.exceeded()
+                                if (assembled.name != null && assembled.name != it) invalidToolIdentity()
                                 assembled.name = it
                             }
                             fn?.optionalString("arguments")?.let {
@@ -374,6 +378,11 @@ class OpenRouterProvider(
                     )
                 }
 
+                val completedCalls = checkedCalls(tools.values.map { call ->
+                    val callId = call.id ?: invalidToolIdentity()
+                    val name = call.name ?: invalidToolIdentity()
+                    ToolCall(callId, name, parseArguments(call.arguments.toString()))
+                }, finish)
                 if (text.isBlank() && tools.isEmpty()) {
                     logEmptyCompletion(request, actualModel, resolvedModel ?: actualModel, finish,
                         outputTokens, reasoningTokens)
@@ -385,13 +394,7 @@ class OpenRouterProvider(
                     AiStreamEvent.Completed(
                         AiResponse(
                             text = text.toString(),
-                            toolCalls = tools.entries.map { (index, call) ->
-                                val callId = call.id?.takeIf { it.isNotBlank() }
-                                    ?: throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter tool call $index has no id")
-                                val name = call.name?.takeIf { it.isNotBlank() }
-                                    ?: throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter tool call $index has no function name")
-                                ToolCall(callId, name, parseArguments(call.arguments.toString()))
-                            },
+                            toolCalls = completedCalls,
                             finishReason = finish,
                             providerId = id,
                             modelId = actualModel,
@@ -746,6 +749,20 @@ class OpenRouterProvider(
             it.optString("prompt") == "0" && it.optString("completion") == "0"
         } ?: false
 
+    private fun invalidToolIdentity(): Nothing =
+        throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter returned inconsistent tool identifiers")
+
+    /** Completed arguments alone do not prove that the provider finished the action list. */
+    private fun checkedCalls(calls: List<ToolCall>, finish: String?): List<ToolCall> {
+        if (calls.isEmpty()) return calls
+        if (finish in setOf("length", "content_filter", "max_tokens")) {
+            throw AiProviderException(AiErrorType.INVALID_RESPONSE, "OpenRouter stopped before finishing the tool request")
+        }
+        val ids = HashSet<String>()
+        if (calls.any { it.id.isBlank() || it.functionName.isBlank() || !ids.add(it.id) }) invalidToolIdentity()
+        return calls
+    }
+
     private fun parseToolCalls(jsonToolCalls: JSONArray?): List<ToolCall> {
         if (jsonToolCalls == null) return emptyList()
         if (jsonToolCalls.length() > OpenRouterTransportBounds.TOOL_CALLS) OpenRouterTransportBounds.exceeded()
@@ -754,8 +771,8 @@ class OpenRouterProvider(
             for (i in 0 until jsonToolCalls.length()) {
                 val tc = jsonToolCalls.getJSONObject(i)
                 val function = tc.getJSONObject("function")
-                val callId = tc.getString("id")
-                val name = function.getString("name")
+                val callId = tc.opt("id") as? String ?: invalidToolIdentity()
+                val name = function.opt("name") as? String ?: invalidToolIdentity()
                 val arguments = function.getString("arguments")
                 argumentChars += arguments.length
                 if (callId.length > 512 || name.length > 240 ||
@@ -824,6 +841,15 @@ class OpenRouterProvider(
         )
     }
 
+    // A provider can fail after HTTP 200, even after streaming some useful tokens.
+    // Do not turn a partial answer (or an incomplete tool call) into a success.
+    private fun checkChoice(choice: JSONObject) {
+        choice.optJSONObject("error")?.let { throw streamError(it) }
+        if (choice.optString("finish_reason") == "error") {
+            throw AiProviderException(AiErrorType.PROVIDER_UNAVAILABLE, "OpenRouter could not finish this reply")
+        }
+    }
+
     private fun streamError(error: JSONObject): AiProviderException {
         val message = error.optString("message").takeIf { it.isNotBlank() }
             ?: "OpenRouter stream failed"
@@ -839,15 +865,17 @@ class OpenRouterProvider(
             numericCode != null && numericCode in 400..499 -> AiErrorType.INVALID_REQUEST
             else -> AiErrorType.PROVIDER_UNAVAILABLE
         }
+        val delay = if (type == AiErrorType.RATE_LIMITED) retryDelay(error) else null
         return AiProviderException(
             type = type,
             message = "OpenRouter stream error",
             details = AiFailureDetails(
+                retryAfterMs = delay,
                 providerCode = safeProviderErrorCode(providerCode),
                 httpStatus = numericCode,
                 recoverability = if (numericCode == 402) Recoverability.USER_ACTION_REQUIRED else when (type) {
                     AiErrorType.AUTHENTICATION_FAILED -> Recoverability.USER_ACTION_REQUIRED
-                    AiErrorType.RATE_LIMITED -> Recoverability.UNKNOWN
+                    AiErrorType.RATE_LIMITED -> if (delay != null) Recoverability.RETRY_AFTER else Recoverability.UNKNOWN
                     AiErrorType.INVALID_REQUEST, AiErrorType.CONTEXT_TOO_LARGE, AiErrorType.MODEL_UNAVAILABLE -> Recoverability.PERMANENT
                     else -> Recoverability.RETRY_IMMEDIATELY
                 },
@@ -870,14 +898,12 @@ class OpenRouterProvider(
     private fun parseBodyRetryAfterMs(body: String): Long? = runCatching {
         val root = JSONObject(body)
         val error = root.optJSONObject("error")
-        sequenceOf(root, error).filterNotNull().firstNotNullOfOrNull { json ->
-            when {
-                json.has("retry_after_ms") -> json.optLong("retry_after_ms").takeIf { it > 0L }
-                json.has("retry_after") -> (json.optDouble("retry_after") * 1_000.0).toLong().takeIf { it > 0L }
-                else -> null
-            }
-        }
+        sequenceOf(root, error).filterNotNull().firstNotNullOfOrNull(::retryDelay)
     }.getOrNull()
+
+    private fun retryDelay(json: JSONObject): Long? =
+        json.optLong("retry_after_ms").takeIf { it > 0L }
+            ?: (json.optDouble("retry_after") * 1_000.0).takeIf { it.isFinite() }?.toLong()?.takeIf { it > 0L }
 
     private fun parseRetryAfterMs(value: String?): Long? {
         val normalized = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -927,7 +953,8 @@ class OpenRouterProvider(
         if (modelId != null) lastFailedModel = modelId
         val targetModel = modelId ?: lastFailedModel ?: selectedModelId
         val sanitizedMsg = error.sanitizedSummary(targetModel)
-        if (error.type == AiErrorType.AUTHENTICATION_FAILED && !apiKey.isNullOrBlank()) {
+        // A 403 can be specific to the requested model. Do not disable other models on the account.
+        if (error.type == AiErrorType.AUTHENTICATION_FAILED && error.details.httpStatus == 401 && !apiKey.isNullOrBlank()) {
             rejectedApiKey = apiKey
         }
         if (error.type == AiErrorType.RATE_LIMITED) {
@@ -936,7 +963,7 @@ class OpenRouterProvider(
             }
         }
         return activeCooldown()?.let(::cooldownStatus) ?: when (error.type) {
-            AiErrorType.AUTHENTICATION_FAILED -> ProviderStatus(
+            AiErrorType.AUTHENTICATION_FAILED -> if (error.details.httpStatus == 403) statusFromLastErrorOrReady() else ProviderStatus(
                 ProviderStatus.State.ERROR,
                 sanitizedMsg,
                 ProviderReadiness.Failed("Authentication failed"),

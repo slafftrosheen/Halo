@@ -223,7 +223,7 @@ private fun RenderNode(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
+        } else com.halo.app.ui.cards.ChatTableDisclosure(node.nodeId, node.rows.size, node.rows.size) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     node.columns.forEach { column ->

@@ -10,10 +10,10 @@ import org.junit.Test
 class SpeechModelMatrixTest {
     @Test fun catalogIsPinnedUniqueAndMultilingual() {
         val models = SherpaSpeechModelCatalog.recognitionModels
-        assertEquals(4, models.size)
-        assertEquals(4, models.map { it.id }.toSet().size)
-        assertEquals(4, models.map { it.providerId }.toSet().size)
-        assertEquals(4, models.map { it.directoryName }.toSet().size)
+        assertEquals(6, models.size)
+        assertEquals(models.size, models.map { it.id }.toSet().size)
+        assertEquals(models.size, models.map { it.providerId }.toSet().size)
+        assertEquals(models.size, models.map { it.directoryName }.toSet().size)
         models.forEach {
             assertTrue(it.revision.matches(Regex("[0-9a-f]{40}")))
             assertTrue(it.expectedBytes > 0)
@@ -46,11 +46,15 @@ class SpeechModelMatrixTest {
                 val config = lv.createModelConfig()
                 assertEquals("lv", config.whisper.language)
                 assertEquals("transcribe", config.whisper.task)
+                val tail = if (spec.id == SherpaSpeechModelCatalog.WHISPER_TINY_ID) 1_000 else 300
+                assertEquals(spec.id, tail, config.whisper.tailPaddings)
                 assertEquals(spec.effectiveThreads(), config.numThreads)
                 assertTrue(config.whisper.encoder.endsWith(spec.file("encoder")))
                 lv.close()
                 val auto = SherpaOfflineSpeechRecognitionProvider(dir, language = "auto", spec = spec)
-                assertEquals("", auto.createModelConfig().whisper.language)
+                val autoConfig = auto.createModelConfig().whisper
+                assertEquals("", autoConfig.language)
+                assertEquals(spec.id, tail, autoConfig.tailPaddings)
                 auto.close()
             }
             val omni = SherpaOfflineSpeechRecognitionProvider(dir, spec = SherpaSpeechModelCatalog.omnilingual300m)

@@ -1,0 +1,21 @@
+<resources>
+    <string name="sheet_nav_filtered">Фильтр · %1$s</string>
+    <string name="sheet_nav_clear">Сбросить фильтр строк</string>
+    <string name="sheet_nav_column">Выбрать столбец</string>
+    <string name="sheet_nav_hint">Нажмите на ячейку для правки</string>
+    <string name="sheet_nav_blank">Пустая ячейка</string>
+    <string name="sheet_nav_exit_range">Выйти из выбора диапазона</string>
+    <string name="sheet_nav_edit">Изменить %1$s</string>
+    <string name="sheet_nav_find">Найти ячейку</string>
+    <string name="sheet_nav_query">Адрес, значение или формула</string>
+    <string name="sheet_nav_jump">Перейти к %1$s</string>
+    <string name="sheet_nav_unhide">Сбросить фильтр и перейти к %1$s</string>
+    <string name="sheet_nav_explain">Введите адрес, например B3, или найдите текст, результат или часть формулы. Выбор ячейки не меняет её содержимое.</string>
+    <string name="sheet_nav_none">Совпадений нет. Проверьте адрес или сократите запрос.</string>
+    <string name="sheet_nav_count">Найдено ячеек · %1$d</string>
+    <string name="sheet_nav_ask">Формула для %1$s</string>
+    <string name="sheet_nav_content">Значение или формула</string>
+    <string name="sheet_nav_stale">Таблица изменилась. Откройте ячейку снова, чтобы изменить последнюю версию.</string>
+    <string name="sheet_nav_formula_error">Не удалось вычислить формулу. Проверьте диапазон, ссылки и знаки действий.</string>
+    <string name="sheet_nav_save">Сохранить ячейку</string>
+</resources>

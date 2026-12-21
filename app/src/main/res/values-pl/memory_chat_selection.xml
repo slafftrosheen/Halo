@@ -1,0 +1,22 @@
+<resources>
+    <string name="mem_chat_add">Dodaj do kontekstu czatu</string>
+    <string name="mem_chat_remove">Usuń z kontekstu czatu</string>
+    <string name="mem_chat_failed">Nie udało się zmienić kontekstu czatu. Sprawdź wpis, jego źródło i ustawienia prywatności, a następnie spróbuj ponownie.</string>
+    <string name="mem_chat_selected_off">Wybrano do czatu. Korzystanie z pamięci jest wyłączone.</string>
+    <string name="mem_chat_selected">Wybrano do czatu. Jeśli ustawienia na to pozwalają, Halo uwzględnia do 20 ostatnio wybranych elementów.</string>
+    <string name="mem_chat_off">Aby dodać ten fakt, włącz korzystanie z pamięci w rozmowach w sekcji Pamięć.</string>
+    <string name="mem_chat_review_first">Przed dodaniem potwierdź lub popraw ten wpis.</string>
+    <string name="mem_chat_add_title">Dodać ten wpis do kontekstu czatu?</string>
+    <string name="mem_chat_remove_title">Usunąć ten wpis z kontekstu czatu?</string>
+    <string name="mem_chat_changed">Wpis lub uprawnienia uległy zmianie. Sprawdź wpis ponownie.</string>
+    <string name="mem_chat_effect">Halo zapisze odnośnik na potrzeby przyszłych rozmów i uwzględni zmiany we wpisie. Dodanie niczego nie wysyła.</string>
+    <string name="mem_chat_remove_effect">Wpis pozostanie w pamięci. Halo nadal może go automatycznie przywołać, jeśli ustawienia na to pozwalają.</string>
+    <string name="mem_chat_cloud">Ustawienia pozwalają Halo wysłać ten wpis do dostawcy AI w chmurze jako kontekst rozmów, w których jest to dozwolone.</string>
+    <string name="mem_chat_local">Obecne ustawienia blokują wysyłanie tego wyboru do dostawcy AI w chmurze jako kontekstu czatu.</string>
+    <string name="mem_chat_organize">Tagi i linki</string>
+    <string name="mem_chat_tag_tool">Edytuj tagi</string>
+    <string name="mem_chat_link_tool">Edytuj linki</string>
+    <string name="mem_chat_map_tool">Zobacz powiązania</string>
+    <string name="mem_chat_page_changed">Wpis się zmienił. Aby kontynuować, zamknij go i otwórz ponownie.</string>
+    <string name="mem_chat_reuse">Wybierz istniejący tag</string>
+</resources>

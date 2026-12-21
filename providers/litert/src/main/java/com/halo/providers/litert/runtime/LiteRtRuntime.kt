@@ -211,11 +211,7 @@ class LiteRtRuntime(
         conversationCreateDurationMs = conversationCreateDurationMs,
     )
 
-    /**
-     * LiteRT Android local inference only ships arm64-v8a native libraries. Entering
-     * `Engine.initialize()` on an unsupported ABI produces an opaque native abort instead of a
-     * diagnosable failure, so it is rejected here. Shared with the direct control probe.
-     */
+    /** Run the same native-library check as the direct control probe before allocation. */
     private fun abiBlocker(): String? = LiteRtEngineConfigFactory.abiBlocker()
 
     private fun backendName(backend: LocalComputeBackend): String =

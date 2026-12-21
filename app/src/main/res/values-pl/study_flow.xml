@@ -1,0 +1,17 @@
+<resources>
+    <string name="study_deck_all">Wszystkie · %1$d</string>
+    <string name="study_deck_due">Na teraz · %1$d</string>
+    <string name="study_deck_again">Spróbuj ponownie · %1$d</string>
+    <string name="study_deck_drafts">Szkice · %1$d</string>
+    <string name="study_deck_write">Napisz fiszkę</string>
+    <string name="study_deck_explain">Wpisz pytanie i odpowiedź offline. Sprawdź szkic i zachowaj fiszkę, aby dodać ją do planu powtórek.</string>
+    <string name="study_deck_search">Szukaj w pytaniach</string>
+    <string name="study_deck_reset_query">Wyczyść wyszukiwanie</string>
+    <string name="study_deck_empty">Brak pasujących fiszek.</string>
+    <string name="study_deck_reset">Pokaż wszystkie fiszki</string>
+    <string name="study_deck_again_hint">Fiszki, których ostatnio nie pamiętasz lub pamiętasz tylko częściowo.</string>
+    <string name="study_deck_more">Pokaż więcej · pozostało %1$d</string>
+    <string name="study_deck_save">Zapisz szkic</string>
+    <string name="study_deck_remaining">Pozostało · %1$d   /   Pominięto · %2$d</string>
+    <string name="study_review_totals">Do powtórki · %1$d  /  Opanowane · %2$d</string>
+</resources>

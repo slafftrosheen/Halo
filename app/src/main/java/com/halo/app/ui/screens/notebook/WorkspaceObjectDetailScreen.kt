@@ -104,6 +104,29 @@ fun WorkspaceObjectDetailScreen(
     val model = if (type == "memory") memoryDetailModel ?: memoryDetailOwner(id) else null
     val memoryState = model?.state?.collectAsStateWithLifecycle()?.value
     val memory = memoryState?.item?.record
+    val chat = model?.chatSelection
+    val chatStatus = remember(chat, id) { chat?.status(id) }?.collectAsStateWithLifecycle(initialValue = null)?.value
+    val chatEnabled = if (chat != null) workspace.useMemories.collectAsStateWithLifecycle().value else false
+    var chatReview by remember(id) { mutableStateOf<MemoryChatReview?>(null) }
+    var chatFailed by remember(id) { mutableStateOf(false) }
+    fun chatAction(block: suspend (MemoryChatSelection) -> Unit) {
+        val owner = chat ?: return
+        if (actionBusy || memoryState?.busy == true) return
+        actionBusy = true
+        chatFailed = false
+        scope.launch {
+            try {
+                block(owner)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                chatFailed = true
+                chatReview = null
+            } finally {
+                actionBusy = false
+            }
+        }
+    }
     val memoryIdentity = memory?.let(::memoryEditIdentity)
     val changedMessage = stringResource(R.string.zone5_memory_changed)
     val beginEdit: () -> Unit = {
@@ -148,18 +171,19 @@ fun WorkspaceObjectDetailScreen(
     }
 
     val currentDetail = detailState as? WorkspaceDetailState.Ready
-    val detailBusy = actionBusy || memoryState?.busy == true
+    val detailBusy = actionBusy || memoryState?.busy == true || chatReview != null
     val shellHosted = BindShellChildPage(currentDetail?.item?.title ?: currentDetail?.file?.displayName
         ?: uiText(if (type == "memory") "Memory" else "File"), onBack, objectId = id, titleIsSource = true,
         instrumentHeader = type == "memory",
-        canonicalToolIds = if (type == "memory") listOf("halo_read_memory", "halo_update_memory", "halo_forget_memory") else null,
+        canonicalToolIds = if (type == "memory") listOf("halo_read_memory", "halo_update_memory", "halo_forget_memory",
+            "halo_add_to_working_set", "halo_remove_from_working_set") else null,
         defaultDisabledActionReason = stringResource(when {
             detailBusy -> R.string.action_wait
             detailState is WorkspaceDetailState.Loading -> R.string.action_loading
             else -> R.string.action_item_unavailable
         }),
         disabledActionReasons = if (type == "memory" && !detailBusy) mapOf("object.memory.source" to stringResource(R.string.zone5_no_memory_source)) else emptyMap(),
-        sourceIdentity = "$id:$type:$revision:${currentDetail?.file?.version}:$memoryIdentity:$detailBusy:$editingMemory:$confirmForget:$showSources:${memoryState?.failed}",
+        sourceIdentity = "$id:$type:$revision:${currentDetail?.file?.version}:$memoryIdentity:$detailBusy:$editingMemory:$confirmForget:$showSources:${memoryState?.failed}:$chatStatus:$chatEnabled",
         actions = buildList {
             if (type == "memory") {
                 add(ShellPageAction("object.memory.source", "Sources", HaloGlyph.FILE,
@@ -277,7 +301,12 @@ fun WorkspaceObjectDetailScreen(
                             else {
                                 if (shellHosted) Zone5InstrumentHeading(uiText("Memory"), "tool_memory", state = uiText("What Halo can remember"))
                                 MemoryDetailCard(memoryState, detailBusy, onEdit = beginEdit, onConfirm = { model?.confirm() },
-                                    onForget = beginForget, onOpenSource = onOpenSource)
+                                    onForget = beginForget, onOpenSource = onOpenSource,
+                                    chatStatus = chatStatus, chatEnabled = chatEnabled, chatFailed = chatFailed,
+                                    onChat = { add ->
+                                        val current = requireNotNull(memoryState.item).record
+                                        chatAction { owner -> chatReview = owner.review(current, add) }
+                                    })
                             }
                         }
                     }
@@ -297,6 +326,17 @@ fun WorkspaceObjectDetailScreen(
         }
     }
 
+    chatReview?.let { review ->
+        val current = review.matches(memory) && memoryState?.failed == false && !memoryState.loading &&
+            chatStatus == (if (review.add) MemoryChatStatus.UNSELECTED else MemoryChatStatus.SELECTED) &&
+            (!review.add || chatEnabled)
+        MemoryChatReviewDialog(review, current, actionBusy, onConfirm = {
+            if (current) chatAction { owner ->
+                owner.apply(review)
+                chatReview = null
+            }
+        }, onDismiss = { if (!actionBusy) chatReview = null })
+    }
     if (showSources) StudioAlertDialog(onDismissRequest = { showSources = false }, title = { Text(uiText("Sources")) },
         text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             if (memoryState?.sources.isNullOrEmpty()) Text(stringResource(R.string.zone5_no_memory_source))
@@ -483,7 +523,9 @@ private fun memoryDetailOwner(id: String): MemoryDetailViewModel {
     return androidx.lifecycle.viewmodel.compose.viewModel(key = "memory-detail-$id", factory = object : androidx.lifecycle.ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST") override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = MemoryDetailViewModel(id, graph.memoryRepository,
             scopeName = { scope, sourceId -> if (scope == com.halo.app.data.memory.MemoryScope.DEVICE) graph.deviceRegistry.getDevice(sourceId)?.identity?.displayName else graph.workspaceUseCases.getObject(sourceId)?.takeIf { it.lifecycle == com.halo.app.data.notebook.WorkspaceObjectLifecycle.ACTIVE }?.title },
-            exists = graph.personalLearning::exists, sourceObject = graph.workspaceUseCases::getObject) as T
+            exists = graph.personalLearning::exists, sourceObject = graph.workspaceUseCases::getObject,
+            chatSelection = MemoryChatSelection(graph.appDatabase, graph.workspaceUseCases, graph.storage,
+                graph.personalLearning::exists, graph.kidsPreferences::adultActionRevision)) as T
     })
 }
 
@@ -493,13 +535,16 @@ private fun memoryEditIdentity(record: MemoryRecord): String =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryDetailCard(detail: MemoryDetailUi, busy: Boolean, onEdit: () -> Unit, onConfirm: () -> Unit,
-    onForget: () -> Unit, onOpenSource: (WorkspaceObject) -> Unit) {
+    onForget: () -> Unit, onOpenSource: (WorkspaceObject) -> Unit, chatStatus: MemoryChatStatus?,
+    chatEnabled: Boolean, chatFailed: Boolean, onChat: (Boolean) -> Unit) {
     val item = detail.item ?: return
     val copy = memoryDetailCopy(item)
     var history by rememberSaveable(item.record.id) { mutableStateOf(false) }
     HaloWorkspaceCard {
         Text(copy.kind, style = MaterialTheme.typography.labelMedium)
         Text(item.record.content, style = MaterialTheme.typography.bodyLarge)
+        if (chatStatus != null) MemoryChatControl(chatStatus, chatEnabled, item.record.userConfirmed && !item.stale,
+            busy, chatFailed, onChat)
         com.halo.app.ui.components.HaloReadAloud(item.record.content, category = com.halo.sdk.provider.RemoteDataCategory.MEMORIES)
         if (item.stale) Text(uiText("Needs review · This memory may be outdated."))
         Text(uiText("Why Halo remembers this"), style = MaterialTheme.typography.titleMedium)

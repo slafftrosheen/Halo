@@ -1,0 +1,5 @@
+<resources>
+    <string name="studio_controls_more">Другие действия со слоем «%1$s»</string>
+    <string name="studio_controls_front">На передний план</string>
+    <string name="studio_controls_back">На задний план</string>
+</resources>

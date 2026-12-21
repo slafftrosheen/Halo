@@ -1,0 +1,12 @@
+<resources>
+    <string name="translate_quick_ready">Эта фраза доступна без интернета.</string>
+    <string name="translate_quick_phrases">Готовые фразы</string>
+    <string name="translate_quick_hint">Нажмите на фразу, чтобы скопировать, прослушать или сохранить её. Языковые пакеты не нужны.</string>
+    <string name="translate_close_phrases">Закрыть фразы</string>
+    <string name="translate_quick_pair">%1$s → %2$s</string>
+    <string name="translate_quick_search">Поиск на обоих языках</string>
+    <string name="translate_quick_clear">Очистить поиск</string>
+    <string name="translate_quick_empty">Совпадений нет. Введите слово на одном из двух языков.</string>
+    <string name="translate_quick_hide">Развёрнуто</string>
+    <string name="translate_quick_show">Свёрнуто</string>
+</resources>

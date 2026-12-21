@@ -1,0 +1,31 @@
+<resources>
+    <string name="directory_pinned">Закреплённые инструменты</string>
+    <string name="directory_edit">Изменить</string>
+    <string name="directory_groups">Разделы</string>
+    <string name="directory_all">Все инструменты</string>
+    <string name="directory_progress">Закреплено %1$d из 4</string>
+    <string name="directory_capture">Съёмка и запись</string>
+    <string name="directory_create">Творчество</string>
+    <string name="directory_documents">Документы</string>
+    <string name="directory_plan">Планирование</string>
+    <string name="directory_learn">Учёба</string>
+    <string name="directory_memory">Память</string>
+    <string name="directory_studio">Студия</string>
+    <string name="directory_canvases">Холст</string>
+    <string name="directory_file_tools">Заметки</string>
+    <string name="directory_study">Учёба</string>
+    <string name="directory_sheets">Таблицы</string>
+    <string name="directory_scan">Сканер</string>
+    <string name="directory_record">Диктофон</string>
+    <string name="directory_album">Альбом</string>
+    <string name="directory_planner">Планер</string>
+    <string name="directory_maps">Карты</string>
+    <string name="directory_coach">Фотопомощник</string>
+    <string name="directory_calc">Калькулятор</string>
+    <string name="directory_measure">Измерения</string>
+    <string name="directory_translate">Переводчик</string>
+    <string name="directory_focus">Фокус</string>
+    <string name="directory_checkout">Оплата</string>
+    <string name="directory_up">Переместить %1$s вверх</string>
+    <string name="directory_down">Переместить %1$s вниз</string>
+</resources>

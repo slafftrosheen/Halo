@@ -1,0 +1,22 @@
+<resources>
+    <string name="mem_chat_add">Добавить в контекст чата</string>
+    <string name="mem_chat_remove">Убрать из контекста чата</string>
+    <string name="mem_chat_failed">Не удалось изменить контекст чата. Проверьте запись, её источник и настройки конфиденциальности и повторите попытку.</string>
+    <string name="mem_chat_selected_off">Выбрано для чата. Использование памяти отключено.</string>
+    <string name="mem_chat_selected">Выбрано для чата. Если настройки разрешают, Halo учитывает до 20 последних выбранных объектов.</string>
+    <string name="mem_chat_off">Чтобы добавить этот факт, включите использование памяти в беседах в разделе «Память».</string>
+    <string name="mem_chat_review_first">Перед добавлением подтвердите или исправьте эту запись.</string>
+    <string name="mem_chat_add_title">Добавить эту запись в контекст чата?</string>
+    <string name="mem_chat_remove_title">Убрать эту запись из контекста чата?</string>
+    <string name="mem_chat_changed">Запись или права доступа изменились. Проверьте запись ещё раз.</string>
+    <string name="mem_chat_effect">Halo сохранит ссылку для будущих чатов и учтёт изменения записи. При добавлении данные никуда не отправляются.</string>
+    <string name="mem_chat_remove_effect">Запись останется в памяти. Halo по-прежнему сможет использовать её автоматически, если это разрешено.</string>
+    <string name="mem_chat_cloud">Настройки разрешают Halo передавать эту запись облачному поставщику ИИ в составе контекста чатов, где это разрешено.</string>
+    <string name="mem_chat_local">Текущие настройки запрещают передавать выбранную запись облачному поставщику ИИ в составе контекста чата.</string>
+    <string name="mem_chat_organize">Метки и ссылки</string>
+    <string name="mem_chat_tag_tool">Изменить метки</string>
+    <string name="mem_chat_link_tool">Изменить ссылки</string>
+    <string name="mem_chat_map_tool">Посмотреть связи</string>
+    <string name="mem_chat_page_changed">Запись изменилась. Чтобы продолжить, закройте и снова откройте её.</string>
+    <string name="mem_chat_reuse">Выберите существующую метку</string>
+</resources>

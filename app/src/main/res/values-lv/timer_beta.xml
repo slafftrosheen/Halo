@@ -1,0 +1,7 @@
+<resources>
+    <string name="timer_work_break">Fokusa un pārtraukuma ilgums (min)</string>
+    <string name="timer_pair">%1$d / %2$d</string>
+    <string name="timer_finish_options">Pabeigt ar piezīmi vai pārtraukumu</string>
+    <string name="timer_sleep_level">Miega skaņu skaļums</string>
+    <string name="timer_percent">%1$d%%</string>
+</resources>

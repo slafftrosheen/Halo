@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_find_title">Meklēt uz tāfeles</string>
+    <string name="canvas_find_fit">Rādīt visas kartītes</string>
+    <string name="canvas_find_undo">Atsaukt</string>
+    <string name="canvas_find_query">Meklē kartīšu tekstā, nosaukumos vai birkās</string>
+    <string name="canvas_find_all">Visas</string>
+    <string name="canvas_find_notes">Piezīmes</string>
+    <string name="canvas_find_files">Faili</string>
+    <string name="canvas_find_close">Aizvērt</string>
+    <string name="canvas_find_failed">Neizdevās veikt meklēšanu uz šīs tāfeles.</string>
+    <string name="canvas_find_retry">Mēģināt vēlreiz</string>
+    <string name="canvas_find_empty">Pievieno kartīti, lai sāktu darbu uz tāfeles.</string>
+    <string name="canvas_find_none">Nav atbilstošu kartīšu. Izmēģini citu vārdu vai filtru.</string>
+    <string name="canvas_find_reset">Skatīt visas kartītes</string>
+    <string name="canvas_find_jump">Pieskaries kartītei, lai pārietu uz to  ·  %1$d</string>
+</resources>

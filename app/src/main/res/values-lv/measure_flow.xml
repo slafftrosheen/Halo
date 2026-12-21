@@ -1,0 +1,18 @@
+<resources>
+    <string name="measure_room_current">Pašreizējā skice</string>
+    <string name="measure_room_open">Uzzīmēt telpu</string>
+    <string name="measure_room_rect">Taisnstūris</string>
+    <string name="measure_room_l">L forma</string>
+    <string name="measure_room_custom">Pa sienai</string>
+    <string name="measure_room_corner">Ievadiet pilnu platumu un dziļumu, pēc tam norādiet izgriezuma izmērus apakšējā labajā stūrī.</string>
+    <string name="measure_cut_width">Izgriezuma platums, m</string>
+    <string name="measure_cut_depth">Izgriezuma dziļums, m</string>
+    <string name="measure_cut_limit">Apakšējai un labajai sienai jābūt vismaz 0,01 m garai.</string>
+    <string name="measure_room_draw_l">Zīmēt L formu</string>
+    <string name="measure_room_preview">Priekšskatījums</string>
+    <string name="measure_room_replace_hint">Tiks aizstātas visas šīs skices sienas. Šo darbību var atsaukt.</string>
+    <string name="measure_room_clear">Notīrīt skici</string>
+    <string name="measure_room_clear_question">Noņemt visas sienas no šīs skices?</string>
+    <string name="measure_last_wall">Noņemt pēdējo sienu</string>
+    <string name="measure_room_limit">Sasniegts 120 sienu ierobežojums.</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="home_read_previous_part">Izlasi iepriekšējo lapu</string>
+    <string name="home_read_next_part">Turpini lasīt</string>
+    <string name="home_read_back_to_results">Atpakaļ pie rezultātiem</string>
+    <string name="home_read_more_results">Parādi vairāk rezultātu</string>
+    <string name="home_read_draft_action">Pievienot melnrakstam</string>
+    <string name="home_read_draft_hint">Izvēlies, kuru vienumu lasīt</string>
+    <string name="home_read_item">Izlasi vienumu %1$d</string>
+    <string name="home_read_draft_review">Pārbaudi jauno ziņu. Pirms nosūtīšanas vari to rediģēt.</string>
+    <string name="home_read_use_draft">Izmantot šo ziņu</string>
+    <string name="note_review_destination">Saglabāt piezīmju grāmatiņā</string>
+    <string name="note_review_effect">Tiks pievienota viena piezīme. Vēlāk to varēsiet rediģēt vai izdzēst.</string>
+    <string name="home_read_from_list">Lasīt rezultātu no tā paša saraksta</string>
+    <string name="memory_read_title">Lasīt saglabāto atmiņu</string>
+    <string name="memory_read_detail">Šai atbildei HALO nolasīs izvēlēto ierakstu.</string>
+    <string name="memory_read_privacy">Atbildē var būt personas dati.</string>
+    <string name="speech_repetition_title">Konstatēti vārdu atkārtojumi</string>
+    <string name="speech_repetition_recovery">Nekas netika nosūtīts. Izmēģini īsāku frāzi vai pirms nosūtīšanas rediģē tekstu zemāk.</string>
+</resources>

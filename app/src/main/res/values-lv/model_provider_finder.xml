@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_find">Meklēt pakalpojumu sniedzēju</string>
+    <string name="provider_everywhere">Visi</string>
+    <string name="provider_configured_filter">Iestatītie</string>
+    <string name="provider_no_results">Šiem filtriem neatbilst neviens pakalpojumu sniedzējs.</string>
+    <string name="model_quick_list">Salīdzināt failus</string>
+    <string name="model_quick_hint">Pieskarieties failam, lai skatītu informāciju. Aplēsē ņemta vērā brīvā atmiņa un krātuves vieta.</string>
+    <string name="model_browse_order">Saraksta secībā</string>
+    <string name="model_smallest_first">Mazākie vispirms</string>
+    <string name="model_quick_failed">Pārbaudīt lejupielādi</string>
+</resources>

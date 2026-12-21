@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
+import com.halo.app.R
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -87,7 +91,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
     var customColumns by rememberSaveable { mutableIntStateOf(0) }
     var showGridZoom by rememberSaveable { mutableStateOf(false) }
     var selecting by rememberSaveable { mutableStateOf(false) }
-    var selection by remember { mutableStateOf(emptySet<String>()) }
+    var selection by remember { mutableStateOf(emptyList<String>()) }
     var browse by rememberSaveable { mutableStateOf(false) }
     var searchPanel by rememberSaveable { mutableStateOf(false) }
     var photoEditor by remember { mutableStateOf<Pair<HaloAlbumPhoto, Boolean>?>(null) }
@@ -98,8 +102,8 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
     var selected by remember { mutableStateOf<HaloAlbumPhoto?>(null) }
     var tagDraft by remember { mutableStateOf("") }
     var story by remember { mutableStateOf(emptyList<HaloAlbumPhoto>()) }
-    var storyTitle by rememberSaveable { mutableStateOf("") }
-    var editStoryTitle by remember { mutableStateOf(false) }
+    var storyTitle by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<AlbumStoryEdit?>(null) }
     var music by rememberSaveable { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<AlbumShareReview?>(null) }
@@ -187,6 +191,8 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         }.collectLatest { current ->
             fun currentSource(photo: HaloAlbumPhoto) = current[photo.id]?.let { it.uri == photo.uri && it.version == photo.version } == true
             photoRows = photoRows.filter(::currentSource)
+            val retained = photoRows.mapTo(hashSetOf()) { it.id }
+            selection = selection.filter { it in retained }
             selected = selected?.takeIf(::currentSource)
             personReference = personReference?.takeIf(::currentSource)
             photoEditor = photoEditor?.takeIf { currentSource(it.first) }
@@ -215,14 +221,22 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
     }
 
     val results = remember(library, filter) { findAlbumPhotos(library, filter) }
+    val chosenPhotos = remember(library, selection) {
+        val byId = library.associateBy { it.id }
+        selection.mapNotNull(byId::get)
+    }
+    fun toggleSelection() {
+        selecting = !selecting
+        selection = emptyList()
+        storyTitle = ""
+    }
     val grouped = remember(results) { results.groupBy { it.date } }
     val isStory = story.isNotEmpty()
     val dayDefault = uiText("A day to remember")
     val countLabel = uiText("%s photos", if (isStory) story.size else results.size)
     val storyDraft = if (!isStory) null else AlbumStory(story, storyTitle.trim().ifBlank { dayDefault }, countLabel, music)
 
-    LaunchedEffect(storyDraft, editStoryTitle, retryRender) {
-        if (editStoryTitle) return@LaunchedEffect
+    LaunchedEffect(storyDraft, retryRender) {
         if (rendered?.draft == storyDraft) return@LaunchedEffect
         playing = false
         keptVideo = null
@@ -243,12 +257,21 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
     }
 
     fun makeStory() {
-        val chosen = results.filter { it.id in selection }
-        val beginning = (chosen.firstOrNull() ?: results.firstOrNull()) ?: return
-        val photos = if (chosen.isNotEmpty()) chosen else if (beginning.date != null) results.filter { it.date == beginning.date } else results
-        story = photos.distinctBy(HaloAlbumPhoto::id).take(5)
-        storyTitle = query.trim().ifBlank { beginning.date?.format(dateFormat) ?: dayDefault }.take(80)
+        val photos = albumStoryPhotos(selecting, selection.toSet(), chosenPhotos, results)
+        val beginning = photos.firstOrNull() ?: return
+        story = photos
+        storyTitle = if (selecting) storyTitle.ifBlank { dayDefault }
+            else query.trim().ifBlank { beginning.date?.format(dateFormat) ?: dayDefault }.take(80)
         playing = false
+    }
+
+    fun leavePreview() {
+        if (exportBusy) return
+        playing = false
+        review = null
+        selection = story.map { it.id }
+        selecting = true
+        story = emptyList()
     }
 
     fun startReview() {
@@ -345,7 +368,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                 val copy = try { index.addEdited(photo, bytes, revision) }
                 finally { bytes.fill(0) }
                 photoRows = index.photos()
-                selection = setOf(copy)
+                selection = listOf(copy)
                 selecting = true
                 photoEditor = null
                 notice = "Edited copy kept."
@@ -355,14 +378,22 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         }
     }
 
-    val selectedEdit = library.firstOrNull { it.id in selection && it.editedFromId != null }
+    val singlePhoto = chosenPhotos.singleOrNull()
+    val selectedEdit = singlePhoto?.takeIf { it.editedFromId != null }
     val selectedOriginal = selectedEdit?.editedFromId?.let { id -> library.firstOrNull { it.id == id } }
 
     val photoLibraryEmpty = library.isEmpty()
     val primary = if (isStory) ({ startReview() }) else if (photoLibraryEmpty) ({ showPickerChoice = true }) else ({ makeStory() })
-    val primaryLabel = uiText(if (isStory) "Review family share" else if (photoLibraryEmpty) "Choose photos" else "Make a story")
-    val primaryEnabled = !loading && !busy && !rendering && !exportBusy &&
-        (if (isStory) rendered?.draft == storyDraft else photoLibraryEmpty || results.isNotEmpty())
+    val primaryLabel = if (!isStory && selecting && !photoLibraryEmpty)
+        stringResource(R.string.dailytool_story_preview, chosenPhotos.size)
+    else uiText(if (isStory) "Review family share" else if (photoLibraryEmpty) "Choose photos" else "Make a story")
+    val primaryEnabled = !loading && !busy && !rendering && !exportBusy && editing == null &&
+        when {
+            isStory -> rendered?.draft == storyDraft
+            photoLibraryEmpty -> true
+            selecting -> selection.size in 1..5 && chosenPhotos.size == selection.size
+            else -> results.isNotEmpty()
+        }
     BindShellPageActions(ShellPageOwner("album", statusLabel = countLabel),
         listOf(
             ShellPageAction("page.album.primary", primaryLabel, if (isStory) HaloGlyph.ACTION else HaloGlyph.FILE,
@@ -386,11 +417,12 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                 review = null
                 selected = null
                 selecting = false
-                selection = emptySet()
+                selection = emptyList()
                 personReference = null
                 personSettings = false
                 showPickerChoice = false
-                editStoryTitle = false
+                editing = null
+                storyTitle = ""
                 showGuide = false
                 customize = false
                 query = phrase
@@ -403,9 +435,10 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
+    BackHandler(enabled = isStory && editing == null && review == null) { leavePreview() }
     Column(Modifier.fillMaxSize()) {
         ToolZoneHeader(uiText(if (isStory) "Make a story" else "Album"),
-            onBack = if (isStory) ({ if (!exportBusy) { story = emptyList(); playing = false } }) else onBack,
+            onBack = if (isStory) ({ leavePreview() }) else onBack,
             onTitleLongClick = { customize = true }) {
             TextButton(onClick = { showGuide = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Show me")) }
         }
@@ -413,31 +446,33 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
             "album.library_sidebar" to HaloInstrumentAction({ browse = true }, !loading && !isStory),
             "album.search_by_memory" to HaloInstrumentAction({ searchPanel = true }, !loading && !isStory),
             "album.grid_zoom" to HaloInstrumentAction({ showGridZoom = true }, !isStory),
-            "album.select" to HaloInstrumentAction({ selecting = !selecting; if (!selecting) selection = emptySet() }, results.isNotEmpty() && !isStory, selecting),
-            "album.adjust" to HaloInstrumentAction({ results.firstOrNull { it.id in selection && canEdit(it) }?.let { photoEditor = it to false } },
-                !busy && !isStory && results.any { it.id in selection && canEdit(it) }),
-            "album.crop" to HaloInstrumentAction({ results.firstOrNull { it.id in selection && canEdit(it) }?.let { photoEditor = it to true } },
-                !busy && !isStory && results.any { it.id in selection && canEdit(it) }),
+            "album.select" to HaloInstrumentAction(::toggleSelection, !loading && !busy && !photoLibraryEmpty && !isStory, selecting),
+            "album.adjust" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEditor = it to false } },
+                !busy && !isStory && singlePhoto?.let(::canEdit) == true),
+            "album.crop" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEditor = it to true } },
+                !busy && !isStory && singlePhoto?.let(::canEdit) == true),
             "album.compare" to HaloInstrumentAction({
                 if (selectedEdit != null && selectedOriginal != null) comparingPhoto = selectedEdit to selectedOriginal
             }, !busy && !isStory && selectedEdit != null && selectedOriginal != null),
             "album.revert" to HaloInstrumentAction({
                 if (selectedOriginal != null) {
-                    selection = setOf(selectedOriginal.id)
+                    selection = listOf(selectedOriginal.id)
                     selected = selectedOriginal
                     tagDraft = selectedOriginal.tags
                 }
             }, !busy && !isStory && selectedOriginal != null),
-            "album.make_a_story" to HaloInstrumentAction(::makeStory, results.isNotEmpty() && !isStory && primaryEnabled, working = rendering),
+            "album.make_a_story" to HaloInstrumentAction(::makeStory, !photoLibraryEmpty && !isStory && primaryEnabled, working = rendering),
             "album.info" to HaloInstrumentAction({
-                val photo = results.firstOrNull { it.id in selection }
+                val photo = singlePhoto
                 if (photo != null) { selected = photo; tagDraft = photo.tags }
-            }, results.any { it.id in selection } && !isStory),
+            }, singlePhoto != null && !isStory && !busy),
             "album.share" to HaloInstrumentAction(::startReview, rendered?.draft == storyDraft && rendered != null && primaryEnabled),
         ), modifier = Modifier.padding(horizontal = 16.dp), primary = "album.make_a_story")
         if (isStory) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val video = rendered?.takeIf { it.draft == storyDraft }
+                Text(storyTitle, style = MaterialTheme.typography.titleMedium)
+                StoryDuration(story.size)
                 if (video != null) AlbumStoryPlayback(video, playing, { playing = false }) {
                     playing = false
                     notice = "Could not play this video."
@@ -447,15 +482,17 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                         if (rendering) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator()
                             Text(uiText("Creating a video on this phone"))
-                        } else TextButton(onClick = { retryRender++ }, enabled = !editStoryTitle) { Text(uiText("Try again")) }
+                        } else TextButton(onClick = { retryRender++ }, enabled = editing == null) { Text(uiText("Try again")) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { playing = !playing }, enabled = video != null) { Text(uiText(if (playing) "Pause" else "Play story")) }
                     FilterChip(selected = music, onClick = { music = !music }, enabled = !exportBusy, label = { Text(uiText("Soft music")) })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { playing = false; editStoryTitle = true }, enabled = !exportBusy) { Text(uiText("Change words")) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { playing = false; editing = AlbumStoryEdit(story, storyTitle) },
+                        enabled = !exportBusy) { Text(stringResource(R.string.album_story_edit)) }
+                    TextButton(onClick = ::leavePreview, enabled = !exportBusy) { Text(stringResource(R.string.album_change_photos)) }
                     TextButton(onClick = { val saved = keptVideo; if (saved == null) keepVideo() else onOpen("notebook/file/${Uri.encode(saved)}") },
                         enabled = video != null && !exportBusy) { Text(uiText(if (keptVideo == null) "Keep video" else "Open video")) }
                 }
@@ -472,6 +509,17 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                             singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { filter = query }))
                     })
+                if (!loading && !photoLibraryEmpty) {
+                    AlbumSelectionControls(selecting, selection.size, filter.isNotBlank(), busy,
+                        onToggle = ::toggleSelection, onClear = { filter = ""; query = "" })
+                    val hidden = chosenPhotos.count { photo -> results.none { it.id == photo.id } }
+                    if (selecting && hidden > 0) Text(stringResource(R.string.album_hidden_choices, hidden),
+                        style = MaterialTheme.typography.labelLarge)
+                    if (selecting && chosenPhotos.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { showPickerChoice = true }, enabled = !busy) { Text(uiText("Choose photos")) }
+                        TextButton(onClick = { personSettings = true }, enabled = !busy) { Text(uiText("People")) }
+                    }
+                }
                 personProgress?.let { progress -> LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
                     ?: if (busy || loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Unit
             }
@@ -488,16 +536,21 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                 items(rows.chunked(columns)) { photos ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         photos.forEach { photo ->
+                            val order = selection.indexOf(photo.id) + 1
+                            val position = if (order > 0) stringResource(R.string.dailytool_story_order_index, order) else null
                             Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(13.dp))
-                                .clickable {
-                                    if (selecting) selection = if (photo.id in selection) selection - photo.id else selection + photo.id
+                                .clickable(enabled = !busy && (!selecting || order > 0 || selection.size < 5)) {
+                                    if (selecting) selection = toggleAlbumPhoto(selection.toSet(), photo.id).toList()
                                     else { selected = photo; tagDraft = photo.tags }
-                                }.semantics { this.semanticsSelected = photo.id in selection }) {
+                                }.semantics {
+                                    this.semanticsSelected = order > 0
+                                    if (position != null) stateDescription = position
+                                }) {
                             AsyncImage(model = photo.uri, contentDescription = photo.tags.ifBlank { photo.name },
                                 modifier = Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentScale = ContentScale.Crop)
                                 if (selecting && photo.id in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp),
-                                    shape = RoundedCornerShape(8.dp), color = albumMint, contentColor = Color(0xFF16372E)) { Text("✓", Modifier.padding(5.dp)) }
+                                    shape = RoundedCornerShape(8.dp), color = albumMint, contentColor = Color(0xFF16372E)) { Text(order.toString(), Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
                             }
                         }
                         repeat(columns - photos.size) { Spacer(Modifier.weight(1f)) }
@@ -511,7 +564,20 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         }
         Surface(tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (!isStory && !photoLibraryEmpty) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isStory && selecting && chosenPhotos.isNotEmpty()) {
+                    TextButton(onClick = { editing = AlbumStoryEdit(chosenPhotos, null) },
+                        enabled = !busy && chosenPhotos.size == selection.size, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.weight(1f, fill = false).widthIn(max = (chosenPhotos.size * 31).dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            chosenPhotos.forEach { photo ->
+                                AsyncImage(photo.uri, null, Modifier.weight(1f).size(28.dp).clip(MaterialTheme.shapes.small),
+                                    contentScale = ContentScale.Crop)
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.album_story_order))
+                    }
+                } else if (!isStory && !photoLibraryEmpty) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { spokenRequest++ }, enabled = !busy) { Text(uiText("Speak to search")) }
                     TextButton(onClick = { showPickerChoice = true }, enabled = !busy) { Text(uiText("Choose photos")) }
                     TextButton(onClick = { personSettings = true }, enabled = !busy) { Text(uiText("People")) }
@@ -559,7 +625,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         AlertDialog(
             onDismissRequest = { selected = null }, title = { Text(photo.name) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AsyncImage(photo.uri, photo.tags.ifBlank { photo.name },
                         Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 210.dp), contentScale = ContentScale.Fit)
                     if (photo.sourceCredit.isNotBlank()) Text(photo.sourceCredit, style = MaterialTheme.typography.bodyMedium)
@@ -656,17 +722,28 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         },
         confirmButton = { TextButton(onClick = { personSettings = false }, enabled = !busy) { Text(uiText("Done")) } },
     )
-    if (editStoryTitle) AlertDialog(
-        onDismissRequest = { editStoryTitle = false }, title = { Text(uiText("Change words")) },
-        text = { OutlinedTextField(storyTitle, { storyTitle = it.take(80) }, label = { Text(uiText("Title")) }) },
-        confirmButton = { TextButton(onClick = { editStoryTitle = false }) { Text(uiText("Done")) } },
-    )
+    editing?.let { initial ->
+        val source = if (initial.title != null) story else chosenPhotos
+        if (!initial.current(source) || (initial.title != null) != isStory) {
+            LaunchedEffect(initial) { editing = null }
+        } else AlbumStoryEditDialog(initial, dismiss = { editing = null }) { draft ->
+            if (!initial.current(if (initial.title != null) story else chosenPhotos) || busy || exportBusy) return@AlbumStoryEditDialog
+            selection = draft.ids
+            if (draft.title != null) {
+                story = draft.photos
+                storyTitle = draft.title.trim()
+                selecting = true
+                review = null
+            }
+            editing = null
+        }
+    }
     review?.let { reviewed ->
         val video = reviewed.video
         AlertDialog(
             onDismissRequest = { review = null }, title = { Text(uiText("Send to family?")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(video.draft.title, style = MaterialTheme.typography.titleMedium)
                     Text(uiText("MP4 · %s seconds", (video.durationMs + 500) / 1000), style = MaterialTheme.typography.labelLarge)
                     if (video.draft.music) Text(uiText("Includes soft music"), style = MaterialTheme.typography.bodySmall)
@@ -729,5 +806,43 @@ private fun AlbumStoryPlayback(video: AlbumStoryVideo, playing: Boolean, onCompl
                 if (!playing && view.isPlaying) view.pause()
             },
         )
+    }
+}
+
+internal fun toggleAlbumPhoto(selected: Set<String>, id: String): Set<String> = when {
+    id in selected -> selected - id
+    selected.size < 5 -> selected + id
+    else -> selected
+}
+
+internal fun albumStoryPhotos(selecting: Boolean, selection: Set<String>, chosen: List<HaloAlbumPhoto>,
+    results: List<HaloAlbumPhoto>): List<HaloAlbumPhoto> {
+    if (selecting) return chosen.takeIf {
+        it.size in 1..5 && it.map(HaloAlbumPhoto::id) == selection.toList()
+    }.orEmpty()
+    val first = results.firstOrNull() ?: return emptyList()
+    return results.filter { it.date == first.date }.distinctBy(HaloAlbumPhoto::id).take(5)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AlbumSelectionControls(selecting: Boolean, count: Int, filtered: Boolean, busy: Boolean,
+    onToggle: () -> Unit, onClear: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = onToggle, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (selecting) R.string.dailytool_leave else R.string.dailytool_select))
+            }
+            if (filtered) TextButton(onClick = onClear, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.find_clear))
+            }
+        }
+        if (selecting) Text(stringResource(R.string.dailytool_chosen, count),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(when {
+            !selecting -> R.string.dailytool_story_auto
+            count >= 5 -> R.string.dailytool_story_full
+            else -> R.string.dailytool_story_order
+        }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

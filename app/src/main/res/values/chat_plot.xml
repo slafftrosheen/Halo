@@ -1,0 +1,23 @@
+<resources>
+    <string name="plot_title">Interactive plot</string>
+    <string name="plot_edit">Edit plot code</string>
+    <string name="plot_hint">Return one expression using x and optional sliders a, b. Use + − * / or Math.sin, cos, abs, sqrt, exp, log, pow, min, max and PI.</string>
+    <string name="plot_code">JavaScript · plot subset</string>
+    <string name="plot_error">Check the expression at character %1$d.</string>
+    <string name="plot_reset">Reset</string>
+    <string name="plot_compile">Compile</string>
+    <string name="plot_local">On this device</string>
+    <string name="plot_volatile">Temporary edit · Copy to keep</string>
+    <string name="plot_undefined">No values in this range. Adjust the controls or edit the code.</string>
+    <string name="plot_bars">Bars</string>
+    <string name="plot_line">Line</string>
+    <string name="plot_prompt">Plot a sine wave with an interactive amplitude slider. Explain how it changes.</string>
+    <string name="chat_choose_provider">Chat provider</string>
+    <string name="chat_provider_notice">Choose the default for all chats. Each provider remembers its last model. Cloud use still requires permission.</string>
+    <string name="chat_provider_changed">Provider unavailable. Check setup.</string>
+    <string name="chat_provider_empty">No providers available</string>
+    <string name="chat_provider_device">On device</string>
+    <string name="chat_provider_network">Local network</string>
+    <string name="chat_provider_cloud">Cloud</string>
+    <string name="chat_provider_setup">Set up</string>
+</resources>

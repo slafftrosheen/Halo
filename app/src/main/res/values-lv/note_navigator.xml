@@ -1,0 +1,16 @@
+<resources>
+    <string name="note_nav_title">Šajā piezīmē</string>
+    <string name="note_nav_sections">Virsraksti</string>
+    <string name="note_nav_tasks">Kontrolsaraksts</string>
+    <string name="note_nav_progress">Pabeigti %1$d no %2$d</string>
+    <string name="note_nav_close">Aizvērt piezīmes navigāciju</string>
+    <string name="note_nav_remaining">Tikai nepabeigtie</string>
+    <string name="note_nav_complete">Visi uzdevumi pabeigti</string>
+    <string name="note_nav_no_tasks">Pievieno piezīmei kontrolsarakstu, lai šeit sekotu uzdevumiem.</string>
+    <string name="note_nav_no_sections">Noformē rindkopu kā virsrakstu, lai uz to varētu pāriet no šejienes.</string>
+    <string name="note_nav_untitled_task">Uzdevums bez nosaukuma</string>
+    <string name="note_nav_untitled_section">Sadaļa bez nosaukuma</string>
+    <string name="note_nav_go">Pāriet uz šo rindu</string>
+    <string name="note_nav_copy">Kopēt sadaļu “%1$s”</string>
+    <string name="note_nav_copied">Sadaļa nokopēta</string>
+</resources>

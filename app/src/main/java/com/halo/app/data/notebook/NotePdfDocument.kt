@@ -31,9 +31,9 @@ internal class NotePdfDocument(context: Context) {
         val settings = note.pageSettings
         val geometry = geometry(settings)
         val pages = paginate(note, settings, geometry, includeComments)
-        val from = (first ?: 1).coerceAtMost(pages.size + 1)
-        val through = (last ?: pages.size).coerceAtMost(pages.size)
-        require(from <= through) { "The selected page range is outside this note." }
+        val from = first ?: 1
+        val through = last ?: pages.size
+        require(from in 1..pages.size && through in from..pages.size) { "The selected page range is outside this note." }
         val document = PdfDocument()
         try {
             for (ordinal in from..through) {

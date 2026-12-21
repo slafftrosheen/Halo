@@ -1,0 +1,36 @@
+<resources>
+    <string name="dailytool_find">Znajdź czynność</string>
+    <string name="dailytool_no_match">Brak pasujących czynności. Skróć zapytanie.</string>
+    <string name="dailytool_available">Dostępne teraz</string>
+    <string name="dailytool_unavailable">Teraz niedostępne</string>
+    <string name="dailytool_show">Pokaż na pasku</string>
+    <string name="dailytool_watch">Zobacz, jak działa</string>
+    <string name="dailytool_minutes">%1$d min</string>
+    <string name="dailytool_times">Ustaw czas</string>
+    <string name="dailytool_work">Minuty skupienia</string>
+    <string name="dailytool_rest">Minuty przerwy</string>
+    <string name="dailytool_range">Wpisz od 1 do 120 minut.</string>
+    <string name="dailytool_apply">Zastosuj</string>
+    <string name="dailytool_timer_failed">Nie udało się zmienić minutnika. Spróbuj ponownie.</string>
+    <string name="dailytool_note_end">Zakończ z notatką</string>
+    <string name="dailytool_select">Wybierz zdjęcia</string>
+    <string name="dailytool_chosen">Wybrano %1$d z 5</string>
+    <string name="dailytool_leave">Anuluj wybór</string>
+    <string name="dailytool_story_order">Dotknij do pięciu zdjęć w kolejności odtwarzania.</string>
+    <string name="dailytool_story_full">Odznacz zdjęcie, aby dodać inne.</string>
+    <string name="dailytool_story_auto">Historia obejmie do pięciu zdjęć z pierwszego pasującego dnia. Możesz wybrać inne.</string>
+    <string name="dailytool_story_order_index">Zdjęcie %1$d w historii</string>
+    <string name="dailytool_story_preview">Podgląd historii (%1$d)</string>
+    <string name="dailytool_from">Z języka</string>
+    <string name="dailytool_to">Na język</string>
+    <string name="dailytool_swap">Zamień języki</string>
+    <string name="dailytool_copy">Kopiuj tłumaczenie</string>
+    <string name="dailytool_copied">Skopiowano tłumaczenie</string>
+    <string name="dailytool_same">Wybierz dwa różne języki.</string>
+    <string name="dailytool_plan_search">Szukaj w planie</string>
+    <string name="dailytool_plan_apply">Pokaż wyniki</string>
+    <string name="dailytool_plan_filter">Filtr „%1$s”</string>
+    <string name="dailytool_add_event">Nowe wydarzenie</string>
+    <string name="dailytool_add_task">Nowe zadanie</string>
+    <string name="dailytool_add_reminder">Nowe przypomnienie</string>
+</resources>

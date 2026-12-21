@@ -1,0 +1,18 @@
+<resources>
+    <string name="measure_room_current">Current sketch</string>
+    <string name="measure_room_open">Sketch a room</string>
+    <string name="measure_room_rect">Rectangle</string>
+    <string name="measure_room_l">L shape</string>
+    <string name="measure_room_custom">Wall by wall</string>
+    <string name="measure_room_corner">Enter the full width and depth, then the size of the corner to remove at the bottom right.</string>
+    <string name="measure_cut_width">Cutout width, m</string>
+    <string name="measure_cut_depth">Cutout depth, m</string>
+    <string name="measure_cut_limit">Leave at least 0.01 m on the bottom and right walls.</string>
+    <string name="measure_room_draw_l">Draw L shape</string>
+    <string name="measure_room_preview">Preview</string>
+    <string name="measure_room_replace_hint">This will replace all walls in the current sketch. You can undo it.</string>
+    <string name="measure_room_clear">Clear sketch</string>
+    <string name="measure_room_clear_question">Remove all walls from this sketch?</string>
+    <string name="measure_last_wall">Remove last wall</string>
+    <string name="measure_room_limit">You have reached the limit of 120 walls.</string>
+</resources>

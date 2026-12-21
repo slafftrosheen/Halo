@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_tidy_selection">Раскладка выбранных карточек</string>
+    <string name="canvas_tidy_board">Раскладка всей доски</string>
+    <string name="canvas_tidy_row">Ряд</string>
+    <string name="canvas_tidy_column">Столбец</string>
+    <string name="canvas_tidy_limit">Выберите до %1$d карточек за один раз.</string>
+    <string name="canvas_tidy_minimum">Нужны хотя бы две свободные карточки.</string>
+    <string name="canvas_tidy_same">Карточки уже расположены так.</string>
+    <string name="canvas_tidy_count">Переместится: %1$d · Без изменений: %2$d</string>
+    <string name="canvas_tidy_help">Перемещаются только свободные карточки. Группы, рамки, закреплённые карточки, комментарии, теги и выделенные штрихи останутся на месте. Раскладку можно отменить.</string>
+    <string name="canvas_selection_hint">Нажмите на карточки</string>
+    <string name="canvas_selection_count">%1$d из %2$d</string>
+    <string name="canvas_selection_first">Первые 100</string>
+</resources>

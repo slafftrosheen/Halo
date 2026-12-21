@@ -46,6 +46,12 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
     fun retryLibrary() { libraryRevision.value += 1 }
     private val canvasNavigation = Channel<String>(Channel.BUFFERED)
     val openedCanvases = canvasNavigation.receiveAsFlow()
+    private val posterNavigation = Channel<String>(Channel.BUFFERED)
+    val openedPosters = posterNavigation.receiveAsFlow()
+    fun createPoster(title: String) = operation(StudioOperation.CREATE) {
+        val project = service.projects.create(title, StudioTemplates.document(StudioPreset.CANVAS_POSTER, title))
+        posterNavigation.send(project.id)
+    }
     fun createCanvas(title: String) = operation(StudioOperation.CREATE) {
         require(title.trim().isNotBlank())
         canvasNavigation.send(service.createCanvas(title.trim().take(160)))
@@ -202,23 +208,24 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
             reportError(StudioOperation.RESTORE, StudioFailureReason.CHANGED); return false
         }
         operation(StudioOperation.RESTORE, retryable = true) {
-            service.projects.restoreVersion(project.id, project.revision, version)
+            service.edit(project.id, project.revision, "restore_version", mapOf("version" to version))
             mutable.value = mutable.value.copy(versions = emptyList(), versionsLoaded = false)
         }
         return true
     }
     fun dismissVersions() { mutable.value = mutable.value.copy(versions = emptyList(), versionsLoaded = false) }
-    fun importExisting(id: String, sourceVersion: String) {
-        val project = mutable.value.project ?: return
-        operation(StudioOperation.IMPORT) { service.importImage(project.id, project.revision, id, expectedSourceVersion = sourceVersion) }
+    fun importExisting(id: String, sourceVersion: String, project: StudioProject) {
+        if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision) {
+            reportError(StudioOperation.IMPORT, StudioFailureReason.CHANGED); return
+        }
+        operation(StudioOperation.IMPORT, expected = project) { service.importImage(project.id, project.revision, id, expectedSourceVersion = sourceVersion) }
     }
     fun importAttachment(noteId: String, attachmentId: String) {
         val project = mutable.value.project ?: return
         operation(StudioOperation.IMPORT) { service.importAttachment(project.id, project.revision, noteId, attachmentId) }
     }
-    fun importUri(uri: Uri) {
-        val project = mutable.value.project ?: return
-        operation(StudioOperation.IMPORT) {
+    fun importUri(uri: Uri, project: StudioProject) {
+        operation(StudioOperation.IMPORT, expected = project) {
             val file = files.importFile(uri)
             service.importImage(project.id, project.revision, file.objectId.value, expectedSourceVersion = requireNotNull(file.version))
         }
@@ -231,9 +238,12 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
             if (mutable.value.project?.id == expectedProjectId) onKept(file)
         }
     }
-    fun export(format: CanvasImageFormat) {
-        val project = mutable.value.project ?: return
-        operation(StudioOperation.EXPORT) {
+    fun export(format: CanvasImageFormat, target: StudioProject? = mutable.value.project) {
+        val project = target ?: return
+        if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision) {
+            reportError(StudioOperation.EXPORT, StudioFailureReason.CHANGED); return
+        }
+        operation(StudioOperation.EXPORT, expected = project) {
             val output = service.export(project.id, project.revision, format)
             val sourceReceipt = "${project.id}:${project.revision}"
             savedState["studioExportedSource"] = sourceReceipt
@@ -290,10 +300,15 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
         operation(StudioOperation.AI_REVIEW) {
             try {
                 val project = requireNotNull(service.projects.get(request.projectId))
-                if (request.kind == StudioUiRequestKind.AI_REVIEW && project.revision != request.revision) {
+                if (request.revision != null && project.revision != request.revision) {
                     service.uiRequests.mark(request.id, StudioUiRequestPhase.STALE); error("Project changed")
                 }
                 if (request.kind == StudioUiRequestKind.OPEN) {
+                    request.frame?.let { frame ->
+                        try { service.validateFrame(frame, project.id, requireNotNull(request.revision)) }
+                        catch (c: CancellationException) { throw c }
+                        catch (e: Exception) { service.uiRequests.mark(request.id, StudioUiRequestPhase.STALE); throw e }
+                    }
                     attachAfterOperation(project.id); service.acknowledgeAttachment(project.id)
                 } else {
                     attachAfterOperation(project.id)

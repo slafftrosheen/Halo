@@ -54,7 +54,7 @@ internal fun HaloAtAGlance(onBack: () -> Unit, onOpen: (String) -> Unit) {
             Text(stringResource(group.label), style = MaterialTheme.typography.titleLarge)
             HaloToolkit.tools.filter { it.group == group }.forEach { tool ->
                 OutlinedButton({ onOpen(tool.route) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    com.halo.app.ui.icons.HaloIcon(tool.glyph, null)
+                    ToolSymbol(tool, Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(tool.title), Modifier.weight(1f))
                 }
@@ -67,7 +67,6 @@ internal fun HaloAtAGlance(onBack: () -> Unit, onOpen: (String) -> Unit) {
             Triple("family", R.string.halo_family_title, HaloGlyph.HOME),
             Triple("checkin", R.string.halo_checkin_title, HaloGlyph.CALENDAR),
             Triple("on_move", R.string.halo_move_title, HaloGlyph.NEXT),
-            Triple("winddown", R.string.halo_winddown_title, HaloGlyph.PAUSE),
             Triple("emergency", R.string.halo_emergency_title, HaloGlyph.SECURITY),
         )
         places.forEach { (route, label, icon) ->

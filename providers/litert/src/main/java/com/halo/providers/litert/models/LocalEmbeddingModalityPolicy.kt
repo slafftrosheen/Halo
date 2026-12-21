@@ -23,6 +23,11 @@ object LocalEmbeddingModalityPolicy {
         if (model.task != LiteRtArtifactTask.EMBEDDING) return LocalEmbeddingModalityStatus(
             emptySet(), emptySet(), "This model does not provide semantic embeddings."
         )
+        if (model == LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M) return LocalEmbeddingModalityStatus(
+            publisherModalities = setOf(EmbeddingInputModality.TEXT),
+            wiredModalities = setOf(EmbeddingInputModality.TEXT),
+            userDescription = "Search text locally. This smaller model works with text only.",
+        )
         // Exact known publisher family. An imported model with a similar name
         // must not inherit permissions or capabilities from this catalog entry.
         val isGemma2 = model.id == LiteRtModelCatalog.EMBEDDINGGEMMA2_740M.id &&

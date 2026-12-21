@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_tidy_selection">Preview selection layout</string>
+    <string name="canvas_tidy_board">Preview board layout</string>
+    <string name="canvas_tidy_row">Row</string>
+    <string name="canvas_tidy_column">Column</string>
+    <string name="canvas_tidy_limit">Select up to %1$d cards to arrange at once.</string>
+    <string name="canvas_tidy_minimum">You need at least two free cards.</string>
+    <string name="canvas_tidy_same">These cards already match this layout.</string>
+    <string name="canvas_tidy_count">Cards to move: %1$d · Unchanged: %2$d</string>
+    <string name="canvas_tidy_help">Only free cards move. Groups, frames, locked cards, comments, tags and ink selections stay in place. You can undo this layout.</string>
+    <string name="canvas_selection_hint">Tap cards to select</string>
+    <string name="canvas_selection_count">%1$d of %2$d</string>
+    <string name="canvas_selection_first">First 100</string>
+</resources>

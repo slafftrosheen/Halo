@@ -1,0 +1,16 @@
+<resources>
+    <string name="rec_review_intro">Ierakstiet līdz %1$d minūtēm. Apturiet, lai noklausītos, apgrieztu vai saglabātu audio.</string>
+    <string name="rec_review_speech">Tekstam reāllaikā tālrunī vajadzīgs runas modelis. Audio var ierakstīt arī bez tā.</string>
+    <string name="rec_review_jump">Pāriet uz laiku</string>
+    <string name="rec_review_bounds">Izvēlieties laiku sākotnējā ierakstā no %1$s līdz %2$s.</string>
+    <string name="rec_review_minutes">Minūtes</string>
+    <string name="rec_review_seconds">Sekundes</string>
+    <string name="rec_review_invalid">Ievadiet laiku šajā intervālā. Sekundēm jābūt mazāk par 60.</string>
+    <string name="rec_review_go">Pāriet</string>
+    <string name="rec_review_seek">Atskaņošanas vieta</string>
+    <string name="rec_review_earlier">10 sekundes atpakaļ</string>
+    <string name="rec_review_later">10 sekundes uz priekšu</string>
+    <string name="rec_review_here">Rādīt pašreizējo rindu</string>
+    <string name="rec_review_latest">Jaunākais teksts</string>
+    <string name="rec_review_position">Pašreizējā rinda</string>
+</resources>

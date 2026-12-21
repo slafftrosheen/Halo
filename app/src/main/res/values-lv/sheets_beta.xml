@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_find_average">Aprēķināt vidējo</string>
+    <string name="sheet_literal_hint">Izmanto kolonnā tieši ievadītos skaitļus. Lai iekļautu formulu rezultātus, pieskarieties kolonnas burtam.</string>
+    <string name="sheet_axis_hint">Pieskaries galvenei, lai pārskatītu</string>
+    <string name="sheet_axis_row">Pārskatīt %1$d. rindu</string>
+    <string name="sheet_axis_column">Pārskatīt kolonnu %1$s</string>
+    <string name="sheet_axis_all">Pārskatīt visus redzamos datus</string>
+    <string name="sheet_axis_average">Vidējā vērtība · %1$s</string>
+    <string name="sheet_axis_min">Mazākā vērtība · %1$s</string>
+    <string name="sheet_axis_max">Lielākā vērtība · %1$s</string>
+    <string name="sheet_axis_value">Vērtība · %1$s</string>
+    <string name="sheet_axis_errors">Izlaistās formulas ar kļūdām · %1$d</string>
+    <string name="sheet_axis_replace">Aizstāt esošos ierakstus?</string>
+    <string name="sheet_axis_confirm">Aizstāt ierakstus</string>
+</resources>

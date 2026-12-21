@@ -31,6 +31,36 @@ class SpeechRecognitionProbeTest {
         assertTrue(result.contains("SIMPLE_ENERGY")); assertTrue(result.contains("Accepted"))
         assertTrue(pcm.audio.frames.all { frame -> frame.samples.all { it == 0.toShort() } })
     }
+    @Test fun quickCheckOnlyReturnsAcceptedTextAndClearsTheSample() = runBlocking {
+        val pcm = sample()
+        val probe = SpeechRecognitionProbe(runner(capture = { _, _ -> pcm }))
+        assertEquals(MicCheckResult.Heard("Atver Spotify"), probe.check {})
+        assertTrue(pcm.audio.frames.all { frame -> frame.samples.all { it == 0.toShort() } })
+        assertEquals(MicCheckResult.Unclear, SpeechRecognitionProbe(runner(selected = provider(""))).check {})
+        val unavailable = object : BufferedSpeechRecognitionProvider {
+            override suspend fun health() = false
+            override suspend fun recognize(audio: AudioBuffer): RecognitionResult = error("private diagnostic detail")
+        }
+        assertEquals(MicCheckResult.Failed, SpeechRecognitionProbe(runner(selected = unavailable)).check {})
+    }
+
+    @Test fun micCheckPreservesTypedFailureWithoutCopyingProviderMessage() = runBlocking {
+        suspend fun check(error: Exception): MicCheckResult {
+            val failing = object : BufferedSpeechRecognitionProvider {
+                override suspend fun health() = true
+                override suspend fun recognize(audio: AudioBuffer): RecognitionResult = throw error
+            }
+            return SpeechRecognitionProbe(runner(selected = failing)).check {}
+        }
+        assertEquals(MicCheckResult.Blocked, check(RemoteDispatchBlocked()))
+        for (code in listOf(SpeechErrorCode.AUTHENTICATION_FAILED, SpeechErrorCode.INSUFFICIENT_CREDITS,
+            SpeechErrorCode.MODEL_NOT_AVAILABLE, SpeechErrorCode.NETWORK_ERROR, SpeechErrorCode.RATE_LIMITED)) {
+            val result = check(SpeechProviderException(code, "internal-diagnostic-text"))
+            assertEquals(MicCheckResult.ServiceError(code), result)
+            assertFalse(result.toString().contains("internal-diagnostic-text"))
+        }
+    }
+
     @Test fun samePcmSerialColdWarmCleanupAndPrivateSummary() = runBlocking {
         val pcm = sample(); val seen = mutableListOf<AudioBuffer>(); val lifecycle = mutableListOf<String>()
         var resident = false; var selectedCalled = false

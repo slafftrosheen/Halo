@@ -2,8 +2,7 @@ package com.halo.app.ui.workspace
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import com.halo.app.ui.icons.HaloIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.halo.app.R
+import com.halo.app.data.studio.StudioProject
 import com.halo.app.data.studio.StudioDocument
 import com.halo.app.data.studio.StudioService
 import kotlinx.coroutines.CancellationException
@@ -33,7 +33,9 @@ internal fun StudioAlertDialog(onDismissRequest: () -> Unit, title: @Composable 
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { title() }
-                        IconButton(onClick = onDismissRequest) { Icon(Icons.Default.Close, stringResource(R.string.studio_close)) }
+                        IconButton(onClick = onDismissRequest, modifier = Modifier.size(48.dp)) {
+                            HaloIcon(R.drawable.ic_halo_action_close, stringResource(R.string.studio_close))
+                        }
                     }
                     Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 16.dp)) { text() }
                     FlowRow(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
@@ -46,12 +48,17 @@ internal fun StudioAlertDialog(onDismissRequest: () -> Unit, title: @Composable 
 }
 
 @Composable
-internal fun StudioDocumentPreview(service: StudioService, document: StudioDocument, modifier: Modifier = Modifier) {
+internal fun StudioDocumentPreview(service: StudioService, document: StudioDocument, modifier: Modifier = Modifier,
+    source: StudioProject? = null, onRendered: () -> Unit = {}) {
+    val notifyRendered by rememberUpdatedState(onRendered)
     val pixels = document.copy(selectedLayerId = null)
-    key(pixels) {
+    key(pixels, source?.id, source?.revision) {
         var failed by remember { mutableStateOf(false) }
         val bitmap by produceState<Bitmap?>(null) {
-            try { value = service.previewDocument(pixels) }
+            try {
+                value = if (source == null) service.previewDocument(pixels) else service.preview(source.id, source.revision)
+                notifyRendered()
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failed = true }
         }

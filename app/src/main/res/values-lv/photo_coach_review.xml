@@ -1,0 +1,22 @@
+<resources>
+    <string name="coach_review_complete">Atrisināts</string>
+    <string name="coach_review_title">Pārbaudi jautājumu tekstu</string>
+    <string name="coach_review_instructions">Izlabo kļūdaini nolasītos skaitļus un zīmes. Katru uzdevumu raksti savā rindā.</string>
+    <string name="coach_review_field">Jautājumu teksts</string>
+    <string name="coach_review_reset">Atjaunot sākotnējo</string>
+    <string name="coach_review_count">Gatavi treniņam · %1$d</string>
+    <string name="coach_review_none">Pagaidām nav atbalstītu uzdevumu. Izmēģini 27 + 15 vai 1/2 + 1/4 bez atbildes.</string>
+    <string name="coach_review_practice">Trenēt šos uzdevumus</string>
+    <string name="coach_review_back">Atgriezties pie ievades</string>
+    <string name="coach_review_failed">Neizdevās atvērt mācības. Pirms atkārtota mēģinājuma pārbaudi piezīmes.</string>
+    <string name="coach_review_limit">Treniņā izmanto līdz 12 dažādiem uzdevumiem no pirmajām 100 rindām.</string>
+    <string name="coach_review_trimmed">Redzamas tikai pirmās 12 000 rakstzīmes. Pirms turpini, pārbaudi teksta beigas.</string>
+    <string name="coach_review_solved">Atrisināti %1$d no %2$d</string>
+    <string name="coach_review_other">Sākt citu darba lapu</string>
+    <string name="coach_review_discard">Pamest šo darba lapu?</string>
+    <string name="coach_review_warning">Pašreizējie uzdevumi un progress tiks dzēsti.</string>
+    <string name="coach_review_stay">Turpināt treniņu</string>
+    <string name="coach_review_stay_source">Paturēt šo tekstu</string>
+    <string name="coach_review_leave_source">Atmest šos labojumus?</string>
+    <string name="coach_review_discard_edits">Atmest labojumus</string>
+</resources>

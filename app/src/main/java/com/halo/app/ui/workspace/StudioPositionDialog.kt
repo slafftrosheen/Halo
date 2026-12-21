@@ -49,7 +49,9 @@ internal fun StudioMoveDialog(
     val offsetY = studioCoordinateOffset(y, baseY, height, layer.bounds.y, layer.bounds.height, snap)
     val command = if (!coordinates) alignment else if (offsetX != null && offsetY != null)
         StudioCommand.Position(layer.id, offsetX = offsetX, offsetY = offsetY) else null
-    val proposed = runCatching { command?.boundsFor(layer.bounds) }.getOrNull()
+    fun candidate(position: StudioCommand.Position?) = runCatching { position?.boundsFor(layer.bounds) }.getOrNull()
+        ?.takeIf { !document.fixedPoster || it.insidePoster() }
+    val proposed = candidate(command)
     val preview = proposed ?: layer.bounds
     val colors = MaterialTheme.colorScheme
     StudioAlertDialog(onDismiss, title = { Text(uiText("Position layer"), style = MaterialTheme.typography.titleLarge) },
@@ -106,7 +108,7 @@ internal fun StudioMoveDialog(
                         listOf("Nudge left" to (-10 to 0), "Nudge right" to (10 to 0),
                             "Nudge up" to (0 to -10), "Nudge down" to (0 to 10)).forEach { (label, delta) ->
                             val next = alignment.copy(offsetX = dx + delta.first, offsetY = dy + delta.second)
-                            val canNudge = runCatching { next.boundsFor(layer.bounds) }.isSuccess ||
+                            val canNudge = candidate(next) != null ||
                                 next == StudioCommand.Position(layer.id)
                             TextButton(onClick = { dx = next.offsetX; dy = next.offsetY }, enabled = valid && canNudge) {
                                 Text(uiText(label))

@@ -6,6 +6,7 @@ import com.halo.app.data.toolkit.CalcUnitKind
 import com.halo.app.data.toolkit.HaloCalcEngine
 import com.halo.app.data.toolkit.HaloCurrencyRates
 import com.halo.app.data.toolkit.HaloMapsStore
+import com.halo.app.data.toolkit.HaloPlaceWindow
 import com.halo.app.data.toolkit.HaloMeasurement
 import com.halo.app.data.toolkit.HaloSavedPlace
 import com.halo.app.data.toolkit.RoomWall
@@ -22,6 +23,9 @@ import com.halo.app.data.workspace.AdaptivePageEntry
 import com.halo.app.data.workspace.AdaptiveRoutineExport
 import com.halo.app.data.workspace.AdaptiveWidgetExport
 import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.di.tools.inventoryExcerpt
+import com.halo.app.di.tools.inventoryQuery
+import com.halo.app.di.tools.inventoryQuerySchema
 import com.halo.app.everyday.organizer.OrganizerOccurrence
 import com.halo.runtime.cognition.agent.ActionTruth
 import com.halo.runtime.cognition.tools.*
@@ -101,11 +105,13 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     JSONObject().put("sections", JSONArray(requested.map { it.name })).put("needsChoice", requested.isEmpty())
                 }
                 "halo_page_list" -> {
-                    require(input.isEmpty())
+                    require(input.keys.all { it == "compact" || it == "query" })
+                    require("compact" !in input || input["compact"] is Boolean)
+                    val query = input.inventoryQuery()
                     withContext(Dispatchers.IO) {
                         val pages = AdaptivePageStore(Graph.applicationContext).pages()
                         verifyPageAccess()
-                        JSONObject().put("pages", JSONArray(pages.map(::pageJson)))
+                        pageList(pages, input["compact"] == true, query)
                     }
                 }
                 "halo_page_open_saved" -> {
@@ -166,6 +172,10 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                 "halo_calc_convert" -> {
                     val from = CalcUnit.valueOf(input.text("from"))
                     val to = CalcUnit.valueOf(input.text("to"))
+                    if (from.kind != to.kind) return reject(
+                        "Choose units of the same kind, for example kWh to kJ or GB to MiB.",
+                        ToolRejectionKind.INVALID_ARGUMENTS,
+                    )
                     val rate = input["rate"] as? String
                     val currency = from.kind == CalcUnitKind.CURRENCY && to.kind == CalcUnitKind.CURRENCY && from != to
                     val reference = if (currency && rate == null && !Graph.kidsPreferences.enabled.value)
@@ -205,10 +215,15 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     HaloMapsStore.coordinate(input.text("from")), HaloMapsStore.coordinate(input.text("to")),
                 )).put("basis", "straight-line")
                 "halo_maps_saved_places" -> {
-                    val query = (input["query"] as? String)?.trim().orEmpty()
-                    require(query.length <= 120)
-                    val places = HaloMapsStore.currentPlaces().filter { it.title.contains(query, ignoreCase = true) }.take(40)
-                    JSONObject().put("items", JSONArray(places.map(::placeJson)))
+                    require(input.keys.all { it == "query" || it == "compact" })
+                    require("compact" !in input || input["compact"] is Boolean)
+                    val compact = input["compact"] == true
+                    val query = if (compact) input.inventoryQuery() else if ("query" !in input) "" else
+                        input.text("query").also { require(it.length <= 120 && it.none(Char::isISOControl)) }.trim()
+                    val window = HaloMapsStore.placeWindow()
+                    if (Graph.applicationContext.getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false)
+                        return reject("Unlock the phone to read saved places", ToolRejectionKind.PERMISSION_REQUIRED)
+                    placeList(window, compact, query)
                 }
                 "halo_maps_keep_place" -> placeJson(HaloMapsStore.keep(input.text("title"), HaloMapsStore.coordinate(input.text("coordinates"))))
                 "halo_maps_leave_by" -> {
@@ -256,6 +271,21 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
     }
 
     private class PagesLocked : IllegalStateException()
+
+    internal fun placeList(window: HaloPlaceWindow, compact: Boolean, query: String): JSONObject {
+        val matches = window.places.filter { it.title.contains(query, ignoreCase = true) }
+        val items = if (compact) matches.take(5).map { JSONObject().put("title", it.title.inventoryExcerpt(query)) }
+            else matches.take(40).map(::placeJson)
+        return JSONObject().put("compact", compact).put("total", matches.size).put("truncated", window.truncated)
+            .put("items", JSONArray(items))
+    }
+
+    internal fun pageList(pages: List<SavedAdaptivePage>, compact: Boolean, query: String = ""): JSONObject {
+        val matches = pages.filter { it.title.contains(query, ignoreCase = true) }
+        return if (compact) JSONObject().put("total", matches.size).put("pages", JSONArray(matches.take(5).map { page ->
+            JSONObject().put("title", page.title).put("sections", JSONArray(page.layout.slots.map { it.name }))
+        })) else JSONObject().put("pages", JSONArray(matches.map(::pageJson)))
+    }
 
     private fun pageJson(page: SavedAdaptivePage) = JSONObject().put("pageId", page.ref.id)
         .put("revision", page.ref.revision).put("title", page.title)
@@ -306,7 +336,8 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
         private val catalogue = listOf(
             definition("halo_page_plan_sections", "Suggest an ordered list of local Today sections for an adult's request. Use for made-for-you and page layout requests. This does not fetch content, save a page or open a screen.",
                 mapOf("request" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 280)), "request"),
-            definition("halo_page_list", "List saved Today pages with their current identifiers, exact layout revisions, and section order.", emptyMap()),
+            definition("halo_page_list", "List saved Today pages with their current identifiers, exact layout revisions, and section order. Optional query matches part of the title before limiting results. Use compact=true for up to five titles and section lists without edit tokens.",
+                mapOf("compact" to mapOf("type" to "boolean"), "query" to inventoryQuerySchema)),
             definition("halo_page_widget_preview", "Derive the launcher widget configuration from a saved Today page at its exact revision. Returns the available sections, omitted page blocks and a suggested configuration. Android placement requires the person to review and add it in Today.",
                 pageIdentity, "pageId", "revision"),
             definition("halo_page_open_widget_review", "Open the launcher widget review on the unlocked phone for a saved Today page at its exact revision. The person then chooses sections and confirms placement with Android.",
@@ -325,7 +356,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                 pageIdentity, "pageId", "revision"),
             definition("halo_calc_evaluate", "Evaluate an arithmetic expression or a supported phrase such as 15% of 84. Scientific angles are radians.",
                 mapOf("expression" to expression), "expression"),
-            definition("halo_calc_convert", "Convert compatible units. Currency uses the dated ECB table saved on this phone or an explicit rate supplied by the user. Do not invent a rate.",
+            definition("halo_calc_convert", "Convert units of the same kind, including energy (KWH to KJ), pressure (BAR to PSI) and storage (GB to MIB). MB is decimal, MIB is binary. Currency uses the dated ECB table saved on this phone or an explicit rate supplied by the user. Do not invent a rate.",
                 mapOf("expression" to expression, "from" to unit, "to" to unit, "rate" to mapOf("type" to "string", "maxLength" to 32)),
                 "expression", "from", "to"),
             definition("halo_calc_graph", "Calculate sampled points of one expression in x. Undefined points have null y.",
@@ -339,8 +370,8 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     "required" to listOf("metres", "turn"), "additionalProperties" to false))), "walls"),
             definition("halo_maps_distance", "Calculate the straight-line distance between two explicitly provided latitude/longitude pairs on this phone.",
                 mapOf("from" to coordinate, "to" to coordinate), "from", "to"),
-            definition("halo_maps_saved_places", "Find existing local Library places by name. Access is limited to an on-device adult session.",
-                mapOf("query" to mapOf("type" to "string", "maxLength" to 120))),
+            definition("halo_maps_saved_places", "Find saved Maps places by title on an unlocked adult device. If truncated, total covers only the 1000 most recently updated records checked. Compact returns up to five matching titles without coordinates or identifiers. For compact requests omit query to list, or use 1–80 characters. Normal requests return up to 40 exact places. Never assume a place is the current location.",
+                mapOf("query" to mapOf("type" to "string", "maxLength" to 120), "compact" to mapOf("type" to "boolean"))),
             definition("halo_maps_keep_place", "Keep an explicitly reviewed place name and coordinate pair in Library. Always requests confirmation.",
                 mapOf("title" to mapOf("type" to "string", "maxLength" to 120), "coordinates" to coordinate), "title", "coordinates"),
             definition("halo_maps_leave_by", "Read the next timed Planner event with a saved departure lead time on this phone. No route or traffic estimate.",
@@ -370,7 +401,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
             val capability = CapabilityId(if (writes) "workspace.write" else "workspace.read")
             val shape = when (id) {
                 "halo_page_plan_sections" -> mapOf("sections" to "array", "needsChoice" to "boolean")
-                "halo_page_list" -> mapOf("pages" to "array")
+                "halo_page_list" -> mapOf("pages" to "array", "total" to "integer")
                 "halo_page_widget_preview", "halo_page_open_widget_review" -> mapOf("pageId" to "string", "revision" to "integer",
                     "canCreateWidget" to "boolean", "availableSections" to "array", "omittedBlocks" to "array", "configuration" to "object") +
                     if (widgetReview) mapOf("reviewRequested" to "boolean") else emptyMap()
@@ -389,7 +420,7 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                 "halo_measure_estimate" -> mapOf("centimetres" to "number", "estimated" to "boolean")
                 "halo_measure_outline" -> mapOf("points" to "array", "units" to "string", "wallLengthMetres" to "number", "gapMetres" to "number", "areaSquareMetres" to "number")
                 "halo_maps_distance" -> mapOf("km" to "number", "basis" to "string")
-                "halo_maps_saved_places" -> mapOf("items" to "array")
+                "halo_maps_saved_places" -> mapOf("items" to "array", "compact" to "boolean", "total" to "integer", "truncated" to "boolean")
                 "halo_maps_keep_place" -> mapOf("id" to "string", "version" to "string", "title" to "string", "latitude" to "number", "longitude" to "number")
                 "halo_maps_arrived" -> mapOf("placeId" to "string", "placeVersion" to "string", "upcoming" to "array", "previous" to "array")
                 "halo_maps_go_home" -> mapOf("opened" to "string")
@@ -416,7 +447,11 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     "AdaptivePageStore" -> setOf("saved page", "today page", "page layout", "custom widget", "create widget", "save widget")
                     "AdaptiveWidgetExport" -> setOf("page widget", "today widget", "launcher layout")
                     "AdaptiveRoutineExport" -> setOf("page routine", "schedule Today page", "расписание страницы")
-                    "HaloCalcEngine" -> setOf("calc", "calculator", "graph", "convert", "вычислить", "калькулятор")
+                    "HaloCalcEngine" -> if (id == "halo_calc_convert") setOf(
+                        "convert", "conversion", "units", "calculator", "energy", "pressure", "storage",
+                        "pārvērst", "vienības", "przelicz", "jednostki", "перевести", "единицы",
+                    ) + CalcUnit.entries.map { it.symbol.lowercase() }.filter { it.length > 1 }
+                    else setOf("calc", "calculator", "graph", "вычислить", "калькулятор")
                     "HaloMeasurement" -> setOf("measure", "room", "estimate", "линейка", "измерить")
                     else -> if (presents) setOf("maps", "take me home", "карты", "домой")
                         else setOf("maps", "places", "coordinates", "карты", "координаты", "места")
@@ -433,6 +468,8 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     else -> ToolExecutionPolicy.DEFAULT_MAX_OUTPUT
                 }),
                 presentation = when {
+                    id == "halo_maps_saved_places" -> ToolPresentation(title = "List saved places", actionVerb = "Read", sensitiveArguments = setOf("query"))
+                    id == "halo_page_list" -> ToolPresentation(title = "List saved Today pages", actionVerb = "Read", sensitiveArguments = setOf("query"))
                     pageSave -> ToolPresentation(title = "Save Today page", actionVerb = "Save", targetArgument = "title")
                     pageRemove -> ToolPresentation(title = "Remove Today page", actionVerb = "Remove", targetArgument = "pageId")
                     writes -> ToolPresentation(title = "Keep place", actionVerb = "Keep", targetArgument = "title")
@@ -450,6 +487,8 @@ internal class HaloLocalInstrumentTools(private val foregroundUnlocked: () -> Bo
                     resultSchema = mapOf("type" to "object", "properties" to shape.mapValues { mapOf("type" to it.value) },
                         "required" to when (id) {
                             "halo_maps_leave_by" -> listOf("found")
+                            "halo_maps_saved_places" -> listOf("items")
+                            "halo_page_list" -> listOf("pages")
                             "halo_calc_convert" -> listOf("value", "unit", "manualRate")
                             "halo_measure_outline" -> listOf("points", "units", "wallLengthMetres", "gapMetres")
                             else -> shape.keys.toList()

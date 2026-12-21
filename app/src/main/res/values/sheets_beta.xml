@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_find_average">Find the average</string>
+    <string name="sheet_literal_hint">Uses numbers entered directly in this column. For formula results, tap the column letter.</string>
+    <string name="sheet_axis_hint">Tap a heading to review</string>
+    <string name="sheet_axis_row">Review row %1$d</string>
+    <string name="sheet_axis_column">Review column %1$s</string>
+    <string name="sheet_axis_all">Review all visible data</string>
+    <string name="sheet_axis_average">Average · %1$s</string>
+    <string name="sheet_axis_min">Lowest · %1$s</string>
+    <string name="sheet_axis_max">Highest · %1$s</string>
+    <string name="sheet_axis_value">Value · %1$s</string>
+    <string name="sheet_axis_errors">Formula errors skipped · %1$d</string>
+    <string name="sheet_axis_replace">Replace existing entries?</string>
+    <string name="sheet_axis_confirm">Replace entries</string>
+</resources>

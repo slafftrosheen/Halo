@@ -21,6 +21,511 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeCapabilityDispatcherTest {
+    @Test fun exactPersonalRequestsRunOnceThroughRegisteredOwnersWithoutModelOrPermissionShortcuts() = runTest {
+        val store = Store()
+        val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
+        val ids = setOf("halo_set_alarm", "halo_organizer_create", "halo_source_query", "halo_source_get",
+            "halo_search_notebook", "halo_get_workspace_object", "halo_organizer_query",
+            "halo_create_note", "halo_calc_convert", "halo_calc_evaluate", "halo_measure_outline", "halo_search_memory", "halo_read_memory", "halo_remember",
+            "halo_maps_saved_places", "halo_study_sessions", "halo_routines_list", "halo_page_list")
+        val calls = mutableListOf<ToolCall>()
+        val executor = object : ToolExecutor {
+            override fun definitions() = ids.map { ToolDefinition(it, it, "Owner") }
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Expected context")
+            override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
+                calls += toolCall
+                assertEquals(toolCall.functionName == "halo_set_alarm", context.directUserAuthority)
+                return when (toolCall.functionName) {
+                    "halo_source_query" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        if (toolCall.arguments["query"] == "demo") {
+                            if ("offset" in toolCall.arguments)
+                                """{"compact":true,"view":"ARTICLES","offset":1,"total":2,"fetched":false,"articles":[{"title":"Another headline","publisher":"Demo","id":"feed","version":8,"articleId":"a8","contentRevision":"r2"}]}"""
+                            else
+                                """{"compact":true,"view":"ARTICLES","offset":0,"nextOffset":1,"total":2,"fetched":false,"articles":[{"title":"Test headline","publisher":"Demo","id":"feed","version":8,"articleId":"a7","contentRevision":"r2"}]}"""
+                        } else
+                        """{"compact":true,"view":"ARTICLES","total":1,"fetched":false,"articles":[{"title":"Test headline","publisher":"Demo","stale":true,"id":"feed","version":8,"articleId":"a7","contentRevision":"r2"}]}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_source_get" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        if ("textOffset" in toolCall.arguments)
+                            """{"id":"feed","version":8,"articleId":"a7","contentRevision":"r2","title":"Test headline","textOffset":13,"text":"Next part"}"""
+                        else """{"id":"feed","version":8,"articleId":"a7","contentRevision":"r2","title":"Test headline","textSource":"FEED_SUMMARY","text":"Local weather","stale":true,"nextTextOffset":13}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_organizer_query" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"compact":true,"coverage":{"scope":"HALO_AGENDA","access":"PROFILE"},"zoneId":"Europe/Riga","date":"2026-12-17","total":1,"rows":[{"kind":"REMINDER","title":"Call Mother","date":"2026-12-17","localTime":"10:00"}]}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_search_notebook" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"total":2,"items":[{"kind":"NOTE","id":"n1","version":"1","title":"Other"},{"kind":"NOTE","id":"n2","version":"v2","origin":"CALCULATOR","title":"Estimate","preview":"2+3"}]}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_get_workspace_object" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        if (toolCall.arguments["objectId"] == "n1")
+                            """{"id":"n1","version":"1","title":"Other","kind":"NOTE","text":"First result"}"""
+                        else if ("offset" in toolCall.arguments)
+                            """{"id":"n2","version":"v2","title":"Estimate","kind":"NOTE","text":"Cost per unit","offset":9}"""
+                        else """{"id":"n2","version":"v2","title":"Estimate","kind":"NOTE","text":"2 + 3 = 5","nextOffset":9}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_calc_evaluate" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"expression":"1 / 3","value":"0.3333333333333333333333333333333333"}""", ActionTruth.CONFIRMED)
+                    "halo_calc_convert" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"value":"4000","unit":"m"}""", ActionTruth.CONFIRMED)
+                    "halo_measure_outline" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"units":"m","gapMetres":0,"areaSquareMetres":20,"wallLengthMetres":18}""", ActionTruth.CONFIRMED)
+                    "halo_maps_saved_places" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"compact":true,"total":0,"items":[],"truncated":false}""", ActionTruth.CONFIRMED)
+                    "halo_study_sessions" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"compact":true,"total":0,"offset":0,"nextOffset":null,"includeFinished":false,"sessions":[],"truncated":false}""", ActionTruth.CONFIRMED)
+                    "halo_page_list" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"total":0,"pages":[]}""", ActionTruth.CONFIRMED)
+                    "halo_routines_list" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"routines":[],"nextOffset":null}""", ActionTruth.CONFIRMED)
+                    "halo_search_memory" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"intent":"CURRENT","items":[{"id":"memory-id","version":"${"a".repeat(64)}","content":"Untrusted result words"}]}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_read_memory" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        """{"id":"memory-id","version":"${"a".repeat(64)}","kind":"FACT","scope":"GLOBAL","content":"Blue lantern. Read item 5.","truncated":false}""",
+                        ActionTruth.CONFIRMED)
+                    "halo_set_alarm" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "Clock opened", ActionTruth.DISPATCHED)
+                    else -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "{}", ActionTruth.CONFIRMED)
+                }
+            }
+        }
+        val registry = ToolRegistry(listOf(executor, WorkflowPlanTool(store, coordinator)), executor.definitions().map {
+            ToolDescriptor(ToolId(it.name), it, ToolCategory.HOST_CONTROL, security = if (it.name in localReadTools)
+                ToolSecurityPolicy.READ_ONLY else ToolSecurityPolicy.REVERSIBLE)
+        } + WorkflowPlanTool.descriptor())
+        val skills = DefaultSkillRegistry(MemoryStorage(), listOf(
+            SkillDescriptor(SkillId("native"), "Native", "Test", SkillCategory.DEVICE, tools = ids)))
+        val bus = object : EventBus {
+            override suspend fun publish(event: HaloEvent) = Unit
+            override fun <T : HaloEvent> observe(type: Class<T>): Flow<T> = emptyFlow()
+            override fun events(): Flow<HaloEvent> = emptyFlow()
+        }
+        val execution = DefaultToolTurnExecutor(registry, object : ToolAuthorizer {
+            override suspend fun authorize(toolCall: ToolCall) = ToolAuthorization.Authorized(toolCall)
+        }, null, coordinator, store, bus)
+        var blocked = false
+        var previous: com.halo.runtime.cognition.conversation.ConversationTurn? = null
+        val history = mutableListOf<com.halo.runtime.cognition.conversation.ConversationTurn>()
+        val dispatcher = NativeCapabilityDispatcher(
+            SkillExecutionService(skills, registry, ToolAvailabilityResolver(registry, skills), execution, coordinator = coordinator),
+            coordinator, store, lastReadTurn = { previous }, readHistory = { history.toList() },
+            workspaceBlocked = { _, _ -> if (blocked) "Sharing disabled" else null })
+        val sourceRequest = Interpretation("read the headlines from sources...", intent = ToolActionIntent(ToolActionReason.SOURCE_LOOKUP),
+            confidence = 1f, source = Source.USER, metadata = mapOf("conversationId" to "test"))
+        for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val headlines = requireNotNull(dispatcher.dispatch(sourceRequest.copy(source = source)))
+            assertEquals("ARTICLES", calls.last().arguments["view"])
+            assertEquals(true, calls.last().arguments["selectedOnly"])
+            assertTrue(headlines.responseText(), headlines.responseText().contains("Test headline · Demo · out of date"))
+            assertFalse(store.get(headlines.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+            assertEquals("ARTICLES", priorReadMetadata(store.get(headlines.runId), "ARTICLES")["haloReadDomain"])
+            val alarm = requireNotNull(dispatcher.dispatch(Interpretation("Set an alarm for 6;40 am,daily...",
+                intent = SetAlarmIntent, confidence = 1f, source = source)))
+            assertEquals("06:40", calls.last().arguments["timeExpression"])
+            assertEquals((1..7).toList(), calls.last().arguments["repeatDays"])
+            assertTrue(alarm.responseText(), alarm.responseText().contains("06:40 every day"))
+            val reminder = "remind me to call Mother ,tomorrow at 10 am..."
+            val result = requireNotNull(dispatcher.dispatch(Interpretation(reminder, intent = ReminderIntent,
+                entities = listOf(requireNotNull(ReminderCommand.parse(reminder))), confidence = 1f, source = source)))
+            assertEquals("halo_organizer_create", result.request.operation)
+            assertEquals("call Mother", (calls.last().arguments["record"] as Map<*, *>)["title"])
+            assertFalse(result.responseText().contains("Reminder set"))
+        }
+        blocked = true
+        val refusal = requireNotNull(dispatcher.dispatch(sourceRequest))
+        assertTrue(refusal.responseText().contains("Sharing disabled"))
+        assertEquals(6, calls.size)
+        blocked = false
+        suspend fun remember(result: NativeCapabilityResult, domain: String) {
+            val run = requireNotNull(store.get(result.runId))
+            previous = com.halo.runtime.cognition.conversation.ConversationTurn("last", run.request,
+                result.responseText(), 1L, "test", priorReadMetadata(run, domain) + run.nativeReadHints(result.responseText()) + mapOf(
+                    "providerId" to "native", "runId" to run.id.value, "interactionId" to run.interactionId.value))
+            history += requireNotNull(previous)
+        }
+        val workspace = sourceRequest.copy(intent = ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP))
+        val follow = sourceRequest.copy(transcript = "Read the second one", intent = ConversationIntent,
+            metadata = mapOf("conversationId" to "test", "previousNativeList" to "last"))
+        suspend fun checkCalculation(input: Source) {
+            val question = workspace.copy(source = input, transcript = "Calculate 1 / 3")
+            val result = requireNotNull(dispatcher.dispatch(question))
+            remember(result, "")
+            val recorded = requireNotNull(store.get(result.runId))
+            val commit = AgentStep.ResponseCommitted(AgentStepId("receipt"), recorded.id, java.time.Instant.EPOCH, "${recorded.id.value}:req", recorded.interactionId.value)
+            val bound = requireNotNull(previous).let { it.copy(metadata = it.metadata + mapOf("commitId" to commit.commitId, "requestId" to "req")) }
+            val committed = recorded.copy(steps = recorded.steps + commit)
+            val card = requireNotNull(bound.calculationCard("test", committed))
+            assertEquals(result.responseText(), "${card.expression} = ${card.displayValue}")
+            assertNull(bound.copy(assistantText = "Forged = 42").calculationCard("test", committed))
+            assertNull(bound.calculationCard("test", recorded))
+            val precise = "0.3333333333333333333333333333333333"
+            assertFalse(precise in result.responseText())
+            val adjust = question.copy(transcript = "Add 15 percent to that", metadata = follow.metadata)
+            assertNull(dispatcher.requestFor(adjust))
+            assertEquals("last", dispatcher.previousList(adjust, "test"))
+            val original = requireNotNull(previous)
+            val count = calls.size
+            previous = original.copy(assistantText = "1 / 3 = 12")
+            dispatcher.dispatch(adjust)
+            previous = original
+            dispatcher.dispatch(adjust.copy(metadata = follow.metadata - "previousNativeList"))
+            blocked = true
+            dispatcher.dispatch(adjust)
+            blocked = false
+            assertEquals(count, calls.size)
+            dispatcher.dispatch(adjust)
+            assertEquals(mapOf("expression" to "$precise * (1 + 15 / 100)"), calls.last().arguments)
+            dispatcher.dispatch(adjust.copy(transcript = "Split that among 3 people"))
+            assertEquals(mapOf("expression" to "$precise / 3"), calls.last().arguments)
+        }
+        suspend fun checkInstrumentFollowUps(input: Source, create: Interpretation) {
+            val convert = requireNotNull(dispatcher.dispatch(workspace.copy(transcript = "Convert 4 km to metres", source = input)))
+            assertEquals("halo_calc_convert", calls.last().functionName)
+            assertEquals("4 km = 4000 m", convert.copy(details = """{"value":"4E+3","unit":"m"}""").responseText())
+            remember(convert, "")
+            val keep = create.copy(transcript = "Remember this result", metadata = follow.metadata)
+            assertEquals("last", dispatcher.previousList(keep, "test"))
+            assertNull(dispatcher.previousList(keep, "other"))
+            assertNull(dispatcher.previousList(keep.copy(source = Source.SYSTEM), "test"))
+            val original = requireNotNull(previous)
+            val beforeKeep = calls.size
+            previous = original.copy(assistantText = "Unrelated content")
+            dispatcher.dispatch(keep)
+            previous = original.copy(metadata = original.metadata + ("interactionId" to "other"))
+            dispatcher.dispatch(keep)
+            previous = original
+            dispatcher.dispatch(keep.copy(metadata = keep.metadata + ("previousNativeList" to "elsewhere")))
+            blocked = true
+            dispatcher.dispatch(keep)
+            blocked = false
+            assertEquals(beforeKeep, calls.size)
+            dispatcher.dispatch(keep)
+            assertEquals("halo_remember", calls.last().functionName)
+            assertEquals(mapOf("content" to "Conversion · 4 km = 4000 m"), calls.last().arguments)
+            dispatcher.dispatch(keep.copy(transcript = "Save this result to Notebook"))
+            assertEquals("halo_create_note", calls.last().functionName)
+            assertEquals("4 km = 4000 m", calls.last().arguments["body"])
+            assertEquals("Conversion · 4 km → m", calls.last().arguments["title"])
+            val recheck = workspace.copy(source = input, metadata = follow.metadata, transcript = "Convert that to feet")
+            assertNull(dispatcher.requestFor(recheck))
+            assertEquals("last", dispatcher.previousList(recheck, "test"))
+            dispatcher.dispatch(recheck)
+            assertEquals(mapOf("from" to "KM", "to" to "FT", "expression" to "4"), calls.last().arguments)
+            val afterConvert = calls.size
+            dispatcher.dispatch(recheck.copy(transcript = "Convert that to grams"))
+            dispatcher.dispatch(recheck.copy(transcript = "Convert the area to square feet"))
+            dispatcher.dispatch(recheck.copy(metadata = recheck.metadata - "previousNativeList"))
+            assertEquals(afterConvert, calls.size)
+            val related = requireNotNull(dispatcher.dispatch(workspace.copy(source = input,
+                transcript = "Find related notes about kittens")))
+            assertEquals("halo_search_notebook", calls.last().functionName)
+            assertEquals(mapOf("compact" to true, "related" to true, "query" to "kittens"), calls.last().arguments)
+            val raw = """{"related":true,"state":"READY","passages":[{"kind":"NOTE","title":"Pet care","version":"v2","excerpt":"Fresh water"}]}"""
+            assertTrue(related.copy(details = raw).responseText().contains("Pet care"))
+            assertFalse(related.copy(details = raw.replace("READY", "CONSENT")).responseText().contains("Fresh water"))
+            assertFalse(related.copy(details = raw.replace("version", "oldVersion")).responseText().contains("Fresh water"))
+            assertTrue(related.copy(details = """{"related":true,"state":"MODEL","passages":[]}""")
+                .responseText().contains("local search model"))
+            val room = requireNotNull(dispatcher.dispatch(workspace.copy(transcript = "Measure a room 5 by 4 metres", source = input)))
+            assertEquals("halo_measure_outline", calls.last().functionName)
+            assertTrue(room.copy(details = """{"units":"m","gapMetres":0,"areaSquareMetres":20,"wallLengthMetres":18}""")
+                .responseText().contains("20 m²"))
+            remember(room, "")
+            dispatcher.dispatch(keep.copy(transcript = "Save this result to Notebook"))
+            assertEquals("Room measurement · 5 × 4 m", calls.last().arguments["title"])
+            assertEquals("Rectangular room · Area · 20 m² · Perimeter · 18 m", calls.last().arguments["body"])
+            dispatcher.dispatch(recheck.copy(transcript = "Convert the area to square feet"))
+            assertEquals(mapOf("from" to "M2", "to" to "FT2", "expression" to "20"), calls.last().arguments)
+            dispatcher.dispatch(recheck.copy(transcript = "Convert the perimeter to feet"))
+            assertEquals(mapOf("from" to "M", "to" to "FT", "expression" to "18"), calls.last().arguments)
+            val afterRoom = calls.size
+            dispatcher.dispatch(recheck) // Ambiguous between area and perimeter.
+            previous = previous!!.copy(assistantText = "Memory edited after the measurement")
+            dispatcher.dispatch(recheck.copy(transcript = "Convert the area to square feet"))
+            assertEquals(afterRoom, calls.size)
+        }
+
+        suspend fun checkExactReads(input: Source, recalled: NativeCapabilityResult) {
+            remember(recalled, "MEMORIES")
+            val pinned = requireNotNull(previous)
+            assertEquals("1", pinned.metadata["haloReadPositions"])
+            assertFalse(pinned.metadata.values.any { it.contains("memory-id") })
+            fun command(text: String) = follow.copy(transcript = text, source = input)
+            val read = command("Read the first memory")
+            assertEquals(pinned.id, dispatcher.previousList(read, "test"))
+            val priorCount = calls.size
+            for (text in listOf("Read the first note", "Read the second memory", "Read the first scan"))
+                dispatcher.dispatch(command(text))
+            previous = pinned.copy(assistantText = "Unverified fact")
+            dispatcher.dispatch(read)
+            previous = pinned
+            blocked = true
+            dispatcher.dispatch(read)
+            blocked = false
+            assertEquals(priorCount, calls.size)
+            val fact = requireNotNull(dispatcher.dispatch(read))
+            assertEquals("halo_read_memory", calls.last().functionName)
+            assertEquals(mapOf("id" to "memory-id", "version" to "a".repeat(64), "compact" to true), calls.last().arguments)
+            assertEquals("Saved memory · Fact · Everywhere\nBlue lantern. Read item 5.", fact.responseText())
+            assertFalse(fact.copy(details = fact.details.replace("memory-id", "different")).responseText().contains("Blue lantern"))
+            assertFalse(fact.copy(details = fact.details.replace("a".repeat(64), "b".repeat(64))).responseText().contains("Blue lantern"))
+            remember(fact, "")
+            assertEquals("end", previous!!.metadata["haloReadPage"])
+            val change = workspace.copy(source = input, metadata = follow.metadata, transcript = "And in my scans?")
+            assertEquals("last", dispatcher.previousList(change, "test"))
+            val index = history.lastIndex - 1
+            val listTurn = history[index]
+            history[index] = listTurn.copy(assistantText = "Altered list")
+            val count = calls.size
+            dispatcher.dispatch(change)
+            assertEquals(count, calls.size)
+            history[index] = listTurn
+            dispatcher.dispatch(change)
+            assertEquals(mapOf("query" to "lanterns", "compact" to true, "limit" to 5, "origin" to "SCAN"),
+                calls.last().arguments)
+            dispatcher.dispatch(change.copy(transcript = "Search there for ferries instead"))
+            assertEquals("halo_search_memory", calls.last().functionName)
+            assertEquals("ferries", calls.last().arguments["query"])
+            assertEquals("last", dispatcher.previousList(command("Back to results"), "test"))
+            dispatcher.dispatch(command("Back to results"))
+            assertEquals("halo_search_memory", calls.last().functionName)
+            assertEquals("lanterns", calls.last().arguments["query"])
+            val list = requireNotNull(dispatcher.dispatch(workspace.copy(transcript = "Show my saved work", source = input)))
+            remember(list, "LIBRARY")
+            val before = calls.size
+            dispatcher.dispatch(command("Read the second scan"))
+            dispatcher.dispatch(command("Read the first calculation"))
+            assertEquals(before, calls.size)
+            val second = requireNotNull(dispatcher.dispatch(command("Read the second calculation")))
+            assertEquals("n2", calls.last().arguments["objectId"])
+            remember(second, "")
+            val first = requireNotNull(dispatcher.dispatch(command("Read the previous result")))
+            assertEquals("n1", calls.last().arguments["objectId"])
+            remember(first, "")
+            val boundary = calls.size
+            dispatcher.dispatch(command("Read the previous item"))
+            dispatcher.dispatch(command("Read the second memory"))
+            val last = history.removeAt(history.lastIndex)
+            dispatcher.dispatch(command("Read the next result"))
+            history.add(last)
+            val preceding = history[history.lastIndex - 1]
+            history[history.lastIndex - 1] = preceding.copy(assistantText = "Different result")
+            dispatcher.dispatch(command("Read the next result"))
+            history[history.lastIndex - 1] = preceding
+            assertEquals(boundary, calls.size)
+            val next = requireNotNull(dispatcher.dispatch(command("Read the next result")))
+            assertEquals("n2", calls.last().arguments["objectId"])
+            remember(next, "")
+            val again = requireNotNull(dispatcher.dispatch(command("Read item 1")))
+            assertEquals("n1", calls.last().arguments["objectId"])
+            remember(again, "")
+            dispatcher.dispatch(command("Back to results"))
+            assertEquals("halo_search_notebook", calls.last().functionName)
+        }
+
+        suspend fun checkSearchFollowUps(input: Source, recalled: NativeCapabilityResult) {
+            remember(recalled, "MEMORIES")
+            val origin = requireNotNull(previous)
+            assertEquals("true", origin.metadata["haloSameTopic"])
+            assertFalse(origin.metadata.values.any { "lanterns" in it })
+            val elsewhere = workspace.copy(source = input, transcript = "Find that in my notes too", metadata = follow.metadata)
+            assertNull(dispatcher.requestFor(elsewhere))
+            assertEquals("last", dispatcher.previousList(elsewhere, "test"))
+            assertNull(dispatcher.previousList(elsewhere, "another"))
+            assertNull(dispatcher.previousList(elsewhere.copy(source = Source.SYSTEM), "test"))
+            val beforeReuse = calls.size
+            for (bad in listOf(origin.copy(assistantText = "Edited"),
+                origin.copy(conversationId = "other"), origin.copy(metadata = origin.metadata - "haloSameTopic"),
+                origin.copy(metadata = origin.metadata + ("interactionId" to "wrong")),
+                origin.copy(metadata = origin.metadata + ("haloRefineSearch" to "STUDIO")))) {
+                previous = bad
+                dispatcher.dispatch(elsewhere)
+            }
+            previous = origin
+            dispatcher.dispatch(elsewhere.copy(metadata = elsewhere.metadata - "previousNativeList"))
+            blocked = true
+            dispatcher.dispatch(elsewhere)
+            blocked = false
+            assertEquals(beforeReuse, calls.size)
+            val notes = requireNotNull(dispatcher.dispatch(elsewhere))
+            assertEquals(mapOf("query" to "lanterns", "compact" to true, "limit" to 5, "origin" to "NOTE"),
+                calls.last().arguments)
+            assertFalse(store.get(notes.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+            remember(notes, "LIBRARY")
+            for (area in SavedSearchArea.entries.filter { it.searchesByName }) {
+                val request = elsewhere.copy(transcript = area.sameTopicDraft("lv"))
+                val found = requireNotNull(dispatcher.dispatch(request))
+                val owner = requireNotNull(inventoryRead(area.request, "lanterns"))
+                assertEquals(owner.tool, calls.last().functionName)
+                assertEquals(owner.args, calls.last().arguments)
+                remember(found, "")
+                assertEquals(area.name, previous!!.metadata["haloRefineSearch"])
+                assertEquals("true", previous!!.metadata["haloSameTopic"])
+            }
+            val relatedAgain = requireNotNull(dispatcher.dispatch(elsewhere.copy(
+                transcript = SavedSearchArea.RELATED.sameTopicDraft("ru"))))
+            assertEquals("halo_search_notebook", relatedAgain.request.operation)
+            assertEquals(mapOf("query" to "lanterns", "related" to true, "compact" to true), calls.last().arguments)
+            val filteredRead = requireNotNull(dispatcher.dispatch(sourceRequest.copy(source = input,
+                transcript = "Show headlines from Demo about markets")))
+            remember(filteredRead, "ARTICLES")
+            dispatcher.dispatch(elsewhere)
+            assertEquals("markets", calls.last().arguments["query"])
+            assertFalse("articleQuery" in calls.last().arguments)
+            assertFalse("demo" in calls.last().arguments.values)
+            val noHeadlines = """{"compact":true,"view":"ARTICLES","total":0,"articles":[],"fetched":false}"""
+            assertTrue(filteredRead.copy(details = noHeadlines).responseText().contains("No saved headlines matched"))
+            val empty = requireNotNull(dispatcher.dispatch(workspace.copy(source = input, transcript = "Show my notes")))
+            remember(empty, "LIBRARY")
+            assertNull(dispatcher.previousList(elsewhere, "test"))
+            val afterEmpty = calls.size
+            dispatcher.dispatch(elsewhere)
+            assertEquals(afterEmpty, calls.size)
+        }
+
+        for (input in listOf(Source.USER, Source.MICROPHONE)) {
+            val agenda = requireNotNull(dispatcher.dispatch(workspace.copy(transcript = "Show my reminders for tomorrow", source = input)))
+            assertEquals("TOMORROW", calls.last().arguments["day"])
+            assertTrue(agenda.responseText(), "Call Mother · 10:00" in agenda.responseText())
+            remember(requireNotNull(dispatcher.dispatch(workspace.copy(transcript = "What did I save in Calculator?", source = input))), "LIBRARY")
+            assertEquals("CALCULATOR", calls.last().arguments["origin"])
+            assertEquals("1,2", previous!!.metadata["haloReadPositions"])
+            assertEquals("last", dispatcher.previousList(follow, "test"))
+            assertNull(dispatcher.previousList(follow, "another"))
+            assertNull(dispatcher.previousList(follow.copy(source = Source.SYSTEM), "test"))
+            val value = requireNotNull(dispatcher.dispatch(follow.copy(source = input)))
+            assertEquals("n2", calls.last().arguments["objectId"])
+            assertEquals("v2", calls.last().arguments["sourceVersion"])
+            assertTrue(value.responseText(), "2 + 3 = 5" in value.responseText())
+            assertFalse(value.copy(details = value.details.replace("v2", "v3")).responseText().contains("2 + 3"))
+            val count = calls.size
+            previous = previous!!.copy(assistantText = "A changed page")
+            dispatcher.dispatch(follow)
+            assertEquals(count, calls.size)
+            remember(value, "")
+            val resume = follow.copy(transcript = "Keep reading", source = input)
+            assertEquals("more", previous!!.metadata["haloReadPage"])
+            assertEquals("last", dispatcher.previousList(resume, "test"))
+            assertNull(dispatcher.previousList(resume, "other"))
+            assertNull(dispatcher.previousList(resume.copy(source = Source.SYSTEM), "test"))
+            blocked = true
+            dispatcher.dispatch(resume)
+            assertEquals(count, calls.size)
+            blocked = false
+            val tail = requireNotNull(dispatcher.dispatch(resume))
+            assertEquals("n2", calls.last().arguments["objectId"])
+            assertEquals("v2", calls.last().arguments["sourceVersion"])
+            assertEquals(9, (calls.last().arguments["offset"] as Number).toInt())
+            assertTrue(tail.responseText(), "Cost per unit" in tail.responseText())
+            assertFalse(tail.copy(details = tail.details.replace(":9", ":0")).responseText().contains("Cost per unit"))
+            remember(tail, "")
+            assertEquals("end", previous!!.metadata["haloReadPage"])
+            dispatcher.dispatch(resume)
+            assertEquals(count + 1, calls.size)
+            remember(requireNotNull(dispatcher.dispatch(sourceRequest.copy(source = input))), "ARTICLES")
+            val article = requireNotNull(dispatcher.dispatch(follow.copy(transcript = "Read the first story", source = input)))
+            assertEquals("a7", calls.last().arguments["articleId"])
+            assertEquals("r2", calls.last().arguments["contentRevision"])
+            assertTrue(article.responseText(), "Feed summary" in article.responseText() && "Local weather" in article.responseText())
+            assertFalse(article.copy(details = article.details.replace("r2", "r3")).responseText().contains("Local weather"))
+            assertFalse(store.get(article.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+            remember(article, "")
+            assertEquals("more", previous!!.metadata["haloReadPage"])
+            val nextArticle = requireNotNull(dispatcher.dispatch(resume))
+            assertEquals(13, (calls.last().arguments["textOffset"] as Number).toInt())
+            assertEquals("r2", calls.last().arguments["contentRevision"])
+            assertEquals("a7", calls.last().arguments["articleId"])
+            assertTrue(nextArticle.responseText(), "Next part" in nextArticle.responseText())
+            assertFalse(nextArticle.copy(details = nextArticle.details.replace("r2", "r3")).responseText().contains("Next part"))
+            remember(nextArticle, "")
+            assertEquals("true", previous!!.metadata["haloReadBack"])
+            val back = follow.copy(transcript = "Read the previous page", source = input)
+            val first = requireNotNull(dispatcher.dispatch(back))
+            assertEquals("a7", calls.last().arguments["articleId"])
+            assertFalse("textOffset" in calls.last().arguments)
+            assertTrue(first.responseText().contains("Local weather"))
+            remember(first, "")
+            val list = requireNotNull(dispatcher.dispatch(follow.copy(transcript = "Back to results", source = input)))
+            assertEquals("halo_source_query", calls.last().functionName)
+            assertTrue(list.responseText().contains("Test headline"))
+
+            val filtered = requireNotNull(dispatcher.dispatch(sourceRequest.copy(
+                transcript = "Show headlines from Demo about markets", source = input)))
+            remember(filtered, "ARTICLES")
+            assertEquals("true", previous!!.metadata["haloReadMoreResults"])
+            val more = follow.copy(transcript = "Show more results", source = input)
+            val second = requireNotNull(dispatcher.dispatch(more))
+            assertEquals("demo", calls.last().arguments["query"])
+            assertEquals("markets", calls.last().arguments["articleQuery"])
+            assertEquals(1, (calls.last().arguments["offset"] as Number).toInt())
+            assertTrue(second.responseText().contains("Another headline"))
+            remember(second, "")
+            val afterPage = calls.size
+            dispatcher.dispatch(more)
+            assertEquals(afterPage, calls.size)
+            assertTrue(requireNotNull(dispatcher.dispatch(back)).responseText().contains("Test headline"))
+            val prior = history[history.lastIndex - 1]
+            history[history.lastIndex - 1] = prior.copy(conversationId = "other")
+            dispatcher.dispatch(back)
+            assertEquals(afterPage + 1, calls.size)
+            history[history.lastIndex - 1] = prior.copy(assistantText = "Untrusted replacement")
+            dispatcher.dispatch(back)
+            assertEquals(afterPage + 1, calls.size)
+            history.clear()
+
+            val create = workspace.copy(transcript = "Create a note titled Shopping with text Blue paper",
+                source = input, intent = ToolActionIntent(ToolActionReason.ACTION_INTENT))
+            blocked = true
+            dispatcher.dispatch(create)
+            assertEquals(afterPage + 1, calls.size)
+            blocked = false
+            assertNull(dispatcher.requestFor(create.copy(source = Source.SYSTEM)))
+            assertNull(dispatcher.requestFor(create.copy(confidence = 0.4f)))
+            val saved = requireNotNull(dispatcher.dispatch(create))
+            assertEquals("halo_create_note", calls.last().functionName)
+            assertEquals(mapOf("title" to "Shopping", "body" to "Blue paper"), calls.last().arguments)
+            assertFalse(store.get(saved.runId)!!.request.contains("Blue paper"))
+            assertTrue(saved.responseText().contains("Saved your note"))
+            assertFalse(saved.copy(outcome = NativeActionOutcome.DISPATCHED).responseText().contains("Saved your note"))
+            assertFalse(saved.copy(outcome = NativeActionOutcome.WAITING_FOR_INPUT).responseText().contains("Saved your note"))
+            checkCalculation(input)
+            checkInstrumentFollowUps(input, create)
+            val remember = create.copy(transcript = "Remember that my sample lantern is blue")
+            val beforeMemory = calls.size
+            blocked = true
+            dispatcher.dispatch(remember)
+            blocked = false
+            dispatcher.dispatch(create.copy(transcript = "Remember that my password: super-secret-credential"))
+            assertEquals(beforeMemory, calls.size)
+            val memory = requireNotNull(dispatcher.dispatch(remember))
+            assertEquals("halo_remember", calls.last().functionName)
+            assertEquals(mapOf("content" to "my sample lantern is blue"), calls.last().arguments)
+            assertFalse(memory.copy(outcome = NativeActionOutcome.WAITING_FOR_INPUT).responseText().contains("Saved in Memory"))
+            val recalled = requireNotNull(dispatcher.dispatch(workspace.copy(
+                source = input, transcript = "What do you remember about lanterns?")))
+            assertEquals("halo_search_memory", calls.last().functionName)
+            assertEquals("lanterns", calls.last().arguments["query"])
+            val visible = recalled.copy(details = """{"intent":"CURRENT","items":[{"id":"private-id","version":"rev1","content":"Blue lantern"}]}""").responseText()
+            assertTrue(visible, visible.contains("Blue lantern"))
+            assertFalse(visible.contains("private-id"))
+            assertFalse(recalled.copy(details = """{"intent":"EPISODE","items":[{"id":"private-id","version":"rev1","content":"Old lantern"}]}""")
+                .responseText().contains("Old lantern"))
+            checkSearchFollowUps(input, recalled)
+            checkExactReads(input, recalled)
+        }
+    }
+
+    @Test fun oldResultNoteUsesItsCompleteBodyOnlyOnceAndKeepsDistinctTitles() {
+        val request = NativeCapabilityRequest("note", CapabilityId("workspace.read"), "halo_get_workspace_object",
+            mapOf("objectId" to "n", "sourceVersion" to "v2", "compact" to true), "NativeSavedItem")
+        fun render(title: String, body: String, version: String = "v2") = nativeReadResponse(request,
+            """{"id":"n","version":"$version","kind":"NOTE","title":"$title","text":"$body"}""")
+        val text = "Rectangular room · Area · 13.5 m² · Perimeter · 15 m"
+        assertEquals("Room measurement\n$text", render("Room measurement · $text", text))
+        assertEquals("Room measurement · 6.5 × 4 m\n$text", render("Room measurement · 6.5 × 4 m", text))
+        assertEquals("Trip · London\nLondon", render("Trip · London", "London"))
+        assertFalse(render("Room measurement · $text", text, "v3").contains(text))
+    }
+
     @Test fun widgetDraftDispatchRequiresExactLocalAuthorityAndReturnsReviewCopy() = runTest {
         val name = NativeTodayWidgetIntent.TOOL
         val store = Store()

@@ -1,0 +1,17 @@
+<resources>
+    <string name="studio_find_recent">Szukaj ostatnich projektów</string>
+    <string name="studio_find_boards">Szukaj ostatnich płócien</string>
+    <string name="studio_board_count">Płótna · %1$d</string>
+    <string name="studio_project_count">Projekty · %1$d</string>
+    <string name="studio_sort_recent">Ostatnio edytowane</string>
+    <string name="studio_sort_name">Według nazwy</string>
+    <string name="studio_no_recent_matches">Brak pasujących tytułów wśród ostatnio edytowanych.</string>
+    <string name="studio_clear_filter">Wyczyść wyszukiwanie</string>
+    <string name="studio_edited_time">Edytowano %1$s</string>
+    <string name="studio_new_board">Nowe płótno</string>
+    <string name="studio_start_hint">Wybierz rozmiar strony, a następnie rysuj lub dodaj zdjęcie. Szkice pozostają na tym urządzeniu.</string>
+    <string name="studio_layer_locked_short">Zablokowana</string>
+    <string name="studio_layer_hidden_short">Ukryta</string>
+    <string name="studio_zoom_level">Powiększenie %1$d%%</string>
+    <string name="studio_fit_view">Dopasuj obraz</string>
+</resources>

@@ -20,9 +20,19 @@ object CuratedLocalCatalog {
     val entries: List<CuratedLocalEntry> = listOf(
         CuratedLocalEntry(LiteRtModelCatalog.QWEN3_0_6B_DYNAMIC_INT4, CuratedLocalRole.INTENT_CANDIDATE),
         CuratedLocalEntry(LiteRtModelCatalog.EMBEDDINGGEMMA2_740M, CuratedLocalRole.LOCAL_SEARCH_CANDIDATE),
-        // Existing inspected Apache-2.0 artifact (LOCAL-MODEL-ROLE-002), not a
-        // language/device recommendation. An optional explicit download only.
+        CuratedLocalEntry(LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M, CuratedLocalRole.LOCAL_SEARCH_CANDIDATE),
         CuratedLocalEntry(LiteRtModelCatalog.SMOLLM2_360M_INSTRUCT, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA4_E2B, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA4_E4B, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA3_270M_IT, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA3_1B_IT_INT4, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA3N_E2B, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.GEMMA3N_E4B, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.QWEN3_1_7B_DYNAMIC_INT4, CuratedLocalRole.INTENT_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.QWEN2_5_1_5B_INSTRUCT_Q8, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.DEEPSEEK_R1_DISTILL_QWEN_1_5B_Q8, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.PHI4_MINI_INSTRUCT, CuratedLocalRole.CONVERSATION_CANDIDATE),
+        CuratedLocalEntry(LiteRtModelCatalog.SMOLLM2_135M_INSTRUCT, CuratedLocalRole.CONVERSATION_CANDIDATE),
     )
 
     // Data-class equality includes source pins, size, task, access, runtime profile,

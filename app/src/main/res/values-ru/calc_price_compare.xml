@@ -1,0 +1,15 @@
+<resources>
+    <string name="calc_compare_prices">Сравнить цены</string>
+    <string name="calc_compare_hint">Укажите цену и количество для каждой упаковки. Используйте одну валюту.</string>
+    <string name="calc_compare_items">Штуки</string>
+    <string name="calc_compare_less">Цена за единицу у %1$s ниже на %2$s</string>
+    <string name="calc_compare_equal">Цена за единицу одинакова</string>
+    <string name="calc_compare_item">шт.</string>
+    <string name="calc_compare_per">Цена за %1$s · нажмите на цену, чтобы использовать её в калькуляторе</string>
+    <string name="calc_compare_use">Подставить %1$s · %2$s</string>
+    <string name="calc_compare_copy">Скопировать сравнение</string>
+    <string name="calc_compare_price">Цена %1$s</string>
+    <string name="calc_compare_qty">Количество %1$s</string>
+    <string name="calc_compare_count_error">Введите целое число от 1 до 99 999 999.</string>
+    <string name="calc_compare_qty_error">Введите положительное число. До 8 цифр до запятой и до 4 после.</string>
+</resources>

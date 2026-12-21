@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_task_studio">Narysuj lub edytuj obraz</string>
+    <string name="search_task_canvases">Uporządkuj pomysły na tablicy</string>
+    <string name="search_task_sheets">Utwórz tabelę lub wykres</string>
+    <string name="search_task_files">Pisz i edytuj notatki</string>
+    <string name="search_task_scan">Skopiuj tekst ze zdjęcia</string>
+    <string name="search_task_record">Nagraj dźwięk i zamień mowę na tekst</string>
+    <string name="search_task_album">Uporządkuj zdjęcia</string>
+    <string name="search_task_planner">Zaplanuj wydarzenia i przypomnienia</string>
+    <string name="search_task_study">Powtórz fiszki lub zacznij lekcję</string>
+    <string name="search_task_memory">Znajdź zapisane fakty i powiązania</string>
+    <string name="search_task_maps">Znajdź miejsce lub zaplanuj trasę</string>
+    <string name="search_task_coach">Uzyskaj pomoc z zadaniem ze zdjęcia</string>
+    <string name="search_task_calc">Oblicz procenty lub przelicz jednostki</string>
+    <string name="search_task_measure">Zmierz odległość lub narysuj plan pokoju</string>
+    <string name="search_task_translate">Przetłumacz tekst, mowę lub napis na zdjęciu</string>
+    <string name="search_task_focus">Włącz minutnik do pracy w skupieniu</string>
+    <string name="search_task_checkout">Sprawdź prośbę o płatność</string>
+    <string name="search_choose_task">Co chcesz zrobić?</string>
+    <string name="search_browse_tools">Przeglądaj wszystkie narzędzia</string>
+    <string name="search_study_with_coach">Powtórz fiszki lub uzyskaj pomoc z zadaniem ze zdjęcia</string>
+</resources>

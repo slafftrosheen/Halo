@@ -209,6 +209,20 @@ class OpenRouterFailureMatrixTest {
     }
 
     @Test
+    fun `model permission denial does not reject the key for all models`() = runBlocking {
+        val service = provider()
+        respondAlways { MockResponse().setResponseCode(403).setBody("""{"error":{"code":403}}""") }
+        assertEquals(403, generate(service).details.httpStatus)
+        assertEquals(com.halo.sdk.provider.ProviderStatus.State.STANDBY, service.getStatus().state)
+        respondAlways { MockResponse().setResponseCode(401).setBody("""{"error":{"code":401}}""") }
+        assertEquals(401, generate(service).details.httpStatus)
+        assertEquals(com.halo.sdk.provider.ProviderStatus.State.ERROR, service.getStatus().state)
+        respondAlways { MockResponse().setBody("""{"data":{}}""") }
+        assertTrue(service.testConnection())
+        assertEquals(com.halo.sdk.provider.ProviderStatus.State.STANDBY, service.getStatus().state)
+    }
+
+    @Test
     fun `401 and 403 require user action`() {
         listOf(401, 403).forEach { code ->
             enqueueError(code, """{"error":{"message":"no auth","code":"invalid_api_key"}}""")
@@ -322,6 +336,31 @@ class OpenRouterFailureMatrixTest {
     }
 
     @Test
+    fun `a choice error ends a partial stream and starts the requested cooldown`() {
+        val first = """{"choices":[{"delta":{"content":"partial"}}]}"""
+        val failed = """{"choices":[{"finish_reason":"error","error":{"code":429,"retry_after":2.5,"message":"private"}}]}"""
+        server.enqueue(MockResponse().setBody("data: $first\n\ndata: $failed\n\ndata: [DONE]\n\n"))
+        val provider = provider()
+        val events = runBlocking { provider.stream(request(), AiContext.EMPTY).toList() }
+        assertTrue(events.none { it is AiStreamEvent.Completed })
+        val error = events.filterIsInstance<AiStreamEvent.Failed>().single().error as AiProviderException
+        assertEquals(AiErrorType.RATE_LIMITED, error.type)
+        assertEquals(2_500L, error.details.retryAfterMs)
+        assertEquals(Recoverability.RETRY_AFTER, error.details.recoverability)
+        assertTrue(!error.message.orEmpty().contains("private"))
+        assertEquals(AiErrorType.RATE_LIMITED, generate(provider).type)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `an interrupted choice never reports a successful chat answer`() {
+        server.enqueue(MockResponse().setBody("""{"choices":[{"finish_reason":"error","message":{"content":"cut off"}}]}"""))
+        assertEquals(AiErrorType.PROVIDER_UNAVAILABLE, generate(provider()).type)
+        server.enqueue(MockResponse().setBody("""{"choices":[{"error":{"code":404}}]}"""))
+        assertEquals(AiErrorType.MODEL_UNAVAILABLE, generate(provider()).type)
+    }
+
+    @Test
     fun `a connection dropped mid-stream surfaces on the stream as a failure event`() {
         server.enqueue(
             MockResponse()
@@ -335,6 +374,26 @@ class OpenRouterFailureMatrixTest {
         val failure = events.filterIsInstance<AiStreamEvent.Failed>().singleOrNull()
         assertNotNull("stream must report a failure rather than completing silently", failure)
         assertEquals(AiErrorType.NETWORK_ERROR, (failure!!.error as AiProviderException).type)
+    }
+
+    @Test
+    fun `partial or conflicting actions never complete even if their arguments are valid`() = runBlocking {
+        val call = """{"index":0,"id":"one","function":{"name":"halo_search_notebook","arguments":"{}"}}"""
+        val provider = provider()
+        for ((reason, calls) in listOf("length" to call, "tool_calls" to "$call,$call", "content_filter" to call)) {
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"tool_calls":[$calls]},"finish_reason":"$reason"}]}"""))
+            assertEquals(AiErrorType.INVALID_RESPONSE, generate(provider).type)
+        }
+        for (next in listOf("""{"index":0,"id":"two"}""", """{"index":0,"function":{"name":"halo_remember"}}""")) {
+            val first = """data: {"choices":[{"delta":{"tool_calls":[$call]}}]}"""
+            val last = """data: {"choices":[{"delta":{"tool_calls":[$next]},"finish_reason":"tool_calls"}]}"""
+            server.enqueue(MockResponse().setBody("$first\n\n$last\n\ndata: [DONE]\n\n"))
+            val events = provider.stream(request(), AiContext.EMPTY).toList()
+            assertTrue(events.none { it is AiStreamEvent.Completed })
+            val error = events.filterIsInstance<AiStreamEvent.Failed>().single().error as AiProviderException
+            assertEquals(AiErrorType.INVALID_RESPONSE, error.type)
+        }
+        assertEquals(5, server.requestCount)
     }
 
     @Test

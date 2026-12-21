@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProviderSetupDiagnosticsTest {
+    @Test fun providerAndModelOutagesWithoutHttpStatusOfferDifferentRecovery() {
+        fun resolve(type: AiErrorType) = providerFailure(ProviderTestStage.TEST_GENERATION,
+            AiProviderException(type, "private")).outcome
+        assertEquals(ProviderTestOutcome.MODEL_NOT_FOUND, resolve(AiErrorType.MODEL_UNAVAILABLE))
+        assertEquals(ProviderTestOutcome.SERVER_ERROR, resolve(AiErrorType.PROVIDER_UNAVAILABLE))
+    }
+    @Test fun blockedCloudChecksKeepTheStageAndNeverAskForAnotherCredential() {
+        val blocked = AiProviderException(AiErrorType.NETWORK_ERROR, "private", RemoteDispatchBlocked())
+        val catalog = AiProviderException(AiErrorType.CAPABILITY_DISABLED, "private")
+        listOf(blocked, catalog).forEach { error ->
+            val diagnostic = providerFailure(ProviderTestStage.FETCH_MY_MODELS, error)
+            assertEquals(ProviderTestOutcome.ONLINE_ACCESS_BLOCKED, diagnostic.outcome)
+            assertEquals(ProviderTestStage.FETCH_MY_MODELS, diagnostic.stage)
+            assertFalse("private" in diagnostic.summary())
+        }
+    }
+
     @Test fun accountAndIntegrationFailuresRemainDistinctAndContentFree() {
         val expected = mapOf(401 to ProviderTestOutcome.AUTH_FAILED, 402 to ProviderTestOutcome.PAYMENT_OR_CREDITS,
             403 to ProviderTestOutcome.PERMISSION_DENIED, 404 to ProviderTestOutcome.MODEL_NOT_FOUND,
@@ -28,6 +45,22 @@ class ProviderSetupDiagnosticsTest {
         assertFalse(generationEvidence(AiResponse("<think>working", providerId = "fixture")).proven)
         assertFalse(generationEvidence(AiResponse("", providerId = "fixture")).proven)
     }
+    @Test fun nestedFailuresPreserveTypedRecoveryWithoutProviderMessages() {
+        fun result(cause: Throwable) = providerFailure(ProviderTestStage.TEST_GENERATION,
+            IllegalStateException("private prompt", java.io.IOException("private url", cause)))
+        assertEquals(ProviderTestOutcome.DNS_ERROR, result(java.net.UnknownHostException("private")).outcome)
+        assertEquals(ProviderTestOutcome.TLS_ERROR, result(javax.net.ssl.SSLException("private")).outcome)
+        assertEquals(ProviderTestOutcome.TIMEOUT, result(java.net.SocketTimeoutException()).outcome)
+        assertEquals(ProviderTestOutcome.OFFLINE, result(java.net.ConnectException()).outcome)
+        for (code in listOf(408, 504)) {
+            val diagnostic = result(AiProviderException(AiErrorType.NETWORK_ERROR, "private",
+                AiFailureDetails(httpStatus = code, providerCode = "private")))
+            assertEquals(ProviderTestOutcome.TIMEOUT, diagnostic.outcome)
+            assertEquals(code, diagnostic.httpStatus)
+            assertFalse("private" in diagnostic.summary())
+        }
+    }
+
     @Test fun networkAndProtectedStorageFailuresAreNotAuthenticationFailures() {
         assertEquals(ProviderTestOutcome.DNS_ERROR, providerFailure(ProviderTestStage.AUTHENTICATE, java.net.UnknownHostException()).outcome)
         assertEquals(ProviderTestOutcome.TLS_ERROR, providerFailure(ProviderTestStage.AUTHENTICATE, javax.net.ssl.SSLException("fixture")).outcome)

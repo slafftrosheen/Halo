@@ -104,7 +104,7 @@ data class CanvasEdge(val id: String, val fromNodeId: String, val toNodeId: Stri
 /** Shared saved/editor drag semantics: explicit group membership wins over spatial fallback. */
 fun canvasDragTargets(nodes: List<CanvasNode>, edges: List<CanvasEdge>, selectedIds: Set<String>): Set<String> {
     val targets = selectedIds.toMutableSet()
-    val containers = nodes.filter { it.type.isCanvasContainer() }.associateBy(CanvasNode::id)
+    val containers = nodes.filter { it.type.isCanvasContainer() && it.refObjectId == null }.associateBy(CanvasNode::id)
     val pending = ArrayDeque(selectedIds)
     while (pending.isNotEmpty()) {
         val group = containers[pending.removeFirst()] ?: continue
@@ -381,6 +381,21 @@ class NotebookCanvasRepository(
         touch(canvasId)
     }
 
+    internal suspend fun applyTidyLayout(canvasId: String, plan: CanvasTidyPlan): CanvasUndoSnapshot = database.withTransaction {
+        requireWritable(canvasId)
+        val (nodes, edges) = snapshot(canvasId)
+        val current = canvasTidyPlan(nodes.map(CanvasNodeEntity::toCanvasNode),
+            edges.map { CanvasEdge(it.id, it.fromNodeId, it.toNodeId, it.label) }, plan.selection, plan.layout)
+        check(current == plan && current.movedIds.isNotEmpty()) { "Canvas changed" }
+        val stamp = now()
+        current.movedIds.forEach { id ->
+            val target = current.targets.getValue(id)
+            check(canvasDao.updateNodePosition(canvasId, id, target.x, target.y, stamp) == 1)
+        }
+        touch(canvasId)
+        CanvasUndoSnapshot(nodes, edges, boardFingerprint(canvasDao.getNodes(canvasId), canvasDao.getEdges(canvasId)))
+    }
+
     suspend fun manualEdit(canvasId: String, ids: Set<String>, action: String): CanvasUndoSnapshot = database.withTransaction {
         requireWritable(canvasId)
         val (nodes, edges) = snapshot(canvasId)
@@ -653,6 +668,19 @@ class NotebookCanvasRepository(
         addNode(canvasId, if (imageSource) CanvasNodeType.IMAGE else type, objectId, item.title, x, y)
     }
 
+    /** A linked FRAME contains only the Studio workspace identity, never artwork or layer state. */
+    internal suspend fun linkPoster(canvasId: String, projectId: String, title: String): String = database.withTransaction {
+        val nodes = canvasDao.getNodes(canvasId)
+        nodes.firstOrNull { it.type == CanvasNodeType.FRAME.name && it.refObjectId == projectId }?.id
+            ?: addNode(canvasId, CanvasNodeType.FRAME, projectId, title.take(80),
+                nodes.maxOfOrNull { it.x + it.width + 24f } ?: 0f, 0f, 270f to 360f)
+    }
+
+    internal suspend fun requirePosterFrame(canvasId: String, nodeId: String, projectId: String) {
+        val node = requireNotNull(canvasDao.getNode(canvasId, nodeId))
+        require(node.type == CanvasNodeType.FRAME.name && node.refObjectId == projectId)
+    }
+
     private suspend fun addNode(canvasId: String, type: CanvasNodeType, reference: String?, text: String, x: Float, y: Float,
         dimensions: Pair<Float, Float>? = null): String = database.withTransaction {
         val item = requireNotNull(notebookDao.getWorkspaceObject(canvasId))
@@ -676,6 +704,7 @@ class NotebookCanvasRepository(
     suspend fun duplicateNode(canvasId: String, nodeId: String): String = database.withTransaction {
         val node = requireNotNull(canvasDao.getNodes(canvasId).firstOrNull { it.id == nodeId })
         val type = CanvasNodeType.valueOf(node.type)
+        require(type != CanvasNodeType.FRAME || node.refObjectId == null) { "This poster is already linked on the board." }
         val dimensions = (node.width to node.height).takeIf { type == CanvasNodeType.FRAME || type == CanvasNodeType.SHAPE }
         addNode(canvasId, type, node.refObjectId, node.text, node.x + 32f, node.y + 32f, dimensions)
     }

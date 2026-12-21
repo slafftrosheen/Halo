@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_catalog_error_key">Pārbaudiet OpenRouter atslēgu sadaļā MI pakalpojumi un ielādējiet sarakstu vēlreiz.</string>
+    <string name="speech_catalog_error_credits">Pārbaudiet kredītu atlikumu savā OpenRouter kontā.</string>
+    <string name="speech_catalog_error_rate">OpenRouter ierobežo pieprasījumus. Brīdi uzgaidiet un ielādējiet sarakstu vēlreiz.</string>
+    <string name="speech_catalog_error_connection">Neizdevās sasniegt OpenRouter. Pārbaudiet savienojumu un mēģiniet vēlreiz.</string>
+    <string name="speech_catalog_error_empty">OpenRouter neatgrieza šai funkcijai piemērotus modeļus. Mēģiniet vēlāk.</string>
+    <string name="speech_catalog_error_blocked">Pārbaudiet, vai Power režīmā šis pieprasījums ir atļauts, un ielādējiet vēlreiz.</string>
+    <string name="speech_catalog_error_invalid">Neizdevās nolasīt modeļu sarakstu. Ielādējiet to vēlreiz.</string>
+</resources>

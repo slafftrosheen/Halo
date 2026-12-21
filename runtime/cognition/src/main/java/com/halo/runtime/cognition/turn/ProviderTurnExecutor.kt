@@ -302,9 +302,6 @@ class DefaultProviderTurnExecutor(
                 throw AiProviderException(AiErrorType.INVALID_RESPONSE, error.message ?: "Invalid streamed tool call", error)
             }
             val effectiveCalls = if (completed.toolCalls.isNotEmpty()) completed.toolCalls else assembledCalls
-            if (completed.finishReason.equals("tool_calls", ignoreCase = true) && effectiveCalls.isEmpty()) {
-                throw AiProviderException(AiErrorType.INVALID_RESPONSE, "Provider finished with tool_calls but supplied no complete tool call")
-            }
             // Some streaming adapters send the entire visible answer as Token events
             // but an empty text field in Completed. Those tokens are already shown to
             // the user; preserve the same text in history and routed speech. Never
@@ -316,7 +313,7 @@ class DefaultProviderTurnExecutor(
             ) completed.copy(text = accumulatedText.toString()) else completed
             if (assembledCalls.isEmpty() || visibleCompletion.toolCalls.isNotEmpty()) visibleCompletion else visibleCompletion.copy(
                 toolCalls = assembledCalls,
-                finishReason = "tool_calls"
+                finishReason = completed.finishReason?.takeIf { it.isNotBlank() } ?: "tool_calls"
             )
         } else {
             provider.generate(request, outboundContext)
@@ -330,7 +327,7 @@ class DefaultProviderTurnExecutor(
         }
         val validatedResponse = AiResponseValidator.validate(
             provider = provider,
-            capabilities = target.providerCapabilities,
+            capabilities = target.effectiveCapabilities,
             expectedModelId = expectedModelId,
             response = response
         )

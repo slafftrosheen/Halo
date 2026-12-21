@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,7 +40,59 @@ internal fun zone5ActionIconId(action: HaloOrbContextAction): String = when (act
     "page.notebook.import" -> "action_import"
     "page.notebook.organize", "page.notebook.selection-actions" -> "action_organize"
     "page.notebook.select-visible", "page.notebook.selection-done" -> "action_check"
-    "tools" -> "action_tools"
+    "tools", "page.notebook.view-tools", "page.note.tools", "page.canvas.tools", "page.office.tools" -> "action_tools"
+    "page.notebook.view-library" -> "nav_workspace"
+    "page.notebook.find-tool", "page.tools.find", "page.settings.search" -> "action_search"
+    "page.notebook.edit-shelf", "page.tools.edit", "page.notebook.layout" -> "screen_arrange"
+    "page.notebook.scan" -> "capture_camera"
+    "page.notebook.private-papers" -> "action_lock"
+    "page.notebook.related" -> "action_link"
+    "page.notebook.review" -> "memory_review"
+    "page.notebook.continue", "page.studio.continue" -> "library_open"
+    "page.note.undo", "page.canvas.undo", "page.studio.undo", "page.look.undo",
+    "page.clocks.undo", "page.organizer.undo" -> "action_undo"
+    "page.studio.redo", "page.note.redo" -> "action_redo"
+    "page.canvas.connect" -> "action_link"
+    "page.canvas.cancel-connect", "page.private_chat.close" -> "action_close"
+    "page.canvas.done-connect", "page.look.apply", "page.study.finish" -> "action_check"
+    "page.canvas.options", "page.study.options" -> "action_more"
+    "page.canvas.view-layout" -> "screen_arrange"
+    "page.canvas.view-navigation" -> "studio_pan"
+    "page.canvas.view-select" -> "studio_select_area"
+    "page.canvas.retry-save" -> "action_save"
+    "page.studio.camera" -> "capture_camera"
+    "page.studio.copy" -> "action_duplicate"
+    "page.studio.export-jpeg", "page.organizer.export" -> "action_export"
+    "page.studio.versions", "page.activity.history", "page.memory.view-history" -> "chat_history"
+    "page.studio.ai", "page.note.assist" -> "cognition_think"
+    "page.note.format" -> "office_heading"
+    "page.note.view-edit", "page.office.edit", "page.organizer.edit" -> "office_edit_text"
+    "page.note.view-read" -> "office_pdf_read"
+    "page.office.attach" -> "action_attach"
+    "page.office.study" -> "tool_study"
+    "page.sheets.create" -> "office_table"
+    "page.sheets.add" -> "sheet_add_row"
+    "page.sheets.sum", "page.organizer.add", "page.clocks.add", "page.sources.add" -> "action_add"
+    "page.sheets.sort" -> "action_sort"
+    "page.sheets.ask", "page.sources.ask", "page.settings.help" -> "action_help"
+    "page.sheets.back", "page.settings.back", "page.focus.back", "page.on_move.back",
+    "page.study.back-to-lesson" -> "action_back"
+    "page.study.exam_plan", "page.brief.organizer" -> "screen_calendar"
+    "page.study.homework" -> "study_homework"
+    "page.study.next" -> "action_forward"
+    "page.study.save-notes" -> "action_save"
+    "page.study.delete" -> "action_trash"
+    "page.study.listen", "page.day.read", "page.brief.read", "page.sources.read",
+    "page.organizer.speak" -> "action_read_aloud"
+    "page.sources.stop", "page.brief.stop" -> "media_stop"
+    "page.sources.refresh" -> "action_refresh"
+    "page.organizer.import" -> "action_import"
+    "page.organizer.clocks" -> "screen_clock"
+    "page.settings.about" -> "setting_about"
+    "page.settings.look" -> "setting_appearance"
+    "page.settings.report" -> "status_diagnostics"
+    "page.devices.audio" -> "device_speaker"
+    "page.devices.phone" -> "device_phone"
     "page.notebook.capture" -> "action_quick_capture"
     "page.notebook.chats" -> "library_saved_chat"
     "page.notebook.inbox" -> "library_inbox"
@@ -49,7 +100,7 @@ internal fun zone5ActionIconId(action: HaloOrbContextAction): String = when (act
     "page.notebook.studio", "studio" -> "tool_studio"
     "page.notebook.study", "study" -> "tool_study"
     "page.notebook.memory" -> "tool_memory"
-    "page.notebook.new-canvas" -> "type_canvas"
+    "page.notebook.new-canvas", "page.notebook.canvases" -> "type_canvas"
     "page.screen.customize" -> "screen_arrange"
     "page.screen.add" -> "screen_widgets"
     "page.screen.appearance" -> "setting_appearance"
@@ -95,6 +146,14 @@ internal fun zone5ActionIconId(action: HaloOrbContextAction): String = when (act
     else -> HaloZone5Icons.legacyId(action.glyph)
 }
 
+/** Resolve local tool controls alongside the supplied Zone 5 manifest. */
+internal fun zone5ControlResource(id: String): Int? = when (id) {
+    "sheet_add_row" -> com.halo.app.R.drawable.halo_control_add_row
+    "tool_canvas" -> com.halo.app.R.drawable.ic_workspace_canvases
+    "tool_notes" -> com.halo.app.R.drawable.ic_workspace_file_tools
+    else -> HaloZone5Icons.resource(id)
+}
+
 @Composable
 internal fun Zone5Icon(
     iconId: String,
@@ -103,22 +162,16 @@ internal fun Zone5Icon(
     tint: Color = Color.Unspecified,
     contentDescription: String? = null,
 ) {
-    val resource = HaloZone5Icons.resource(when (iconId) {
-        "tool_canvas" -> "screen_arrange"
-        "tool_notes" -> "office_edit_text"
-        else -> iconId
-    })
+    val resource = zone5ControlResource(iconId)
     val colors = MaterialTheme.colorScheme
     val ink = if (tint != Color.Unspecified) tint else when (zone5IconRole(iconId)) {
         Zone5IconRole.FILE -> if (com.halo.app.ui.theme.rememberVisualPreferences().higherContrast) colors.onSurface else zone5FileInk(colors)
         Zone5IconRole.TOOL -> colors.primary
         Zone5IconRole.DEFAULT -> LocalContentColor.current
     }
-    val renderedInk = ink.copy(alpha = ink.alpha * LocalContentColor.current.alpha)
+    val renderedInk = ink.copy(alpha = minOf(ink.alpha, LocalContentColor.current.alpha))
     if (resource == null) HaloIcon(fallback, contentDescription, modifier, tint = renderedInk)
-    else com.halo.app.ui.icons.HaloIconTreatment(fallback, modifier, renderedInk) { styled, inkColor ->
-        Icon(painterResource(resource), contentDescription = contentDescription, modifier = styled, tint = inkColor)
-    }
+    else HaloIcon(resource, contentDescription, modifier, tint = renderedInk, meaning = fallback)
 }
 
 /** One merged, wrapping target; no independent icon click or decorative action. */

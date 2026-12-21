@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_browse_projects">Studio projects</string>
+    <string name="studio_browse_boards">Canvases</string>
+    <string name="studio_board_hint">Start a board for notes, sketches and files. Connect cards to show how ideas relate.</string>
+    <string name="studio_limits_show">Show project limits</string>
+    <string name="studio_limits_hide">Hide project limits</string>
+</resources>

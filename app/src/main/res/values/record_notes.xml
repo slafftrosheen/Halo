@@ -1,0 +1,13 @@
+<resources>
+    <string name="rec_note_write">Write notes</string>
+    <string name="rec_note_edit">Edit notes</string>
+    <string name="rec_note_title">Note title</string>
+    <string name="rec_note_default">Recording notes</string>
+    <string name="rec_note_hint">Write before or after recording. Keep notes saves a copy to your workspace.</string>
+    <string name="rec_note_per_line">Enter one task per line to choose a reminder.</string>
+    <string name="rec_note_choose">Choose a task</string>
+    <string name="rec_note_planner">Select a title to review in Planner. Set a time and save it there.</string>
+    <string name="rec_note_preview">Preview notes</string>
+    <string name="rec_note_text_only">Only the text below will be saved. Audio stays separate.</string>
+    <string name="rec_note_shortened">Transcript shortened.</string>
+</resources>

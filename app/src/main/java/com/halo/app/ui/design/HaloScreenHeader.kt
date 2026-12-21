@@ -1,6 +1,5 @@
 package com.halo.app.ui.design
 
-import com.halo.app.language.uiText
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.widthIn
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
 
@@ -48,7 +46,7 @@ fun HaloScreenHeader(
             FilledTonalIconButton(onClick = navigation, modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Icon(painterResource(com.halo.app.R.drawable.halo_ic_back),
+                HaloIcon(com.halo.app.R.drawable.halo_ic_back,
                     contentDescription = uiText("Back"), modifier = Modifier.size(24.dp))
             }
         }

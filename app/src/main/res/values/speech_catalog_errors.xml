@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_catalog_error_key">Check your OpenRouter key in AI services, then reload the list.</string>
+    <string name="speech_catalog_error_credits">Check the credit balance on your OpenRouter account.</string>
+    <string name="speech_catalog_error_rate">OpenRouter is limiting requests. Wait a moment, then reload.</string>
+    <string name="speech_catalog_error_connection">OpenRouter could not be reached. Check the connection and try again.</string>
+    <string name="speech_catalog_error_empty">OpenRouter returned no usable models for this feature. Try again later.</string>
+    <string name="speech_catalog_error_blocked">Check that Power mode allows this request, then reload.</string>
+    <string name="speech_catalog_error_invalid">The model list could not be read. Reload it to try again.</string>
+</resources>

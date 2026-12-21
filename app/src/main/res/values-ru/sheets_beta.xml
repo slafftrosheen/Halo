@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_find_average">Вычислить среднее</string>
+    <string name="sheet_literal_hint">Учитываются числа, введённые в столбец. Чтобы учесть результаты формул, нажмите на букву столбца.</string>
+    <string name="sheet_axis_hint">Нажмите заголовок для сводки</string>
+    <string name="sheet_axis_row">Сводка по строке %1$d</string>
+    <string name="sheet_axis_column">Сводка по столбцу %1$s</string>
+    <string name="sheet_axis_all">Сводка по видимым данным</string>
+    <string name="sheet_axis_average">Среднее · %1$s</string>
+    <string name="sheet_axis_min">Минимум · %1$s</string>
+    <string name="sheet_axis_max">Максимум · %1$s</string>
+    <string name="sheet_axis_value">Значение · %1$s</string>
+    <string name="sheet_axis_errors">Пропущено формул с ошибками · %1$d</string>
+    <string name="sheet_axis_replace">Заменить существующие данные?</string>
+    <string name="sheet_axis_confirm">Заменить данные</string>
+</resources>

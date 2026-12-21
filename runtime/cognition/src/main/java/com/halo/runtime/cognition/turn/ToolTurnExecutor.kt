@@ -863,7 +863,8 @@ class DefaultToolTurnExecutor(
                                     com.halo.runtime.cognition.tools.ToolExecutionContext(
                                         interactionId = interactionId.value,
                                         directUserAuthority = directUserAuthorityMatches(runId, interactionId, toolCall.functionName, argumentsDigest),
-                                        conversationId = executionRun?.let(com.halo.runtime.cognition.continuity.RunContinuityResolver::conversationId)))
+                                        conversationId = executionRun?.let(com.halo.runtime.cognition.continuity.RunContinuityResolver::conversationId),
+                                        exactApproval = previouslyApproved))
                             }
                         }
                     }
@@ -871,7 +872,8 @@ class DefaultToolTurnExecutor(
                     withContext(RemoteDispatchContext.provenance.asContextElement(invocationProvenance)) {
                         toolRegistry.executeAuthorized(authorization as ToolAuthorization.Authorized,
                             com.halo.runtime.cognition.tools.ToolExecutionContext(interactionId.value,
-                                runId?.let { directUserAuthorityMatches(it, interactionId, toolCall.functionName, argumentsDigest) } == true))
+                                runId?.let { directUserAuthorityMatches(it, interactionId, toolCall.functionName, argumentsDigest) } == true,
+                                exactApproval = previouslyApproved))
                     }
                 }
             } finally {

@@ -1,0 +1,20 @@
+<resources>
+    <string name="model_browse">Browse</string>
+    <string name="model_mine">My models</string>
+    <string name="model_public">No sign-in</string>
+    <string name="model_mine_empty">Your installed models and downloads will appear here. Choose Browse to find your first model.</string>
+    <string name="model_discard_warning">Discard the unfinished download? You’ll need to start it again from the beginning.</string>
+    <string name="model_delete_warning">Remove this model and its download files from this phone? You’ll need to download or import it again to use it.</string>
+    <string name="model_selected_warning">This model is selected for chat. Choose another model to keep using local chat.</string>
+    <string name="model_busy_warning">Wait for the current task to finish. If the model is loaded, unload it first.</string>
+    <string name="model_test_hint">Try a sample answer on this phone before choosing the model for chat.</string>
+    <string name="model_answer_selected">This model answered on this phone and is selected for chat.</string>
+    <string name="model_choose_hint">This model answered on this phone. Choose it for chat if you like the result.</string>
+    <string name="model_search_ready">Choose this model in Find related notes, then select what to search.</string>
+    <string name="model_search_privacy">Downloading a search model does not give it access to your notes.</string>
+    <string name="model_access_required">Hugging Face access required</string>
+    <string name="cloud_review_provider">Review %1$s settings</string>
+    <string name="cloud_retry">Try again</string>
+    <string name="cloud_key_recovery">OpenRouter rejected the saved key. Enter a valid OpenRouter API key, tap Save securely, then check the connection again.</string>
+    <string name="cloud_key_format">Paste only the API key. Remove quotes, spaces and any Bearer prefix.</string>
+</resources>

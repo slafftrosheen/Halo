@@ -16,6 +16,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
 import com.halo.app.ai.ProviderControlRepository
 import com.halo.app.ai.ProviderControlRow
+import com.halo.app.ai.ProviderTestOutcome
+import com.halo.app.ai.ProviderConnectionState
+import com.halo.app.ai.providerOutcomeLabel
 import com.halo.app.ai.label
 import com.halo.app.language.uiText
 import com.halo.app.ui.design.HaloScreenHeader
@@ -74,7 +77,8 @@ fun IntelligenceScreen(control: ProviderControlRepository, onBack: () -> Unit,
     onBrowseModels: () -> Unit, onProviderSetup: () -> Unit, onRoles: () -> Unit,
     onDevice: () -> Unit, onContext: () -> Unit, onDiagnostics: () -> Unit,
     onVisionLab: () -> Unit = {}, onAudioLab: () -> Unit = {}, onAdvanced: () -> Unit = {},
-    onNotebookSearch: () -> Unit = onContext, onUsage: () -> Unit = onContext) {
+    onNotebookSearch: () -> Unit = onContext, onUsage: () -> Unit = onContext,
+    onEditProvider: (String) -> Unit = { onProviderSetup() }) {
     SettingsChildZone("Brain", onBack, listOf(settingsChildLink("onBrowseModels", "Models", onBrowseModels), settingsChildLink("onProviderSetup", "Providers", onProviderSetup), settingsChildLink("onDevice", "On-device models", onDevice), settingsChildLink("onContext", "Privacy", onContext), settingsChildLink("onDiagnostics", "Check-up", onDiagnostics), settingsChildLink("onAdvanced", "Advanced", onAdvanced), settingsChildLink("onNotebookSearch", "Find related notes", onNotebookSearch), settingsChildLink("onUsage", "What left this phone", onUsage)))
     val providerId by control.router.selectedProviderId.collectAsStateWithLifecycle()
     val modelId by control.router.selectedModelId.collectAsStateWithLifecycle()
@@ -82,8 +86,13 @@ fun IntelligenceScreen(control: ProviderControlRepository, onBack: () -> Unit,
     val checkGeneration = rememberProviderGenerationCheck(control)
     val active = rows.firstOrNull { it.descriptor.providerId == providerId }
     val location = currentIntelligenceLocation(active)
+    // The provider may resolve an alias to a different upstream model. The repository
+    // invalidates its evidence when the actual selection or credential changes.
     val proven = active?.generation == com.halo.app.ai.GenerationProof.PROVEN &&
-        !modelId.isNullOrBlank() && active.generationModelId == modelId
+        !modelId.isNullOrBlank() && active.lastSelectedModelId == modelId &&
+        active.connection == ProviderConnectionState.READY
+    val failure = active?.diagnostic?.outcome?.takeIf { it.isSetupFailure() }
+        ?: ProviderTestOutcome.AUTH_FAILED.takeIf { active?.connection == ProviderConnectionState.AUTH_FAILED }
     val scheme = MaterialTheme.colorScheme
     val step = intelligenceNextStep(active?.configured == true, active?.connection, !modelId.isNullOrBlank(),
         if (proven) com.halo.app.ai.GenerationProof.PROVEN else active?.generation?.takeUnless { it == com.halo.app.ai.GenerationProof.PROVEN })
@@ -106,6 +115,7 @@ fun IntelligenceScreen(control: ProviderControlRepository, onBack: () -> Unit,
                             Text(uiText(intelligenceLocationLabel(location)), style = MaterialTheme.typography.titleMedium)
                             Text(uiText(when {
                                 active == null || !active.configured -> "Choose where answers come from"
+                                failure != null -> providerOutcomeLabel(failure)
                                 proven -> "Everyday answers · you tested it"
                                 active.generation == com.halo.app.ai.GenerationProof.CHECKING -> "Checking answers…"
                                 active.generation == com.halo.app.ai.GenerationProof.FAILED -> "Answers need a look"
@@ -122,7 +132,17 @@ fun IntelligenceScreen(control: ProviderControlRepository, onBack: () -> Unit,
                 }
             }
         }
-        if (!proven) item {
+        if (failure != null && active != null && location == AiExecutionLocation.REMOTE && step != IntelligenceStep.WAIT) item {
+            ProviderRecovery(active.descriptor.displayName, active.descriptor.providerId, failure,
+                diagnostic = active.diagnostic, onPrivacy = onContext, onEdit = { onEditProvider(active.descriptor.providerId) },
+                onModels = onBrowseModels, onRetry = {
+                    when (active.diagnostic?.stage) {
+                        com.halo.app.ai.ProviderTestStage.FETCH_MY_MODELS -> control.refreshModels(active.descriptor.providerId)
+                        com.halo.app.ai.ProviderTestStage.TEST_GENERATION -> checkGeneration(active.descriptor.providerId)
+                        else -> control.testConnection(active.descriptor.providerId)
+                    }
+                })
+        } else if (!proven) item {
             IntelligenceGuidance(step, onProviderSetup, onBrowseModels,
                 { active?.let { control.testConnection(it.descriptor.providerId) } },
                 { active?.let { checkGeneration(it.descriptor.providerId) } })

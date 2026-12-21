@@ -1,0 +1,7 @@
+<resources>
+    <string name="calc_use_number">Izmantot skaitli kalkulatorā</string>
+    <string name="calc_reuse_input">Izmantot kalkulatora ievadi · %1$s</string>
+    <string name="calc_compare_units">Izvēlieties ekvivalentu vērtību</string>
+    <string name="calc_reset_range">Atiestatīt diapazonu</string>
+    <string name="calc_invalid_range">Minimālajai x vērtībai jābūt mazākai par maksimālo. Abām jābūt ±1 000 000 robežās ar vismaz 0,000001 starpību.</string>
+</resources>

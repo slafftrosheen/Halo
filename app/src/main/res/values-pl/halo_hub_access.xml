@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hub_download_intro">Wybierz model, pobierz go i sprawdź odpowiedź przed użyciem w czacie.</string>
+    <string name="hub_show_voice">Ustawienia głosu i rozpoznawania poleceń</string>
+    <string name="hub_hide_voice">Ukryj ustawienia głosu</string>
+    <string name="hub_open_access">Uzyskaj dostęp w Hugging Face</string>
+    <string name="hub_access_steps">Zaloguj się do Hugging Face w przeglądarce. Na stronie modelu zaakceptuj licencję i poczekaj na przyznanie dostępu.</string>
+    <string name="hub_sign_in">Zaloguj się do Hugging Face</string>
+    <string name="hub_model_page">Otwórz stronę modelu</string>
+    <string name="hub_confirm_access">Akceptuję licencję i mam dostęp</string>
+    <string name="hub_session_token">Zostaw pole puste, aby użyć tokenu sesji, lub wklej token odczytu z tego samego konta.</string>
+    <string name="hub_token_steps">Wklej token odczytu z tego samego konta z dostępem do tego modelu. halo użyje go tylko do tego pobrania.</string>
+    <string name="hub_get_token">Utwórz token odczytu</string>
+    <string name="hub_browser_error">Nie udało się otworzyć linku. Sprawdź, czy masz przeglądarkę.</string>
+    <string name="hub_token_label">Token odczytu</string>
+    <string name="hub_token_invalid">Wpisz token Hugging Face zaczynający się od hf_.</string>
+    <string name="hub_access_error">Hugging Face odmówił dostępu. Sprawdź dostęp konta do tego modelu i uprawnienia tokenu do odczytu.</string>
+</resources>

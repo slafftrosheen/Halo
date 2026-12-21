@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox_sleep_task">Iestati miega taimeri un atskaņo nomierinošas skaņas</string>
+    <string name="toolbox_link_hint">Izmanto publisku veikala saiti bez pieteikšanās vai groza datiem.</string>
+    <string name="toolbox_link_error">Izmanto veikala HTTPS saiti bez piekļuves datiem, ? vai #. Līdz 1000 rakstzīmēm.</string>
+    <string name="toolbox_currency_error">Ievadi trīs burtu valūtas kodu, piemēram, EUR.</string>
+    <string name="toolbox_amount_error">Ievadi pozitīvu summu. Līdz 7 cipariem pirms komata un %1$d pēc tā.</string>
+    <string name="toolbox_edit_details">Labot datus</string>
+    <string name="toolbox_audio_error">Neizdevās atskaņot skaņu. Mēģini vēlreiz.</string>
+    <string name="toolbox_custom_time">Cits ilgums</string>
+    <string name="toolbox_sleep_hint">Skaņa apstājas, kad beidzas laiks vai aizver šo ekrānu.</string>
+    <string name="toolbox_speech_setup">Iestatīt meklēšanu ar balsi</string>
+    <string name="toolbox_guidance">Palīdzība un padomi</string>
+    <string name="toolbox_swap_hint">Pieskaries +, lai aizstātu piespraustu rīku. Lai saglabātu, pieskaries Lietot.</string>
+    <string name="toolbox_swap_title">Piespraust %1$s šī rīka vietā…</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_tool_keep">Saglabājiet tekstu kā piezīmi un pievienojiet to pašreizējai sarunai. Pirms nosūtīšanas pārskatiet jautājumu sākumlapā.</string>
+    <string name="ask_tool_use">Pievienojiet saglabāto piezīmi pašreizējai sarunai. Pirms nosūtīšanas pārskatiet jautājumu sākumlapā.</string>
+    <string name="ask_tool_append">Jautājums tiks pievienots esošā melnraksta beigās.</string>
+    <string name="ask_tool_save_prepare">Saglabāt un sagatavot</string>
+    <string name="ask_tool_prepare">Sagatavot melnrakstu</string>
+    <string name="ask_tool_disabled">Šai sarunai ir izslēgts darbvietas konteksts. Pārbaudiet konteksta iestatījumus sākumlapā.</string>
+    <string name="ask_tool_occupied">Šai sarunai jau ir avots. Vispirms pārskatiet vai noņemiet to sākumlapā.</string>
+    <string name="ask_tool_unavailable">Pārbaudiet sarunu, melnrakstu un avotu, pēc tam mēģiniet vēlreiz. Nekas nav nosūtīts.</string>
+    <string name="ask_tool_kept">Piezīme ir iesūtnē. Atveriet to tur un mēģiniet pievienot vēlreiz. Nekas nav nosūtīts.</string>
+    <string name="ask_tool_tape">Pārbaudi pievienotos kalkulatora aprēķinus un paskaidro kļūdas, ja tādas ir.</string>
+    <string name="ask_tool_result">Kā iegūt šo rezultātu? Soli pa solim izskaidro aprēķinu pievienotajā piezīmē.</string>
+    <string name="ask_tool_translation">Izskaidro šo tulkojumu (%1$s) un piedāvā dabisku alternatīvu.</string>
+    <string name="ask_tool_record">Kādi lēmumi un turpmākie soļi minēti ieraksta piezīmēs? Norādi neskaidrības.</string>
+    <string name="ask_tool_scan">Kādas ir skenētā teksta galvenās domas? Norādi iespējamās teksta atpazīšanas kļūdas.</string>
+    <string name="ask_tool_selection">Ko nozīmē atlasītais fragments no skenētā teksta? Norādi neskaidros vārdus.</string>
+</resources>

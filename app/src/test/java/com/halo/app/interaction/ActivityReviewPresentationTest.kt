@@ -19,6 +19,23 @@ import org.junit.Test
 class ActivityReviewPresentationTest {
     @Before fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @After fun tearDown() { Dispatchers.resetMain() }
+    @Test fun visualApprovalsStaySilentAndVoiceApprovalsSpeakOnce() = runTest {
+        val store = InMemoryInteractionSurfaceStore()
+        val spoken = mutableListOf<String>()
+        val presenter = AndroidInteractionPresenter(store, object : InteractionResponseHandler {
+            override suspend fun respond(response: InteractionResponse) = InteractionResponseResult.NoLongerPending
+        }, voiceAdapter = VoiceInteractionSurfaceAdapter(publishTts = { spoken.add(it.text) }),
+            originLookup = { if (it.value == "voice") com.halo.sdk.runtime.SpeechOutputTarget.Phone else null })
+        presenter.start()
+        store.publish(confirmation("keyboard"))
+        assertEquals("keyboard", presenter.state.value.primary?.id?.value)
+        assertTrue(spoken.isEmpty())
+        presenter.showRun(AgentRunId("voice"))
+        store.publish(confirmation("voice"))
+        store.publish(confirmation("later"))
+        assertEquals(listOf("Approve an action"), spoken)
+    }
+
     @Test fun explicitReviewSelectsTheRequestedRunWithoutResolvingIt() = runTest {
         val store = InMemoryInteractionSurfaceStore()
         var resolutions = 0

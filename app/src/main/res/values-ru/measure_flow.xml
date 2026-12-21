@@ -1,0 +1,18 @@
+<resources>
+    <string name="measure_room_current">Текущий план</string>
+    <string name="measure_room_open">Нарисовать план комнаты</string>
+    <string name="measure_room_rect">Прямоугольник</string>
+    <string name="measure_room_l">Г-образная</string>
+    <string name="measure_room_custom">По одной стене</string>
+    <string name="measure_room_corner">Введите полную ширину и глубину, затем размеры выреза в правом нижнем углу.</string>
+    <string name="measure_cut_width">Ширина выреза, м</string>
+    <string name="measure_cut_depth">Глубина выреза, м</string>
+    <string name="measure_cut_limit">Оставьте не менее 0,01 м у нижней и правой стен.</string>
+    <string name="measure_room_draw_l">Нарисовать Г-образную комнату</string>
+    <string name="measure_room_preview">Предпросмотр</string>
+    <string name="measure_room_replace_hint">Все стены на текущем плане будут заменены. Это действие можно отменить.</string>
+    <string name="measure_room_clear">Очистить план</string>
+    <string name="measure_room_clear_question">Убрать все стены с этого плана?</string>
+    <string name="measure_last_wall">Убрать последнюю стену</string>
+    <string name="measure_room_limit">Достигнут предел в 120 стен.</string>
+</resources>

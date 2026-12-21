@@ -1,0 +1,31 @@
+<resources>
+    <string name="directory_pinned">Pinned tools</string>
+    <string name="directory_edit">Edit pins</string>
+    <string name="directory_groups">Workspaces</string>
+    <string name="directory_all">All tools</string>
+    <string name="directory_progress">%1$d of 4 pinned</string>
+    <string name="directory_capture">Capture</string>
+    <string name="directory_create">Create</string>
+    <string name="directory_documents">Documents</string>
+    <string name="directory_plan">Plan</string>
+    <string name="directory_learn">Learn</string>
+    <string name="directory_memory">Memory</string>
+    <string name="directory_studio">Studio</string>
+    <string name="directory_canvases">Canvas</string>
+    <string name="directory_file_tools">Notes</string>
+    <string name="directory_study">Study</string>
+    <string name="directory_sheets">Sheets</string>
+    <string name="directory_scan">Scan</string>
+    <string name="directory_record">Recorder</string>
+    <string name="directory_album">Album</string>
+    <string name="directory_planner">Planner</string>
+    <string name="directory_maps">Maps</string>
+    <string name="directory_coach">Photo coach</string>
+    <string name="directory_calc">Calculator</string>
+    <string name="directory_measure">Measure</string>
+    <string name="directory_translate">Translate</string>
+    <string name="directory_focus">Focus</string>
+    <string name="directory_checkout">Checkout</string>
+    <string name="directory_up">Move %1$s up</string>
+    <string name="directory_down">Move %1$s down</string>
+</resources>

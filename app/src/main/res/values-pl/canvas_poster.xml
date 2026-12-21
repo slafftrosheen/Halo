@@ -1,0 +1,20 @@
+<resources>
+    <string name="canvas_poster">Plakat Canvas</string>
+    <string name="canvas_new_poster">Nowy plakat · 1080 × 1440</string>
+    <string name="canvas_saved_posters">Plakaty do edycji</string>
+    <string name="poster_frame_title">Ramka projektu plakatu</string>
+    <string name="poster_frame_kind">Ramka projektu plakatu · 1080 × 1440</string>
+    <string name="poster_frame_add">Połącz ramkę z projektem plakatu</string>
+    <string name="poster_frame_review">Sprawdź ramkę plakatu: %1$s</string>
+    <string name="poster_frame_choice">%1$s · ID %2$s · wersja %3$d</string>
+    <string name="poster_frame_link">Połącz plakat: %1$s</string>
+    <string name="poster_frame_open">Otwórz w Studio</string>
+    <string name="poster_frame_export">Zapisz ramkę jako PNG w obszarze roboczym</string>
+    <string name="poster_frame_empty">Najpierw utwórz plakat w bibliotece Canvas.</string>
+    <string name="poster_frame_unavailable">Połączony plakat lub ramka są niedostępne.</string>
+    <string name="poster_frame_failed">Nie udało się potwierdzić działania. Przed kolejną próbą sprawdź tablicę i obszar roboczy.</string>
+    <string name="poster_frame_linked">Ramka jest połączona z tym plakatem.</string>
+    <string name="poster_frame_requested">Wysłano żądanie otwarcia w Studio.</string>
+    <string name="poster_frame_saved">Zapisano ramkę jako PNG w obszarze roboczym: %1$s</string>
+    <string name="poster_frame_loading">Wczytywanie informacji o plakacie…</string>
+</resources>

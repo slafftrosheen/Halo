@@ -1,0 +1,7 @@
+<resources>
+    <string name="note_start_with">Zacznij od</string>
+    <string name="note_start_checklist">Lista zadań</string>
+    <string name="note_start_bullets">Punktory</string>
+    <string name="note_start_steps">Numerowanie</string>
+    <string name="note_start_templates">Szablony</string>
+</resources>

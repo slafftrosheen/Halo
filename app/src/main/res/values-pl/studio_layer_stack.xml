@@ -1,0 +1,10 @@
+<resources>
+    <string name="studio_stack_copy_name">Kopia · %1$s</string>
+    <string name="studio_stack_duplicate">Powiel warstwę</string>
+    <string name="studio_stack_position">Ustaw położenie warstwy</string>
+    <string name="studio_stack_show">Pokaż %1$s</string>
+    <string name="studio_stack_hide">Ukryj %1$s</string>
+    <string name="studio_stack_lock">Zablokuj %1$s</string>
+    <string name="studio_stack_unlock">Odblokuj %1$s</string>
+    <string name="studio_stack_opacity">Krycie %1$d%%</string>
+</resources>

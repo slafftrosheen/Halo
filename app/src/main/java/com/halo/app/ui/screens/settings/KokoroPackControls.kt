@@ -53,6 +53,7 @@ internal fun KokoroPackControls(provider: KokoroSpeechProvider, technical: Boole
             val installed=packs.any { it.modelId==pack.id && it.complete }
             TextButton(enabled=!busy && !installed && downloadsAllowed,onClick={action { provider.downloadPack(pack.id) }}) {
                 Text(pack.family+" "+pack.version+" · "+pack.languages.sorted().joinToString("/")+
+                    " · "+uiText("%1\$d MB", requireNotNull(pack.archiveBytes) / 1_000_000)+
                     " · "+uiText(if(installed) "Installed" else "Download"))
             }
         }

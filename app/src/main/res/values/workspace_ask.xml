@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_tool_keep">Save this text as a note and attach it to the current chat. Review the question in Home before sending.</string>
+    <string name="ask_tool_use">Attach the saved note to the current chat. Review the question in Home before sending.</string>
+    <string name="ask_tool_append">The question will go below your existing draft.</string>
+    <string name="ask_tool_save_prepare">Save and draft</string>
+    <string name="ask_tool_prepare">Prepare draft</string>
+    <string name="ask_tool_disabled">Workspace context is off for this chat. Check your context settings in Home.</string>
+    <string name="ask_tool_occupied">This chat already has a source. Review or remove it in Home first.</string>
+    <string name="ask_tool_unavailable">Check the chat, draft and source, then try again. Nothing was sent.</string>
+    <string name="ask_tool_kept">The note is in your Inbox. Open it there to try attaching it again. Nothing was sent.</string>
+    <string name="ask_tool_tape">Can you check the calculations in the attached calculator tape and explain any mistakes?</string>
+    <string name="ask_tool_result">How do I get this result? Explain the calculation in the attached note step by step.</string>
+    <string name="ask_tool_translation">Can you explain this translation (%1$s) and suggest a natural alternative?</string>
+    <string name="ask_tool_record">What decisions and next steps appear in these recording notes? Flag anything unclear.</string>
+    <string name="ask_tool_scan">What are the key points of this scanned text? Flag possible recognition errors.</string>
+    <string name="ask_tool_selection">What does this selected passage from my scan mean? Flag unclear words.</string>
+</resources>

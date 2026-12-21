@@ -1,0 +1,10 @@
+<resources>
+    <string name="notebook_zoom_percent">%1$d%%</string>
+    <string name="notebook_unchecked">Niezaznaczone</string>
+    <string name="notebook_indent_more">Zwiększ wcięcie</string>
+    <string name="notebook_indent_less">Zmniejsz wcięcie</string>
+    <string name="notebook_empty_replacement">Puste pole zamiany usuwa znaleziony tekst.</string>
+    <string name="notebook_remove_matches">Usunąć znaleziony tekst z całej notatki? Liczba dopasowań to %1$d.</string>
+    <string name="notebook_replace_matches">Zamienić znaleziony tekst w całej notatce? Liczba dopasowań to %1$d.</string>
+    <string name="notebook_tokens">Szacowana liczba tokenów · %1$d</string>
+</resources>

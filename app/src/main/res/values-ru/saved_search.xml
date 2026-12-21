@@ -1,0 +1,34 @@
+<resources>
+    <string name="home_search_saved">Поиск по сохранённому</string>
+    <string name="home_search_refine">Уточнить поиск</string>
+    <string name="home_search_scope">Выбрать область поиска</string>
+    <string name="home_search_topic">Тема или название</string>
+    <string name="home_search_invalid">Введите одну тему до 100 символов без кавычек и команд.</string>
+    <string name="home_search_scope_hint">Поиск по названиям и доступному тексту из всех инструментов в библиотеке.</string>
+    <string name="home_search_group_content">Сохранённые данные</string>
+    <string name="home_search_group_names">По названию или цели</string>
+    <string name="home_search_group_tools">Библиотека по инструментам</string>
+    <string name="home_search_back">Назад к поиску</string>
+    <string name="home_search_preview">Черновик сообщения</string>
+    <string name="home_search_same_topic_hint">Использовать только слова из последнего поиска в этом чате.</string>
+    <string name="home_search_invalid_name">Введите до 80 символов. Начните с буквы или цифры и уберите команды и фильтры.</string>
+    <string name="home_search_place_name">Название места</string>
+    <string name="home_search_goal">Учебная цель</string>
+    <string name="home_search_routine_name">Название сценария</string>
+    <string name="home_search_page_title">Название страницы</string>
+    <string name="home_search_places_hint">Поиск по названиям мест, сохранённых в Картах.</string>
+    <string name="home_search_study_hint">Поиск по целям текущих учебных занятий.</string>
+    <string name="home_search_routines_hint">Поиск сохранённых сценариев по названию без запуска.</string>
+    <string name="home_search_pages_hint">Поиск по названиям страниц, сохранённых в разделе «Сегодня».</string>
+    <string name="home_search_maps_hint">Поиск в заметках из Карт в библиотеке. Для поиска по названию места выберите «Сохранённые места».</string>
+    <string name="home_search_news_hint">Поиск по сохранённым заголовкам из выбранных источников.</string>
+    <string name="home_search_memory_hint">Поиск по актуальным фактам, которые вы подтвердили.</string>
+    <string name="home_search_local_hint">Поиск по названиям и доступному тексту из этого инструмента.</string>
+    <string name="memory_review_destination">Сохранить в памяти</string>
+    <string name="memory_review_effect">Если память включена, HALO сможет использовать этот факт в будущих чатах.</string>
+    <string name="home_related_hint">Поиск по смыслу в заметках, на холстах и в учебных сессиях, которые вы разрешили использовать для локальных ответов.</string>
+    <string name="home_result_remember">Запомнить</string>
+    <string name="home_result_note">В заметки</string>
+    <string name="home_result_memory_request">Запомни этот результат</string>
+    <string name="home_result_note_request">Сохрани этот результат в блокнот</string>
+</resources>

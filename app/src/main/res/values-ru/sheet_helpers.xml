@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_helper_formula">Ошибка формулы</string>
+    <string name="sheet_helper_original">Исходное значение</string>
+    <string name="sheet_helper_clearing">При сохранении ячейка очистится</string>
+    <string name="sheet_helper_restore">Вернуть исходное значение</string>
+    <string name="sheet_helper_summary">Видимых чисел %1$d · Сумма %2$s</string>
+    <string name="sheet_helper_select">Выбрать %1$s</string>
+    <string name="sheet_helper_unhide">Сбросить фильтр и выбрать %1$s</string>
+    <string name="sheet_helper_issues">Найти ошибки формул и ввода</string>
+    <string name="sheet_helper_search">Вернуться к поиску</string>
+    <string name="sheet_helper_hint">Введите адрес ячейки, например B3, диапазон B2:D8, значение или формулу. Чтобы выделить диапазон, нажмите и удерживайте одну ячейку, затем коснитесь другой.</string>
+    <string name="sheet_helper_clean">Ошибок формул и ввода не найдено.</string>
+    <string name="sheet_helper_visible_clean">В видимых строках нет ошибок формул или ввода.</string>
+    <string name="sheet_helper_start_range">Начать диапазон с %1$s</string>
+    <string name="sheet_helper_numbers">Введите число от %1$s до %2$s.</string>
+    <string name="sheet_helper_dates">Введите дату от %1$s до %2$s.</string>
+    <string name="sheet_helper_too_long">Сократите запись до %1$d символов.</string>
+    <string name="sheet_helper_limit">Запись не помещается на листе. Проверьте её длину и удалите неподдерживаемые символы.</string>
+    <string name="sheet_helper_next">После сохранения изменить %1$s</string>
+    <string name="sheet_helper_clear">Очистить черновик ячейки</string>
+</resources>

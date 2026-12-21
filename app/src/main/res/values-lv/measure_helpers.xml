@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_go_right">pa labi</string>
+    <string name="measure_go_left">pa kreisi</string>
+    <string name="measure_go_down">uz leju</string>
+    <string name="measure_go_up">uz augšu</string>
+    <string name="measure_wall_next">%1$d. siena virzās %2$s</string>
+    <string name="measure_fill_closing">Ievadīt %1$s m, lai noslēgtu kontūru</string>
+    <string name="measure_plot">Telpas kontūra · sienu skaits %1$d</string>
+    <string name="measure_wall_list">Sienu saraksts</string>
+    <string name="measure_hide_list">Paslēpt sarakstu</string>
+    <string name="measure_wall_row">%1$d. siena · %2$s m · %3$s</string>
+    <string name="measure_reset_wall">Atiestatīt šo sienu</string>
+    <string name="measure_save_current">Saglabāt pašreizējo skici bibliotēkā</string>
+</resources>

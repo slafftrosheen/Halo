@@ -5,11 +5,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.everyday.collectors.CollectorState
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.theme.v13.Halo13Animation
 import com.halo.app.ui.theme.v13.Halo13Motion
 
@@ -47,7 +47,7 @@ internal fun SourceStatus(row: CollectorState, stale: Boolean) {
         if (status == PlainState.UPDATING) {
             Halo13Animation(Halo13Motion.SOURCE_REFRESH, Modifier.size(24.dp), loop = true)
         } else {
-            Icon(painterResource(R.drawable.halo_ic_source), null, Modifier.size(20.dp), tint = tint)
+            HaloIcon(R.drawable.halo_ic_source, null, Modifier.size(20.dp), tint = tint)
         }
         Text(stringResource(if (stale && status == PlainState.UP_TO_DATE) R.string.sp13_saved_older else status.label),
             color = tint, style = MaterialTheme.typography.bodySmall)

@@ -139,7 +139,8 @@ class WorkspaceContinuityDeviceTest {
         val item = WorkspaceContinuityItem("hidden-id", "hidden-version", "Synthetic artwork", WorkspaceObjectType.FILE,
             WorkspaceDestination.entries.toSet(), emptyList())
         compose.setContent {
-            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config, LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config,
+                androidx.compose.ui.platform.LocalResources provides localized.resources, LocalInspectionMode provides true) {
                 HaloTheme(fontScale = 2f) { WorkspaceContinueDialog(item, emptyList(), false, false, false, false,
                     { destination = it }, {}, {}, {}, {}, { dismissed = true }) }
             }

@@ -1,0 +1,6 @@
+<resources>
+    <string name="directory_categories">Wszystkie kategorie</string>
+    <string name="directory_count">%1$s · %2$d</string>
+    <string name="directory_suggestions">Czy chodziło o jedno z tych narzędzi?</string>
+    <string name="directory_hint">Szukaj według nazwy lub zadania.</string>
+</resources>

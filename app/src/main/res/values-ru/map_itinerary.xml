@@ -1,0 +1,9 @@
+<resources>
+    <string name="map_trip_stop">Остановка %1$d</string>
+    <string name="map_trip_pick">Выберите точку маршрута, затем сохранённое место или точку на схеме.</string>
+    <string name="map_trip_hint">Введите широту и долготу каждой точки, например 56.95, 24.11. Расстояния измеряются по прямой.</string>
+    <string name="map_trip_earlier">Переместить остановку %1$d выше</string>
+    <string name="map_trip_later">Переместить остановку %1$d ниже</string>
+    <string name="map_trip_remove">Удалить остановку %1$d</string>
+    <string name="map_trip_direct">Без остановок · %1$s %2$s</string>
+</resources>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_pdf_select_pages">Choose PDF pages</string>
+    <string name="scan_pdf_available">Pages in PDF · %1$d\nPages you can add · up to %2$d</string>
+    <string name="scan_pdf_first">First page</string>
+    <string name="scan_pdf_last">Last page</string>
+    <string name="scan_pdf_invalid">Check the page numbers and how many pages you can add.</string>
+    <string name="scan_pdf_add">Add pages</string>
+    <string name="scan_review_previous">Previous match</string>
+    <string name="scan_review_matches">Matches · %1$d</string>
+    <string name="scan_review_limit">Shorten the text to %1$d characters to save it.</string>
+    <string name="translate_pack_missing">Download needed</string>
+    <string name="translate_pack_ready">Ready offline</string>
+    <string name="translate_pack_check_failed">Could not check the installed languages.</string>
+    <string name="translate_recheck">Check again</string>
+    <string name="translate_too_long">Shorten the text to %1$d characters to translate it.</string>
+</resources>

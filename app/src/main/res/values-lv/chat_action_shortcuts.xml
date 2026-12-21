@@ -1,0 +1,36 @@
+<resources>
+    <string name="chat_shortcut_actions">Darbības</string>
+    <string name="chat_shortcut_search">Meklēt</string>
+    <string name="chat_shortcut_back">Atpakaļ uz vietējām darbībām</string>
+    <string name="chat_shortcut_filter">Meklēt darbības</string>
+    <string name="chat_shortcut_notes">Piezīmes un ieraksti</string>
+    <string name="chat_shortcut_notes_detail">Meklējiet saglabātās piezīmes, skenējumus vai ierakstu piezīmes pēc tēmas.</string>
+    <string name="chat_shortcut_work">Audekli, dizaini un tabulas</string>
+    <string name="chat_shortcut_work_detail">Atrodiet saglabātu audeklu, studijas projektu vai tabulu.</string>
+    <string name="chat_shortcut_results">Saglabātie rezultāti</string>
+    <string name="chat_shortcut_results_detail">Atrodiet bibliotēkā aprēķinus, mērījumus, tulkojumus vai kartes piezīmes.</string>
+    <string name="chat_shortcut_find_notes">Meklē “saraksts” sadaļā Piezīmes</string>
+    <string name="chat_shortcut_find_scans">Meklē “čeks” sadaļā Skenējumi</string>
+    <string name="chat_shortcut_find_record">Meklē “sapulce” sadaļā Ieraksti</string>
+    <string name="chat_shortcut_find_canvas">Meklē “idejas” sadaļā Audekls</string>
+    <string name="chat_shortcut_find_studio">Meklē “plakāts” sadaļā Studija</string>
+    <string name="chat_shortcut_find_sheets">Meklē “budžets” sadaļā Tabulas</string>
+    <string name="chat_shortcut_find_calculator">Meklē “atlaide” sadaļā Aprēķini</string>
+    <string name="chat_shortcut_find_measure">Meklē “virtuve” sadaļā Mērījumi</string>
+    <string name="chat_shortcut_find_translate">Meklē “stacija” sadaļā Tulkojumi</string>
+    <string name="chat_shortcut_find_maps">Meklē “muzejs” sadaļā Kartes piezīmes</string>
+    <string name="chat_shortcut_planner">Plānotājs</string>
+    <string name="chat_shortcut_planner_detail">Skati savus plānus, atgādinājumus vai uzdevumus.</string>
+    <string name="chat_shortcut_agenda">Parādi šodienas plānus</string>
+    <string name="chat_shortcut_reminders">Parādi rītdienas atgādinājumus</string>
+    <string name="chat_shortcut_tasks">Parādi manus uzdevumus</string>
+    <string name="chat_shortcut_clock">Pasaules pulksteņi</string>
+    <string name="chat_shortcut_clock_detail">Skati laiku saglabātajās pilsētās.</string>
+    <string name="chat_shortcut_clocks">Parādi pasaules pulksteņus</string>
+    <string name="chat_shortcut_focus">Fokusa taimeris</string>
+    <string name="chat_shortcut_focus_detail">Pārbaudi fokusa sesijas statusu.</string>
+    <string name="chat_shortcut_focus_status">Pārbaudi fokusa taimeri</string>
+    <string name="chat_shortcut_record">Ieraksta statuss</string>
+    <string name="chat_shortcut_record_detail">Pārbaudi, vai Halo ieraksta audio.</string>
+    <string name="chat_shortcut_record_status">Vai notiek ieraksts?</string>
+</resources>

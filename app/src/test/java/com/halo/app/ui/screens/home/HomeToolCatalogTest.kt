@@ -22,11 +22,26 @@ class HomeToolCatalogTest {
         assertEquals(HomeToolCatalog.descriptors.size, HomeToolCatalog.descriptors.map { it.id }.toSet().size)
         assertEquals(HomeToolGroup.entries.toSet(), HomeToolCatalog.descriptors.map { it.group }.toSet())
     }
-    @Test fun plannedToolsCannotBeUsedEvenWithAllOwnersAvailable() {
-        listOf("work.python", "work.calculate").forEach {
-            assertEquals(HomeToolStatus.IN_DEVELOPMENT, entry(it).status)
-            assertFalse(entry(it).canUse)
-            assertEquals(HomeToolRecovery.NONE, entry(it).recovery)
+    @Test fun pythonStaysPlannedEvenWhenTheCalculatorIsAvailable() {
+        assertEquals(HomeToolStatus.IN_DEVELOPMENT, entry("work.python").status)
+        assertFalse(entry("work.python").canUse)
+        assertEquals(HomeToolRecovery.NONE, entry("work.python").recovery)
+        assertEquals(HomeToolAction.LOCAL_DRAFT, entry("work.calculate").descriptor.action)
+        assertTrue(entry("work.calculate").canUse)
+    }
+
+    @Test fun localExamplesRequireTheirOwnBindingAndDoNotRequireAnAnswerProvider() {
+        val local = HomeToolCatalogInput(runtimeTools = ready.runtimeTools)
+        for (descriptor in homeLocalActions) {
+            val id = descriptor.id
+            val owner = descriptor.toolIds.single()
+            assertTrue(id, entry(id, local).canUse)
+            assertFalse(id, entry(id, local.copy(runtimeTools = local.runtimeTools - owner)).canUse)
+            val disabled = HomeRuntimeToolReadiness(false, HomeToolReason.DISABLED, HomeToolRecovery.SKILLS)
+            val blocked = entry(id, local.copy(runtimeTools = local.runtimeTools + (owner to disabled)))
+            assertFalse(id, blocked.canUse)
+            assertEquals(id, HomeToolReason.DISABLED, blocked.reason)
+            assertEquals(id, HomeToolRecovery.SKILLS, blocked.recovery)
         }
     }
     @Test fun absentBindingCannotAdvertiseReady() {

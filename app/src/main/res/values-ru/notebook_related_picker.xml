@@ -1,0 +1,19 @@
+<resources>
+    <string name="related_picker_library">Открыть текстовый поиск в библиотеке</string>
+    <string name="related_picker_search_words">Найти эти слова в библиотеке</string>
+    <string name="related_picker_selected">Только выбранные</string>
+    <string name="related_picker_shown">Показано %1$d из %2$d</string>
+    <string name="related_picker_none">Источники не выбраны.</string>
+    <string name="related_picker_no_matches">Нет источников, соответствующих фильтрам.</string>
+    <string name="related_picker_show">Показать выбранные источники</string>
+    <string name="related_picker_hide">Скрыть выбранные источники</string>
+    <string name="related_picker_see_all">Проверить все выбранные источники (%1$d)</string>
+    <string name="related_picker_unavailable">Выбранных источников вне этого списка · %1$d</string>
+    <string name="related_picker_choose_again">Выбранные источники недоступны. Нажмите «Настроить» и выберите другие.</string>
+    <string name="related_picker_stopped">Поиск остановлен. Измените запрос или повторите поиск.</string>
+    <string name="related_picker_expand">Читать весь отрывок</string>
+    <string name="related_picker_collapse">Свернуть</string>
+    <string name="related_picker_passages">Читать найденные отрывки (%1$d)</string>
+    <string name="related_picker_replies_on">Halo может использовать найденный текст в ответах на устройстве.</string>
+    <string name="related_picker_replies_off">Автоматическое использование найденного текста в ответах на устройстве отключено.</string>
+</resources>

@@ -310,7 +310,7 @@
           "id": "calc.keys",
           "name": "Keys",
           "ru": "Клавиши",
-          "does": "Basic, scientific (S/P).",
+          "does": "Calculate, split a bill or check a discount. Choose Scientific for more keys.",
           "group": "Calculate",
           "levels": [
             "E",
@@ -444,9 +444,9 @@
         },
         {
           "id": "measure.keep",
-          "name": "Keep to Library",
-          "ru": "В библиотеку",
-          "does": "Saves a photo with the numbers.",
+          "name": "Review measurement",
+          "ru": "Проверить измерение",
+          "does": "Review the reading before saving it to Library. For a ruler estimate, choose whether to include the marked photo.",
           "group": "Keep",
           "levels": [
             "E",
@@ -454,8 +454,8 @@
             "P"
           ],
           "hardStop": false,
-          "descriptionRu": "Сохраняет снимок с измерениями в библиотеке.",
-          "icon": "add"
+          "descriptionRu": "Проверьте результат перед сохранением в библиотеке. Для линейки можно выбрать, добавлять ли фото с отметками.",
+          "icon": "review"
         }
       ]
     },

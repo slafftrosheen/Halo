@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_flow_apply_removal">Remove %1$d and apply</string>
+    <string name="scan_flow_order">Tap a page to edit it. The numbers show the original order.</string>
+    <string name="scan_flow_preview">Original page %1$d, rotated %2$d°</string>
+    <string name="scan_flow_thumbnail">Original page %1$d, position %2$d</string>
+    <string name="scan_flow_earlier">Move earlier</string>
+    <string name="scan_flow_later">Move later</string>
+    <string name="scan_flow_rotate">Rotate 90°</string>
+    <string name="scan_flow_remove">Remove page</string>
+    <string name="scan_flow_reset">Reset changes</string>
+    <string name="scan_flow_failed">Could not apply changes. Your pages are unchanged.</string>
+    <string name="scan_flow_discard">Start a new scan?</string>
+    <string name="scan_flow_unsaved">Unsaved pages · %1$d. Starting over removes them from this scan. Original files stay intact.</string>
+    <string name="scan_flow_clear">Discard pages</string>
+    <string name="scan_flow_applying">Applying page changes…</string>
+</resources>

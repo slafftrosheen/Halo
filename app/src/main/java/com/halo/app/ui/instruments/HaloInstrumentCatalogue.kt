@@ -39,8 +39,16 @@ internal data class InstrumentSpec(
 internal object HaloInstrumentCatalogue {
     @Volatile private var tools: Map<String, List<InstrumentSpec>>? = null
 
-    fun entries(resources: Resources, tool: String): List<InstrumentSpec> =
-        (tools ?: synchronized(this) { tools ?: load(resources).also { tools = it } })[tool].orEmpty()
+    fun entries(resources: Resources, tool: String): List<InstrumentSpec> {
+        val entries = (tools ?: synchronized(this) { tools ?: load(resources).also { tools = it } })[tool].orEmpty()
+        if (tool != "measure" || resources.configuration.locales[0].language !in setOf("lv", "pl")) return entries
+        // The catalogue is process-wide. Only the displayed copy may use the current app language.
+        return entries.map { spec ->
+            if (spec.id != "measure.keep") spec else spec.copy(
+                name = resources.getString(R.string.measure_polish_review),
+                description = resources.getString(R.string.measure_review_guide))
+        }
+    }
 
     private fun load(resources: Resources): Map<String, List<InstrumentSpec>> {
         fun objectFrom(id: Int) = resources.openRawResource(id).bufferedReader().use { JSONObject(it.readText()) }
@@ -95,11 +103,16 @@ internal object HaloInstrumentCatalogue {
             val used = entries.mapTo(mutableSetOf()) { it.id.substringAfter('.').replace('_', '-') }
             fun JSONObject.menu() = InstrumentMenu.valueOf(getJSONArray("menu").getString(0))
             entries.map { spec ->
-                val design = designed[spec.id.substringAfter('.').replace('_', '-')] ?: return@map spec
-                spec.copy(menu = design.menu(), hardStop = spec.hardStop || !design.isNull("askFirst"))
+                val design = designed[spec.id.substringAfter('.').replace('_', '-')]
+                spec.copy(
+                    icon = instrumentArtwork(spec.id) ?: spec.icon,
+                    menu = design?.menu() ?: spec.menu,
+                    hardStop = spec.hardStop || (design != null && !design.isNull("askFirst")),
+                )
             } + designed.filterKeys { it !in used }.map { (suffix, item) ->
                 val label = item.getString("name")
-                InstrumentSpec("$tool.${suffix.replace('-', '_')}", label, label, R.drawable.halo_ic_find_replace,
+                val id = "$tool.${suffix.replace('-', '_')}"
+                InstrumentSpec(id, label, label, instrumentArtwork(id) ?: R.drawable.halo_ic_tool,
                     null, item.getJSONArray("menu").getString(1), label, label, "", item.getJSONArray("levels").strings()
                         .mapTo(mutableSetOf()) { InstrumentLevel.valueOf(it).code }, emptyList(), !item.isNull("askFirst"), item.menu())
             }

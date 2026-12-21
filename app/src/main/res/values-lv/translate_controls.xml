@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="translate_pick_language">Izvēlieties valodu</string>
+    <string name="translate_find_language">Meklēt valodu</string>
+    <string name="translate_language_missing">Nekas nav atrasts. Ievadiet valodas nosaukumu vai tās divu burtu kodu.</string>
+    <string name="translate_phrase_count">Frāzes: %1$d no %2$d</string>
+    <string name="translate_phrase_edit">Rediģēt frāzi</string>
+    <string name="translate_phrase_replace">Aizstāt melnrakstu ar šo frāzi?</string>
+    <string name="translate_clear_text">Notīrīt tekstu</string>
+    <string name="translate_restore_text">Atjaunot tekstu</string>
+</resources>

@@ -16,9 +16,9 @@
     <string name="ln13_how_show">Show me first</string>
     <string name="ln13_how_try">Let me try first</string>
     <string name="ln13_how_listen">Read it to me</string>
-    <string name="ln13_done_title">You got through all %1$d.</string>
-    <string name="ln13_done_hints">%1$d needed a hint. That is how learning goes.</string>
-    <string name="ln13_keep_cards">Keep %1$d cards?</string>
+    <string name="ln13_done_title">Completed · %1$d</string>
+    <string name="ln13_done_hints">With hints · %1$d</string>
+    <string name="ln13_keep_cards">Keep these cards (%1$d)?</string>
     <string name="ln13_help_title">Help me</string>
     <string name="ln13_help_sub">Take as much help as you need. Nothing is locked.</string>
     <string name="ln13_help_remind">Remind me</string>
@@ -42,7 +42,7 @@
     <string name="ln13_card_almost">Almost</string>
     <string name="ln13_card_got_it">Got it</string>
     <string name="ln13_comes_back">Comes back %1$s</string>
-    <string name="ln13_cards_done">%1$d cards, about %2$d minutes.</string>
+    <string name="ln13_cards_done">Cards · %1$d / about %2$d min</string>
     <string name="ln13_no_streaks">Miss a day and the cards just wait.</string>
     <string name="ln13_test_plan">Test plan</string>
     <string name="ln13_test_rest">rest</string>

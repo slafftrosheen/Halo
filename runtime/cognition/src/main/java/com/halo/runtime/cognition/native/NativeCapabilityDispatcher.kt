@@ -10,6 +10,9 @@ import com.halo.runtime.cognition.blackboard.toObservationOrigin
 import com.halo.runtime.cognition.continuity.RunContinuityResolver
 import com.halo.runtime.cognition.skills.SkillExecutionService
 import com.halo.runtime.cognition.tools.CapabilityId
+import com.halo.runtime.cognition.conversation.ConversationTurn
+import com.halo.runtime.cognition.tools.ToolDiscoveryScope
+import com.halo.runtime.cognition.tools.ToolDescriptor
 import com.halo.runtime.cognition.turn.ToolTurnResult
 import com.halo.sdk.host.ObservationSource
 import com.halo.sdk.provider.ToolCall
@@ -86,6 +89,38 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
     val details: String = "", val workflowIncomplete: Boolean = false) {
     /** UI tool output is untrusted third-party screen data, never conversational or TTS copy. */
     fun responseText(): String {
+        if (request.operation in setOf("halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status")) {
+            if (outcome == NativeActionOutcome.WAITING_FOR_INPUT) return "Review the request in Activity. No save is confirmed."
+            if (outcome != NativeActionOutcome.CONFIRMED) return "Chart report outcome unverified. Check status from the original review."
+            val data = runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(details) }.getOrNull()
+            if (request.operation == "halo_sheets_chart" && data?.get("points") is List<*>) return "Chart proposal updated. Review the chart or ask to save this chart to Notebook."
+            if (data?.get("state") == "NO_RECEIPT") return "No saved receipt was found. Do not repeat an uncertain save."
+            if (data?.get("state") == "UNAVAILABLE") return "The report is no longer available."
+            if (data?.get("reportId") is String && data["reportRevision"] is Number) return "Notebook report: ${data["reportId"]}, revision ${data["reportRevision"]}."
+            return "No verified report receipt. Check status from the original review."
+        }
+        if (request.operation == "halo_remember") return when (outcome) {
+            NativeActionOutcome.CONFIRMED -> "Saved in Memory. Ask “What do you remember about…” to check it."
+            NativeActionOutcome.WAITING_FOR_INPUT -> "Review the fact before adding it to Memory."
+            NativeActionOutcome.REJECTED -> "I couldn’t save that memory. Check approval, learning settings and existing facts."
+            NativeActionOutcome.CANCELLED -> "Memory request canceled. Check Memory before trying again."
+            else -> "I couldn’t verify the save. Check Memory before trying again."
+        }
+        if (request.operation == "halo_create_note") return when (outcome) {
+            NativeActionOutcome.CONFIRMED -> "Saved your note in Notebook. Ask “Show my notes” to find it."
+            NativeActionOutcome.WAITING_FOR_INPUT -> "Review the note before saving it in Notebook."
+            NativeActionOutcome.REJECTED -> "The note wasn’t approved. Check Notebook access and permissions."
+            NativeActionOutcome.CANCELLED -> "Note creation was canceled. Check Notebook before trying again."
+            else -> "I couldn’t confirm the save. Check Notebook before trying again."
+        }
+        if (request.operation == "halo_organizer_create" && request.arguments["record"] is Map<*, *>)
+            return reminderResponse(request, outcome, details)
+        if (request.operation in localReadTools && outcome == NativeActionOutcome.CONFIRMED)
+            return nativeReadResponse(request, details)
+        if (request.operation == "halo_read_memory" && outcome in setOf(NativeActionOutcome.FAILED, NativeActionOutcome.REJECTED))
+            return "I couldn’t verify that memory. It may have changed or become private. Search Memory again."
+        if (request.operation in setOf("halo_get_workspace_object", "halo_source_get") && outcome == NativeActionOutcome.FAILED)
+            return "I couldn’t reopen that version. It may have changed or become unavailable. Ask for the list again."
         if (request.operation == NativeRepeatReplyIntent.TOOL) {
             when (outcome) {
                 NativeActionOutcome.DISPATCHED -> return NativeRepeatReplyFeedback.QUEUED.reply
@@ -119,6 +154,20 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
         }
         if (request.operation == "halo_open_settings" && outcome == NativeActionOutcome.DISPATCHED)
             return "I sent the request to open Android settings. Check the screen before changing a setting."
+        if (request.operation == "halo_set_alarm" && outcome == NativeActionOutcome.DISPATCHED) {
+            val days = request.arguments["repeatDays"]
+            val frequency = when (days) {
+                (1..7).toList() -> "every day"
+                (2..6).toList() -> "on weekdays"
+                listOf(1, 7) -> "on weekends"
+                else -> ""
+            }
+            val clock = request.arguments["timeExpression"] as? String
+            if (clock != null && clock.matches(Regex("(?:today at |tomorrow at )?[0-9]{2}:[0-9]{2}"))) {
+                val schedule = listOf(clock, frequency).filter(String::isNotEmpty).joinToString(" ")
+                return "I sent the alarm for $schedule to Clock. Check Clock to confirm it was saved."
+            }
+        }
         if (request.operation == "halo_native_destination" &&
             request.arguments["destination"] == NativeDestination.PHOTO_CAPTURE.wireId &&
             outcome == NativeActionOutcome.DISPATCHED) return NativePhotoStatus.WAITING.reply
@@ -177,6 +226,12 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
     private val stopSpeech: suspend () -> Unit = {},
     private val conversationId: suspend () -> String? = { null },
     private val onRunStarted: suspend (AgentRun) -> Unit = {},
+    private val workspaceBlocked: (String?, String) -> String? = { _, _ -> "Workspace access is unavailable on this host." },
+    private val readHistory: suspend (String) -> List<ConversationTurn> = { emptyList() },
+    private val lastReadTurn: suspend (String) -> ConversationTurn? = { readHistory(it).lastOrNull() },
+    private val bindSheetReview: suspend (ConversationTurn, SheetReviewCommand) -> BoundSheetReview? = { _, _ -> null },
+    private val reviewedSheetResumeAllowed: suspend (AgentRun, AgentStep.ToolInvocationPrepared) -> Boolean = { _, _ -> false },
+    private val discoveryFilter: (String?) -> ((ToolDescriptor) -> Boolean) = { { false } },
     private val resolveScreenTarget: suspend (NativeScreenActionIntent, String?) -> NativeScreenTargetResolution =
         { _, _ -> NativeScreenTargetResolution.NeedsUser("Screen control is not available on this host.") }) {
     /** In-process only. Unapproved remaining steps never auto-resume after process death. */
@@ -335,7 +390,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
     private val references = com.halo.runtime.cognition.apps.InteractionReferenceResolver()
     fun foregroundChanged(packageName: String, label: String) { references.foregroundChanged(com.halo.runtime.cognition.apps.ApplicationReference(label, packageName)) }
     fun owns(intent: Intent): Boolean = intent is NativeControlIntent || intent in setOf(OpenIntent, CallIntent,
-        SetAlarmIntent, PlayIntent, PauseIntent, NavigateIntent, SearchIntent)
+        SetAlarmIntent, ReminderIntent, PlayIntent, PauseIntent, NavigateIntent, SearchIntent)
 
     private fun directUserAuthorityAllowed(intent: Intent): Boolean = when (intent) {
         is NativeTargetMediaIntent,
@@ -378,6 +433,27 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         val tool: String
         val capability: String
         when (val intent = interpretation.intent) {
+            is ToolActionIntent -> {
+                val note = interpretation.directNote()
+                val memory = interpretation.directMemory()
+                if (memory != null) {
+                    tool = "halo_remember"
+                    capability = "workspace.write"
+                    args = mapOf("content" to memory)
+                } else if (note != null) {
+                    tool = "halo_create_note"
+                    capability = "workspace.write"
+                    args = buildMap {
+                        put("body", note.body)
+                        note.title?.let { put("title", it) }
+                    }
+                } else {
+                    val read = interpretation.directHaloRead() ?: return null
+                    tool = read.tool
+                    capability = if (tool == "halo_discover_tools") "halo.skills.directory" else "workspace.read"
+                    args = read.args
+                }
+            }
             is NativeTargetMediaIntent -> { tool = "halo_media_control"; capability = "host.media"; args = mapOf("action" to intent.action, "targetApp" to intent.application) }
             is NativeOpenApplicationIntent -> { tool = "halo_open_app"; capability = "host.application.launch"; args = mapOf("appName" to intent.application) }
             is NativeMessageIntent -> { tool = "halo_compose_" + intent.channel; capability = "host.messaging.compose"; args = mapOf("recipient" to intent.recipient, "body" to intent.body) }
@@ -476,7 +552,18 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             NetworkStatusIntent -> { tool = "halo_network_status"; capability = "host.network.read"; args = emptyMap() }
             OpenIntent -> { tool = "halo_open_app"; capability = "host.application.launch"; args = mapOf("appName" to (interpretation.entities.filterIsInstance<ApplicationEntity>().singleOrNull()?.name ?: return null)) }
             CallIntent -> { tool = "halo_dial_contact"; capability = "host.contacts.read"; args = mapOf("name" to (interpretation.entities.filterIsInstance<PersonEntity>().singleOrNull()?.name ?: return null)) }
-            SetAlarmIntent -> { tool = "halo_set_alarm"; capability = "host.alarm.set"; args = mapOf("timeExpression" to interpretation.transcript.trim().trimEnd('.').replace(Regex("^(?:set (?:an? )?alarm(?: for)?|alarm for|wake me at)\\s+", RegexOption.IGNORE_CASE), "")) }
+            ReminderIntent -> {
+                tool = "halo_organizer_create"
+                capability = "workspace.write"
+                args = reminderArguments(interpretation) ?: return null
+            }
+            SetAlarmIntent -> {
+                tool = "halo_set_alarm"
+                capability = "host.alarm.set"
+                val alarm = AlarmCommand.parse(interpretation.transcript) ?: return null
+                val time = interpretation.entities.filterIsInstance<TimeEntity>().singleOrNull()
+                args = alarm.arguments(time?.value as? TemporalValue.TimeOfDay) ?: return null
+            }
             PlayIntent, PauseIntent -> {
                 // A named track must never silently become "resume whatever is playing".
                 if (interpretation.intent == PlayIntent && interpretation.entities.filterIsInstance<MediaEntity>().any { it.title.lowercase() !in setOf("music", "the music", "media") }) return null
@@ -493,6 +580,25 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
 
     fun matchesNamedContactChoice(text: String, conversationId: String?): Boolean =
         messageDrafts?.matchesNamedChoice(text, conversationId) == true
+
+    internal suspend fun previousList(interpretation: Interpretation, chat: String?): String? {
+        if (chat.isNullOrBlank()) return null
+        if (interpretation.sheetReviewCommand() != null) return lastReadTurn(chat)?.takeIf { it.conversationId == chat }?.id
+        val followUp = interpretation.referencedRead()
+        if (interpretation.keepResult() != null || followUp?.conversion != null || followUp?.calculation != null) return lastReadTurn(chat)?.takeIf {
+            it.conversationId == chat && it.metadata["providerId"] == "native" && "haloResultTool" in it.metadata
+        }?.id
+        if (followUp != null && (followUp.sameTopic != null || followUp.sameScope)) return lastReadTurn(chat)?.takeIf {
+            it.conversationId == chat && it.metadata["providerId"] == "native" &&
+                (it.metadata["haloSameTopic"] == "true" || it.isNativeDetail(chat) && it.metadata["haloReadList"] == "true" ||
+                    followUp.sameScope && ("haloRefineSearch" in it.metadata || "haloSearchScope" in it.metadata))
+        }?.id
+        val move = interpretation.readerNavigation()
+        if (move == null && interpretation.readPosition() == null) return null
+        return lastReadTurn(chat)?.takeIf {
+            it.isNativeList(chat) || it.isNativeDetail(chat)
+        }?.id
+    }
 
     suspend fun dispatch(interpretation: Interpretation, expectedApp: String? = null): NativeCapabilityResult? {
         val boundConversation = interpretation.metadata["conversationId"] ?: conversationId()
@@ -647,7 +753,53 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             }
             else -> Unit
         }
-        val request = if (interpretation.intent is NativeScreenActionIntent) {
+        val keep = interpretation.keepResult()
+        val followUp = interpretation.referencedRead()
+        val sheet = interpretation.sheetReviewCommand()
+        var sheetPlan: String? = null
+        val request = if (sheet != null) {
+            val turn = boundConversation?.let { lastReadTurn(it) }?.takeIf { it.id == interpretation.metadata["previousNativeList"] && it.conversationId == boundConversation }
+            val review = turn?.let { bindSheetReview(it, sheet) } ?: return clarification(interpretation, "Open or request a fresh chart review. After an uncertain save, check status from the original reply.")
+            workspaceBlocked(boundConversation, sheet.tool)?.let { return clarification(interpretation, it) }
+            sheetPlan = review.planId
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId(if (sheet.tool == "halo_sheets_save_report") "workspace.write" else "workspace.read"), sheet.tool, review.arguments, "SheetReview")
+        } else if (followUp != null) {
+            val chat = boundConversation ?: return clarification(interpretation, "Open the chat with your previous result first.")
+            val turn = lastReadTurn(chat)?.takeIf { it.id == interpretation.metadata["previousNativeList"] }
+            val run = turn?.metadata?.get("runId")?.takeIf(String::isNotBlank)?.let { store.get(AgentRunId(it)) }
+            val transfer = run?.let {
+                val conversion = followUp.conversion
+                when {
+                    conversion != null -> turn.convertPrevious(chat, it, conversion)
+                    followUp.calculation != null -> turn.calculatePrevious(chat, it, followUp)
+                    followUp.sameTopic != null || followUp.sameScope -> turn.resumeSearch(chat, it, followUp, readHistory, store)
+                    else -> null
+                }
+            } ?: return clarification(interpretation, if (followUp.calculation != null)
+                "Start with a calculation in this chat. Try “Calculate 12 × 8”, then “Add 15% to that”."
+            else if (followUp.sameScope)
+                "Name the tool to search. Try “Find travel in my notes” or “Search my scans for receipts”."
+            else when (followUp.conversion?.quantity) {
+                PriorQuantity.CONVERSION -> "Give me a conversion first, then choose a unit of the same kind. For a room, specify area or perimeter."
+                PriorQuantity.ROOM_AREA, PriorQuantity.ROOM_PERIMETER -> "Measure a room in this chat first. Try “Measure a room 5 by 4 metres”."
+                null -> "I need a search topic that works here. Try “Find travel in my notes”, then choose another place to search."
+            })
+            workspaceBlocked(chat, transfer.previousTool)?.let { return clarification(interpretation, it) }
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId("workspace.read"), transfer.read.tool, transfer.read.args, "NativeReadFollowUp")
+        } else if (keep != null) {
+            val chat = boundConversation ?: return clarification(interpretation, "Open the chat with your result first.")
+            val turn = lastReadTurn(chat)?.takeIf { it.id == interpretation.metadata["previousNativeList"] }
+            val run = turn?.metadata?.get("runId")?.takeIf { it.isNotBlank() }?.let { store.get(AgentRunId(it)) }
+            val save = run?.let { turn.resultToKeep(chat, it, keep) }
+                ?: return clarification(interpretation, "Ask for a calculation, conversion or room measurement in this chat first. Then ask me to save the result.")
+            workspaceBlocked(chat, requireNotNull(turn).metadata.getValue("haloResultTool"))?.let {
+                return clarification(interpretation, it)
+            }
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId("workspace.write"), save.tool, save.args, "NativeResultSave")
+        } else if (interpretation.intent is NativeScreenActionIntent) {
             if (interpretation.confidence < 0.8f) return clarification(
                 interpretation, "Please repeat the screen control request before Halo acts.")
             when (val resolved = resolveScreenTarget(interpretation.intent, expectedApp)) {
@@ -665,7 +817,40 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                         CapabilityId("host.ui.semantic"), resolved.toolId, resolved.arguments, "NativeScreenAction")
                 }
             }
+        } else if (boundConversation != null && (interpretation.readPosition() != null || interpretation.readerNavigation() != null)) {
+            val move = interpretation.readerNavigation()
+            val turn = lastReadTurn(boundConversation)?.takeIf {
+                it.id == interpretation.metadata["previousNativeList"] &&
+                    (it.isNativeList(boundConversation) || it.isNativeDetail(boundConversation))
+            }
+            val old = turn?.metadata?.get("runId")?.takeIf { it.isNotBlank() }?.let { store.get(AgentRunId(it)) }
+            val read = old?.let {
+                if (move != null || turn.isNativeDetail(boundConversation))
+                    turn.navigateRead(boundConversation, it, move, readHistory, store, interpretation.readPosition())
+                else turn.positionRead(boundConversation, it, requireNotNull(interpretation.readPosition()))
+            } ?: return clarification(interpretation, when {
+                move == com.halo.cognition.language.SavedReadNavigation.NEXT && turn?.metadata?.get("haloReadPage") == "end" ->
+                    "You’ve reached the end of the saved text."
+                move == com.halo.cognition.language.SavedReadNavigation.MORE_RESULTS && turn?.isNativeList(boundConversation) == true &&
+                    turn.metadata["haloReadMoreResults"] != "true" -> "That’s the last page of these results. Try a more specific search."
+                move == com.halo.cognition.language.SavedReadNavigation.NEXT_ITEM ||
+                    move == com.halo.cognition.language.SavedReadNavigation.PREVIOUS_ITEM ->
+                    "I couldn’t find that item on the same results page. Ask for the list again and choose a number."
+                move != null -> "I couldn’t verify that page. Ask for the list again and choose the item."
+                else -> "I couldn’t match that to a displayed item. Ask for the list again or use the title."
+            })
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId("workspace.read"), read.tool, read.args, "NativeSavedItem")
         } else requestFor(interpretation) ?: return null
+        if (request.operation in setOf("halo_organizer_create", "halo_create_note", "halo_remember") || request.operation in localReadTools) {
+            if (interpretation.source !in setOf(Source.USER, Source.MICROPHONE)) return null
+            if (request.operation in setOf("halo_remember", "halo_search_memory") &&
+                com.halo.runtime.cognition.memory.MemorySensitivityClassifier.classify(
+                    (request.arguments["content"] ?: request.arguments["query"]).toString()) ==
+                    com.halo.runtime.cognition.memory.MemorySensitivity.SECRET)
+                return clarification(interpretation, "Keep credentials out of Memory. Use the secure settings for the service.")
+            workspaceBlocked(boundConversation, request.operation)?.let { return clarification(interpretation, it) }
+        }
         val route = interpretation.origin?.speechRoute
         val target = com.halo.sdk.runtime.responseTarget(route)
         // Tool arguments use their existing sensitive-data journal policy. Never
@@ -674,6 +859,10 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             interpretation.intent is NativeScreenActionIntent -> "Native screen control"
             interpretation.intent is NativeHaloScreenIntent -> "Open Halo page"
             interpretation.metadata["nativeSequence"] == "true" -> "Native phone script step"
+            interpretation.intent == ReminderIntent -> "Create reminder"
+            request.operation == "halo_create_note" -> "Create a note"
+            request.operation == "halo_remember" -> "Save a memory"
+            request.operation == "halo_search_memory" -> "Check saved memories"
             interpretation.intent is NativeMessageIntent || interpretation.intent is ClipboardWriteIntent ||
                 interpretation.intent is ShareIntent || interpretation.intent == CallIntent ->
                 "Native " + request.intent.removeSuffix("Intent")
@@ -706,8 +895,8 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         } else {
             // Native intents already resolve to one exact registered operation. Record that plan at the same
             // durable boundary used by the execution gate, without copying command arguments into Activity.
-            val planId = "native-operation:${runId.value}"
-            val saved = coordinator.recordStep(AgentStep.PlanCreated(AgentStepId(planId), runId, Instant.now(),
+            val planId = sheetPlan ?: "native-operation:${runId.value}"
+            val saved = coordinator.recordStep(AgentStep.PlanCreated(AgentStepId("native-operation:${runId.value}"), runId, Instant.now(),
                 planId, "Run the requested phone action", listOf(request.operation)))
             if (!saved) {
                 coordinator.fail(runId, "Native operation plan could not be recorded")
@@ -732,7 +921,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         }
 
         // Exact, journaled authority applies only to the bounded safe-native set above.
-        if (directUserAuthorityAllowed(interpretation.intent) && interpretation.source in setOf(Source.USER, Source.MICROPHONE)) {
+        if (sheet == null && directUserAuthorityAllowed(interpretation.intent) && interpretation.source in setOf(Source.USER, Source.MICROPHONE)) {
             val digest = ToolArgumentCanonicalizer.digest(
                 ToolArgumentCanonicalizer.canonicalize(request.arguments)
             )
@@ -844,6 +1033,18 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 CapabilityId("host.app.semantic"), call.functionName, call.arguments, "NativeContinue"), runId, call))
         }
         val prepared = run.steps.filterIsInstance<AgentStep.ToolInvocationPrepared>().lastOrNull() ?: return null
+        if ((prepared.toolId in setOf("halo_sheets_save_report", "halo_sheets_report_status") ||
+                prepared.toolId == "halo_sheets_chart" && run.steps.filterIsInstance<AgentStep.PlanCreated>().any { it.planId.startsWith("sheet-review:") }) && !reviewedSheetResumeAllowed(run, prepared)) {
+            coordinator.fail(runId, "Original chart review is no longer available")
+            return clarification(Interpretation("Sheet report"), "Return to the original chart review and check report status. No action was repeated.")
+        }
+        if (prepared.toolId in localReadTools || prepared.toolId in setOf("halo_organizer_create", "halo_create_note", "halo_remember",
+                "halo_sheets_save_report", "halo_sheets_report_status")) {
+            workspaceBlocked(RunContinuityResolver.conversationId(run), prepared.toolId)?.let { reason ->
+                coordinator.fail(runId, "Workspace access changed before approval")
+                return clarification(Interpretation("Workspace action"), reason)
+            }
+        }
         if (!coordinator.claimResume(runId, run.state)) return null
         val args = ToolArgumentCanonicalizer.parseToArgumentsMap(prepared.argumentsJson).filterValues { it != null }.mapValues { it.value!! }
         val call = ToolCall(prepared.toolCallId, prepared.toolId, args)
@@ -853,7 +1054,13 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
 
     private suspend fun execute(request: NativeCapabilityRequest, runId: AgentRunId, call: ToolCall): NativeCapabilityResult {
         println("[HALO_NATIVE_ACTION_ROUTE] interactionId=${request.interactionId} intent=${request.intent} capability=${request.capability.value} tool=${request.operation} reason=DETERMINISTIC")
-        val result = try { skills.execute(runId, InteractionId(request.interactionId), runId.value, listOf(call), true, setOf(call.functionName)) }
+        suspend fun invokeSkill() = skills.execute(runId, InteractionId(request.interactionId), runId.value, listOf(call), true, setOf(call.functionName))
+        val result = try {
+            if (request.operation == "halo_discover_tools") {
+                val chat = store.get(runId)?.let { RunContinuityResolver.conversationId(it) }
+                kotlinx.coroutines.withContext(ToolDiscoveryScope(discoveryFilter(chat), { false })) { invokeSkill() }
+            } else invokeSkill()
+        }
         catch (cancelled: kotlinx.coroutines.CancellationException) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { coordinator.cancel(runId, "Native interaction cancelled") }
             throw cancelled

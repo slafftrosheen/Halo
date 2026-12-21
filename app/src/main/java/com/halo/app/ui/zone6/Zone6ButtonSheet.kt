@@ -21,8 +21,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.language.uiText
-import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.theme.HaloLookMotion
 import com.halo.app.ui.theme.rememberReducedMotion
@@ -120,7 +120,7 @@ private fun SheetHeading(title: String, onClose: () -> Unit) {
             .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            IconButton(onClose, Modifier.size(48.dp)) { HaloIcon(HaloGlyph.STOP, uiText("Close")) }
+            IconButton(onClose, Modifier.size(48.dp)) { HaloIcon(R.drawable.halo_ic_close, uiText("Close")) }
         }
     }
 }

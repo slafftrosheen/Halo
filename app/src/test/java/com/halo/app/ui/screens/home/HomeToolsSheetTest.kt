@@ -7,8 +7,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.halo.app.ui.theme.HostlessHaloTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
@@ -25,6 +27,94 @@ class HomeToolsSheetTest {
     private fun snapshot(id: String, status: HomeToolStatus = HomeToolStatus.READY,
         reason: HomeToolReason = HomeToolReason.READY, recovery: HomeToolRecovery = HomeToolRecovery.NONE) =
         HomeToolCatalogSnapshot(listOf(HomeToolEntry(HomeToolCatalog.descriptors.single { it.id == id }, status, reason, recovery)), false)
+
+    @Test fun directLocalEntryHidesGenericGroupsAndReturnsToFilteredExamples() {
+        val drafts = mutableListOf<String>()
+        compose.setContent { HostlessHaloTheme {
+            HomeToolsSheet(snapshot("work.convert"), false, {}, { HomeToolAction.LOCAL_DRAFT },
+                { error("No execution") }, {}, {}, localActionsOnly = true, onDraft = { drafts += it })
+        } }
+        compose.onNodeWithText("Local actions").assertIsDisplayed()
+        compose.onNodeWithText("Work").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextInput("minutes")
+        compose.onNodeWithText("Unit conversions").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back to local actions").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("minutes")
+        assertTrue(drafts.isEmpty())
+        compose.onNodeWithText("Unit conversions").performScrollTo().performClick()
+        compose.onNodeWithText("How many minutes are in 2 hours?").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("How many minutes are in 2 hours?"), drafts) }
+    }
+
+    @Test fun localActionsAreDiscoverableAndOnlyAnExplicitExamplePreparesADraft() {
+        val checked = mutableListOf<String>()
+        val drafts = mutableListOf<String>()
+        compose.setContent { HostlessHaloTheme(fontScale = 1.6f) {
+            HomeToolsSheet(snapshot("work.calculate"), false, {},
+                { checked += it; HomeToolAction.LOCAL_DRAFT }, { error("No editor or execution") }, {}, {},
+                onDraft = { drafts += it })
+        } }
+        compose.onNodeWithText("Local actions").performScrollTo().performClick()
+        compose.onNodeWithText("Calculations").performScrollTo().performClick()
+        val example = compose.onNodeWithText("What is 15% of 80?").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertIsEnabled()
+        assertEquals("Add to draft", example.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        assertTrue(checked.isEmpty())
+        assertTrue(drafts.isEmpty())
+        example.performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("work.calculate"), checked)
+            assertEquals(listOf("What is 15% of 80?"), drafts)
+        }
+    }
+
+    @Test fun searchFindsSecondaryExamplesAcrossGroupsAndPreservesTheQueryOnReturn() {
+        val drafts = mutableListOf<String>()
+        compose.setContent { HostlessHaloTheme {
+            HomeToolsSheet(snapshot("work.convert"), false, {}, { HomeToolAction.LOCAL_DRAFT },
+                { error("No execution") }, {}, {}, onDraft = { drafts += it })
+        } }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("minutes")
+        compose.onNodeWithText("How many minutes are in 2 hours?").assertExists()
+        compose.onNodeWithText("Unit conversions").performScrollTo().performClick()
+        compose.onNodeWithText("How many minutes are in 2 hours?").assertExists()
+        compose.onNodeWithText("Back to tools").performClick()
+        field.assertTextContains("minutes").performTextReplacement("no match here")
+        compose.onNodeWithText("Unit conversions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Work").performScrollTo().performClick()
+        compose.onNodeWithText("Unit conversions").assertExists()
+        assertTrue(drafts.isEmpty())
+    }
+
+    @Test fun revokedExampleNeverPreparesADraft() {
+        val drafts = mutableListOf<String>()
+        compose.setContent { HostlessHaloTheme {
+            HomeToolsSheet(snapshot("work.room"), false, {}, { null }, { error("No execution") }, {}, {},
+                initialEntry = "work.room", onDraft = { drafts += it })
+        } }
+        compose.onNodeWithText("Measure a room 4.5 by 3 metres").performScrollTo().performClick()
+        compose.onNodeWithText("Availability changed. Review the current setup before continuing.").assertExists()
+        assertTrue(drafts.isEmpty())
+    }
+
+    @Test fun losingComposerAccessWhileCheckingAnExampleDoesNotReplaceAnyDraft() {
+        val drafts = mutableListOf<String>()
+        val target = mutableStateOf<((String) -> Unit)?>({ drafts += it })
+        val pending = CompletableDeferred<HomeToolAction?>()
+        compose.setContent { HostlessHaloTheme {
+            HomeToolsSheet(snapshot("phone.routines"), false, {}, { pending.await() }, { error("No execution") }, {}, {},
+                initialEntry = "phone.routines", onDraft = target.value)
+        } }
+        val example = compose.onNodeWithText("Show my routines")
+        example.performScrollTo().performClick()
+        compose.runOnIdle { target.value = null }
+        example.assertIsNotEnabled()
+        compose.runOnIdle { pending.complete(HomeToolAction.LOCAL_DRAFT) }
+        compose.waitForIdle()
+        assertTrue(drafts.isEmpty())
+    }
 
     @Test fun orbNotebookHandoffOpensExistingDetailWithoutResolvingUntilExplicitUse() {
         var resolved = 0; var action: HomeToolAction? = null

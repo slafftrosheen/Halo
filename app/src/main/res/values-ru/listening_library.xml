@@ -1,0 +1,21 @@
+<resources>
+    <string name="listen_find_language">Найти язык</string>
+    <string name="listen_no_language">Язык не найден. Введите название или код языка.</string>
+    <string name="listen_try_another">Выберите другую модель или повторите попытку.</string>
+    <string name="listen_select_installed">Выберите установленную модель для распознавания речи.</string>
+    <string name="listen_need_model">Выберите модель преобразования речи в текст.</string>
+    <string name="listen_test">Тест микрофона</string>
+    <string name="listen_compare_hint">Нажмите на модель, чтобы узнать подробности. Загрузка начнётся только по вашему запросу.</string>
+    <string name="listen_saved_part">Сохранено %1$s</string>
+    <string name="listen_fast">Небольшой файл для коротких запросов.</string>
+    <string name="listen_balanced">Баланс скорости и точности для повседневной речи.</string>
+    <string name="listen_quality">Более крупная модель для длинных фраз. На этом телефоне может работать медленно.</string>
+    <string name="listen_experimental">Экспериментальная модель для сравнения распознавания речи на разных языках.</string>
+    <string name="listen_resume">Продолжить загрузку</string>
+    <string name="listen_in_use">Перед удалением этой модели выберите другую.</string>
+    <string name="listen_remove">Удалить %1$s?</string>
+    <string name="listen_recovery">Проверьте свободное место и соединение. Сохранённые загрузки можно продолжить.</string>
+    <string name="listen_auto_hint">Автоматический режим выбирает Whisper Base, затем Tiny. Остальные модели выбирайте вручную.</string>
+    <string name="listen_cloud_notice">При тесте микрофона через OpenRouter звук отправляется на расшифровку. Могут списаться кредиты. Команды не выполняются.</string>
+    <string name="listen_provider">Настройки OpenRouter</string>
+</resources>

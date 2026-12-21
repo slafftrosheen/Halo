@@ -3,7 +3,7 @@
     <string name="knowledge_title">Bezsaistes zināšanas</string>
     <string name="knowledge_query">Meklēt lejupielādētajās zināšanu bāzēs</string>
     <string name="knowledge_power">Lai lejupielādētu pakotnes vai atvērtu izdevēja vietni, ieslēdziet Power režīmu.</string>
-    <string name="knowledge_count">%1$d ieraksti · iegūts %2$s</string>
+    <string name="knowledge_count">Ieraksti · %1$d / iegūts %2$s</string>
     <string name="knowledge_available">Lejupielādējama pakotne</string>
     <string name="knowledge_external">Izdevēja arhīvs · izmantojiet saderīgu lasītāju</string>
     <string name="knowledge_download">Lejupielādēt</string>

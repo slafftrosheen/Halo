@@ -941,7 +941,7 @@
     },
     {
      "id": "sheets.add_up_button",
-     "name": "Add up (button)",
+     "name": "Add up",
      "icon": "add",
      "shortcut": "Alt =",
      "group": "Easy",

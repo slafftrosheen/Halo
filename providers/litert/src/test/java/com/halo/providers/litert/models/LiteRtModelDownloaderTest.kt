@@ -7,7 +7,11 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -80,6 +84,83 @@ class LiteRtModelDownloaderTest {
             ModelDownloadFailure.AUTH_REQUIRED,
             (result as DownloadResult.Failure).kind,
         )
+    }
+
+    @Test
+    fun `only gated Hub artifacts receive the session read token`() = runBlocking {
+        val observed = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            observed += chain.request().header("Authorization")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(401).message("Unauthorized").body("".toResponseBody()).build()
+        }.build()
+        val gated = artifact().copy(access = LiteRtCatalogAccess.GATED_IMPORT_ONLY)
+        val transfer = OkHttpLiteRtModelDownloader(client, authToken = { "hf_fixture" })
+        transfer.download(artifact(), partFile(), {})
+        transfer.download(gated, partFile(), {})
+        OkHttpLiteRtModelDownloader(client, authToken = { "hf_fixture" },
+            resolveUrl = { "https://mirror.example/model" }).download(gated, partFile(), {})
+        assertEquals(listOf(null, "Bearer hf_fixture", null), observed)
+    }
+
+    @Test
+    fun `a stale signed link refreshes once at Hub and keeps the requested offset`() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val response = Response.Builder().protocol(Protocol.HTTP_1_1).message("fixture")
+            if (requests.size == 1) {
+                response.request(request.newBuilder().url("https://cdn.example/expired").build())
+                    .code(403).body("Expired".toResponseBody()).build()
+            } else {
+                response.request(request).code(206)
+                    .header("Content-Range", "bytes 100-${payload.lastIndex}/${payload.size}")
+                    .body(payload.copyOfRange(100, payload.size).toResponseBody()).build()
+            }
+        }.build()
+        val part = partFile().apply { writeBytes(payload.copyOf(100)) }
+        val result = OkHttpLiteRtModelDownloader(client).download(artifact(), part, {}, 100L)
+        assertEquals(100L, (result as DownloadResult.Success).resumedFrom)
+        assertEquals(payloadSha, result.sha256)
+        assertEquals(listOf("bytes=100-", "bytes=100-"), requests.map { it.header("Range") })
+        assertEquals(requests.first().url, requests.last().url)
+        assertEquals("no-cache", requests.last().header("Cache-Control"))
+    }
+
+    @Test
+    fun `range rejection falls back once and preserves the partial on failure`() = runBlocking {
+        val part = partFile().apply { writeBytes(payload.copyOf(100)) }
+        alwaysRespond { MockResponse().setResponseCode(416) }
+        val result = OkHttpLiteRtModelDownloader(client, resolveUrl = { server.url("/model").toString() })
+            .download(artifact(), part, {}, 100L)
+        assertTrue(result is DownloadResult.Failure)
+        assertEquals(2, server.requestCount)
+        assertEquals("bytes=100-", server.takeRequest().getHeader("Range"))
+        assertNull(server.takeRequest().getHeader("Range"))
+        assertTrue(part.readBytes().contentEquals(payload.copyOf(100)))
+    }
+
+    @Test
+    fun `Hub login page and expired CDN link never replace a pinned partial`() = runBlocking {
+        val gated = artifact().copy(access = LiteRtCatalogAccess.GATED_IMPORT_ONLY)
+        val part = partFile().apply { writeBytes(payload.copyOf(100)) }
+        for (cdn in listOf(false, true)) {
+            var requests = 0
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                requests++
+                val finalUrl = if (cdn) "https://cdn.example/file?signature=private" else "https://huggingface.co/login"
+                Response.Builder().request(chain.request().newBuilder().url(finalUrl).build())
+                    .protocol(Protocol.HTTP_1_1).code(if (cdn) 403 else 200).message("private")
+                    .body("private".toResponseBody("text/html".toMediaType())).build()
+            }.build()
+            val failure = OkHttpLiteRtModelDownloader(client, authToken = { "hf_fixture" })
+                .download(gated, part, {}, resumeFrom = 100L) as DownloadResult.Failure
+            assertEquals(if (cdn) ModelDownloadFailure.NETWORK else ModelDownloadFailure.AUTH_REQUIRED, failure.kind)
+            assertEquals(if (cdn) 2 else 1, requests)
+            assertFalse(failure.technicalMessage.orEmpty().contains("private"))
+            assertTrue(part.readBytes().contentEquals(payload.copyOf(100)))
+        }
     }
 
     @Test

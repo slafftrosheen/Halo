@@ -1,0 +1,5 @@
+<resources>
+    <string name="studio_controls_more">More actions for %1$s</string>
+    <string name="studio_controls_front">Bring to front</string>
+    <string name="studio_controls_back">Send to back</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_layer_content">Saturs</string>
+    <string name="studio_layer_style">Izskats</string>
+    <string name="studio_review_section">Pārbaudīt sadaļu “%1$s”</string>
+    <string name="studio_color_format">#RRGGBB vai #AARRGGBB</string>
+    <string name="studio_layer_drawing">Zīmējums</string>
+</resources>

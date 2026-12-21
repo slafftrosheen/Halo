@@ -33,7 +33,7 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
     origin: HomeAnswerOrigin = HomeAnswerOrigin.UNKNOWN, answerCards: (@Composable () -> Unit)? = null,
     providerName: String? = null, modelId: String? = null, actions: List<HomeReplyAction> = emptyList(),
     photoReply: (@Composable () -> Unit)? = null, voiceReadAlong: (@Composable () -> Unit)? = null,
-    playbackControl: Boolean = false) {
+    playbackControl: Boolean = false, nativeReply: Boolean = false, cardQuestion: String? = null) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var readRequest by remember(identity) { mutableLongStateOf(0) }
@@ -42,35 +42,34 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
     var showFullReply by remember(identity) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = if (user) 28.dp else 0.dp)) {
         val colors = MaterialTheme.colorScheme
+        CompositionLocalProvider(com.halo.app.ui.cards.LocalChatTableOwner provides identity) {
         Surface(shape = MaterialTheme.shapes.large,
             color = if (user) colors.primaryContainer else colors.surfaceContainerLow,
             contentColor = if (user) colors.onPrimaryContainer else colors.onSurface) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (!user) {
-                        HaloIcon(HaloGlyph.HALO, null, Modifier.size(21.dp), tint = colors.primary)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(uiText(if (user) "You" else "halo"), Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (user) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                val messageActions: @Composable () -> Unit = {
                     if (photoReply == null && !playbackControl) HomeMessageActions(
                         onCopy = { clipboard.setText(AnnotatedString(text)) },
                         onShare = { shareReview = true },
                         onSave = onSave, onRead = if (!user && canRead) ({ readRequest++ }) else null,
                         onEdit = onEdit, identityKey = identity)
                 }
-                if (!user) HomeAnswerOriginChip(origin, providerName, modelId, actions)
-                if (user) SelectionContainer {
+                if (user) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(uiText("You"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    messageActions()
+                } else HomeReplyHeading(origin, providerName, modelId, actions, messageActions)
+                if (user || nativeReply && photoReply == null) SelectionContainer {
                     Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 else if (photoReply != null) {
                     photoReply()
                 } else {
-                    val prose = if (answerCards != null) remember(text) { com.halo.app.ui.cards.cardPlainReply(text) } else text
+                    val prose = if (answerCards != null && cardQuestion != null) remember(text, cardQuestion) { com.halo.app.ui.cards.cardPlainReply(text, cardQuestion) } else text
                     SelectionContainer {
                         HaloMarkdownText(if (showFullReply) text else prose, textColor = colors.onSurface,
-                            modifier = Modifier.padding(bottom = 12.dp), allowWebContent = true)
+                            modifier = Modifier.padding(bottom = 12.dp), allowWebContent = true,
+                            interactivePlots = !nativeReply && !playbackControl)
                     }
                     if (prose != text) TextButton(onClick = { showFullReply = !showFullReply }) {
                         Text(stringResource(if (showFullReply) R.string.halo_chat_show_cards else R.string.halo_chat_show_full_answer))
@@ -79,6 +78,7 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
                 if (photoReply == null && !showFullReply) answerCards?.invoke()
                 voiceReadAlong?.invoke()
             }
+        }
         }
         if (shareReview) HomeShareReview({ shareReview = false }) {
             shareReview = false

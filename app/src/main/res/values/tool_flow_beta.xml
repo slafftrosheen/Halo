@@ -1,0 +1,13 @@
+<resources>
+    <string name="timer_until">Ends at %1$s</string>
+    <string name="timer_if_now">Start now to finish at %1$s</string>
+    <string name="timer_soft">Soft noise</string>
+    <string name="timer_waves">Waves</string>
+    <string name="timer_rain">Rain</string>
+    <string name="finder_ready_only">Ready now</string>
+    <string name="finder_all_menus">All menus</string>
+    <string name="finder_count">Showing %1$d of %2$d actions</string>
+    <string name="finder_selected">Selected</string>
+    <string name="finder_working">In progress</string>
+    <string name="cloud_retry_seconds">The provider asked Halo to wait. Try again in %1$d s.</string>
+</resources>

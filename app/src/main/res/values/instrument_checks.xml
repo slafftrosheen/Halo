@@ -1,0 +1,8 @@
+<resources>
+    <string name="instrument_next_page">Next tools, page %1$d of %2$d</string>
+    <string name="speech_catalog_find">Search by name or ID</string>
+    <string name="speech_catalog_results">%1$d of %2$d matches</string>
+    <string name="speech_catalog_clear">Clear search</string>
+    <string name="check_power_needed">Switch to Power mode to run this check.</string>
+    <string name="check_cloud_cost">Playing this sample sends a short test phrase to the voice service and may use credits.</string>
+</resources>

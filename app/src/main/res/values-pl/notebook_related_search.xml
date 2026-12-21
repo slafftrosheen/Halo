@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="related_query">Szukaj</string>
+    <string name="related_scope">Wybrane źródła · %1$d</string>
+    <string name="related_found">Pasujące źródła · %1$d</string>
+    <string name="related_settings">Zarządzaj</string>
+    <string name="related_back">Wróć do wyszukiwania bez stosowania zmian</string>
+    <string name="related_selected">Wybrano · %1$d z 64</string>
+    <string name="related_hidden">Odznacz źródła spoza listy (%1$d)</string>
+    <string name="related_study">Sesja nauki</string>
+    <string name="related_video_limit">Wybierz film o długości do dwóch minut i rozmiarze do 24 MB.</string>
+    <string name="related_inventory_error">Nie udało się sprawdzić zainstalowanych modeli. Otwórz listę modeli na urządzeniu i spróbuj ponownie.</string>
+    <string name="related_sources_error">Nie udało się wczytać źródeł.</string>
+    <string name="related_filter_empty">Żaden tytuł źródła nie pasuje do filtra.</string>
+    <string name="related_title">Powiązane treści</string>
+    <string name="related_setup">Skonfiguruj wyszukiwanie</string>
+    <string name="related_model_title">Model wyszukiwania</string>
+    <string name="related_sources_title">Źródła wyszukiwania</string>
+    <string name="related_intro">Znajduj notatki po znaczeniu, nawet jeśli słowa są inne.</string>
+    <string name="related_install">Zainstaluj model wyszukiwania</string>
+    <string name="related_verified">Wybierz zweryfikowany model</string>
+    <string name="related_private">Wyszukiwanie działa na telefonie. Ty wybierasz źródła, które halo może odczytać.</string>
+    <string name="related_text">Tylko tekst w notatkach, na płótnach i w sesjach nauki.</string>
+    <string name="related_media">Tekst, zdjęcia, dźwięk i klatki krótkich filmów na zgodnych telefonach.</string>
+    <string name="related_rebuild">Zmiana modelu usuwa indeks. Trzeba będzie utworzyć go ponownie.</string>
+    <string name="related_media_model">Wybierz EmbeddingGemma 2 740M lub odznacz multimedia, aby szukać tylko w tekście.</string>
+    <string name="related_remove_media">Odznacz multimedia (%1$d)</string>
+    <string name="related_replies">Opcjonalnie. Pasujący tekst może pomóc w odpowiedziach na urządzeniu. Nie trafia do chmury.</string>
+    <string name="related_video_privacy">halo sprawdza cztery klatki każdego filmu i pomija dźwięk.</string>
+    <string name="related_no_sources">Nie ma tu jeszcze źródeł. Dodaj notatkę w bibliotece i otwórz ponownie wyszukiwanie lokalne.</string>
+    <string name="related_empty_index">Brak treści do przeszukania. Wybierz inne źródło lub dodaj tekst do notatki.</string>
+    <string name="related_clear_filter">Wyczyść filtr</string>
+    <string name="related_consent">halo odczyta i zindeksuje na telefonie tylko wybrane źródła.</string>
+    <string name="related_reset_replies">halo zindeksuje na telefonie tylko wybrane źródła. Zmiana wyboru wyłączy użycie wyników w odpowiedziach.</string>
+    <string name="related_allow">Zezwól i utwórz indeks</string>
+    <string name="related_update">Zaktualizuj indeks</string>
+    <string name="related_back_sources">Wróć do źródeł</string>
+    <string name="related_hint">Opisz, co pamiętasz, na przykład podróż promem. Wyszukiwanie działa na telefonie.</string>
+    <string name="related_no_results">Nie znaleziono powiązanych treści. Spróbuj innej frazy lub wybierz więcej źródeł w sekcji „Zarządzaj”.</string>
+</resources>

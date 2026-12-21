@@ -1,7 +1,7 @@
 package com.halo.app.ui.workspace
 
-import com.halo.app.ui.zone6.haloGuideControl
 import androidx.compose.runtime.remember
+import com.halo.app.R
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloActionButton
 import com.halo.app.ui.components.HaloActionStyle
@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -36,6 +33,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.ui.zone6.haloGuideControl
 
 @Composable
 fun HaloWorkspaceHeader(
@@ -142,8 +141,8 @@ fun HaloWorkspaceRow(
                 else MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (onClick != null && enabled) {
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
+            HaloIcon(
+                resource = R.drawable.halo_control_chevron_right,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
             )
@@ -250,7 +249,7 @@ fun HaloWorkspaceDestination(title: String, summary: String, onClick: () -> Unit
                 Text(label, style = MaterialTheme.typography.titleSmall)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            HaloIcon(R.drawable.halo_control_chevron_right, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -29,10 +29,10 @@ internal data class HaloCardChoice(val text: String, val correct: Boolean, val w
 internal sealed interface HaloCardBody {
     data class Summary(val value: String, val note: String? = null) : HaloCardBody
     data class Items(val rows: List<HaloCardRow>) : HaloCardBody
-    data class Compare(val columns: List<String>, val rows: List<List<String>>) : HaloCardBody
+    data class Compare(val columns: List<String>, val rows: List<List<String>>, val totalRows: Int = rows.size) : HaloCardBody
     data class Pictures(val items: List<HaloCardPicture>) : HaloCardBody
     data class Flip(val front: String, val back: String) : HaloCardBody
-    data class Chart(val points: List<Pair<String, Double>>) : HaloCardBody
+    data class Chart(val points: List<Pair<String, Double>>, val sourceTable: Compare) : HaloCardBody
     data class Quiz(val options: List<HaloCardChoice>) : HaloCardBody
     data class Labels(val picture: HaloCardPicture, val labels: List<HaloCardRow>) : HaloCardBody
 }
@@ -56,11 +56,22 @@ private val measure = Regex("[+-]?\\d+(?:[.,]\\d+)?(?:\\s?[%°\\p{L}²³]+)?")
 private val numericValue = Regex("[+-]?\\d+(?:[.,]\\d+)?")
 private val optionItem = Regex("^\\s*[-*]\\s+\\[([ xX])]\\s+(.+?)(?:\\s+[—–]\\s+(.+))?$")
 private val markdownTableSeparator = Regex("^:?-{3,}:?$")
+
+/** Closed pipe tables only. Never merge separate tables or consume prose / fenced code. */
+internal fun pipeCells(line: String): List<String>? {
+    val text = line.trim()
+    if (text.length < 3 || !text.startsWith('|') || !text.endsWith('|')) return null
+    return text.substring(1, text.lastIndex).split('|').map(String::trim)
+}
+
+internal fun isTableSeparator(line: String, width: Int): Boolean = pipeCells(line)?.let { cells ->
+    cells.size == width && cells.all(markdownTableSeparator::matches)
+} == true
 private val uncertaintyWords = Regex("(?iu)\\b(i(?:'m|’m| am) not sure|cannot verify|can’t verify|не уверен|не могу подтвердить|neesmu pārliecināts|nie mam pewności)\\b")
 private val formatHeading = Regex("^#{1,5}\\s+(.+)$")
-private val placeQuestion = Regex("(?iu)^(where|kur|где|gdzie)\\b")
+private val placeQuestion = Regex("(?iu)^(where|kur|где|gdzie)(?![\\p{L}\\p{N}_])")
 private val wordQuestion = Regex("(?iu)^(what does .* mean|what is the meaning|ko nozīmē|что означает|что значит|co znaczy)")
-private val planQuestion = Regex("(?iu)\\b(plan|schedule|plāns|план|запланируй|zaplanuj)\\b")
+private val planQuestion = Regex("(?iu)(?<![\\p{L}\\p{N}_])(plan|schedule|plāns|план|запланируй|zaplanuj)(?![\\p{L}\\p{N}_])")
 private val checkHeading = Regex("(?im)^#{1,5}\\s+(?:quick check|проверь себя|pārbaudi sevi|sprawdź się)\\s*:")
 private val nextHeading = Regex("(?m)^#{1,5}\\s+")
 private val actionHeadings = mapOf(
@@ -72,12 +83,20 @@ private val actionHeadings = mapOf(
 private fun actionType(heading: String?) = actionHeadings[heading.orEmpty().substringBefore(':').trim().lowercase()]
 
 /** Keep the prose ahead of a recognized quick check while rendering its answer key in the card. */
-internal fun cardPlainReply(text: String): String {
-    if (splitHaloMarkdown(text).any { it.language != null }) return text
+internal fun cardPlainReply(text: String, question: String? = null): String {
+    if (text.length > 12_000 || splitHaloMarkdown(text).any { it.language != null }) return text
     val headings = nextHeading.findAll(text).toList()
-    if (headings.isEmpty()) return text
+    // A standalone chart already discloses every original cell. Keep prose, mixed sections
+    // and larger tables in Markdown so the source never gets clipped by the card preview.
+    if (headings.isEmpty()) {
+        val lines = text.trim().lines()
+        if (lines.size !in 4..24 || !isTableSeparator(lines[1], 2) ||
+            lines.any { pipeCells(it)?.size != 2 }) return text
+        val body = homeHaloCards("prose", question, text, null, HaloCardSource("")).singleOrNull()?.body
+        return if (body is HaloCardBody.Chart && body.points.size == lines.size - 2) "" else text
+    }
     val remaining = StringBuilder(text.take(headings.first().range.first))
-    var projected = 0
+    val projected = homeHaloCards("prose", question, text, null, HaloCardSource("")).map { it.id }.toSet()
     headings.forEachIndexed { index, marker ->
         val start = marker.range.first
         val end = headings.getOrNull(index + 1)?.range?.first ?: text.length
@@ -88,11 +107,11 @@ internal fun cardPlainReply(text: String): String {
         val singleBlock = bodyLines.size in 2..12 && bodyLines.all {
             orderedItem.matches(it) || bulletItem.matches(it) || taskItem.matches(it)
         }
-        val represented = projected < 3 && (type == HaloCardType.QUICK_CHECK && checkHeading.containsMatchIn(section) ||
+        val represented = "prose:answer:${index + 1}" in projected && (type == HaloCardType.QUICK_CHECK && checkHeading.containsMatchIn(section) ||
             type != null && actionType(heading) == type && singleBlock)
-        if (represented) projected++ else remaining.append(section)
+        if (!represented) remaining.append(section)
     }
-    return remaining.toString().trim().ifBlank { text }
+    return remaining.toString().trim()
 }
 
 internal fun haloCardSteps(text: String): List<HaloCardRow> = text.lineSequence().mapNotNull { line ->
@@ -135,6 +154,10 @@ internal fun homeHaloCards(
         val cardTitle = section?.substringAfter(':')?.trim()?.takeIf(String::isNotEmpty)?.take(80)
             ?: title ?: return@mapIndexedNotNull null
         val (type, body) = chooseCard(content.trim(), section, question.orEmpty()) ?: return@mapIndexedNotNull null
+        // Never claim that the partial final section of a clipped reply is a complete table.
+        // Chat's Markdown renderer still has the original and can disclose it without truncation.
+        if (index == sections.lastIndex && text.length > 12_000 &&
+            (body is HaloCardBody.Compare || body is HaloCardBody.Chart)) return@mapIndexedNotNull null
         HaloCardData("$turnId:answer:$index", type, cardTitle, body, source, cardSpeech(body), uncertainty)
     }.take(3).toList()
 }
@@ -142,13 +165,19 @@ internal fun homeHaloCards(
 private fun chooseCard(text: String, heading: String?, question: String): Pair<HaloCardType, HaloCardBody>? {
     if (text.isBlank()) return null
     val lines = text.lineSequence().map(String::trim).filter(String::isNotEmpty).take(24).toList()
-    val table = lines.filter { it.startsWith('|') && it.endsWith('|') }.map { it.trim('|').split('|').map(String::trim) }
-    val rows = table.drop(2).filter { it.size == table.first().size }
-    if (table.size >= 3 && table[1].all { markdownTableSeparator.matches(it) } && rows.isNotEmpty()) {
-        val points = rows.mapNotNull { row -> row.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()
-            ?.takeIf(Double::isFinite)?.let { row.first() to it } }
-        if (table.first().size == 2 && points.size == rows.size && points.size > 1) return HaloCardType.CHART to HaloCardBody.Chart(points)
-        return HaloCardType.COMPARE to HaloCardBody.Compare(table.first(), rows)
+    val sourceLines = text.lines()
+    for (start in 0 until minOf(24, sourceLines.size - 2)) {
+        val columns = pipeCells(sourceLines[start]) ?: continue
+        if (!isTableSeparator(sourceLines[start + 1], columns.size)) continue
+        val rows = sourceLines.asSequence().drop(start + 2).map(::pipeCells)
+            .takeWhile { it?.size == columns.size }.filterNotNull().toList()
+        if (rows.isEmpty()) continue
+        val table = HaloCardBody.Compare(columns, rows.take(22), rows.size)
+        fun value(row: List<String>) = row[1].replace(',', '.').toDoubleOrNull()?.takeIf(Double::isFinite)
+        if (columns.size == 2 && rows.size > 1 && rows.all { value(it) != null }) {
+            return HaloCardType.CHART to HaloCardBody.Chart(table.rows.map { it.first() to requireNotNull(value(it)) }, table)
+        }
+        return HaloCardType.COMPARE to table
     }
     val timeline = haloCardTimeline(text)
     if (timeline.size >= 2) return HaloCardType.TIMELINE to HaloCardBody.Items(timeline)
@@ -161,9 +190,10 @@ private fun chooseCard(text: String, heading: String?, question: String): Pair<H
             val choices = lines.mapNotNull { line -> optionItem.matchEntire(line)?.destructured?.let { (checked, item, why) ->
                 HaloCardChoice(item, checked.isNotBlank(), why.takeIf(String::isNotBlank))
             } }
-            if (choices.size >= 2 && choices.count { it.correct } == 1 && choices.any { it.correct && it.why != null }) {
+            if (choices.size in 2..12 && choices.size == sourceLines.count { it.isNotBlank() } && choices.count { it.correct } == 1 && choices.any { it.correct && it.why != null }) {
                 return HaloCardType.QUICK_CHECK to HaloCardBody.Quiz(choices)
             }
+            return null // An incomplete answer key is neither a scored quiz nor a checklist.
         }
         return HaloCardType.CHECKLIST to HaloCardBody.Items(ticks)
     }

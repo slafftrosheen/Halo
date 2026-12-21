@@ -27,7 +27,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.halo.app.language.uiText
 import androidx.compose.ui.semantics.Role
@@ -755,7 +753,7 @@ private fun HaloHomeBlockCard(
                 }
                 Box(Modifier.align(Alignment.TopEnd)) {
                     IconButton({ menu = true }) {
-                        Icon(painterResource(R.drawable.halo_ic_more), contentDescription = options, modifier = Modifier.size(18.dp))
+                        HaloIcon(R.drawable.halo_ic_more, contentDescription = options, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(stringResource(if (pinned) R.string.today_block_unpin else R.string.today_block_pin)) },

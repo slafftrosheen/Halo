@@ -2,9 +2,6 @@ package com.halo.app.ui.glass.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,7 +10,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.ui.glass.material.HaloGlassColors
+import com.halo.app.ui.icons.HaloIcon
 
 @Composable
 fun HaloGlassSettingRow(
@@ -66,8 +65,8 @@ fun HaloGlassSettingRow(
             if (trailing != null) {
                 trailing()
             } else if (onClick != null) {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
+                HaloIcon(
+                    resource = R.drawable.halo_control_chevron_right,
                     contentDescription = null,
                     tint = HaloGlassColors.TextMuted,
                     modifier = Modifier.size(20.dp)

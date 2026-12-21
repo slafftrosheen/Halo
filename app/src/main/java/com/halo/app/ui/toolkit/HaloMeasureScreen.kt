@@ -1,7 +1,9 @@
 package com.halo.app.ui.toolkit
 
+import com.halo.app.ui.workspace.ToolNoteOrigin
+import com.halo.app.ui.workspace.WorkspaceAskHaloButton
+
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.hardware.Sensor
@@ -17,7 +19,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,11 +29,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -45,14 +50,18 @@ import com.halo.app.R
 import com.halo.app.data.toolkit.HaloMeasurement
 import com.halo.app.data.toolkit.MeasurementPoint
 import com.halo.app.data.toolkit.RoomWall
+import com.halo.app.data.workspace.RoomWorkspaceFileRepository
+import com.halo.app.data.workspace.WorkspaceDestination
+import com.halo.app.data.workspace.WorkspaceFile
 import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.instruments.HaloInstrumentAction
 import com.halo.app.ui.instruments.HaloInstrumentBar
-import java.io.File
+import java.io.ByteArrayOutputStream
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.atan2
@@ -87,58 +96,71 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
     var streaming by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
-    var points by remember { mutableStateOf(emptyList<MeasurementPoint>()) }
-    var reference by rememberSaveable { mutableStateOf("") }
-    val wallSaver = remember { Saver<List<RoomWall>, DoubleArray>(
-        save = { walls -> walls.map { if (it.left) -it.metres else it.metres }.toDoubleArray() },
-        restore = { lengths -> lengths.map { RoomWall(kotlin.math.abs(it), it < 0) } },
-    ) }
-    var walls by rememberSaveable(stateSaver = wallSaver) { mutableStateOf(emptyList<RoomWall>()) }
+    var ruler by remember { mutableStateOf(RulerHistory()) }
+    val points = ruler.points
+    var reference by remember { mutableStateOf("") }
+    var room by rememberSaveable(stateSaver = roomHistorySaver) { mutableStateOf(RoomHistory()) }
+    val walls = room.current
     var tilt by remember { mutableStateOf<PhoneTilt?>(null) }
+    var holdLevel by remember(mode) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableIntStateOf(0) }
     var error by remember { mutableIntStateOf(0) }
+    var review by remember { mutableStateOf<MeasureReview?>(null) }
+    var receipt by remember { mutableStateOf<WorkspaceFile?>(null) }
     val image = photo
-    val length = reference.decimal()
+    val length = rulerCentimetres(reference)
     val estimate = remember(image, points, length) {
         if (image == null || length == null || points.size != 4) null
         else runCatching { HaloMeasurement.imageEstimate(image.width, image.height, points, length) }.getOrNull()
     }
     val outline = remember(walls) { HaloMeasurement.roomPoints(walls) }
-    val estimateLabel = if (estimate == null) null else stringResource(R.string.halo11_tool_measure_estimate, measurementNumber(estimate, locale))
+    val estimateLabel = if (estimate == null) null else stringResource(R.string.halo11_tool_measure_estimate,
+        if (estimate < .01) "< " + measurementNumber(.01, locale) else measurementNumber(estimate, locale))
     val tiltReading = tilt
     val tiltLabel = tiltReading?.let { stringResource(R.string.halo11_tool_measure_level_axes,
         measurementNumber(it.side, locale), measurementNumber(it.forward, locale)) }
-    val measurements = remember(outline) { HaloMeasurement.roomMeasurements(outline) }
-    val roomLabel = if (walls.isEmpty()) null else {
-        val status = when {
-            measurements.area != null -> stringResource(R.string.beta_room_area, measurementNumber(measurements.area, locale))
-            measurements.gap == 0.0 -> stringResource(R.string.beta_room_crossed)
-            else -> stringResource(R.string.halo11_tool_measure_room_open, if (measurements.gap < .01)
-                "< " + measurementNumber(.01, locale) else measurementNumber(measurements.gap, locale))
-        }
-        status + "\n" + stringResource(R.string.beta_wall_total, measurementNumber(measurements.wallLength, locale))
-    }
+    val roomLabel = if (walls.isEmpty()) null else roomSummary(outline)
     val summary = when (mode) { MeasurePane.RULER -> estimateLabel; MeasurePane.ROOM -> roomLabel; MeasurePane.LEVEL -> tiltLabel }
     val title = stringResource(R.string.halo11_tool_measure_title)
     val detailLabel = stringResource(mode.label)
     val pause = Graph.haloPause
     val paused by pause.state.collectAsStateWithLifecycle()
-    val wallLabel = walls.takeIf { it.isNotEmpty() }?.let {
-        stringResource(R.string.halo11_tool_measure_wall_list, it.joinToString(" · ") { wall -> measurementNumber(wall.metres, locale) })
-    }
+    val keepLabel = R.string.measure_review_action
+    val editingPoint = mode == MeasurePane.RULER && ruler.moving != null
+    val ready = adult && !busy && !camera && !paused.paused && summary != null && !editingPoint && review == null
+    val wallLabel = if (mode == MeasurePane.ROOM && walls.isNotEmpty()) {
+        val template = stringResource(R.string.measure_wall_row)
+        val left = stringResource(R.string.room_turn_left)
+        val right = stringResource(R.string.room_turn_right)
+        remember(walls, locale, template, left, right) {
+            val decimal = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+            walls.mapIndexed { index, wall ->
+                String.format(locale, template, index + 1, wallInputText(wall.metres, decimal),
+                    if (wall.left) left else right)
+            }.joinToString("\n")
+        }
+    } else null
 
     LaunchedEffect(loaded, adult, paused.paused) {
-        if (paused.paused) camera = false
-        if (loaded && !adult) { camera = false; photo = null; points = emptyList(); walls = emptyList(); tilt = null }
+        if (!adult || paused.paused) {
+            review = null
+            receipt = null
+            error = 0
+        }
+        if (paused.paused) {
+            camera = false
+            holdLevel = false
+            tilt = null
+        }
+        if (loaded && !adult) { camera = false; photo = null; reference = ""; ruler = RulerHistory(); room = RoomHistory(); tilt = null }
     }
 
     fun newPhoto(bitmap: Bitmap) {
         photo = bitmap
-        points = emptyList()
+        ruler = RulerHistory()
+        reference = ""
         camera = false
         error = 0
-        notice = 0
     }
 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -168,46 +190,80 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
     fun change(next: MeasurePane) {
         camera = false
         mode = next
-        notice = 0
         error = 0
         if (next != MeasurePane.LEVEL) tilt = null
     }
 
-    fun keep() {
+    fun reviewMeasurement() {
         val text = summary ?: return
-        val result = if (mode == MeasurePane.ROOM && wallLabel != null) text + " · " + wallLabel else text
-        if (busy || !adult || paused.paused) return
+        if (!ready || pause.isPaused() || review != null) return
         val measuredImage = image.takeIf { mode == MeasurePane.RULER }
-        val capturedPoints = points.takeIf { measuredImage != null }.orEmpty()
-        val capturedOutline = outline.takeIf { mode == MeasurePane.ROOM }.orEmpty()
+        val result = measurementAskText(text, wallLabel)
+        val approval = runCatching { family.adultActionRevision() }.getOrNull() ?: return
+        val modeVersion = Graph.privacyModes.revision
+        val pauseVersion = pause.state.value.version
+        receipt = null
+        error = 0
+        if (mode == MeasurePane.LEVEL) holdLevel = true
+        review = MeasureReview("$title · $detailLabel", detailLabel, result, measuredImage,
+            points.takeIf { measuredImage != null }.orEmpty(), outline.takeIf { mode == MeasurePane.ROOM }.orEmpty()) {
+            family.requireAdultAction(approval)
+            check(modeVersion == Graph.privacyModes.revision && !pause.isPaused() && pauseVersion == pause.state.value.version)
+        }
+    }
+
+    fun saveMeasurement(expected: MeasureReview, filename: String, previewImage: Bitmap) {
+        if (busy || review !== expected || receipt != null || !adult || pause.isPaused()) return
         busy = true
+        error = 0
         scope.launch {
-            notice = 0
-            error = 0
             try {
-                val approval = family.adultActionRevision()
-                val modeVersion = Graph.privacyModes.revision
-                val pauseVersion = pause.state.value.version
-                fun authorize() {
-                    family.requireAdultAction(approval)
-                    check(modeVersion == Graph.privacyModes.revision && !pause.isPaused() && pauseVersion == pause.state.value.version)
-                }
-                keepMeasurement(context, title, detailLabel, result, measuredImage, capturedPoints, capturedOutline, ::authorize)
-                notice = R.string.halo11_tool_measure_kept
+                val file = keepMeasurement(Graph.workspaceFileRepository, filename, previewImage, expected)
+                if (review === expected) receipt = file
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = R.string.halo11_tool_measure_keep_failed }
+            catch (_: Exception) { if (review === expected) error = R.string.halo11_tool_measure_keep_failed }
             finally { busy = false }
         }
     }
 
+    fun closeReview() {
+        review = null
+        receipt = null
+        error = 0
+    }
+
+    fun openMeasurement(expected: MeasureReview, file: WorkspaceFile) {
+        if (busy || review !== expected || receipt !== file || !adult || pause.isPaused()) return
+        busy = true
+        error = 0
+        scope.launch {
+            try {
+                requireAdultToolkit(context)
+                expected.authorize()
+                Graph.workspaceContinuity.requestOpen(file.objectId.value, requireNotNull(file.version), WorkspaceDestination.STUDIO)
+                if (review === expected) closeReview()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (review === expected) error = R.string.measure_polish_open_failed }
+            finally { busy = false }
+        }
+    }
+
+    if (adult && !paused.paused) review?.let { expected ->
+        MeasureReviewSheet(expected, saving = busy, failed = error != 0, receipt = receipt,
+            cancel = { if (!busy) closeReview() }, open = { openMeasurement(expected, it) },
+            save = { filename, bitmap -> saveMeasurement(expected, filename, bitmap) })
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Halo11ToolHeader(R.string.halo11_tool_measure_title, onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+        val scroll = rememberScrollState()
+        LaunchedEffect(mode) { scroll.scrollTo(0) }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (adult) when (mode) {
                 MeasurePane.RULER -> {
                     Text(stringResource(R.string.halo11_tool_measure_instructions))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!camera) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({
                             error = 0
                             permission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -224,32 +280,78 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                             val frame = preview?.scanBitmap()
                             if (frame != null) newPhoto(frame) else error = R.string.halo11_tool_measure_camera_error
                         }, enabled = streaming && !busy) { Text(stringResource(R.string.halo11_tool_measure_snap)) }
+                        TextButton(onClick = { camera = false; error = 0 }) { Text(stringResource(android.R.string.cancel)) }
                     } else if (image != null) {
-                        Text(stringResource(R.string.halo11_tool_measure_points))
-                        MarkMeasurementImage(image, points, !busy) { tap ->
-                            points = if (points.size == 4) listOf(tap) else points + tap
-                            notice = 0
+                        val editable = !busy && !paused.paused
+                        fun update(next: RulerHistory) {
+                            ruler = next
+                            error = 0
                         }
-                        TextButton({ points = emptyList(); notice = 0 }, enabled = points.isNotEmpty() && !busy) {
-                            Text(stringResource(R.string.halo11_tool_measure_reset))
+                        if (ruler.moving == null) RulerProgress(points.size)
+                        MarkMeasurementImage(image, points, ruler.moving,
+                            editable && (points.size < 4 || ruler.moving != null)) { tap -> update(ruler.tap(tap)) }
+                        RulerEndpointChooser(ruler, editable, ::update)
+                        RulerAdjustments(points, editable,
+                            undo = if (ruler.past.isEmpty()) null else ({ update(ruler.undo()) }),
+                            redo = if (ruler.future.isEmpty()) null else ({ update(ruler.redo()) })) {
+                            update(ruler.commit(it))
                         }
-                        OutlinedTextField(reference, { reference = it.take(16); notice = 0 }, Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.halo11_tool_measure_reference)) }, singleLine = true, enabled = !busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                        if (points.size == 4 && estimate == null && reference.isNotBlank())
-                            Text(stringResource(R.string.halo11_tool_measure_invalid), color = MaterialTheme.colorScheme.error)
-                        estimateLabel?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
-                    } else Text(stringResource(R.string.halo11_tool_measure_none))
+                        RulerReferenceInput(reference, editable, points.size == 4) { reference = it; error = 0 }
+                        val issue = rulerIssue(image.width, image.height, points, reference)
+                        if (issue != null && (reference.isBlank() || length != null)) {
+                            Text(stringResource(when (issue) {
+                                R.string.ruler_reference_short -> R.string.measure_polish_ref_short
+                                R.string.ruler_object_short -> R.string.measure_polish_object_short
+                                else -> issue
+                            }), color = MaterialTheme.colorScheme.error)
+                        }
+                        estimateLabel?.let { RoomReadout(it) }
+                    } else {
+                        Text(stringResource(R.string.halo11_tool_measure_none))
+                        OutlinedButton({ change(MeasurePane.ROOM) }, enabled = !busy && !paused.paused,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.measure_room_open))
+                        }
+                    }
                 }
-                MeasurePane.LEVEL -> if (!paused.paused) MeasureLevel(tilt, tiltLabel, onReading = { tilt = it })
+                MeasurePane.LEVEL -> if (!paused.paused) {
+                    MeasureLevel(tilt, tiltLabel, onReading = { reading ->
+                        if (reading == null) holdLevel = false
+                        if (!holdLevel) tilt = reading
+                    })
+                    if (tilt != null) FilterChip(selected = holdLevel, onClick = { holdLevel = !holdLevel },
+                        enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
+                        label = { Text(stringResource(if (holdLevel) R.string.ask_more_level_resume else R.string.ask_more_level_hold)) })
+                }
                 MeasurePane.ROOM -> {
-                    MeasureRoom(walls, outline, roomLabel, enabled = !busy, onWalls = { walls = it; notice = 0 })
-                    wallLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    fun updateRoom(next: RoomHistory) {
+                        room = next
+                        error = 0
+                    }
+                    MeasureRoom(walls, outline, roomLabel, enabled = !busy && !paused.paused,
+                        undo = if (room.past.isEmpty()) null else ({ updateRoom(room.undo()) }),
+                        redo = if (room.future.isEmpty()) null else ({ updateRoom(room.redo()) }),
+                        onWalls = { updateRoom(room.commit(it)) })
                 }
             } else Text(stringResource(R.string.halo11_tool_measure_unavailable))
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (notice != 0) Text(stringResource(notice))
-            if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+            if (adult && summary != null && !camera && !paused.paused) {
+                Button(onClick = ::reviewMeasurement, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(keepLabel))
+                }
+                if (mode != MeasurePane.LEVEL || holdLevel) {
+                    val question = when (mode) {
+                        MeasurePane.ROOM -> R.string.ask_more_room
+                        MeasurePane.RULER -> R.string.ask_more_ruler
+                        MeasurePane.LEVEL -> R.string.ask_more_level
+                    }
+                    WorkspaceAskHaloButton("$title · $detailLabel", measurementAskText(summary, wallLabel),
+                        stringResource(question), enabled = ready, origin = ToolNoteOrigin.MEASURE,
+                        notice = stringResource(R.string.ask_more_measure_scope))
+                }
+            }
+            if (busy && review == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (error != 0 && review == null) Text(stringResource(error), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (adult) {
             fun paneAction(pane: MeasurePane) = HaloInstrumentAction({ change(pane) }, !busy, mode == pane, paneLabel = pane.label)
@@ -257,9 +359,67 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                 "measure.ruler" to paneAction(MeasurePane.RULER),
                 "measure.level" to paneAction(MeasurePane.LEVEL),
                 "measure.room" to paneAction(MeasurePane.ROOM),
-                "measure.keep" to HaloInstrumentAction(::keep, !busy && summary != null && !paused.paused, paneLabel = R.string.halo11_tool_keep),
+                "measure.keep" to HaloInstrumentAction(::reviewMeasurement, ready, paneLabel = keepLabel),
             ), primary = "measure.ruler")
         }
+    }
+}
+
+internal fun appendRulerPoint(points: List<MeasurementPoint>, tap: MeasurementPoint): List<MeasurementPoint> =
+    if (points.size < 4) points + tap else points
+
+@StringRes
+internal fun rulerIssue(width: Int, height: Int, points: List<MeasurementPoint>, reference: String): Int? {
+    val length = rulerCentimetres(reference)
+    if (reference.isNotBlank() && (length == null || length <= 0 || length > 100_000))
+        return R.string.halo11_tool_measure_invalid
+    if (points.size < 2) return null
+    fun pixels(i: Int) = hypot((points[i].x - points[i + 1].x) * width, (points[i].y - points[i + 1].y) * height)
+    if (pixels(0) < 8) return R.string.ruler_reference_short
+    if (points.size < 4) return null
+    if (pixels(2) < 2) return R.string.ruler_object_short
+    if (length != null && runCatching { HaloMeasurement.imageEstimate(width, height, points, length) }.isFailure)
+        return R.string.halo11_tool_measure_invalid
+    return null
+}
+
+@Composable
+internal fun RulerProgress(count: Int) {
+    val instruction = when (count) {
+        0 -> R.string.ruler_first
+        1 -> R.string.ruler_second
+        2 -> R.string.ruler_third
+        3 -> R.string.ruler_fourth
+        else -> R.string.ruler_complete
+    }
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(instruction), style = MaterialTheme.typography.titleSmall)
+        LinearProgressIndicator(progress = { count / 4f }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RulerAdjustments(points: List<MeasurementPoint>, enabled: Boolean, undo: (() -> Unit)? = null,
+    redo: (() -> Unit)? = null, change: (List<MeasurementPoint>) -> Unit) {
+    if (points.isEmpty() && undo == null && redo == null) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (undo != null || points.isNotEmpty()) OutlinedButton(onClick = { undo?.invoke() ?: change(points.dropLast(1)) },
+            enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            HaloIcon(R.drawable.halo_ic_undo, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(if (undo == null) R.string.ruler_undo else R.string.file52_undo))
+        }
+        if (redo != null) OutlinedButton(onClick = redo, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            HaloIcon(R.drawable.halo_ic_redo, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.file52_redo))
+        }
+        if (points.size == 4) TextButton(onClick = { change(points.take(2)) }, enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ruler_again)) }
+        if (points.isNotEmpty()) TextButton(onClick = { change(emptyList()) }, enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.halo11_tool_measure_reset)) }
     }
 }
 
@@ -271,11 +431,12 @@ private fun fitImage(width: Float, height: Float, image: Bitmap): ImageFit {
 }
 
 @Composable
-private fun MarkMeasurementImage(photo: Bitmap, points: List<MeasurementPoint>, enabled: Boolean, onPoint: (MeasurementPoint) -> Unit) {
+private fun MarkMeasurementImage(photo: Bitmap, points: List<MeasurementPoint>, moving: Int?,
+    enabled: Boolean, onPoint: (MeasurementPoint) -> Unit) {
     val source = remember(photo) { photo.asImageBitmap() }
     val latestPoint by rememberUpdatedState(onPoint)
     Canvas(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 350.dp).aspectRatio(photo.width.toFloat() / photo.height)
-        .pointerInput(photo, enabled) {
+        .pointerInput(photo, enabled, moving) {
             if (!enabled) return@pointerInput
             detectTapGestures { tap ->
                 val fit = fitImage(size.width.toFloat(), size.height.toFloat(), photo)
@@ -297,6 +458,24 @@ private fun MarkMeasurementImage(photo: Bitmap, points: List<MeasurementPoint>, 
             for (pin in line) {
                 drawCircle(Color.Black, 7.dp.toPx(), pin)
                 drawCircle(ink, 5.dp.toPx(), pin)
+            }
+        }
+        drawIntoCanvas { target ->
+            val label = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 12.dp.toPx()
+                textAlign = android.graphics.Paint.Align.CENTER
+                isFakeBoldText = true
+                color = android.graphics.Color.WHITE
+            }
+            val radius = 11.dp.toPx()
+            val baseline = (label.ascent() + label.descent()) / 2
+            pins.forEachIndexed { index, pin ->
+                val dx = if (index % 2 == 0) -radius else radius
+                val at = Offset((pin.x + dx).coerceIn(radius, size.width - radius),
+                    if (pin.y > radius * 3) pin.y - radius * 2 else pin.y + radius * 2)
+                if (index == moving) drawCircle(Color.White, radius, pin, style = Stroke(2.dp.toPx()))
+                drawCircle(if (moving == index) Color(0xFF7052A3) else Color(0xDD231F2B), radius, at)
+                target.nativeCanvas.drawText((index + 1).toString(), at.x, at.y - baseline, label)
             }
         }
     }
@@ -367,45 +546,80 @@ private fun MeasureLevel(tilt: PhoneTilt?, label: String?, onReading: (PhoneTilt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MeasureRoom(walls: List<RoomWall>, outline: List<MeasurementPoint>, label: String?, enabled: Boolean, onWalls: (List<RoomWall>) -> Unit) {
+internal fun MeasureRoom(
+    walls: List<RoomWall>, outline: List<MeasurementPoint>, label: String?, enabled: Boolean,
+    undo: (() -> Unit)? = null, redo: (() -> Unit)? = null, onWalls: (List<RoomWall>) -> Unit,
+) {
+    var mode by rememberSaveable { mutableStateOf<RoomEntry?>(RoomEntry.RECTANGLE) }
     var wall by rememberSaveable { mutableStateOf("") }
-    var width by rememberSaveable { mutableStateOf("") }
-    var depth by rememberSaveable { mutableStateOf("") }
-    val wallLength = wall.decimal()?.takeIf(HaloMeasurement::validWall)
-    val rectWidth = width.decimal()?.takeIf(HaloMeasurement::validWall)
-    val rectDepth = depth.decimal()?.takeIf(HaloMeasurement::validWall)
-    Text(stringResource(R.string.halo11_tool_measure_room_hint))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(width, { width = it.take(12) }, Modifier.weight(1f), singleLine = true, enabled = enabled,
-            label = { Text(stringResource(R.string.halo11_tool_measure_dimensions)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        OutlinedTextField(depth, { depth = it.take(12) }, Modifier.weight(1f), singleLine = true, enabled = enabled,
-            label = { Text(stringResource(R.string.halo11_tool_measure_depth)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    var clear by remember(walls) { mutableStateOf(false) }
+    fun resetDraft() {
+        wall = ""
+        if (mode != RoomEntry.WALL) mode = null
     }
-    TextButton({
-        if (rectWidth != null && rectDepth != null) onWalls(listOf(rectWidth, rectDepth, rectWidth, rectDepth).map { RoomWall(it, false) })
-    }, enabled = enabled && rectWidth != null && rectDepth != null) { Text(stringResource(R.string.halo11_tool_measure_rect)) }
-    if (walls.isNotEmpty()) {
-        val ink = MaterialTheme.colorScheme.primary
-        Canvas(Modifier.fillMaxWidth().height(195.dp)) {
-            val plot = measurePlot(outline, size.width, size.height)
-            plot.zipWithNext().forEach { (start, end) -> drawLine(ink, start, end, strokeWidth = 3.dp.toPx()) }
-            plot.firstOrNull()?.let { drawCircle(ink, 5.dp.toPx(), it) }
-            plot.lastOrNull()?.let { drawCircle(ink, 4.dp.toPx(), it) }
+    if (walls.isNotEmpty() || redo != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton({ undo?.invoke(); resetDraft() }, enabled = enabled && undo != null) {
+                HaloIcon(R.drawable.halo_ic_undo, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.file52_undo))
+            }
+            TextButton({ redo?.invoke(); resetDraft() }, enabled = enabled && redo != null) {
+                HaloIcon(R.drawable.halo_ic_redo, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.file52_redo))
+            }
+            TextButton({ clear = true }, enabled = enabled && walls.isNotEmpty()) {
+                HaloIcon(R.drawable.halo_ic_trash, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.measure_room_clear))
+            }
         }
-        label?.let { Text(it) }
     }
-    OutlinedTextField(wall, { wall = it.take(12) }, Modifier.fillMaxWidth(), singleLine = true, enabled = enabled,
-        label = { Text(stringResource(R.string.halo11_tool_measure_wall)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    if (clear) AlertDialog(
+        onDismissRequest = { clear = false },
+        title = { Text(stringResource(R.string.measure_room_clear_question)) },
+        confirmButton = {
+            Button({
+                clear = false
+                wall = ""
+                mode = RoomEntry.RECTANGLE
+                onWalls(emptyList())
+            }, enabled = enabled) { Text(stringResource(R.string.measure_room_clear)) }
+        },
+        dismissButton = { TextButton({ clear = false }) { Text(stringResource(android.R.string.cancel)) } },
+    )
+    val entry = mode ?: RoomEntry.RECTANGLE.takeIf { walls.isEmpty() }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton({ wallLength?.let { onWalls(walls + RoomWall(it, true)); wall = "" } },
-            enabled = enabled && wallLength != null && walls.size < 120) { Text(stringResource(R.string.halo11_tool_measure_left)) }
-        TextButton({ wallLength?.let { onWalls(walls + RoomWall(it, false)); wall = "" } },
-            enabled = enabled && wallLength != null && walls.size < 120) { Text(stringResource(R.string.halo11_tool_measure_right)) }
-        TextButton({ onWalls(walls.dropLast(1)) }, enabled = enabled && walls.isNotEmpty()) { Text(stringResource(R.string.halo11_tool_measure_undo)) }
+        RoomEntry.entries.forEach { option ->
+            FilterChip(selected = entry == option, enabled = enabled,
+                onClick = { mode = if (option == entry && walls.isNotEmpty()) null else option },
+                label = { Text(stringResource(option.title)) })
+        }
+    }
+    if (entry != null && entry != RoomEntry.WALL) {
+        RoomTemplate(entry, walls, enabled) {
+            resetDraft()
+            onWalls(it)
+        }
+        if (walls.isNotEmpty()) {
+            HorizontalDivider()
+            Text(stringResource(R.string.measure_room_current), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (walls.isNotEmpty()) RoomSketch(walls, outline, label, enabled) {
+        resetDraft()
+        onWalls(it)
+    }
+    if (entry == RoomEntry.WALL) {
+        WallEntry(walls, wall, enabled, { wall = it }) {
+            resetDraft()
+            onWalls(it)
+        }
     }
 }
 
-private fun measurePlot(points: List<MeasurementPoint>, width: Float, height: Float): List<Offset> {
+internal fun measurePlot(points: List<MeasurementPoint>, width: Float, height: Float): List<Offset> {
     if (points.isEmpty()) return emptyList()
     val left = points.minOf { it.x }
     val top = points.minOf { it.y }
@@ -417,27 +631,21 @@ private fun measurePlot(points: List<MeasurementPoint>, width: Float, height: Fl
     return points.map { Offset((dx + (it.x - left) * scale).toFloat(), (dy + (it.y - top) * scale).toFloat()) }
 }
 
-private suspend fun keepMeasurement(context: Context, title: String, instrument: String, summary: String, image: Bitmap?,
-                                    points: List<MeasurementPoint>, outline: List<MeasurementPoint>, authorize: () -> Unit) {
-    var staged: File? = null
-    try {
-        val file = withContext(Dispatchers.IO) {
-            authorize()
-            val folder = File(context.filesDir, "workspace/owned/measure-staging")
-            check(folder.isDirectory || folder.mkdirs())
-            val destination = File.createTempFile("measurement-", ".jpg", folder)
-            staged = destination
-            val result = measurementReceipt(instrument, summary, image, points, outline)
-            try { destination.outputStream().use { check(result.compress(Bitmap.CompressFormat.JPEG, 91, it)) } }
-            finally { result.recycle() }
-            destination
-        }
-        authorize()
-        Graph.workspaceUseCases.importForCanvas(captureFileUri(context, file), title + " · " + instrument + ".jpg", "image/jpeg")
-    } finally { withContext(NonCancellable + Dispatchers.IO) { staged?.delete() } }
+internal fun measurementAskText(summary: String, walls: String?): String =
+    listOfNotNull(summary, walls?.takeIf(String::isNotBlank)).joinToString("\n\n")
+
+internal suspend fun keepMeasurement(files: RoomWorkspaceFileRepository, filename: String, reviewed: Bitmap,
+    review: MeasureReview): WorkspaceFile {
+    val jpeg = withContext(Dispatchers.Default) {
+        review.authorize()
+        val output = ByteArrayOutputStream()
+        check(reviewed.compress(Bitmap.CompressFormat.JPEG, 91, output))
+        output.toByteArray()
+    }
+    return files.keepMeasurement(filename, jpeg, review.summary, review.authorize)
 }
 
-private fun measurementReceipt(instrument: String, summary: String, image: Bitmap?, points: List<MeasurementPoint>,
+internal fun measurementReceipt(instrument: String, summary: String, image: Bitmap?, points: List<MeasurementPoint>,
                                outline: List<MeasurementPoint>): Bitmap {
     val wide = image?.width?.coerceAtLeast(700) ?: 950
     val pictureHeight = image?.height ?: if (outline.isEmpty()) 0 else 500
@@ -462,8 +670,22 @@ private fun measurementReceipt(instrument: String, summary: String, image: Bitma
         }
     } else if (outline.isNotEmpty()) {
         pen.strokeWidth = 5f
-        measurePlot(outline, wide.toFloat(), pictureHeight.toFloat()).zipWithNext().forEach { (first, last) ->
+        val plot = measurePlot(outline, wide.toFloat(), pictureHeight.toFloat())
+        plot.zipWithNext().forEach { (first, last) ->
             canvas.drawLine(first.x, first.y, last.x, last.y, pen)
+        }
+        val labels = roomWallLabels(plot, wide.toFloat(), pictureHeight.toFloat(), 22f, null)
+        if (labels.isNotEmpty()) {
+            val numbers = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 23f
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val baseline = (numbers.ascent() + numbers.descent()) / 2f
+            labels.forEach { (index, center) ->
+                canvas.drawCircle(center.x, center.y, 22f, pen)
+                canvas.drawText((index + 1).toString(), center.x, center.y - baseline, numbers)
+            }
         }
     }
     pen.color = android.graphics.Color.rgb(33, 28, 47)
@@ -474,5 +696,22 @@ private fun measurementReceipt(instrument: String, summary: String, image: Bitma
     return footer
 }
 
-private fun String.decimal(): Double? = trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+internal val roomWallSaver = Saver<List<RoomWall>, DoubleArray>(
+    save = { walls -> encodeWalls(walls) }, restore = ::decodeWalls,
+)
+
+@Composable
+internal fun roomSummary(outline: List<MeasurementPoint>): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val measurements = remember(outline) { HaloMeasurement.roomMeasurements(outline) }
+    val status = when {
+        measurements.area != null -> stringResource(R.string.beta_room_area, if (measurements.area < .01)
+            "< " + measurementNumber(.01, locale) else measurementNumber(measurements.area, locale))
+        measurements.gap == 0.0 -> stringResource(R.string.beta_room_crossed)
+        else -> stringResource(R.string.halo11_tool_measure_room_open, if (measurements.gap < .01)
+            "< " + measurementNumber(.01, locale) else measurementNumber(measurements.gap, locale))
+    }
+    return status + "\n" + stringResource(R.string.beta_wall_total, measurementNumber(measurements.wallLength, locale))
+}
+
 private fun measurementNumber(number: Double, locale: Locale): String = String.format(locale, "%.2f", number)

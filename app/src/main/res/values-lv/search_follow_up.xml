@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_search_elsewhere">Meklēt citur</string>
+    <string name="home_convert_area">Platība ft²</string>
+    <string name="home_convert_perimeter">Perimetrs ft</string>
+    <string name="home_convert_area_request">Pārvērt platību uz kvadrātpēdām</string>
+    <string name="home_convert_perimeter_request">Pārvērt perimetru uz pēdām</string>
+</resources>

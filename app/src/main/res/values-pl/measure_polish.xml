@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_polish_ref_start">1 · Początek wzorca</string>
+    <string name="measure_polish_ref_end">2 · Koniec wzorca</string>
+    <string name="measure_polish_start">3 · Początek obiektu</string>
+    <string name="measure_polish_end">4 · Koniec obiektu</string>
+    <string name="measure_polish_adjust">Aby przesunąć punkt, wybierz go poniżej i dotknij nowej pozycji.</string>
+    <string name="measure_polish_move">Dotknij zdjęcia, aby przesunąć punkt %1$d.</string>
+    <string name="measure_polish_invalid">Podaj długość większą niż 0 i do 100 000 cm. Użyj przecinka lub kropki dziesiętnej.</string>
+    <string name="measure_polish_need_length">Wpisz znaną długość, aby zobaczyć wynik.</string>
+    <string name="measure_polish_clear">Wyczyść długość</string>
+    <string name="measure_polish_ref_short">Punkty 1 i 2 są zbyt blisko siebie. Przesuń jeden na drugi koniec wzorca.</string>
+    <string name="measure_polish_object_short">Punkty 3 i 4 są zbyt blisko siebie. Przesuń jeden na drugi koniec obiektu.</string>
+    <string name="measure_polish_review">Sprawdź pomiar</string>
+    <string name="measure_review_action">Sprawdź</string>
+    <string name="measure_review_guide">Sprawdź wynik przed zapisaniem go w bibliotece. W przypadku linijki możesz dołączyć zdjęcie z oznaczeniami.</string>
+    <string name="measure_polish_filename">Nazwa pliku</string>
+    <string name="measure_polish_bad_name">Użyj od 1 do 100 znaków bez ukośników i znaków specjalnych w nazwie pliku.</string>
+    <string name="measure_polish_include_photo">Dołącz zdjęcie z oznaczeniami</string>
+    <string name="measure_polish_photo_in">Obraz będzie zawierał całe zdjęcie. Pomiar trafi do biblioteki również jako tekst.</string>
+    <string name="measure_polish_photo_out">Zdjęcie nie zostanie dołączone. Pomiar trafi do biblioteki również jako tekst.</string>
+    <string name="measure_polish_snapshot">W bibliotece zostaną zapisane ten obraz i wynik pomiaru w formie tekstu.</string>
+    <string name="halo11_tool_close">Zamknij</string>
+    <string name="halo11_tool_ruler">Linijka</string>
+    <string name="halo11_tool_level">Poziomica</string>
+    <string name="halo11_tool_room">Obrys pomieszczenia</string>
+    <string name="halo11_tool_keep">Zapisz w bibliotece</string>
+    <string name="halo11_tool_measure_estimate">Szacowana długość · %1$s cm</string>
+    <string name="halo11_tool_measure_level_axes">W bok %1$s° · Do przodu %2$s°</string>
+    <string name="halo11_tool_measure_room_open">Obrys jest otwarty · do punktu początkowego pozostało %1$s m.</string>
+    <string name="halo11_tool_measure_kept">Zapisano w bibliotece.</string>
+    <string name="halo11_tool_measure_keep_failed">Nie udało się zapisać pomiaru.</string>
+    <string name="measure_polish_open">Otwórz %1$s w Studio</string>
+    <string name="measure_polish_open_failed">Nie udało się otworzyć kopii. Poszukaj jej w bibliotece.</string>
+</resources>

@@ -6,7 +6,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import kotlinx.coroutines.ensureActive
 import java.security.MessageDigest
@@ -16,7 +15,6 @@ import java.util.concurrent.TimeUnit
 class HuggingFaceLiteRtCatalog(private val client: OkHttpClient = OkHttpClient.Builder()
     .callTimeout(30, TimeUnit.SECONDS).build().withModelDownloadPolicy(com.halo.sdk.provider.DenyRemoteDispatchPolicy),
     private val endpoint: String = "https://huggingface.co",
-    private val authToken: (() -> String?)? = null,
     private val expectedRevision: Long? = null) {
     suspend fun discover(query: String): List<LiteRtCatalogModel> = withContext(Dispatchers.IO) {
         // Parse the fixed/test base rather than letting search text become a URL.
@@ -41,9 +39,7 @@ class HuggingFaceLiteRtCatalog(private val client: OkHttpClient = OkHttpClient.B
     private suspend fun get(url: String): String {
         val builder = Request.Builder().url(url).apply { expectedRevision?.let {
             tag(com.halo.sdk.provider.RemoteRequestRevision::class.java, com.halo.sdk.provider.RemoteRequestRevision(it)) } }
-        val parsed = url.toHttpUrlOrNull()
-        if (parsed?.scheme == "https" && parsed.host == "huggingface.co")
-            authToken?.invoke()?.trim()?.takeIf(::isHuggingFaceReadToken)?.let { builder.header("Authorization", "Bearer $it") }
+        // Public metadata includes the license gate. Credentials belong only on approved file requests.
         val call=client.newCall(builder.build())
         val response=kotlinx.coroutines.suspendCancellableCoroutine<okhttp3.Response> { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -80,7 +76,8 @@ class HuggingFaceLiteRtCatalog(private val client: OkHttpClient = OkHttpClient.B
                 val name = file.optString("rfilename")
                 // Accelerator-specific binaries are not portable CPU/GPU models.
                 if (!Regex("[A-Za-z0-9._-]+\\.litertlm").matches(name) ||
-                    Regex("(?i)(mediatek|qualcomm|qnn|npu|mt[0-9]{4})").containsMatchIn(name)) return@mapNotNull null
+                    Regex("(?i)(mediatek|qualcomm|qnn|npu|mt[0-9]{4}|sm[0-9]{4}|google_tensor|intel_ptl|[-_]web[.])")
+                        .containsMatchIn(name)) return@mapNotNull null
                 // Public Bonsai INT1 is a non-runnable research PoC: no LiteRT INT1 kernel.
                 // Do not offer a guaranteed-crashing artifact as a downloadable model.
                 if (LiteRtCommunityModelGuide.knownNonRunnable(repo, name)) return@mapNotNull null

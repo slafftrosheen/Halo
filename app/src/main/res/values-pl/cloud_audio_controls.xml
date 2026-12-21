@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_audio_disabled">Transkrypcja w chmurze wymaga udostępniania dźwięku. Sprawdź ustawienia dźwięku w profilu Power lub wybierz model na urządzeniu.</string>
+    <string name="cloud_audio_key">Sprawdź klucz OpenRouter i dostęp do wybranego modelu transkrypcji.</string>
+    <string name="cloud_audio_model">Ten model jest niedostępny. Odśwież listę modeli transkrypcji i wybierz inny.</string>
+    <string name="cloud_audio_limit">OpenRouter ogranicza żądania transkrypcji. Odczekaj chwilę i spróbuj ponownie.</string>
+    <string name="cloud_audio_blocked">Transkrypcja została zablokowana. Sprawdź tryb i ustawienia udostępniania dźwięku.</string>
+</resources>

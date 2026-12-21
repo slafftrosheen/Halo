@@ -53,8 +53,13 @@ object EverydayToolContracts {
         def("halo_day_context","Gather the passed day across selected sources, organizer, Workspace, permitted notification content and completed Halo activity. Read MANIFEST first with explicit ISO UTC from/until (maximum 48 hours) and IANA zoneId. Then read every section and item, following nextOffset/nextTextOffset and preserving sourceVersion. Sources have separate exact-version source_get/source_image reads. Counts/headlines are not a full-day summary. Report coverage gaps and distinguish source publication, retrieval and activity times. No remote refresh, permission grants or automatic actions; unavailable data is not inferred.",
             mapOf("from" to text(40),"until" to text(40),"zoneId" to text(100),"section" to choice(listOf("MANIFEST") + DayContextReader.SECTIONS),
                 "sourceVersion" to text(64),"offset" to number(0,10000),"itemId" to text(4096),"textOffset" to number(0,2000000)),listOf("from","until","zoneId")),
-        def("halo_organizer_query","Search the local Organizer, query a bounded agenda range, or find a free time. For free time, provide only freeMinutes, freeDays and zoneId. Up to three suggestions check saved Halo events, with a 15-minute buffer between 08:00 and 21:00. No booking or network. Other queries return up to 50 records or occurrences with versions and nextOffset.",
+        def("halo_organizer_query","Read saved Halo Planner records and agenda. Use compact=true and kind=REMINDER to list active reminders. " +
+            "For a phone-local schedule use compact=true and day=TODAY or TOMORROW. Compact pages contain up to five active, " +
+            "visible rows with versions, dates, local times and nextOffset. Standard queries return up to 50 records or occurrences. " +
+            "For free time provide only freeMinutes, freeDays and zoneId. Up to three suggestions check saved Halo events, " +
+            "with a 15-minute buffer between 08:00 and 21:00. No booking or network.",
             mapOf("query" to text(200),"kind" to choice(OrganizerKind.entries.map {it.name}),"from" to text(40),"until" to text(40),
+                "compact" to bool, "limit" to number(1,5), "day" to choice(listOf("TODAY","TOMORROW")),
                 "offset" to number(0,10000),"calendar" to calendar,
                 "freeMinutes" to number(15,240),"freeDays" to number(1,7),"zoneId" to text(100))),
         def("halo_organizer_get","Read one exact organizer record, current version, occurrence overrides and delivery receipts. Optional originalStart resolves the exact moved occurrence.",mapOf("id" to id,"originalStart" to text(40)),listOf("id")),
@@ -73,17 +78,38 @@ object EverydayToolContracts {
             mapOf("version" to number(0,Long.MAX_VALUE),"calendar" to calendar,"visible" to bool,"color" to calendarColor),
             listOf("version","calendar")),
         def("halo_organizer_delivery","Snooze/dismiss one observed delivery receipt. Supply record ID/version and the exact occurrenceKey from get; no inferred success or arbitrary Android alarm access.",recordRef+mapOf("occurrenceKey" to text(450),"action" to choice(listOf("SNOOZE","DISMISS")),"minutes" to number(1,1440)),listOf("id","version","occurrenceKey","action")),
-        def("halo_clock_query","Read saved world clocks or search bundled offline cities. Default clock always follows the phone; saved city clocks retain IANA zones.",mapOf("query" to text(120))),
+        def("halo_clock_query","Use compact=true to list saved world clocks with local date, time and IANA zone. " +
+            "Phone time is separate. Follow nextOffset for more clocks. In compact mode query filters saved clocks. " +
+            "Omit compact to search bundled offline cities and list saved settings.",
+            mapOf("query" to text(120), "compact" to bool, "offset" to number(0,24), "limit" to number(1,5))),
         def("halo_clock_save","Create a world clock, or edit the exact ID/version. label and IANA zone are required. No location lookup/network.",mapOf("id" to id,"version" to version,"label" to text(120),"zoneId" to text(100)),listOf("label","zoneId")),
         def("halo_clock_action","Remove/undo an exact world clock or reorder the complete current list with exact versions.",mapOf("action" to choice(listOf("REMOVE","RESTORE","REORDER")),"id" to id,"version" to version,"clocks" to array(obj(recordRef,listOf("id","version")),24)),listOf("action")),
-        def("halo_source_query","Find feeds by title or publisher using query. For a topic, pass short articleQuery keywords to find matching saved headlines and feed summaries from selected, enabled feeds. Returns exact source/version/contentRevision/articleId; read bodies with halo_source_get. Follow nextOffset. No network refresh.",mapOf("query" to text(160),"articleQuery" to text(160),"category" to choice(SourceCategory.entries.map {it.name}),"language" to text(24),"selectedOnly" to bool,"offset" to number(0,10000))),
+        def("halo_source_query", "Find Halo sources, subscriptions and saved news without a network request. " +
+            "For my sources use selectedOnly=true. Add kind=FEED for subscriptions or activeOnly=true for enabled, unmuted sources. " +
+            "Use view=ARTICLES for latest saved headlines even without keywords. query filters source titles/publishers. " +
+            "articleQuery searches saved headline and summary keywords and implies ARTICLES. Follow nextOffset. " +
+            "compact=true lists up to five short titles with publishers. Repeat without compact if a read identity is missing. " +
+            "Use id, version, contentRevision and articleId with halo_source_get to read the story.",
+            mapOf("view" to choice(listOf("SOURCES", "ARTICLES")), "kind" to choice(CollectorKind.entries.map { it.name }),
+                "selectedOnly" to bool, "activeOnly" to bool, "compact" to bool, "query" to text(160), "articleQuery" to text(160),
+                "category" to choice(SourceCategory.entries.map { it.name }), "language" to text(24),
+                "limit" to number(1, 50), "offset" to number(0, 2_000_000))),
         def("halo_knowledge_catalogue", "List official Wiki dumps, external archive links and locally searchable offline knowledge packs. A non-null revision means Halo has indexed that pack. External archives need a separate reader. No network."),
         def("halo_knowledge_search", "Search downloaded public knowledge in Halo for a topic, place, economy, time zone, or language code. Use short keywords. Works in Local. Optionally pin one pack and its exact revision from halo_knowledge_catalogue. Cite matched publisher links with their retrieval dates; no match is limited to downloaded packs.",
             mapOf("query" to text(160), "packId" to text(80), "revision" to text(64)), listOf("query")),
         def("halo_knowledge_download", "Download or update one known searchable offline knowledge pack in Power after user review. Use the exact packId returned by halo_knowledge_catalogue. Contacts only its publisher for a fixed public dataset. Returns the indexed revision, retrieval date and entry count.",
             mapOf("packId" to choice(KnowledgeCatalogue.packs.filter { it.searchable }.map { it.id })), listOf("packId")),
         def("halo_source_image","Analyze pixels of one already saved source image through the configured vision provider. Use exact source/version/contentRevision/articleId and assetKey from source_get. Does not fetch URLs. Local uses local vision only; Power follows the shared provider and image-sharing policy. Caption alone is not visual evidence.",recordRef+mapOf("contentRevision" to text(200),"articleId" to text(4096),"assetKey" to text(64),"question" to text(2000)),listOf("id","version","contentRevision","articleId","assetKey","question")),
-        def("halo_source_get","Read saved content of one exact selected source/version. Follow content.nextOffset to list EVERY saved item, then use articleId (articles) or itemId (other facts) and content.nextTextOffset to read complete text in 12000-character pages. Index text is only a preview. Preserve contentRevision on every continuation. Includes attributed image references and explicit missing/restricted content; use source_image for image analysis. No network refresh. Disabled/muted/unselected sources excluded.",recordRef+mapOf("contentRevision" to text(200),"articleId" to text(4096),"itemId" to text(4096),"offset" to number(0,100),"textOffset" to number(0,2000000)),listOf("id","version")),
+        def("halo_source_get", "Read an active saved source using its id and version. Index rows are previews. " +
+            "Follow content.nextOffset to list more items. Pass articleId for a story or itemId for another fact. " +
+            "Include contentRevision from discovery for every item and continuation. Follow content.nextTextOffset as textOffset " +
+            "for remaining text, or content.nextImageOffset as imageOffset for saved image references. " +
+            "For short text-only reading pass compact=true and an exact articleId. Follow top-level nextTextOffset as textOffset. " +
+            "Check textSource and contentStatus before describing a full article. No refresh.",
+            recordRef + mapOf("contentRevision" to text(200), "articleId" to text(4096), "itemId" to text(4096),
+                "compact" to bool,
+                "offset" to number(0, 100), "textOffset" to number(0, 2_000_000),
+                "imageOffset" to number(0, ArticleExtractor.MAX_IMAGES.toLong())), listOf("id", "version")),
         def("halo_source_keep_article", "Keep the exact saved article text and attribution as a local Notebook note. Use observed source ID/version, contentRevision and articleId from source_get. Returns the saved objectId and its Workspace sourceVersion for halo_workspace_insert or Study. No refresh or transfer. Never replay an uncertain save.",
             recordRef + mapOf("contentRevision" to text(200), "articleId" to text(4096)), listOf("id", "version", "contentRevision", "articleId")),
         def("halo_source_preview","Explicit Power-only public URL validation and bounded preview. FEED can discover RSS or Atom advertised by an HTTPS page. Review the returned endpoint and sample before saving. Does not select/save or fetch in Local.",mapOf("url" to text(4096),"kind" to choice(listOf("FEED","ALERTS","PUBLIC_CALENDAR")),"language" to text(24)),listOf("url","kind","language")),
@@ -115,7 +141,7 @@ object EverydayToolContracts {
         "halo_planner_reschedule" to "Move or resize an event","halo_planner_calendars" to "Read Planner calendars",
         "halo_planner_calendar_appearance" to "Change Planner calendar appearance",
         "halo_organizer_delivery" to "Manage alert delivery","halo_clock_query" to "Read world clocks","halo_clock_save" to "Save world clock","halo_clock_action" to "Arrange world clocks",
-        "halo_source_query" to "Read source catalogue","halo_source_get" to "Read saved source","halo_source_preview" to "Preview public source","halo_source_save" to "Save source settings",
+        "halo_source_query" to "Read sources and saved headlines","halo_source_get" to "Read saved source","halo_source_preview" to "Preview public source","halo_source_save" to "Save source settings",
         "halo_source_action" to "Manage source", "halo_source_keep_article" to "Keep saved article in Notebook", "halo_brief_query" to "Read daily briefs","halo_brief_action" to "Build or read a brief","halo_brief_settings" to "Change brief settings",
         "halo_everyday_open" to "Open daily tool","halo_widget_query" to "Read launcher widgets","halo_widget_configure" to "Configure launcher widget","halo_widget_pin" to "Add launcher widget").getValue(name)
     val names=definitions.map {it.name}.toSet()
@@ -123,11 +149,17 @@ object EverydayToolContracts {
     fun operability(definition: ToolDefinition): ToolOperability? {
         if(definition.name !in names) return null
         return ToolOperability(capabilityId=CapabilityId(if(definition.name in queries) "workspace.read" else "workspace.write"),
-            owner=if(definition.name.startsWith("halo_knowledge_")) "OfflineKnowledge" else "Halo Everyday canonical repositories",
+            owner=when {
+                definition.name.startsWith("halo_knowledge_") -> "OfflineKnowledge"
+                definition.name in setOf("halo_source_query", "halo_source_get") -> "CollectorRepository"
+                else -> "Halo Everyday canonical repositories"
+            },
             operation=if(definition.name in queries) ToolOperation.QUERY else ToolOperation.EDIT,
             resultEncoding=ToolResultEncoding.JSON,resultSchema=resultSchema(definition.name),
             sourceVersionArguments=when(definition.name) { "halo_knowledge_search" -> setOf("revision"); "halo_day_context" -> setOf("sourceVersion"); "halo_source_get", "halo_source_image", "halo_source_keep_article" -> setOf("version", "contentRevision"); else -> if("version" in (definition.parameters["properties"] as Map<*,*>)) setOf("version") else emptySet() },
-            resultIdFields=when(definition.name) { "halo_day_context" -> setOf("sourceVersion"); "halo_source_image" -> setOf("sourceId", "articleId", "assetKey");
+            resultIdFields=when(definition.name) {
+                "halo_source_get" -> setOf("id", "version")
+                "halo_day_context" -> setOf("sourceVersion"); "halo_source_image" -> setOf("sourceId", "articleId", "assetKey");
                 com.halo.app.everyday.briefing.TODAY_WEATHER_READ_TOOL -> setOf("sourceId", "sourceVersion")
                 "halo_knowledge_download" -> setOf("id", "revision"); "halo_today_overview" -> setOf("weatherSettingsVersion"); "halo_today_weather_city" -> setOf("id", "version"); "halo_source_keep_article" -> setOf("objectId", "sourceVersion"); else -> emptySet() },
             limitations=setOf("Saved facts only unless explicit selected-source Power refresh/preview. Saved image analysis uses the current Local/Power vision provider and may be billed in Power.",
@@ -146,6 +178,8 @@ object EverydayToolContracts {
         val packState = mapOf("revision" to mapOf("type" to listOf("string", "null"), "maxLength" to 64),
             "retrievedAt" to mapOf("type" to listOf("string", "null"), "maxLength" to 64), "entryCount" to number(0,12000))
         return when(name) {
+            "halo_source_query" -> SourceReadContracts.directory()
+            "halo_source_get" -> SourceReadContracts.detail()
             "halo_source_keep_article" -> obj(mapOf("objectId" to id, "sourceVersion" to text(200)), listOf("objectId", "sourceVersion"))
             "halo_knowledge_catalogue" -> obj(mapOf("packs" to array(20,
                 obj(packHeader + packState + mapOf("id" to text(80), "searchable" to flag),
@@ -181,7 +215,12 @@ object EverydayToolContracts {
                 listOf("asOf", "status", "sourceId", "sourceVersion", "weather"))
             "halo_today_weather_city" -> obj(mapOf("id" to text(160), "city" to text(120), "version" to version,
                 "followPhoneLocation" to flag), listOf("id", "city", "version", "followPhoneLocation"))
-            "halo_organizer_query" -> obj(mapOf(
+            "halo_clock_query" -> obj(compactReadFields() + mapOf(
+                "phoneZoneId" to text(100), "phoneDate" to text(10), "phoneLocalTime" to text(5),
+                "cityAttribution" to text(1000),
+                "clocks" to array(24, mapOf("type" to "object")), "cities" to array(20, mapOf("type" to "object")),
+            ))
+            "halo_organizer_query" -> obj(compactReadFields() + mapOf(
                 "records" to array(50, mapOf("type" to "object")),
                 "occurrences" to array(50, mapOf("type" to "object")),
                 "nextOffset" to nullableNumber,
@@ -213,6 +252,24 @@ object EverydayToolContracts {
                 listOf("sourceVersion", "from", "until", "zoneId", "untrustedContent", "coverage"))
             else -> mapOf("type" to "object")
         }
+    }
+
+    private fun compactReadFields(): Map<String, Any> {
+        val flag = mapOf("type" to "boolean")
+        val count = number(0, Int.MAX_VALUE.toLong())
+        val coverage = obj(mapOf("scope" to choice(listOf("SAVED_CLOCKS", "ACTIVE_RECORDS", "HALO_AGENDA")),
+            "access" to choice(listOf("PROFILE", "SHARED_ONLY", "RESTRICTED")), "matched" to count),
+            listOf("scope", "access", "matched"))
+        val row = obj(recordRef + mapOf("kind" to choice(OrganizerKind.entries.map { it.name } + "CLOCK"),
+            "title" to text(200), "zoneId" to text(100), "date" to text(10), "localTime" to text(5),
+            "utcOffset" to text(12), "allDay" to flag, "repeating" to flag, "originalStart" to text(40),
+            "endLocalTime" to text(5), "endDate" to text(10), "noOccurrenceBefore" to text(40),
+            "timerState" to choice(listOf("RUNNING", "PAUSED", "EXPIRED")), "remainingMs" to number(0, 31L * 86400000)),
+            listOf("id", "version", "kind", "title", "zoneId"))
+        return mapOf("compact" to flag, "untrustedContent" to flag, "zoneId" to text(100), "asOf" to text(40),
+            "date" to text(10), "from" to text(40), "until" to text(40), "coverage" to coverage, "total" to count,
+            "offset" to count, "nextOffset" to mapOf("type" to listOf("integer","null"), "minimum" to 0),
+            "rows" to array(row, 5))
     }
 
     /** Enforce the same bounded strict schema even when called without an LLM/provider validator. */

@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_find">Find a provider</string>
+    <string name="provider_everywhere">All</string>
+    <string name="provider_configured_filter">Configured</string>
+    <string name="provider_no_results">No providers match these filters.</string>
+    <string name="model_quick_list">Compare files</string>
+    <string name="model_quick_hint">Tap a file for details. Estimates use available memory and storage.</string>
+    <string name="model_browse_order">Browse order</string>
+    <string name="model_smallest_first">Smallest first</string>
+    <string name="model_quick_failed">Check download</string>
+</resources>

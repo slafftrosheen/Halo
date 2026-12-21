@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_bill_split">Split bill</string>
+    <string name="calc_bill_discount">Discount</string>
+    <string name="calc_science">Scientific</string>
+    <string name="calc_bill_amount">Bill before tip</string>
+    <string name="calc_bill_original">Original price</string>
+    <string name="calc_bill_amount_error">Enter a positive amount with up to 10 digits and 2 decimal places.</string>
+    <string name="calc_bill_people">People (1–100)</string>
+    <string name="calc_bill_tip" formatted="false">Tip, % (optional)</string>
+    <string name="calc_bill_off" formatted="false">Discount, %</string>
+    <string name="calc_bill_rate_error">Use 0–100 with up to 2 decimal places.</string>
+    <string name="calc_bill_added">Tip · %1$s</string>
+    <string name="calc_bill_saved">You save %1$s</string>
+    <string name="calc_bill_total">Total · %1$s</string>
+    <string name="calc_bill_use_share">Tap a share to use the amount per person in the calculator.</string>
+    <string name="calc_bill_share">%1$d × %2$s</string>
+    <string name="calc_bill_use_total">Use total</string>
+    <string name="room_edit_walls">Edit walls (%1$d)</string>
+    <string name="room_wall_number">Wall %1$d of %2$d</string>
+    <string name="room_edit_hint">Tap a wall or use the buttons to switch. Apply saves all your edits together.</string>
+    <string name="room_after_wall">Turn after this wall</string>
+    <string name="room_turn_left">Left</string>
+    <string name="room_turn_right">Right</string>
+</resources>

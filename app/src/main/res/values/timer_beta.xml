@@ -1,0 +1,7 @@
+<resources>
+    <string name="timer_work_break">Focus and break presets (min)</string>
+    <string name="timer_pair">%1$d / %2$d</string>
+    <string name="timer_finish_options">Finish with a note or break</string>
+    <string name="timer_sleep_level">Sleep sound volume</string>
+    <string name="timer_percent">%1$d%%</string>
+</resources>

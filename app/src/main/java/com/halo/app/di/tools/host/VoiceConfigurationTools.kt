@@ -84,6 +84,7 @@ class VoiceConfigurationTools(
             return mapOf("type" to "object", "properties" to mapOf("revision" to fields.getValue("revision"), "snapshot" to fields.getValue("snapshot"),
                 "configuration" to mapOf("type" to "object", "properties" to configuration, "additionalProperties" to false),
                 "choices" to mapOf("type" to "object", "properties" to choices, "additionalProperties" to false),
+                "voiceAvailable" to mapOf("type" to "boolean"),
                 "playbackStarted" to mapOf("type" to "boolean"), "captureStarted" to mapOf("type" to "boolean")),
                 "required" to listOf("revision", "snapshot", "configuration", "choices", "playbackStarted", "captureStarted"), "additionalProperties" to false)
         }
@@ -158,12 +159,19 @@ class VoiceConfigurationTools(
         val args = toolCall.arguments
         val reading = toolCall.functionName == "halo_get_voice_configuration"
         if (!reading && toolCall.functionName != "halo_set_voice_configuration") return@withLock reject("Unknown voice settings operation", ToolRejectionKind.TOOL_UNKNOWN)
-        if (reading && args.isNotEmpty() || !reading && (args.keys.any { it !in fields } || !args.keys.containsAll(setOf("revision", "snapshot"))))
+        if (reading && args.keys.any { it != "voiceId" } || !reading && (args.keys.any { it !in fields } || !args.keys.containsAll(setOf("revision", "snapshot"))))
             return@withLock reject("Use only closed voice-configuration fields")
+        val requestedVoice = if (reading && "voiceId" in args) {
+            val id = args["voiceId"] as? Number ?: return@withLock reject("Use a Kokoro voice number")
+            if (id.toDouble() != id.toInt().toDouble() || id.toInt() !in 0..102)
+                return@withLock reject("Use a Kokoro voice number between 0 and 102")
+            id.toInt()
+        } else null
         var attempted = false
         try {
             val before = readState(); val hash = witness(before)
             val current = response(before, hash)
+            if (requestedVoice != null) current.put("voiceAvailable", requestedVoice < before.additional.kokoroVoiceCount)
             if (reading) return@withLock ToolExecutionResult.Success(toolCall.id, toolCall.functionName, current.toString(), ActionTruth.ACKNOWLEDGED)
             if (!isForeground() || !grownUpAllowed()) return@withLock reject("Open Halo in a grown-up session before changing voice settings", ToolRejectionKind.PERMISSION_REQUIRED)
             val expected = args["revision"] as? Number
@@ -203,8 +211,8 @@ class VoiceConfigurationTools(
         else reject("Voice configuration unavailable or changed", ToolRejectionKind.RESOURCE_UNAVAILABLE) }
     }
     override fun definitions() = listOf(
-        ToolDefinition("halo_get_voice_configuration", "halo_get_voice_configuration", "Read bounded real voice settings and currently offered locale/local voice/control choices with a fresh ephemeral revision/snapshot. Installed/configured choices do not prove recognition, audible playback or connected hardware. Never starts a microphone, playback, download or provider request.",
-            mapOf("type" to "object", "properties" to emptyMap<String, Any>(), "additionalProperties" to false)),
+        ToolDefinition("halo_get_voice_configuration", "halo_get_voice_configuration", "Read real voice settings and offered choices with a fresh revision/snapshot. Optional voiceId checks whether a local Kokoro voice is available without selecting or playing it. Choices do not prove recognition, playback or connected hardware. Never starts a microphone, playback, download or provider request.",
+            mapOf("type" to "object", "properties" to mapOf("voiceId" to fields.getValue("kokoroVoiceId")), "additionalProperties" to false)),
         ToolDefinition("halo_set_voice_configuration", "halo_set_voice_configuration", "After approval change only explicit voice settings at the exact observed revision/snapshot through existing settings owners. Foreground and grown-up authority required. No capture, test playback, audible acceptance, OS grants, remote voice activation or paid consent. Missing setup/busy state rejects; uncertain partial writes require readback, never replay.",
             mapOf("type" to "object", "properties" to fields, "required" to listOf("revision", "snapshot"), "additionalProperties" to false)))
 }

@@ -11,6 +11,13 @@ import com.halo.sdk.provider.LocalComputeBackend
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest=Config.NONE, sdk=[33])
 class HuggingFaceLiteRtCatalogTest {
+    @Test fun hardwareSpecificAndWebArtifactsStayOutOfPortableDownloads() {
+        for (variant in listOf("Google_Tensor_G5", "Intel_PTL", "sm8550", "Web")) {
+            assertTrue(HuggingFaceLiteRtCatalog.project("litert-community/Test",
+                details("model_$variant.litertlm")).isEmpty())
+        }
+    }
+
     private fun details(name: String="chat.litertlm", gated: Any=false, hash: String="a".repeat(64)): JSONObject =
         JSONObject().put("sha","b".repeat(40)).put("gated",gated).put("siblings",org.json.JSONArray().put(
             JSONObject().put("rfilename",name).put("lfs",JSONObject().put("sha256",hash).put("size",3000000))))

@@ -89,4 +89,13 @@ class ShellOrbCatalogTest {
         assertNull(ShellOrbCatalog.directContextRoute(adultStudy, true))
     }
 
+    @Test fun toolShelfActionsAreLimitedToTheAdultToolsDestination() {
+        val owner = com.halo.app.ui.presence.ShellPageOwner("home_tools")
+        assertTrue(ShellOrbCatalog.allowsPageProjection(owner, false))
+        assertFalse(ShellOrbCatalog.allowsPageProjection(owner, true))
+        assertTrue(ShellOrbCatalog.pageOwnerMatches(owner, "home/tools", null))
+        assertFalse(ShellOrbCatalog.pageOwnerMatches(owner, "notebook", null))
+        assertFalse(ShellOrbCatalog.pageOwnerMatches(owner, "home", null))
+        assertFalse(ShellOrbCatalog.pageOwnerMatches(owner, "home/tools", "old-project"))
+    }
 }

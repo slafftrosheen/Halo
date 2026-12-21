@@ -1,0 +1,5 @@
+<resources>
+    <string name="model_show_results">Pokaż wyniki (%1$d)</string>
+    <string name="model_transfer_saved">Pobieranie przerwane · Postęp zapisany</string>
+    <string name="model_transfer_failed">Nie udało się pobrać modelu</string>
+</resources>

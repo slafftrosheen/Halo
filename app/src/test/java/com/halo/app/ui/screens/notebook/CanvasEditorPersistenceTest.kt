@@ -8,6 +8,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.halo.app.data.AppDatabase
 import com.halo.app.data.notebook.NotebookCanvasRepository
+import com.halo.app.data.notebook.CanvasLayout
+import com.halo.app.data.notebook.canvasTidyPlan
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
@@ -53,6 +55,74 @@ class CanvasEditorPersistenceTest {
         store.put("canvas", vm)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         return vm
+    }
+
+    @Test fun tidyLayoutPreservesConnectionsAndUndoRestoresPositionsTogether() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 2f, 3f, "Original")
+        val b = repository.addTextNode(board, 4f, 9f, "Related")
+        repository.connectNodes(board, setOf(a), b, "example")
+        val vm = editor(board)
+        vm.selectAll()
+        val initial = vm.uiState.value
+        assertEquals(a, initial.selectedNodeId)
+        val plan = canvasTidyPlan(initial.nodes, initial.edges, initial.selectedNodeIds, CanvasLayout.ROW)
+        vm.applyTidyLayout(plan).join()
+        val saved = repository.observe(board).first()!!
+        assertEquals(initial.edges, saved.edges)
+        assertEquals(plan.targets.getValue(b).x, saved.nodes.single { it.id == b }.x, 0f)
+        assertTrue(vm.uiState.value.undoAvailable)
+        assertFalse(vm.uiState.value.selectionMode)
+        vm.undo().join()
+        assertEquals(initial.nodes, repository.observe(board).first()!!.nodes)
+    }
+
+    @Test fun newlyLockedCardInvalidatesLayoutInsideTheWriteTransaction() = onEditorMain {
+        val board = repository.create()
+        repository.addTextNode(board, 0f, 0f, "Original")
+        val id = repository.addTextNode(board, 20f, 10f, "Locked later")
+        val initial = repository.observe(board).first()!!
+        val plan = canvasTidyPlan(initial.nodes, initial.edges, null, CanvasLayout.COLUMN)
+        repository.manualEdit(board, setOf(id), "Lock")
+        val locked = repository.observe(board).first()!!
+        val result = runCatching { repository.applyTidyLayout(board, plan) }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertEquals(locked.nodes, repository.observe(board).first()!!.nodes)
+    }
+
+    @Test fun newTextCardOnlyWritesOnceOnSaveAndCancelLeavesTheBoardAlone() = onEditorMain {
+        val board = repository.create()
+        val vm = editor(board)
+        vm.openTextCard()
+        vm.editTextCard("Draft only")
+        assertNull(vm.currentContextProjection())
+        vm.cancelTextCard()
+        assertNull(vm.cardDraft.value)
+        assertTrue(repository.observe(board).first()!!.nodes.isEmpty())
+        vm.openTextCard()
+        vm.editTextCard("   ")
+        vm.saveTextCard().join()
+        assertTrue(repository.observe(board).first()!!.nodes.isEmpty())
+        vm.editTextCard("First idea")
+        joinAll(vm.saveTextCard(), vm.saveTextCard())
+        val saved = repository.observe(board).first()!!.nodes.single()
+        assertEquals("First idea", saved.text)
+        assertEquals(saved.id, vm.uiState.value.selectedNodeId)
+        assertNull(vm.cardDraft.value)
+    }
+
+    @Test fun changedCardKeepsTheDraftAndDoesNotOverwriteANewerEdit() = onEditorMain {
+        val board = repository.create()
+        val id = repository.addTextNode(board, 0f, 0f, "Original")
+        val vm = editor(board)
+        vm.openTextCard(vm.uiState.value.nodes.single())
+        vm.editTextCard("Draft")
+        assertTrue(repository.updateText(board, id, "Newer"))
+        withTimeout(5_000) { vm.uiState.first { it.nodes.single().text == "Newer" } }
+        vm.saveTextCard().join()
+        assertEquals("Draft", vm.cardDraft.value?.text)
+        assertEquals("Newer", repository.observe(board).first()!!.nodes.single().text)
+        vm.cancelTextCard()
     }
 
     @Test fun savedDrawingSheetsShareOneGroupAndUndoTheAppendTogether() = onEditorMain {

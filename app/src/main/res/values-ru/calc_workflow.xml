@@ -1,0 +1,7 @@
+<resources>
+    <string name="calc_use_number">Использовать число в калькуляторе</string>
+    <string name="calc_reuse_input">Взять из калькулятора · %1$s</string>
+    <string name="calc_compare_units">Выберите эквивалентное значение</string>
+    <string name="calc_reset_range">Сбросить диапазон</string>
+    <string name="calc_invalid_range">Минимум x должен быть меньше максимума. Оба значения должны быть в пределах ±1 000 000 с разницей не менее 0,000001.</string>
+</resources>

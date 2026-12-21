@@ -18,7 +18,8 @@ class RoutineManagementActions(
     private val executeOccurrence: suspend (RoutineOccurrence) -> String?,
     private val now: () -> Instant = Instant::now,
 ) {
-    suspend fun list() = repository.managementList()
+    suspend fun list(query: String = "", offset: Int = 0, limit: Int = Int.MAX_VALUE) =
+        repository.managementList(query, offset, limit)
     suspend fun get(id: RoutineId) = repository.managementGet(id)
     suspend fun runStatus(runId: String) = repository.runResult(runId)
     fun review(routine: Routine): String { validateForSave(routine); return grantSummary(routine) }

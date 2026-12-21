@@ -1,0 +1,34 @@
+<resources>
+    <string name="translate_quick_ready">Šī frāze ir pieejama bezsaistē.</string>
+    <string name="translate_quick_phrases">Gatavas frāzes</string>
+    <string name="translate_quick_hint">Pieskarieties frāzei, lai to kopētu, noklausītos vai saglabātu. Valodu pakotnes nav vajadzīgas.</string>
+    <string name="translate_close_phrases">Aizvērt frāzes</string>
+    <string name="translate_quick_pair">%1$s → %2$s</string>
+    <string name="translate_quick_search">Meklēt abās valodās</string>
+    <string name="translate_quick_clear">Notīrīt meklējumu</string>
+    <string name="translate_quick_empty">Nav rezultātu. Meklējiet vārdu vienā no abām valodām.</string>
+    <string name="translate_quick_hide">Izvērsts</string>
+    <string name="translate_quick_show">Sakļauts</string>
+    <string name="halo11_translate_title">Tulkot</string>
+    <string name="halo11_translate_swap">Samainīt</string>
+    <string name="halo11_translate_turns">Izmantojiet savus laukus pēc kārtas.</string>
+    <string name="halo11_translate_spoken_turns">Automātiski tulkot katru izrunāto frāzi</string>
+    <string name="halo11_translate_cloud_voice">Atļaut mākoņpakalpojumam nolasīt tulkotās frāzes</string>
+    <string name="halo11_translate_speaker">Sakiet vai rakstiet (%1$s)</string>
+    <string name="halo11_translate_say_turns">Nolasīt tulkotās frāzes</string>
+    <string name="halo11_translate_local">Tulkošana notiek šajā tālrunī.</string>
+    <string name="halo11_translate_pack_needed">Lejupielādējiet valodu pakotnes, lai tulkotu bezsaistē.</string>
+    <string name="halo11_translate_checking">Pārbauda instalētās valodas…</string>
+    <string name="halo11_translate_packs">Bezsaistes valodas</string>
+    <string name="halo11_translate_input">Ievadiet tekstu</string>
+    <string name="halo11_translate_listen">Nolasīt</string>
+    <string name="halo11_translate_keep">Saglabāt frāzi</string>
+    <string name="halo11_translate_saved">Atvērt saglabāto frāzi</string>
+    <string name="halo11_translate_packs_explain">Valodu pakotnes tiek lejupielādētas, izmantojot Wi-Fi. Tulkošanas laikā teksts paliek šajā tālrunī.</string>
+    <string name="halo11_translate_download">Lejupielādēt, izmantojot Wi-Fi</string>
+    <string name="halo11_translate_phrasebook">Frāžu krājums</string>
+    <string name="halo11_translate_review">%1$s\n\n%2$s</string>
+    <string name="halo11_translate_pack_failed">Neizdevās lejupielādēt valodas pakotni. Izveidojiet savienojumu ar Wi-Fi un mēģiniet vēlreiz.</string>
+    <string name="halo11_translate_failed">Tekstu neizdevās iztulkot. Mēģiniet vēlreiz.</string>
+    <string name="halo11_translate_keep_failed">Frāzi neizdevās saglabāt. Mēģiniet vēlreiz.</string>
+</resources>

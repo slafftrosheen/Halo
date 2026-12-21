@@ -1,0 +1,19 @@
+<resources>
+    <string name="related_picker_library">Atvērt teksta meklēšanu bibliotēkā</string>
+    <string name="related_picker_search_words">Meklēt šos vārdus bibliotēkā</string>
+    <string name="related_picker_selected">Tikai atlasītie</string>
+    <string name="related_picker_shown">Redzami %1$d no %2$d</string>
+    <string name="related_picker_none">Nav atlasīts neviens avots.</string>
+    <string name="related_picker_no_matches">Šiem filtriem neatbilst neviens avots.</string>
+    <string name="related_picker_show">Rādīt atlasītos avotus</string>
+    <string name="related_picker_hide">Paslēpt atlasītos avotus</string>
+    <string name="related_picker_see_all">Pārskatīt visus atlasītos avotus (%1$d)</string>
+    <string name="related_picker_unavailable">Šajā sarakstā trūkst atlasīto avotu · %1$d</string>
+    <string name="related_picker_choose_again">Atlasītie avoti nav pieejami. Izvēlies citus avotus sadaļā «Pārvaldīt».</string>
+    <string name="related_picker_stopped">Meklēšana apturēta. Vari mainīt vārdus vai meklēt vēlreiz.</string>
+    <string name="related_picker_expand">Lasīt visu fragmentu</string>
+    <string name="related_picker_collapse">Rādīt mazāk</string>
+    <string name="related_picker_passages">Lasīt atbilstošos fragmentus (%1$d)</string>
+    <string name="related_picker_replies_on">Halo var izmantot atbilstošo tekstu ierīcē veidotajās atbildēs.</string>
+    <string name="related_picker_replies_off">Atrasto rezultātu automātiska izmantošana ierīcē veidotajās atbildēs ir izslēgta.</string>
+</resources>

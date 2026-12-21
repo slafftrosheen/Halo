@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.study
 
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.presence.BindShellPageActions
 import com.halo.app.ui.presence.ShellPageAction
 import com.halo.app.ui.presence.ShellPageOwner
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.ui.design.HaloScreenHeader
 import com.halo.app.ui.icons.HaloGlyph
@@ -156,6 +155,19 @@ fun StudyHomeScreen(
     var optionsExpanded by rememberSaveable { mutableStateOf(false) }
     var materialOptionsExpanded by rememberSaveable { mutableStateOf(false) }
     var showAllSessions by rememberSaveable { mutableStateOf(false) }
+    var findingLesson by rememberSaveable { mutableStateOf(false) }
+    val finderVisible = findingLesson && !newLesson && sessions.isNotEmpty() && reads.libraryReady
+    if (finderVisible) {
+        val fallback = stringResource(R.string.learnhub_lesson_missing)
+        val dueReady = "due" !in reads.loading && "due" !in reads.failed
+        val choices = sessions.map { lesson ->
+            LessonChoice(lesson.id, lesson.goal?.takeIf(String::isNotBlank) ?: fallback,
+                lesson.sourceObjectIds.size, summaries[lesson.id]?.cards, dueBySession[lesson.id].orEmpty().size)
+        }
+        StudyFinderSheet(choices, dueReady, busy, close = { findingLesson = false },
+            resume = { id -> findingLesson = false; onResume(id) },
+            review = { id -> findingLesson = false; onReview(id) })
+    }
     var showCourseOutline by rememberSaveable { mutableStateOf(false) }
     if (allowCourseOutline && showCourseOutline) {
         val course by model.courseOutline.collectAsStateWithLifecycle(initialValue = StudyCourseRead.Loading)
@@ -188,6 +200,7 @@ fun StudyHomeScreen(
     }
     fun startLessonSetup(firstStep: Int) {
         model.resetDraft()
+        findingLesson = false
         topic = ""
         assignment = ""
         language = ""
@@ -235,7 +248,7 @@ fun StudyHomeScreen(
         canonicalToolIds = if (canPlanExam) listOf("halo_study_sessions", "halo_organizer_create", "halo_organizer_occurrence", "halo_planner_reschedule")
             else listOf("halo_study_sessions"),
         helpDescription = stringResource(R.string.zone5_help_study),
-        guidanceBlocked = busy || picker || optionsExpanded || planAuthority != null,
+        guidanceBlocked = busy || picker || optionsExpanded || planAuthority != null || finderVisible,
         completedGuideIds = if (sessions.isNotEmpty()) setOf("study-new.v1", "study-material.v1") else emptySet(),
         defaultDisabledActionReason = stringResource(R.string.action_wait),
         disabledActionReasons = mapOf("page.study.next" to when {
@@ -317,6 +330,14 @@ fun StudyHomeScreen(
                     color = MaterialTheme.colorScheme.error)
                 if (reads.selectionRestoreFailed) TextButton(onClick = startNewLesson, enabled = !busy) { Text(uiText("New lesson")) }
                 else TextButton(onClick = model::retryReads, enabled = !busy) { Text(uiText("Retry")) }
+            }
+            if (!setupActive && reads.libraryReady && sessions.isNotEmpty()) item("find-lesson") {
+                OutlinedButton(onClick = { findingLesson = true }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    com.halo.app.ui.icons.HaloIcon(HaloGlyph.SEARCH, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.learnhub_lesson_open, sessions.size))
+                }
             }
             if (allowCourseOutline && !newLesson && courseCollections.isNotEmpty()) {
                 item("study-collections-title") {
@@ -734,7 +755,7 @@ internal fun StudyMaterialOption(
             Surface(shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    com.halo.app.ui.icons.HaloGlyphRenderer(glyph, Modifier.size(24.dp),
+                    com.halo.app.ui.icons.HaloIcon(glyph, null, Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -743,7 +764,7 @@ internal fun StudyMaterialOption(
                 Text(uiText(subtitle), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowForward,
+            HaloIcon(R.drawable.ic_halo_action_forward,
                 contentDescription = null, modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -793,7 +814,7 @@ internal fun StudySupportOption(
             Surface(shape = com.halo.app.ui.design.HaloShapes.control,
                 color = colors.primaryContainer.copy(alpha = .35f)) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null,
+                    HaloIcon(icon, contentDescription = null,
                         modifier = Modifier.size(24.dp), tint = colors.primary)
                 }
             }
@@ -804,7 +825,7 @@ internal fun StudySupportOption(
                     color = colors.onSurfaceVariant)
             }
             if (selected) {
-                Icon(androidx.compose.ui.res.painterResource(R.drawable.halo_ic_check),
+                HaloIcon(R.drawable.halo_ic_check,
                     contentDescription = uiText("Selected"),
                     modifier = Modifier.size(22.dp), tint = colors.primary)
             }

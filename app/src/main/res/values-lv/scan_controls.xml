@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_control_previous">Iepriekšējā lapa</string>
+    <string name="scan_control_next">Nākamā lapa</string>
+    <string name="scan_control_undo">Atsaukt</string>
+    <string name="scan_control_redo">Atcelt atsaukšanu</string>
+    <string name="scan_control_left">Pagriezt pa kreisi</string>
+    <string name="scan_control_right">Pagriezt pa labi</string>
+    <string name="scan_control_view">Skatīt %1$d. lapu</string>
+    <string name="scan_control_full">Sasniegts %1$d lapu ierobežojums. Noņemiet lapu vai sāciet jaunu skenēšanu.</string>
+    <string name="scan_control_resume">Atgriezties pie skenētā dokumenta?</string>
+    <string name="scan_control_pending">Pašreizējā dokumentā ir %1$d lpp. Pirms PDF importēšanas pārskatiet dokumentu. Varat tam pievienot lapas vai sākt jaunu skenēšanu.</string>
+</resources>

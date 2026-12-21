@@ -18,6 +18,19 @@ import org.robolectric.annotation.Config
 class HaloInstrumentCatalogueTest {
     private val resources get() = ApplicationProvider.getApplicationContext<Application>().resources
 
+    @Test fun reviewUsesTheCurrentLocaleWithoutChangingTheCachedEnglishNames() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        for ((language, label) in listOf("pl" to "Sprawdź pomiar", "lv" to "Pārskatīt mērījumu", "en" to "Review measurement")) {
+            val config = Configuration(resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }
+            val local = app.createConfigurationContext(config).resources
+            val review = HaloInstrumentCatalogue.entries(local, "measure").single { it.id == "measure.keep" }
+            assertEquals(label, review.name)
+            assertEquals(local.getString(com.halo.app.R.string.measure_review_guide), review.description)
+            assertEquals(com.halo.app.R.drawable.halo_ic_review, review.icon)
+            assertTrue(local.getString(com.halo.app.R.string.measure_review_action).length < label.length)
+        }
+    }
+
     @Test fun suppliedCatalogueResolvesEveryIconAndBilingualName() {
         val tools = mapOf("studio" to 33, "notes" to 32, "sheets" to 26, "canvas" to 26,
             "scan" to 17, "record" to 16, "planner" to 18, "study" to 17, "memory" to 13,
@@ -68,4 +81,33 @@ class HaloInstrumentCatalogueTest {
     }
 
     private fun key(code: Int, modifiers: Int) = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, modifiers)
+
+    @Test fun actionOnlyEntriesHaveExplicitArtworkAndSheetsMatchesTheDock() {
+        val raw = resources.assets.open("toolshell/instruments-12.json").bufferedReader().use {
+            org.json.JSONObject(it.readText()).getJSONArray("instruments")
+        }
+        val baseline = listOf(com.halo.app.R.raw.halo_instruments, com.halo.app.R.raw.halo_instruments_11)
+            .flatMap { asset ->
+                val tools = resources.openRawResource(asset).bufferedReader().use {
+                    org.json.JSONObject(it.readText()).getJSONObject("tools")
+                }
+                tools.keys().asSequence().flatMap { tool ->
+                    val rows = tools.getJSONObject(tool).getJSONArray("instruments")
+                    (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }.asSequence()
+                }.toList()
+            }.toSet()
+        val additions = (0 until raw.length()).map {
+            raw.getJSONObject(it).getString("id").replace("lock.", "vault.").replace('-', '_')
+        }.filterNot { it in baseline }
+        assertEquals(110, additions.size)
+        additions.forEach { id ->
+            val spec = HaloInstrumentCatalogue.entries(resources, id.substringBefore('.')).single { it.id == id }
+            assertNotNull(id, instrumentArtwork(id))
+            assertEquals(id, requireNotNull(instrumentArtwork(id)), spec.icon)
+            assertNotEquals(id, com.halo.app.R.drawable.halo_ic_find_replace, spec.icon)
+        }
+        val sheets = HaloInstrumentCatalogue.entries(resources, "sheets").associateBy { it.id }
+        assertEquals(com.halo.app.R.drawable.halo_control_chart, sheets.getValue("sheets.charts").icon)
+        assertEquals(com.halo.app.R.drawable.halo_control_formula, sheets.getValue("sheets.formula_bar").icon)
+    }
 }

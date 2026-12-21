@@ -55,6 +55,7 @@ internal object ShellOrbCatalog {
         "everyday_sources" -> route == "screen/sources" || route == "home/reads"
         "everyday_source" -> route?.substringBefore("?") == "screen/source" && owner.objectId == objectId
         "notebook" -> route == "notebook"
+        "home_tools" -> route == "home/tools" && owner.objectId == null && objectId == null
         "canvas" -> route?.startsWith("notebook/canvas/") == true && owner.objectId == objectId
         "note" -> route?.startsWith("notebook/note/") == true && owner.objectId == objectId
         "studio" -> route?.substringBefore("?") == "studio"

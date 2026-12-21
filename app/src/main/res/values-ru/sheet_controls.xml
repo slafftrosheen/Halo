@@ -1,0 +1,6 @@
+<resources>
+    <string name="sheet_count_numbers">Подсчитать числа</string>
+    <string name="sheet_visible_only">Только видимые строки</string>
+    <string name="sheet_visible_none">В видимых строках совпадений нет. Отключите параметр «Только видимые строки», чтобы искать по всему листу.</string>
+    <string name="sheet_invalid_rule">Значение не соответствует правилу столбца.</string>
+</resources>

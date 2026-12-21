@@ -1,0 +1,8 @@
+<resources>
+    <string name="instrument_next_page">Nākamie rīki, %1$d. lapa no %2$d</string>
+    <string name="speech_catalog_find">Meklēt pēc nosaukuma vai ID</string>
+    <string name="speech_catalog_results">Atrasti %1$d no %2$d</string>
+    <string name="speech_catalog_clear">Notīrīt meklējumu</string>
+    <string name="check_power_needed">Lai veiktu pārbaudi, pārslēdzieties uz Power režīmu.</string>
+    <string name="check_cloud_cost">Atskaņojot paraugu, balss pakalpojumam tiek nosūtīta īsa testa frāze. Var tikt izmantoti kredīti.</string>
+</resources>

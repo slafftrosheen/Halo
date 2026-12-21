@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_library_review">Sprawdź notatkę do biblioteki</string>
+    <string name="calc_library_kept">Zapisano w bibliotece</string>
+    <string name="calc_library_title">Tytuł notatki</string>
+    <string name="calc_library_title_invalid">Wpisz od 1 do %1$d znaków w jednym wierszu.</string>
+    <string name="calc_library_exclude">Wyklucz tę notatkę z dostępu SI</string>
+    <string name="calc_library_excluded">SI nie ma dostępu do tej notatki.</string>
+    <string name="calc_library_open">Otwórz w Notatkach</string>
+    <string name="calc_library_open_failed">Zapisano notatkę. Otwórz ją w bibliotece.</string>
+    <string name="calc_library_ecb">Kurs referencyjny EBC · %1$s</string>
+    <string name="calc_library_manual">Kurs wpisany ręcznie</string>
+    <string name="calc_library_save_notes">Zapisz i otwórz w Notatkach</string>
+    <string name="calc_library_save_canvas">Zapisz i otwórz na nowym płótnie</string>
+    <string name="calc_library_save_study">Zapisz i otwórz w nauce</string>
+    <string name="calc_rate_too_long">Wpisz maksymalnie 32 znaki. Poprzedni kurs pozostał bez zmian.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_audio_disabled">Для облачной расшифровки нужен доступ к передаче аудио. Проверьте раздел «Аудио» в профиле Power или выберите модель на устройстве.</string>
+    <string name="cloud_audio_key">Проверьте ключ OpenRouter и доступ к выбранной модели расшифровки.</string>
+    <string name="cloud_audio_model">Эта модель недоступна. Обновите список моделей расшифровки и выберите другую.</string>
+    <string name="cloud_audio_limit">OpenRouter ограничивает запросы на расшифровку. Повторите попытку чуть позже.</string>
+    <string name="cloud_audio_blocked">Расшифровка заблокирована. Проверьте текущий режим и настройки передачи аудио.</string>
+</resources>

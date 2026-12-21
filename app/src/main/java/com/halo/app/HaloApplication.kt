@@ -86,6 +86,8 @@ class HaloApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // Isolated command processes must never bootstrap the normal host graph.
+        if (android.os.Process.myUid() != applicationInfo.uid) return
         com.halo.app.data.workspace.InkBrushPresets.initialize(assets)
 
         // Native benchmark workers must not bootstrap Halo's normal application graph,
@@ -403,6 +405,7 @@ class HaloApplication :
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (!normalStartupStarted.get()) return
         if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             refreshBudget(NativeMemoryPressure.LOW)
         }
@@ -410,6 +413,7 @@ class HaloApplication :
 
     override fun onLowMemory() {
         super.onLowMemory()
+        if (!normalStartupStarted.get()) return
         refreshBudget(NativeMemoryPressure.CRITICAL)
     }
 

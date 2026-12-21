@@ -1,0 +1,7 @@
+<resources>
+    <string name="note_start_with">Sāc ar</string>
+    <string name="note_start_checklist">Kontrolsaraksts</string>
+    <string name="note_start_bullets">Aizzīmes</string>
+    <string name="note_start_steps">Numurēts saraksts</string>
+    <string name="note_start_templates">Veidnes</string>
+</resources>

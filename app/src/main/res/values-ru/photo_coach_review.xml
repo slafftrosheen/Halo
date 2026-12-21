@@ -1,0 +1,22 @@
+<resources>
+    <string name="coach_review_complete">Решено</string>
+    <string name="coach_review_title">Проверьте текст заданий</string>
+    <string name="coach_review_instructions">Исправьте неверно распознанные числа и знаки. Пишите каждое задание с новой строки.</string>
+    <string name="coach_review_field">Текст заданий</string>
+    <string name="coach_review_reset">Вернуть исходный текст</string>
+    <string name="coach_review_count">Готово к разбору · %1$d</string>
+    <string name="coach_review_none">Пока нет подходящих заданий. Попробуйте 27 + 15 или 1/2 + 1/4 без ответа.</string>
+    <string name="coach_review_practice">Разобрать задания</string>
+    <string name="coach_review_back">Вернуться к вводу</string>
+    <string name="coach_review_failed">Не удалось открыть урок. Проверьте заметки перед повторной попыткой.</string>
+    <string name="coach_review_limit">Для разбора доступны до 12 разных заданий из первых 100 строк.</string>
+    <string name="coach_review_trimmed">Показаны только первые 12 000 символов. Проверьте конец текста.</string>
+    <string name="coach_review_solved">Решено %1$d из %2$d</string>
+    <string name="coach_review_other">Начать другой лист</string>
+    <string name="coach_review_discard">Закрыть этот лист?</string>
+    <string name="coach_review_warning">Текущие задания и прогресс будут сброшены.</string>
+    <string name="coach_review_stay">Продолжить разбор</string>
+    <string name="coach_review_stay_source">Оставить текст</string>
+    <string name="coach_review_leave_source">Отменить правки?</string>
+    <string name="coach_review_discard_edits">Отменить правки</string>
+</resources>

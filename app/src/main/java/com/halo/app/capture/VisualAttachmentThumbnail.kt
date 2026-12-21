@@ -1,5 +1,6 @@
 package com.halo.app.capture
 
+import com.halo.app.ui.icons.HaloIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -33,7 +34,7 @@ fun VisualAttachmentThumbnail(attachment: VisualAttachment, modifier: Modifier =
     Box(modifier, contentAlignment = Alignment.Center) {
         thumbnail?.let { androidx.compose.foundation.Image(it.asImageBitmap(), com.halo.app.language.uiText("Attached image"), androidx.compose.ui.Modifier.matchParentSize()) }
             ?: if (!loaded) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_image),
+            else HaloIcon(com.halo.app.R.drawable.halo_ic_image,
                 com.halo.app.language.uiText("Preview unavailable"), Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

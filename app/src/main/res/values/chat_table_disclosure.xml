@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_show_table">Show table</string>
+    <string name="chat_hide_table">Hide table</string>
+    <string name="chat_show_chart_data">Show chart data</string>
+    <string name="chat_hide_chart_data">Hide chart data</string>
+    <string name="chat_table_expanded">Expanded</string>
+    <string name="chat_table_collapsed">Collapsed</string>
+    <string name="chat_table_count">Rows: %1$d</string>
+    <string name="chat_table_preview_count">Rows: %1$d · Preview: first %2$d</string>
+</resources>

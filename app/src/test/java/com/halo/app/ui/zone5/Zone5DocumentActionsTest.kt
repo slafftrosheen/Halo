@@ -1,6 +1,9 @@
 package com.halo.app.ui.zone5
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.halo.app.di.ManualDependencyGraph
+import com.halo.app.di.initializeUnitTestWorkManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -56,6 +59,9 @@ class Zone5DocumentActionsTest {
     @Before fun setup() {
         Dispatchers.setMain(UnconfinedTestDispatcher(scheduler))
         fixture = WorkspaceFileToolsFixture()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        initializeUnitTestWorkManager(context)
+        ManualDependencyGraph.init(context)
     }
     private fun own(model: ViewModel) { owners.put("owner", model); jobs += requireNotNull(model.viewModelScope.coroutineContext[Job]) }
     @After fun close() {
@@ -85,7 +91,8 @@ class Zone5DocumentActionsTest {
         compose.runOnIdle {
             assertEquals(note.id, actions.value!!.owner.objectId)
             assertNotNull(actions.value!!.owner.navigationEntryId)
-            assertEquals(listOf("page.note.insert", "page.note.outline", "page.note.find"), actions.value!!.actions.take(3).map { it.id })
+            assertEquals(listOf("page.note.format", "page.note.insert", "page.note.outline", "page.note.find"),
+                actions.value!!.actions.take(4).map { it.id })
         }
     }
     @Test fun readEditNavigationRetainsEachScrollAndDirtySourceNeedsExplicitDiscard() {
@@ -94,20 +101,23 @@ class Zone5DocumentActionsTest {
         compose.runOnUiThread { model = NoteEditorViewModel(note.id, NotebookUseCases(fixture.notes), document = fixture.documents); own(model) }
         render("notebook/note/{noteId}") { NoteEditorScreen(model, {}) }
         compose.waitUntil(5_000) { scheduler.runCurrent(); model.uiState.value.status == SaveStatus.SAVED }
-        val editing = compose.onNode(hasScrollToIndexAction())
+        val documentList = hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+        val editing = compose.onNode(documentList)
         editing.performScrollToIndex(40)
         val editPosition = editing.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
         assertTrue(editPosition > 1f)
         compose.runOnIdle { assertTrue(actions.value!!.invoke("page.note.view-read")) }
-        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-        val reading = compose.onNode(hasScrollAction())
+        val reading = compose.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
+        reading.performTouchInput { swipeUp() }
         val readPosition = reading.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
         assertTrue(readPosition > 0f)
         compose.runOnIdle { assertTrue(actions.value!!.invoke("page.note.view-edit")) }
-        assertEquals(editPosition, compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[
+        assertEquals(editPosition, compose.onNode(documentList).fetchSemanticsNode().config[
             androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value(), .1f)
         compose.runOnIdle { assertTrue(actions.value!!.invoke("page.note.view-read")) }
-        assertEquals(readPosition, compose.onNode(hasScrollAction()).fetchSemanticsNode().config[
+        assertEquals(readPosition, reading.fetchSemanticsNode().config[
             androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value(), .1f)
         compose.runOnIdle { model.setMode(EditorMode.SOURCE); model.updateSourceDraft("Unapplied source that must survive") }
         compose.runOnIdle { assertTrue(actions.value!!.invoke("page.note.view-read")) }
@@ -123,7 +133,7 @@ class Zone5DocumentActionsTest {
     @Test fun officeLandingHasCreationOpenAndTruthfullyDisabledExport() {
         lateinit var model: WorkspaceFileToolsViewModel
         compose.runOnUiThread { model = WorkspaceFileToolsViewModel(fixture.tools); own(model) }
-        render("file_tools") { WorkspaceFileToolsScreen(model, {}, {}, {}, {}, {}, {}) }
+        render("file_tools") { WorkspaceFileToolsScreen(model, {}, {}, {}, {}, {}, { _, _ -> }, {}) }
         compose.onRoot().captureRoboImage()
         compose.runOnIdle {
             assertEquals(listOf("page.office.new", "page.office.open", "page.office.export"), actions.value!!.actions.take(3).map { it.id })

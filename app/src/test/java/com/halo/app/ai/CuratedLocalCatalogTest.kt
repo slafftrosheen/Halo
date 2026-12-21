@@ -102,8 +102,15 @@ class CuratedLocalCatalogTest {
     }
 
     @Test fun speechPacksAndUnknownModelsAreNotInventedAsLiteRtEntries() {
-        assertEquals(listOf(qwen, embedding, LiteRtModelCatalog.SMOLLM2_360M_INSTRUCT),
-            CuratedLocalCatalog.entries.map { it.artifact })
+        val visible = CuratedLocalCatalog.visible(LiteRtModelCatalog.BUILT_IN_MODELS, emptySet())
+        assertEquals(15, visible.size)
+        assertTrue(visible.containsAll(listOf(qwen, embedding, LiteRtModelCatalog.GEMMA3_270M_IT,
+            LiteRtModelCatalog.GEMMA3_1B_IT_INT4, LiteRtModelCatalog.GEMMA3N_E2B, LiteRtModelCatalog.GEMMA3N_E4B,
+            LiteRtModelCatalog.GEMMA4_E2B, LiteRtModelCatalog.GEMMA4_E4B, LiteRtModelCatalog.PHI4_MINI_INSTRUCT)))
+        val compactSearch = LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M
+        assertEquals(CuratedLocalRole.LOCAL_SEARCH_CANDIDATE, CuratedLocalCatalog.entry(compactSearch)?.role)
+        assertEquals(setOf(EmbeddingInputModality.TEXT), LocalEmbeddingModalityPolicy.forCatalog(compactSearch).wiredModalities)
+        assertTrue(visible.count { it.requiresLicenseAcceptance } == 4)
         assertEquals(CuratedLocalRole.CONVERSATION_CANDIDATE,
             CuratedLocalCatalog.entry(LiteRtModelCatalog.SMOLLM2_360M_INSTRUCT)?.role)
         assertNull(CuratedLocalCatalog.entry(other.copy(id = "supertonic-3-candidate")))

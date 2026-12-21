@@ -1,0 +1,17 @@
+<resources>
+    <string name="studio_find_recent">Meklēt nesenos projektus</string>
+    <string name="studio_find_boards">Meklēt nesenos audeklus</string>
+    <string name="studio_board_count">Audekli · %1$d</string>
+    <string name="studio_project_count">Projekti · %1$d</string>
+    <string name="studio_sort_recent">Pēdējās izmaiņas</string>
+    <string name="studio_sort_name">Pēc nosaukuma</string>
+    <string name="studio_no_recent_matches">Neviens nesenais nosaukums neatbilst meklētajam.</string>
+    <string name="studio_clear_filter">Notīrīt meklējumu</string>
+    <string name="studio_edited_time">Rediģēts %1$s</string>
+    <string name="studio_new_board">Jauns audekls</string>
+    <string name="studio_start_hint">Izvēlies lapas izmēru, tad zīmē vai pievieno fotoattēlu. Melnraksti paliek šajā ierīcē.</string>
+    <string name="studio_layer_locked_short">Slēgts</string>
+    <string name="studio_layer_hidden_short">Paslēpts</string>
+    <string name="studio_zoom_level">Tālummaiņa %1$d%%</string>
+    <string name="studio_fit_view">Ietilpināt attēlu</string>
+</resources>

@@ -351,13 +351,12 @@ object DocumentReducer {
 object DocumentSearch {
     fun find(blocks: List<NoteBlock>, query: String): List<DocumentSelection> {
         if (query.isEmpty()) return emptyList()
-        val needle = query.lowercase()
         return blocks.flatMap { block ->
-            val haystack = block.text.lowercase()
+            if (block.isPendingDeletion()) return@flatMap emptyList()
             val matches = mutableListOf<DocumentSelection>()
             var from = 0
             while (true) {
-                val index = haystack.indexOf(needle, from)
+                val index = block.text.indexOf(query, from, ignoreCase = true)
                 if (index < 0) break
                 matches += DocumentSelection(block.id, index, index + query.length)
                 from = index + query.length.coerceAtLeast(1)
@@ -369,18 +368,9 @@ object DocumentSearch {
     fun replaceAll(blocks: List<NoteBlock>, query: String, replacement: String): List<NoteBlock> {
         if (query.isEmpty()) return blocks
         return blocks.map { block ->
-            val haystack = block.text.lowercase()
-            if (!haystack.contains(query.lowercase())) return@map block
-            val builder = StringBuilder()
-            var from = 0
-            while (true) {
-                val index = haystack.indexOf(query.lowercase(), from)
-                if (index < 0) break
-                builder.append(block.text, from, index).append(replacement)
-                from = index + query.length
-            }
-            builder.append(block.text, from, block.text.length)
-            block.withEditedText(builder.toString())
+            if (block.isPendingDeletion()) return@map block
+            val next = block.text.replace(query, replacement, ignoreCase = true)
+            if (next == block.text) block else block.withEditedText(next)
         }
     }
 }

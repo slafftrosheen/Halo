@@ -9,11 +9,15 @@ enum class WorkspaceTextFormat(val mime: String, val extension: String, val bloc
     MARKDOWN("text/markdown", "md", "halo-file-md-v1"),
     CSV("text/csv", "csv", "halo-file-csv-v1");
     companion object {
+        // Android's Downloads provider can report text/comma-separated-values.
+        internal val csvTypes = setOf("text/csv", "application/csv", "text/comma-separated-values")
+        internal val csvPickerTypes = csvTypes + setOf("text/plain", "application/vnd.ms-excel")
+
         fun fromLanguage(value: String?) = entries.firstOrNull { it.blockLanguage == value }
         fun fromFile(name: String, mime: String): WorkspaceTextFormat? {
             val extension = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
             return when {
-                mime in setOf("text/csv", "application/csv", "text/comma-separated-values") ||
+                mime in csvTypes ||
                     extension == "csv" && mime in setOf("text/plain", "application/octet-stream", "application/vnd.ms-excel") -> CSV
                 mime == "text/markdown" || mime == "text/x-markdown" || extension in setOf("md", "markdown") && mime in setOf("text/plain", "application/octet-stream") -> MARKDOWN
                 mime == "text/plain" || extension == "txt" && mime == "application/octet-stream" -> TXT

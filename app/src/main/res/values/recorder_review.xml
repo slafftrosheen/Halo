@@ -1,0 +1,16 @@
+<resources>
+    <string name="rec_review_intro">Record up to %1$d minutes. Stop to listen, trim or save the audio.</string>
+    <string name="rec_review_speech">Live words need a speech model on this phone. You can still record without one.</string>
+    <string name="rec_review_jump">Jump to time</string>
+    <string name="rec_review_bounds">Choose a time in the original recording from %1$s to %2$s.</string>
+    <string name="rec_review_minutes">Minutes</string>
+    <string name="rec_review_seconds">Seconds</string>
+    <string name="rec_review_invalid">Enter a time in this range with seconds below 60.</string>
+    <string name="rec_review_go">Jump</string>
+    <string name="rec_review_seek">Playback position</string>
+    <string name="rec_review_earlier">Back 10 seconds</string>
+    <string name="rec_review_later">Forward 10 seconds</string>
+    <string name="rec_review_here">Show current line</string>
+    <string name="rec_review_latest">Latest words</string>
+    <string name="rec_review_position">Current line</string>
+</resources>

@@ -1,0 +1,143 @@
+package com.halo.app.data.workspace
+
+import com.halo.app.data.notebook.DocumentCommand
+import com.halo.app.data.notebook.CommitOutcome
+import com.halo.app.data.notebook.WorkspaceLifecycle
+import com.halo.app.di.tools.HaloToolDescriptors
+import com.halo.app.di.tools.WorkspaceFileEditingActions
+import com.halo.runtime.cognition.agent.ActionTruth
+import com.halo.runtime.cognition.tools.*
+import com.halo.sdk.provider.ToolCall
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = android.app.Application::class)
+class WorkspaceSheetReportsTest {
+    @Test fun exactSparseChartIsEditableAndReconcilesWithoutRewritingAnything() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val sheet = f.text.create("Budget", WorkspaceTextFormat.CSV, "Label,Cost\nA,12\nHidden,99999\nB,=B2+1\nC,absent")
+            val selection = mapOf("noteId" to sheet.id, "revision" to sheet.revision, "column" to 1, "rows" to listOf(1,3,4))
+            val args = selection + mapOf("chartKind" to "BAR", "reviewTurnId" to "reply", "chartTitle" to "Quarterly spend", "seriesName" to "Costs, USD")
+            val actions = WorkspaceFileEditingActions(f.tools, reviewAllowed = { it.arguments["reviewTurnId"] == "reply" }) { id, local -> id == sheet.id && local }
+            suspend fun call(name: String, fields: Map<String, Any>) = actions.execute(ToolCall("fixture", name, fields))
+            fun json(r: ToolExecutionResult) = JSONObject((r as ToolExecutionResult.Success).output)
+            val chart = json(call("halo_sheets_chart", selection))
+            assertEquals("[1,3,4]", chart.getJSONArray("rows").toString())
+            val points = chart.getJSONArray("points")
+            assertEquals(2, points.length()); assertEquals(3, points.getJSONObject(1).getInt("row"))
+            assertEquals("13", points.getJSONObject(1).getString("value"))
+            assertEquals("NO_RECEIPT", json(call("halo_sheets_report_status", args)).getString("state"))
+            val result = call("halo_sheets_save_report", args) as ToolExecutionResult.Success
+            assertEquals(ActionTruth.CONFIRMED, result.actionTruth)
+            val receipt = json(result)
+            val id = receipt.getString("reportId"); assertTrue(receipt.getBoolean("created"))
+            val report = requireNotNull(f.documents.load(id)); assertEquals(receipt.getLong("reportRevision"), report.revision)
+            assertEquals("Quarterly spend", report.title)
+            assertEquals(report.title, report.pageSettings.header)
+            assertTrue(report.blocks.any { '█' in it.text })
+            val expectedTable = listOf(listOf("Cell", "Costs, USD"), listOf("B2", "12"), listOf("B4", "13"), listOf("B5", ""))
+            assertEquals(expectedTable, WorkspaceCsv.parse(report.blocks.single { it.language == "csv" }.text).rows); assertTrue(report.blocks.none { "99999" in it.text })
+            val origin = requireNotNull(f.database.workspaceContextDao().provenanceFor(id))
+            assertEquals(sheet.id, origin.sourceId); assertEquals(sheet.revision.toString(), origin.revision)
+            assertEquals(chart.toString(), JSONObject(origin.metadata).getJSONObject("source").toString())
+            assertTrue(f.documents.apply(id, report.revision, DocumentCommand.SetText(report.blocks.first().id, "My analysis")) is CommitOutcome.Committed)
+            val duplicate = json(call("halo_sheets_save_report", args))
+            assertEquals(id, duplicate.getString("reportId")); assertFalse(duplicate.getBoolean("created"))
+            assertEquals("My analysis", f.documents.load(id)!!.blocks.first().text)
+            assertEquals(sheet.text, f.text.current(sheet.id, sheet.revision).text)
+            f.text.replace(sheet.id, sheet.revision, "New,0")
+            assertTrue(call("halo_sheets_save_report", args) is ToolExecutionResult.Rejected)
+            val status = json(call("halo_sheets_report_status", args)); assertEquals(id, status.getString("reportId"))
+            assertEquals(duplicate.getLong("reportRevision"), status.getLong("reportRevision"))
+            assertTrue(f.files.observeFiles().first().isEmpty())
+            val export = mapOf("noteId" to id, "revision" to report.revision, "format" to "TXT")
+            assertTrue(call("halo_text_export", export) is ToolExecutionResult.Rejected)
+            val permittedExport = WorkspaceFileEditingActions(f.tools) { target, local -> local && target == id }
+            val stale = permittedExport.execute(ToolCall("stale", "halo_text_export", export))
+            assertTrue(stale is ToolExecutionResult.Rejected)
+            val exported = json(permittedExport.execute(ToolCall("export", "halo_text_export", export + ("revision" to status.getLong("reportRevision")))))
+            val file = f.files.observeFiles().first().single()
+            assertEquals(file.objectId.value, exported.getString("objectId"))
+            assertTrue(f.bytes(file).decodeToString().contains("My analysis"))
+            val fileOrigin = requireNotNull(f.database.workspaceContextDao().provenanceFor(file.objectId.value))
+            assertEquals(id, fileOrigin.sourceId); assertEquals(status.getLong("reportRevision").toString(), fileOrigin.revision)
+            val csv = json(permittedExport.execute(ToolCall("csv", "halo_text_export", export + mapOf("format" to "CSV", "revision" to status.getLong("reportRevision")))))
+            val fileId = csv.getString("objectId")
+            val tableFile = f.files.observeFiles().first().single { it.objectId.value == fileId }
+            assertEquals(expectedTable, WorkspaceCsv.parse(f.bytes(tableFile).decodeToString()).rows)
+            val imported = f.text.import(fileId, csv.getString("version"))
+            assertEquals(expectedTable, WorkspaceCsv.parse(imported.text).rows)
+            assertTrue(f.continuity().sheetRoute(imported.id, imported.revision).startsWith("sheets?"))
+            assertTrue(call("halo_sheets_save_report", args + ("reviewTurnId" to "unrelated")) is ToolExecutionResult.Rejected)
+            f.notes.setLifecycle(id, WorkspaceLifecycle.TRASHED)
+            assertEquals("UNAVAILABLE", json(call("halo_sheets_report_status", args)).getString("state"))
+        }
+    }
+
+    @Test fun malformedOversizedAmbiguousAndExcludedSourcesCannotCreateNotes() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val sheet = f.text.create("Example", WorkspaceTextFormat.CSV, "Cost\n3\n4")
+            val actions = WorkspaceFileEditingActions(f.tools, reviewAllowed = { true }) { _, _ -> true }
+            val args = mapOf("noteId" to sheet.id, "revision" to sheet.revision, "column" to 0, "rows" to listOf(1), "chartKind" to "LINE", "reviewTurnId" to "reply")
+            val save = "halo_sheets_save_report"
+            val bad = listOf(args - "reviewTurnId", args + ("seriesName" to "a\nb"), args + ("chartTitle" to "x".repeat(81)), args - "rows", args + ("rows" to emptyList<Int>()), args + ("rows" to (1..41).toList()),
+                args + ("rows" to listOf(1,1)), args + ("rows" to listOf(2,1)), args + ("rows" to listOf(0)),
+                args + ("rows" to listOf(1.5)), args + ("rows" to listOf(3)), args + ("column" to 1),
+                args + ("revision" to 0), args + ("points" to listOf(33)), args + ("chartKind" to "PNG"))
+            for (invalid in bad) assertTrue(actions.execute(ToolCall("fixture", save, invalid)) is ToolExecutionResult.Rejected)
+            val denied = WorkspaceFileEditingActions(f.tools).execute(ToolCall("fixture", save, args)) as ToolExecutionResult.Rejected
+            assertEquals(ToolRejectionKind.PERMISSION_REQUIRED, denied.kind)
+            f.notes.setLifecycle(sheet.id, WorkspaceLifecycle.ARCHIVED)
+            assertTrue(actions.execute(ToolCall("fixture", save, args)) is ToolExecutionResult.Rejected)
+            assertTrue(f.notes.observeNotes().first().isEmpty())
+        }
+    }
+
+    @Test fun pdfExportRequiresExactRevisionCommentsDecisionAndExistingPages() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val sheet = f.text.create("Ledger", WorkspaceTextFormat.CSV, "Net\n-5\n3")
+            val source = SheetChartSelection(sheet.id, sheet.revision, 0, listOf(1, 2))
+            val saved = f.text.sheetReports.save(source, SheetChartKind.LINE)
+            val id = saved.getString("reportId")
+            val revision = saved.getLong("reportRevision")
+            val actions = WorkspaceFileEditingActions(f.tools) { item, local -> item == id && local }
+            val fields = mapOf("noteId" to id, "revision" to revision, "format" to "PDF", "includeComments" to false, "firstPage" to 1, "lastPage" to 1)
+            suspend fun export(args: Map<String, Any>) = actions.execute(ToolCall("pdf", "halo_text_export", args))
+            for (invalid in listOf(fields - "includeComments", fields + ("revision" to revision - 1), fields + ("lastPage" to 300)))
+                assertTrue(export(invalid) is ToolExecutionResult.Rejected)
+            assertTrue(f.files.observeFiles().first().isEmpty())
+            val result = export(fields) as ToolExecutionResult.Success
+            assertEquals(ActionTruth.CONFIRMED, result.actionTruth)
+            val file = f.files.observeFiles().first().single()
+            assertEquals("application/pdf", file.mimeType)
+            assertTrue(f.bytes(file).take(5).toByteArray().decodeToString() == "%PDF-")
+            val origin = requireNotNull(f.database.workspaceContextDao().provenanceFor(file.objectId.value))
+            assertEquals(id, origin.sourceId); assertEquals(revision.toString(), origin.revision)
+            val meta = JSONObject(origin.metadata)
+            assertEquals(1, meta.getInt("firstPage")); assertEquals(1, meta.getInt("lastPage")); assertFalse(meta.getBoolean("includeComments"))
+        }
+    }
+
+    @Test fun registeredReportFeatureHasClosedContractsAndNoReplayForSave() {
+        WorkspaceFileToolsFixture().use { f ->
+            val actions = WorkspaceFileEditingActions(f.tools)
+            val registry = ToolRegistry(listOf(actions), actions.definitions().map { requireNotNull(HaloToolDescriptors.file(it)) })
+            val ids = setOf("halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status")
+            assertEquals(emptyList<ToolOperabilityProblem>(), registry.operabilityReport(listOf(ToolFeatureOperability("sheet-report", ids))))
+            for (id in ids) {
+                val contract = requireNotNull(registry.descriptor(id)?.operability)
+                assertEquals(setOf("revision"), contract.sourceVersionArguments)
+                assertEquals(false, contract.resultSchema["additionalProperties"])
+                assertTrue(id in WorkspaceToolAccess.readTools)
+            }
+            assertEquals(ReplaySafety.NEVER_REPLAY, registry.descriptor("halo_sheets_save_report")!!.security.replaySafety)
+        }
+    }
+}

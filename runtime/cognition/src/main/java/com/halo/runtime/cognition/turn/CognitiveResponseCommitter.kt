@@ -6,6 +6,7 @@ import com.halo.runtime.cognition.agent.AgentRunId
 import com.halo.runtime.cognition.agent.AgentStep
 import com.halo.runtime.cognition.agent.AgentStepId
 import com.halo.runtime.cognition.conversation.ConversationStore
+import com.halo.runtime.cognition.native.nativeReadHints
 import com.halo.runtime.cognition.conversation.PLAYBACK_CONTROL_METADATA
 import com.halo.runtime.cognition.interaction.PresentationCommitRegistry
 import com.halo.runtime.cognition.interaction.PresentationMetadata
@@ -114,6 +115,8 @@ class DefaultCognitiveResponseCommitter(
         }
 
         val turn = if (!isHandoff) {
+            val readRun = if (commit.metadata["haloReadDomain"] != null || response.providerId == "native")
+                commit.runId?.let { runStore?.get(it) } else null
             conversationStore.appendIfAbsent(
                 conversationId = commit.conversationId ?: conversationStore.activeConversationId() ?: error("Conversation unavailable"),
                 commitId = responseCommitId(commit.runId ?: AgentRunId("ephemeral"), requestId),
@@ -129,6 +132,11 @@ class DefaultCognitiveResponseCommitter(
                     "runId" to (commit.runId?.value ?: ""),
                     "sourceCaptureId" to (commit.sourceCaptureId ?: "")
                 ) + mapOf("inputSurface" to (commit.metadata["inputSurface"] ?: if (commit.outputTarget is SpeechOutputTarget.Device) "WEARABLE" else "PHONE")) + presentationMetadata +
+                    commit.metadata["answerVariantOf"]?.let { mapOf("answerVariantOf" to it) }.orEmpty() +
+                    commit.metadata["haloReadDomain"]?.let { domain ->
+                        priorReadMetadata(readRun, domain)
+                    }.orEmpty() +
+                    (if (response.providerId == "native") readRun?.nativeReadHints(response.text).orEmpty() else emptyMap()) +
                     commit.remoteProvenance?.let { mapOf(
                         "speechRemoteCategories" to it.categories.map { category -> category.name }.sorted().joinToString(","),
                         "speechRemoteRevision" to it.revision.toString()) }.orEmpty() +

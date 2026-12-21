@@ -13,7 +13,7 @@ enum class ProviderTestOutcome {
     SAVED_UNTESTED, CHECKING, READY_AUTH, MODELS_AVAILABLE, GENERATION_PROVEN,
     AUTH_FAILED, PERMISSION_DENIED, PAYMENT_OR_CREDITS, RATE_LIMITED, MODEL_NOT_FOUND,
     TIMEOUT, TLS_ERROR, DNS_ERROR, OFFLINE, BAD_ENDPOINT, PROTOCOL_ERROR, CANCELLED,
-    SERVER_ERROR, SECRET_STORE_ERROR, CONSENT_REQUIRED, MODEL_REQUIRED, NO_FINAL_ANSWER,
+    SERVER_ERROR, SECRET_STORE_ERROR, CONSENT_REQUIRED, MODEL_REQUIRED, NO_FINAL_ANSWER, ONLINE_ACCESS_BLOCKED,
 }
 data class ProviderTestDiagnostic(
     val stage: ProviderTestStage,
@@ -37,27 +37,37 @@ data class ProviderTestDiagnostic(
 }
 /** Never retain exception messages, provider response bodies, prompts, keys or full URLs. */
 internal fun providerFailure(stage: ProviderTestStage, error: Throwable, host: String? = null): ProviderTestDiagnostic {
-    val failure = error as? AiProviderException
+    // Transport adapters can wrap IO errors more than once. Inspect only exception types and
+    // structured failure data. Bound traversal even for malformed cyclic causes.
+    val causes = generateSequence(error) { it.cause }.take(8).toList()
+    val failure = causes.filterIsInstance<AiProviderException>().firstOrNull()
     val http = failure?.details?.httpStatus
     val outcome = when {
         error is kotlinx.coroutines.TimeoutCancellationException -> ProviderTestOutcome.TIMEOUT
         error is CancellationException -> ProviderTestOutcome.CANCELLED
+        causes.any { it is com.halo.sdk.provider.RemoteDispatchBlocked } ||
+            failure?.type == AiErrorType.CAPABILITY_DISABLED -> ProviderTestOutcome.ONLINE_ACCESS_BLOCKED
         http == 401 -> ProviderTestOutcome.AUTH_FAILED
         failure?.requiresBillingAction == true -> ProviderTestOutcome.PAYMENT_OR_CREDITS
         http == 403 -> ProviderTestOutcome.PERMISSION_DENIED
         http == 404 -> if (stage == ProviderTestStage.TEST_GENERATION) ProviderTestOutcome.MODEL_NOT_FOUND else ProviderTestOutcome.BAD_ENDPOINT
+        http == 408 || http == 504 -> ProviderTestOutcome.TIMEOUT
         http == 429 -> ProviderTestOutcome.RATE_LIMITED
         http != null && http >= 500 -> ProviderTestOutcome.SERVER_ERROR
-        error is com.halo.sdk.provider.CredentialStorageException -> ProviderTestOutcome.SECRET_STORE_ERROR
-        error is java.net.SocketTimeoutException || failure?.type == AiErrorType.TIMEOUT -> ProviderTestOutcome.TIMEOUT
-        error is SSLException || error.cause is SSLException -> ProviderTestOutcome.TLS_ERROR
-        error is UnknownHostException || error.cause is UnknownHostException -> ProviderTestOutcome.DNS_ERROR
+        causes.any { it is com.halo.sdk.provider.CredentialStorageException } -> ProviderTestOutcome.SECRET_STORE_ERROR
+        causes.any { it is java.net.SocketTimeoutException } || failure?.type == AiErrorType.TIMEOUT -> ProviderTestOutcome.TIMEOUT
+        causes.any { it is SSLException } -> ProviderTestOutcome.TLS_ERROR
+        causes.any { it is UnknownHostException } -> ProviderTestOutcome.DNS_ERROR
+        causes.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } -> ProviderTestOutcome.OFFLINE
+        failure?.type == AiErrorType.CANCELLED -> ProviderTestOutcome.CANCELLED
         failure?.type in setOf(AiErrorType.NETWORK_ERROR, AiErrorType.NETWORK_UNAVAILABLE) -> ProviderTestOutcome.OFFLINE
         stage == ProviderTestStage.SAVE_SECURELY && error is IllegalArgumentException -> ProviderTestOutcome.BAD_ENDPOINT
         stage == ProviderTestStage.SAVE_SECURELY -> ProviderTestOutcome.SECRET_STORE_ERROR
         failure?.type == AiErrorType.AUTHENTICATION_FAILED -> ProviderTestOutcome.AUTH_FAILED
         failure?.type == AiErrorType.RATE_LIMITED -> ProviderTestOutcome.RATE_LIMITED
-        failure?.type == AiErrorType.MODEL_NOT_FOUND -> ProviderTestOutcome.MODEL_NOT_FOUND
+        failure?.type == AiErrorType.MODEL_NOT_FOUND || failure?.type == AiErrorType.MODEL_UNAVAILABLE ->
+            ProviderTestOutcome.MODEL_NOT_FOUND
+        failure?.type == AiErrorType.PROVIDER_UNAVAILABLE -> ProviderTestOutcome.SERVER_ERROR
         failure?.type == AiErrorType.MODEL_NOT_SELECTED -> ProviderTestOutcome.MODEL_REQUIRED
         failure?.type == AiErrorType.EMPTY_RESPONSE -> ProviderTestOutcome.NO_FINAL_ANSWER
         error is IllegalArgumentException -> ProviderTestOutcome.BAD_ENDPOINT

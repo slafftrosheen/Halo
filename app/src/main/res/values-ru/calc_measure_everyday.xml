@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_bill_split">Разделить счёт</string>
+    <string name="calc_bill_discount">Скидка</string>
+    <string name="calc_science">Научный</string>
+    <string name="calc_bill_amount">Счёт без чаевых</string>
+    <string name="calc_bill_original">Исходная цена</string>
+    <string name="calc_bill_amount_error">Введите сумму больше нуля. До 10 цифр до запятой и до 2 после неё.</string>
+    <string name="calc_bill_people">Участники (1–100)</string>
+    <string name="calc_bill_tip" formatted="false">Чаевые, % (необязательно)</string>
+    <string name="calc_bill_off" formatted="false">Скидка, %</string>
+    <string name="calc_bill_rate_error">Введите число от 0 до 100, до 2 знаков после запятой.</string>
+    <string name="calc_bill_added">Чаевые · %1$s</string>
+    <string name="calc_bill_saved">Экономия · %1$s</string>
+    <string name="calc_bill_total">Итого · %1$s</string>
+    <string name="calc_bill_use_share">Нажмите на долю, чтобы перенести сумму на человека в калькулятор.</string>
+    <string name="calc_bill_share">%1$d × %2$s</string>
+    <string name="calc_bill_use_total">Взять итог</string>
+    <string name="room_edit_walls">Изменить стены (%1$d)</string>
+    <string name="room_wall_number">Стена %1$d из %2$d</string>
+    <string name="room_edit_hint">Коснитесь стены или выберите её кнопками. Все правки сохранятся вместе после нажатия «Применить».</string>
+    <string name="room_after_wall">Поворот после этой стены</string>
+    <string name="room_turn_left">Налево</string>
+    <string name="room_turn_right">Направо</string>
+</resources>

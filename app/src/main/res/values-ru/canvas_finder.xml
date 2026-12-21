@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_find_title">Найти на доске</string>
+    <string name="canvas_find_fit">Показать все карточки</string>
+    <string name="canvas_find_undo">Отменить действие</string>
+    <string name="canvas_find_query">Поиск по тексту, названиям и тегам</string>
+    <string name="canvas_find_all">Все</string>
+    <string name="canvas_find_notes">Заметки</string>
+    <string name="canvas_find_files">Файлы</string>
+    <string name="canvas_find_close">Закрыть</string>
+    <string name="canvas_find_failed">Не удалось выполнить поиск по доске.</string>
+    <string name="canvas_find_retry">Повторить</string>
+    <string name="canvas_find_empty">Добавьте карточку, чтобы начать работу с доской.</string>
+    <string name="canvas_find_none">Нет подходящих карточек. Измените запрос или фильтр.</string>
+    <string name="canvas_find_reset">Все карточки</string>
+    <string name="canvas_find_jump">Нажмите на карточку, чтобы перейти к ней  ·  %1$d</string>
+</resources>

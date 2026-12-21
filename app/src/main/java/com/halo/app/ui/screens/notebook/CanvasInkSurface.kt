@@ -256,7 +256,12 @@ internal fun CanvasInkSurface(
     }
     val preview = remember(editor, revision) { editor.preview() }
     fun changeMode(next: InkMode) { cancelGestures(); mode = next }
-    fun changeZoom(next: Float) { cancelGestures(); zoom = next.coerceIn(1f, 4f); pan = clampPan(pan) }
+    fun changeZoom(next: Float) {
+        cancelGestures()
+        val previous = zoom
+        zoom = next.coerceIn(1f, 4f)
+        pan = clampPan(pan * (zoom / previous))
+    }
     fun undo() { cancelGestures(true); if (editor.undo()) publish { editor.redo() } }
     fun redo() { cancelGestures(true); if (editor.redo()) publish() }
 
@@ -438,11 +443,8 @@ internal fun CanvasInkSurface(
             TextButton(onClick = { cancelGestures(true); if (editor.clear()) publish() }, enabled = readable && preview.strokes.isNotEmpty()) {
                 Text(stringResource(R.string.ink_clear))
             }
-            TextButton(onClick = { changeZoom(zoom - 0.5f) }, enabled = zoom > 1f,
-                modifier = Modifier.semantics { contentDescription = zoomOutLabel }) { Text("−") }
-            TextButton(onClick = { changeZoom(zoom + 0.5f) }, enabled = zoom < 4f,
-                modifier = Modifier.semantics { contentDescription = zoomInLabel }) { Text("+") }
-            TextButton(onClick = { changeZoom(1f) }) { Text(stringResource(R.string.ink_reset_view)) }
+            CanvasZoomControls(zoom, zoomOutLabel, zoomInLabel, stringResource(R.string.ink_reset_view),
+                { changeZoom(zoom - 0.5f) }, { changeZoom(zoom + 0.5f) }, { changeZoom(1f) })
             if (selectionBounds != null) TextButton(onClick = { clearSelection() },
                 modifier = Modifier.semantics { contentDescription = selectionClearLabel }) {
                 Text(stringResource(R.string.ink_selection_clear))

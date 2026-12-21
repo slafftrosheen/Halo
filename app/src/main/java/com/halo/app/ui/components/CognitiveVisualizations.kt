@@ -1,12 +1,10 @@
 package com.halo.app.ui.components
 
-import com.halo.app.language.uiText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.halo.app.language.uiText
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.theme.*
 
 @Composable
@@ -71,7 +71,7 @@ fun CognitiveFlow(stages: List<String>, activeStageIndex: Int) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (isCompleted) {
-                        Icon(HaloIcons.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        HaloIcon(HaloIcons.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     } else {
                         Text(
                             "${index + 1}",
@@ -114,7 +114,7 @@ fun MemoryNode(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(HaloIcons.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                HaloIcon(HaloIcons.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
             }
@@ -143,7 +143,7 @@ fun GoalChip(goal: String, priority: String) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(HaloIcons.Eye, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        HaloIcon(HaloIcons.Eye, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(goal, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }

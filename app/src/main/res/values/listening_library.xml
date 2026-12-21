@@ -1,0 +1,21 @@
+<resources>
+    <string name="listen_find_language">Find a language</string>
+    <string name="listen_no_language">No language found. Try the name or language code.</string>
+    <string name="listen_try_another">Choose another model or try again.</string>
+    <string name="listen_select_installed">Select an installed model to start listening.</string>
+    <string name="listen_need_model">Choose a model to turn speech into text.</string>
+    <string name="listen_test">Mic test</string>
+    <string name="listen_compare_hint">Tap a model to see details. Downloads start only when you choose Download.</string>
+    <string name="listen_saved_part">%1$s saved</string>
+    <string name="listen_fast">A small download for short requests.</string>
+    <string name="listen_balanced">A balance of speed and accuracy for everyday speech.</string>
+    <string name="listen_quality">A larger model for longer passages. It may run slowly on this phone.</string>
+    <string name="listen_experimental">An experimental option for comparing how different languages are recognized.</string>
+    <string name="listen_resume">Resume download</string>
+    <string name="listen_in_use">Select a different model before removing this one.</string>
+    <string name="listen_remove">Remove %1$s?</string>
+    <string name="listen_recovery">Check free storage and the connection. You can resume saved downloads.</string>
+    <string name="listen_auto_hint">Automatic uses Whisper Base, then Tiny. Choose other models directly.</string>
+    <string name="listen_cloud_notice">A microphone test with OpenRouter sends audio for transcription and may use your credits. It never runs a command.</string>
+    <string name="listen_provider">OpenRouter settings</string>
+</resources>

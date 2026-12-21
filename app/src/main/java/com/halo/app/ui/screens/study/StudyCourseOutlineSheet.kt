@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.language.uiText
+import com.halo.app.ui.icons.HaloIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,9 +58,9 @@ private fun StudyCourseLessonRow(lesson: StudyCourseLesson, index: Int, lastInde
                 }
             }
             IconButton(onClick = { onMove(-1) }, enabled = !busy && index > 0,
-                modifier = Modifier.semantics { contentDescription = up }) { Text("↑") }
+                modifier = Modifier.semantics { contentDescription = up }) { HaloIcon(R.drawable.halo_control_arrow_up, null, Modifier.size(22.dp)) }
             IconButton(onClick = { onMove(1) }, enabled = !busy && index < lastIndex,
-                modifier = Modifier.semantics { contentDescription = down }) { Text("↓") }
+                modifier = Modifier.semantics { contentDescription = down }) { HaloIcon(R.drawable.halo_control_arrow_down, null, Modifier.size(22.dp)) }
         }
     }
 }

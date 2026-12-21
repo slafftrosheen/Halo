@@ -6,9 +6,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,10 +24,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
 import com.halo.app.data.notebook.*
 import com.halo.app.data.workspace.*
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.screens.notebook.*
 import com.halo.app.ui.zone5.Zone5InstrumentHeading
 import com.halo.app.ui.zone5.Zone5ActionButton
-import com.halo.app.ui.zone5.Zone5Icon
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.language.uiText
 
@@ -36,7 +40,7 @@ private data class FileToolInkEdit(val note: WorkspacePdfAnnotations, val file: 
 @Composable
 internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack: () -> Unit,
     onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (String?) -> Unit,
-    onStudy: (String) -> Unit, onAttach: (WorkspaceFileToolsObject) -> Unit) {
+    onStudy: (String) -> Unit, onOpenSheets: (String, String) -> Unit, onAttach: (WorkspaceFileToolsObject) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val objects by model.objects.collectAsStateWithLifecycle()
     val files by model.files.collectAsStateWithLifecycle()
@@ -46,6 +50,21 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
         it.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL) }.take(100)
     val selected = state.selected
     val busy = state.busy
+    val enabled = !busy && !state.loading
+    var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var fileFilter by rememberSaveable { mutableStateOf(FileWorkspaceFilter.ALL) }
+    var byName by rememberSaveable { mutableStateOf(false) }
+    val locale = LocalConfiguration.current.locales[0]
+    val sheetIds by model.sheetIds.collectAsStateWithLifecycle()
+    val index = remember(objects, files, sheetIds) { fileWorkspaceIndex(objects, files, sheetIds) }
+    val matches = remember(index, libraryQuery, fileFilter, byName, locale) {
+        fileWorkspaceMatches(index, libraryQuery, fileFilter, byName, locale)
+    }
+    val libraryList = rememberLazyListState()
+    val detailList = rememberLazyListState()
+    LaunchedEffect(selected?.id, state.error, state.cancelled) {
+        if (selected != null || state.error || state.cancelled) detailList.scrollToItem(0)
+    }
     var creating by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<FileToolImageSelection?>(null) }
     var imageEdit by remember { mutableStateOf<FileToolImageEdit?>(null) }
@@ -59,12 +78,16 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
     val batchTitle = stringResource(R.string.file52_batch_receipt)
     val annotationTitle = stringResource(R.string.file52_annotation_name)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importFile) }
+    val importFile = { picker.launch(arrayOf("text/*", "image/*", "application/pdf", "application/octet-stream")) }
     val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
     val sourceAvailable = state.file?.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
-    val canExport = !busy && !state.loading && selected != null && when (selected.kind) {
+    val canExport = enabled && selected != null && when (selected.kind) {
         WorkspaceFileToolsKind.NOTE -> true
         WorkspaceFileToolsKind.TEXT_DOCUMENT -> state.text != null
-        WorkspaceFileToolsKind.FILE -> sourceAvailable && state.file?.let { it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" } == true
+        WorkspaceFileToolsKind.FILE -> sourceAvailable && state.file?.let {
+            it.objectId.value == selected.id && it.version == selected.version &&
+                (it.mimeType.startsWith("image/") || it.mimeType == "application/pdf")
+        } == true
         WorkspaceFileToolsKind.PDF_ANNOTATIONS -> sourceAvailable && state.annotations != null && state.file?.version == state.annotations?.source?.version
         WorkspaceFileToolsKind.BATCH_RECEIPT -> false
     }
@@ -109,7 +132,8 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         }
             }
             WorkspaceFileToolsKind.FILE -> state.file?.let { file ->
-                val available = file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
+                val available = file.objectId.value == source.id && file.version == source.version &&
+                    file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onOpenFile(file.objectId.value) }, enabled = !busy) { Text(stringResource(R.string.file52_open_original)) }
                             if (WorkspaceTextFormat.fromFile(file.displayName, file.mimeType) != null) Button(onClick = { model.importText(file) }, enabled = !busy && available) { Text(stringResource(R.string.file52_edit_text)) }
@@ -181,13 +205,11 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 else -> R.string.zone5_select_export
             })))
     com.halo.app.ui.presence.BindShellPageActions(pageOwner, buildList {
-        add(com.halo.app.ui.presence.ShellPageAction("page.office.new", stringResource(R.string.file52_new_document), com.halo.app.ui.icons.HaloGlyph.NOTE, !busy) { creating = true })
-        add(com.halo.app.ui.presence.ShellPageAction("page.office.open", stringResource(R.string.file52_open_file), com.halo.app.ui.icons.HaloGlyph.FILE, !busy) {
-            picker.launch(arrayOf("text/*", "image/*", "application/pdf", "application/octet-stream"))
-        })
+        add(com.halo.app.ui.presence.ShellPageAction("page.office.new", stringResource(R.string.file52_new_document), com.halo.app.ui.icons.HaloGlyph.NOTE, enabled) { creating = true })
+        add(com.halo.app.ui.presence.ShellPageAction("page.office.open", stringResource(R.string.file52_open_file), com.halo.app.ui.icons.HaloGlyph.FILE, enabled, importFile))
         add(com.halo.app.ui.presence.ShellPageAction("page.office.export", uiText("Export"), HaloGlyph.FILE, canExport, openExport))
         add(com.halo.app.ui.presence.ShellPageAction("page.office.graphics", stringResource(R.string.file52_create_image), com.halo.app.ui.icons.HaloGlyph.APPEARANCE, !busy) { onOpenStudio(null) })
-        add(com.halo.app.ui.presence.ShellPageAction("page.office.tools", uiText("More tools"), HaloGlyph.TOOL, !busy) { sourceToolsOpen = true })
+        add(com.halo.app.ui.presence.ShellPageAction("page.office.tools", uiText("More tools"), HaloGlyph.TOOL, enabled) { sourceToolsOpen = true })
         if (selected != null) {
             if (selected.kind in setOf(WorkspaceFileToolsKind.NOTE, WorkspaceFileToolsKind.TEXT_DOCUMENT))
                 add(com.halo.app.ui.presence.ShellPageAction("page.office.edit", stringResource(R.string.file52_edit_text), HaloGlyph.NOTE, !busy) { onOpenNote(selected.id) })
@@ -221,15 +243,19 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (imageEdit?.let { it.batch && stale(it.sources) } == true) imageEdit = null
         if (collage?.let(::stale) == true) collage = null
     }
-    LaunchedEffect(selected?.id, selected?.kind, pendingEditor, busy, state.loading) {
+    LaunchedEffect(selected?.id, selected?.kind, pendingEditor, busy, state.loading, state.error, state.cancelled) {
         val id = pendingEditor
-        if (id != null && !busy && !state.loading && selected?.id == id) {
+        if (id != null && enabled && !state.error && !state.cancelled && selected?.id == id) {
             pendingEditor = null
-            if (selected.kind in setOf(WorkspaceFileToolsKind.NOTE, WorkspaceFileToolsKind.TEXT_DOCUMENT)) {
+            if (fileWorkspaceStep(state) == FileWorkspaceStep.TABLE) {
+                model.closeSelection()
+                onOpenSheets(id, selected.version)
+            } else if (selected.kind in setOf(WorkspaceFileToolsKind.NOTE, WorkspaceFileToolsKind.TEXT_DOCUMENT) &&
+                state.text?.format != WorkspaceTextFormat.CSV) {
                 model.closeSelection()
                 onOpenNote(id)
             }
-        } else if (!busy && state.error) pendingEditor = null
+        } else if (!busy && (state.error || state.cancelled)) pendingEditor = null
     }
     LaunchedEffect(selected?.id, selected?.version) { sourceToolsOpen = false }
     if (sourceToolsOpen) ModalBottomSheet(onDismissRequest = { sourceToolsOpen = false },
@@ -240,26 +266,31 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             selected?.let { sourceActions(it) }
             HorizontalDivider()
             Text(stringResource(R.string.file52_choose_images), style = MaterialTheme.typography.titleSmall)
-imageActions()
+            imageActions()
+            if (availableImages.isEmpty()) Text(stringResource(R.string.file_flow_import_hint),
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { sourceToolsOpen = false; onOpenStudio(null) }, enabled = enabled) {
+                Text(stringResource(R.string.file52_create_image))
+            }
         }
     }
     Scaffold(containerColor = com.halo.app.ui.theme.haloWorkspaceBackground(), topBar = {
         if (!shellOwnsOrb) TopAppBar(title = { Text(stringResource(R.string.file52_title)) }, navigationIcon = {
             IconButton(onClick = { if (selected != null) model.closeSelection() else onBack() }, enabled = !busy) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.file52_back))
+                HaloIcon(R.drawable.ic_halo_action_back, stringResource(R.string.file52_back))
             }
         })
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("file-tools-content"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("file-tools-content"),
+            state = if (selected != null || state.loading || state.error || state.cancelled) detailList else libraryList,
+            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 if (shellOwnsOrb) Zone5InstrumentHeading(stringResource(R.string.zone5_tool_notes), "tool_notes", selected?.title,
                     state = if (selected == null) stringResource(R.string.zone5_office_kinds) else stringResource(R.string.file52_local_scope))
                 if (!shellOwnsOrb) Text(stringResource(R.string.file52_local_scope), style = MaterialTheme.typography.bodyMedium)
-                if (!shellOwnsOrb) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { creating = true }, enabled = !busy) { Text(stringResource(R.string.file52_new_document)) }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "image/*", "application/pdf", "application/octet-stream")) }, enabled = !busy) { Text(stringResource(R.string.file52_open_file)) }
-                    TextButton(onClick = { onOpenStudio(null) }, enabled = !busy) { Text(stringResource(R.string.file52_create_image)) }
-                }
+            }
+            if (selected == null && !state.loading) item("start") {
+                FileWorkspaceStart(enabled, onNew = { creating = true }, onImport = importFile, onTools = { sourceToolsOpen = true })
             }
             if (busy) item {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -268,7 +299,15 @@ imageActions()
             }
             if (state.loading) item { CircularProgressIndicator() }
             if (state.error || state.cancelled) item {
-                Text(fileToolFailureText(state), color = MaterialTheme.colorScheme.error)
+                Text(fileToolFailureText(state), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error)
+                if (state.failure?.operation == FileToolOperation.OPEN && state.failure?.interrupted == false) {
+                    model.selectedObjectId?.let { id ->
+                        TextButton(onClick = { pendingEditor = null; model.open(id) }, enabled = enabled) {
+                            Text(stringResource(R.string.file_flow_retry))
+                        }
+                    }
+                }
                 model.selectedObjectId?.takeIf { id -> objects.any { it.id.value == id && it.type == WorkspaceObjectType.NOTE } }?.let { id ->
                     TextButton(onClick = { onOpenNote(id) }, enabled = !busy) { Text(stringResource(R.string.file52_open_editor)) }
                 }
@@ -278,9 +317,33 @@ imageActions()
                 TextButton(onClick = model::dismissError, enabled = !busy) { Text(stringResource(R.string.file52_close)) }
             }
             selected?.let { source ->
-                if (!shellOwnsOrb) item {
+                item("selection") {
                     if (!shellOwnsOrb) Text(source.title, style = MaterialTheme.typography.headlineSmall)
-                    if (!shellOwnsOrb) sourceActions(source)
+                    val next = fileWorkspaceStep(state)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (next != null) Button(enabled = enabled, modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                            when (next) {
+                                FileWorkspaceStep.EDIT -> onOpenNote(source.id)
+                                FileWorkspaceStep.TABLE -> onOpenSheets(source.id, source.version)
+                                FileWorkspaceStep.COPY -> state.file?.let(model::importText)
+                                FileWorkspaceStep.IMAGE, FileWorkspaceStep.PDF -> openExport()
+                                FileWorkspaceStep.OPEN -> onOpenFile(source.id)
+                            }
+                        }) { Text(stringResource(next.label)) }
+                        if (source.kind == WorkspaceFileToolsKind.FILE && next != FileWorkspaceStep.OPEN) {
+                            OutlinedButton(onClick = { onOpenFile(source.id) }, enabled = enabled,
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.file_flow_open)) }
+                        }
+                        if (canExport && source.kind != WorkspaceFileToolsKind.FILE) {
+                            OutlinedButton(onClick = openExport, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.file_flow_export))
+                            }
+                        }
+                        TextButton(onClick = { sourceToolsOpen = true }, enabled = enabled,
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.file_flow_more)) }
+                        TextButton(onClick = model::closeSelection, enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.file_flow_back)) }
+                    }
                 }
                 when (source.kind) {
                     WorkspaceFileToolsKind.TEXT_DOCUMENT -> state.text?.let { document -> item {
@@ -330,27 +393,28 @@ imageActions()
                     } }
                 }
             }
-            if (!shellOwnsOrb) item {
-                Text(stringResource(R.string.file52_choose_images), style = MaterialTheme.typography.titleMedium)
-                imageActions()
-            }
-            item { Text(stringResource(R.string.file52_recent), style = MaterialTheme.typography.titleMedium) }
-            if (library.objectsLoading && objects.isEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(uiText("Loading…")) }
-            if (library.objectsError || library.filesError) item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.file52_error), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = model::retryLibrary) { Text(uiText("Try again")) }
+            if (selected == null && !state.loading) {
+                val refreshing = library.refreshing
+                val failed = library.failed
+                if (refreshing) item("refresh") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (failed) item("library-error") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.file52_error), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = model::retryLibrary, enabled = !refreshing) { Text(uiText("Try again")) }
+                    }
                 }
-            }
-            if (!library.objectsLoading && !library.objectsError && objects.isEmpty()) item { Text(stringResource(R.string.file52_empty)) }
-            items(objects.take(100), key = { it.id.value }) { item ->
-                TextButton(onClick = {
-                    pendingEditor = item.id.value.takeIf { item.type == WorkspaceObjectType.NOTE }
-                    model.open(item.id.value)
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Zone5Icon(if (item.type == WorkspaceObjectType.NOTE) "type_note" else "type_file", HaloGlyph.FILE, Modifier.size(24.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(item.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                if (index.isNotEmpty()) item("library-controls") {
+                    FileWorkspaceControls(libraryQuery, fileFilter, byName, matches.size,
+                        onQuery = { libraryQuery = it }, onFilter = { fileFilter = it }, onSort = { byName = it },
+                        showNoResults = matches.isEmpty() && !refreshing && !failed)
+                } else if (!refreshing && !failed) item("empty") {
+                    Text(stringResource(R.string.file_flow_empty), style = MaterialTheme.typography.bodyMedium)
+                }
+                items(matches, key = { "document:" + it.id }) { row ->
+                    FileWorkspaceEntry(row, enabled, onOpen = {
+                        pendingEditor = row.id.takeIf { row.type == FileWorkspaceFilter.NOTES }
+                        model.open(row.id)
+                    }, onDetails = { pendingEditor = null; model.open(row.id) })
                 }
             }
             item {

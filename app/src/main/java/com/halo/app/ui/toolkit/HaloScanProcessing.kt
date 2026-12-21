@@ -260,17 +260,23 @@ internal suspend fun keepScanPdf(context: Context, pages: List<Bitmap>): String 
     } finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
 }
 
-internal suspend fun loadScanPdf(context: Context, uri: android.net.Uri, limit: Int): Pair<List<Bitmap>, Boolean> =
+internal suspend fun scanPdfPageCount(context: Context, uri: android.net.Uri): Int = withContext(Dispatchers.IO) {
+    requireNotNull(context.contentResolver.openFileDescriptor(uri, "r")).use { descriptor ->
+        PdfRenderer(descriptor).use { pdf -> pdf.pageCount.also { require(it > 0) } }
+    }
+}
+
+internal suspend fun loadScanPdf(context: Context, uri: android.net.Uri, range: IntRange): List<Bitmap> =
     withContext(Dispatchers.IO) {
-        require(limit in 1..8)
         val pages = mutableListOf<Bitmap>()
         try {
-            val more = context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            requireNotNull(context.contentResolver.openFileDescriptor(uri, "r")).use { descriptor ->
                 PdfRenderer(descriptor).use { pdf ->
-                    require(pdf.pageCount > 0)
-                    for (index in 0 until minOf(pdf.pageCount, limit)) {
+                    require(range.first >= 1 && range.last <= pdf.pageCount && !range.isEmpty() &&
+                        range.last - range.first < SCAN_PAGE_LIMIT)
+                    for (number in range) {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        pdf.openPage(index).use { page ->
+                        pdf.openPage(number - 1).use { page ->
                             val ratio = (1350f / maxOf(page.width, page.height)).coerceAtMost(1f)
                             val bitmap = Bitmap.createBitmap((page.width * ratio).toInt().coerceAtLeast(1),
                                 (page.height * ratio).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -279,11 +285,10 @@ internal suspend fun loadScanPdf(context: Context, uri: android.net.Uri, limit: 
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         }
                     }
-                    pdf.pageCount > limit
                 }
-            } ?: error("PDF could not be opened")
+            }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            pages to more
+            pages
         } catch (error: Throwable) {
             pages.forEach(Bitmap::recycle)
             throw error

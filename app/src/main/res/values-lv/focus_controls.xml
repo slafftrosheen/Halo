@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timer_decrease">Samazināt (%1$s)</string>
+    <string name="timer_increase">Palielināt (%1$s)</string>
+    <string name="timer_tomorrow_at">%1$s rīt</string>
+    <string name="timer_spoken_duration">%1$d min %2$d s</string>
+    <string name="timer_focus_time">Fokusa laiks</string>
+    <string name="timer_focus_running">Fokuss ieslēgts</string>
+    <string name="timer_muted_active">Skaņa izslēgta · taimeris darbojas</string>
+    <string name="timer_playing_tone">Atskaņo «%1$s»</string>
+    <string name="timer_muted_ready">Skaņa izslēgta</string>
+    <string name="timer_mute">Izslēgt skaņu</string>
+    <string name="timer_restore_sound">Ieslēgt skaņu</string>
+    <string name="timer_open_focus_stop">Apturēt skaņas un atvērt Fokusu</string>
+    <string name="timer_open_focus">Atvērt Fokusu</string>
+    <string name="timer_quiet_duration">Sākt atsevišķu Fokusa taimeri uz %1$d min? Tas turpinās darboties arī pēc miega skaņu apturēšanas.</string>
+    <string name="timer_silent_start">Sākt kluso taimeri</string>
+    <string name="timer_playback_paused">Skaņa apturēta · taimeris darbojas</string>
+</resources>

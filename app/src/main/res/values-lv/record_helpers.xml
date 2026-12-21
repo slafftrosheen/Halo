@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record_page_choose">Izvēlieties transkripta lapu</string>
+    <string name="record_page_of">%1$d. lapa no %2$d</string>
+    <string name="record_page_see">Rādīt lapu</string>
+    <string name="record_page_first">Pirmā lapa</string>
+    <string name="record_page_last">Pēdējā lapa</string>
+    <string name="record_page_stays">Pāršķirot lapas, atskaņošanas vieta nemainās.</string>
+    <string name="record_page_auto">Sekot atskaņošanai</string>
+    <string name="record_page_previous">Iepriekšējā transkripta lapa</string>
+    <string name="record_page_next">Nākamā transkripta lapa</string>
+    <string name="record_context_show">Rādīt blakus esošās rindas</string>
+    <string name="record_context_hide">Paslēpt blakus esošās rindas</string>
+    <string name="record_line_count">Rindas · %1$d</string>
+    <string name="record_speed_normal">Parasts ātrums</string>
+</resources>

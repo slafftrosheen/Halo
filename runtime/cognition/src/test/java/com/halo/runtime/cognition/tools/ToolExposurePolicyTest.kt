@@ -68,6 +68,23 @@ class ToolExposurePolicyTest {
     }
 
     private val planner = ToolExposurePlanner(registry)
+
+    @Test fun skillDirectoryOnlyReportsAvailablePermittedOwnersAndNeverActivatesActions() = kotlinx.coroutines.test.runTest {
+        val service = ToolDiscoveryService(registry, ownerOf = { "group." + it.removePrefix("halo_") })
+        val scope = ToolDiscoveryScope({ it.name == "halo_current_time" }, { it == "halo_current_time" })
+        val answer = kotlinx.coroutines.withContext(scope) {
+            ToolDiscoveryExecutor(service).execute(com.halo.sdk.provider.ToolCall("catalogue", "halo_discover_tools",
+                mapOf("catalogue" to true))) as ToolExecutionResult.Success
+        }
+        assertTrue(answer.output.contains("group.current_time"))
+        assertFalse(answer.output.contains("alarm"))
+        assertTrue(answer.exposureToolNames.isEmpty())
+        val request = com.halo.runtime.cognition.native.NativeCapabilityRequest("one", CapabilityId("halo.skills.directory"),
+            "halo_discover_tools", mapOf("catalogue" to true), "ToolActionIntent")
+        val display = com.halo.runtime.cognition.native.nativeReadResponse(request, answer.output.substringAfter("details:\n"))
+        assertTrue(display, "What time is it?" in display)
+        assertFalse(display, "halo_" in display || "alarm" in display || "reminders" in display)
+    }
     private val localPolicy = LocalModelToolPolicy.forProtocol(ToolCallProtocol.HALO_PROMPT)
 
     @Test

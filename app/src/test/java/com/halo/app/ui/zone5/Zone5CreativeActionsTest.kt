@@ -189,6 +189,56 @@ class Zone5CreativeActionsTest {
         assertEquals(receipt, model.state.value.exportedSource)
         compose.runOnIdle { assertTrue(actions.value!!.owner.helpSteps.last().complete) }
     }
+    @Test fun removingFrameAfterOpenDispatchDoesNotAttachItsPoster() {
+        val service = fixture.studio()
+        val existing = runBlocking { service.projects.create("Current illustration") }
+        lateinit var model: StudioViewModel
+        compose.runOnUiThread { model = StudioViewModel(service, fixture.files,
+            WorkspaceImageService(router, IntentQualificationFixture.MemoryStorage()),
+            NotebookAssetRepository(fixture.context, fixture.database), existing.id); own(model) }
+        render("studio?projectId={projectId}") { StudioScreen(model, {}, {}, {}, {}, {}) }
+        await { model.state.value.project?.id == existing.id && !model.state.value.loading }
+        val pending = runBlocking {
+            val poster = service.projects.create("Event", StudioTemplates.document(StudioPreset.CANVAS_POSTER, "Event"))
+            val board = fixture.canvases.create("Ordinary board")
+            val node = service.linkFrame(board, service.boardVersion(board), poster.id, poster.revision)
+            service.openFrame(StudioService.Frame(board, service.boardVersion(board), node), poster.id, poster.revision).also {
+                assertTrue(fixture.canvases.deleteNode(board, node))
+            }
+        }
+        compose.runOnIdle { model.acceptUiRequest(requireNotNull(service.uiRequests.claim(pending.id)), "Unused") }
+        await { model.state.value.failure != null && !model.state.value.busy }
+        assertEquals(StudioUiRequestPhase.STALE, service.uiRequests.receipt(pending.id)?.phase)
+        assertEquals(existing.id, model.state.value.project?.id)
+        assertNull(model.state.value.output)
+    }
+
+    @Test fun pngReviewCannotExportAnInterveningIllustrationEdit() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val projects = StudioProjectRepository(fixture.database)
+        val assets = NotebookAssetRepository(context, fixture.database)
+        val service = StudioService(context, projects, fixture.files, fixture.workspace,
+            StudioRenderer(context, fixture.files, fixture.workspace), assets, fixture.canvases,
+            fixture.database.workspaceContextDao(), StudioUiRequests(fixture.scope, {}))
+        val project = runBlocking { projects.create("Spring", StudioTemplates.document(StudioPreset.POSTCARD, "Spring")) }
+        lateinit var model: StudioViewModel
+        compose.runOnUiThread { model = StudioViewModel(service, fixture.files,
+            WorkspaceImageService(router, IntentQualificationFixture.MemoryStorage()), assets, project.id); own(model) }
+        render("studio?projectId={projectId}") { StudioScreen(model, {}, {}, {}, {}, {}) }
+        await { model.state.value.project?.revision == project.revision }
+        compose.runOnIdle { assertTrue(actions.value!!.invoke("page.studio.export")) }
+        val confirm = hasText(context.getString(com.halo.app.R.string.studio_export_png)) and hasClickAction()
+        val next = runBlocking { projects.apply(project.id, project.revision, StudioCommand.Background(0xff336699.toInt())) }
+        await { model.state.value.project?.revision == next.revision }
+        compose.onNode(confirm).assertIsNotEnabled()
+        assertNull(model.state.value.output)
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.studio_cancel)).performClick()
+        compose.runOnIdle { assertTrue(actions.value!!.invoke("page.studio.export")) }
+        compose.waitUntil(10_000) { compose.onAllNodes(confirm and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(confirm).performClick()
+        await { model.state.value.output != null }
+        assertEquals("${next.id}:${next.revision}", model.state.value.exportedSource)
+    }
     @Test fun studioDiscardRequiresCurrentRevisionConfirmationAndCancelKeepsDraft() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val projects = StudioProjectRepository(fixture.database)
@@ -354,6 +404,29 @@ class Zone5CreativeActionsTest {
             assertFalse(actions.value!!.invoke("page.studio.new"))
         }
         assertTrue(model.projects.value.isEmpty())
+    }
+    @Test fun canvasLibraryCreatesAndReopensEditablePosterWithoutCreatingABoard() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val projects = StudioProjectRepository(fixture.database)
+        val assets = NotebookAssetRepository(context, fixture.database)
+        val service = StudioService(context, projects, fixture.files, fixture.workspace,
+            StudioRenderer(context, fixture.files, fixture.workspace), assets, fixture.canvases,
+            fixture.database.workspaceContextDao(), StudioUiRequests(fixture.scope, {}))
+        lateinit var model: StudioViewModel
+        compose.runOnUiThread { model = StudioViewModel(service, fixture.files,
+            WorkspaceImageService(router, IntentQualificationFixture.MemoryStorage()), assets); own(model) }
+        var opened: String? = null
+        render("canvases") { StudioScreen(model, {}, {}, {}, {}, {}, canvasLibrary = true,
+            onOpenCanvas = { error("Poster opened as board") }, onOpenPoster = { opened = it }) }
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.canvas_new_poster)).performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Blue concert")
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.studio_save)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Blue concert").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Blue concert").performClick()
+        val stored = runBlocking { requireNotNull(projects.get(requireNotNull(opened))) }
+        assertTrue(stored.session.current.fixedPoster)
+        assertNull(model.state.value.project)
+        assertTrue(model.canvases.value.isEmpty())
     }
     private data class SelectedBoard(val id: String, val selected: Set<String>, val other: String, val model: CanvasEditorViewModel)
     private fun reviewSelectedGroup(): SelectedBoard {

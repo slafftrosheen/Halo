@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.notebook
 
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.presence.BindShellPageActions
 import com.halo.app.ui.presence.ShellPageAction
 import com.halo.app.ui.presence.ShellPageOwner
@@ -20,7 +21,6 @@ import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloVoiceTextActions
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.painterResource
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -75,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -189,10 +190,13 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     BackHandler { viewModel.leave(onBack) }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = .31f)
     val edgeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
     val guideTone = com.halo.app.ui.theme.brandAccent(
         androidx.compose.foundation.isSystemInDarkTheme(), com.halo.app.ui.theme.HaloAccent.LILAC).ink
+    var frameDialog by remember(viewModel.canvasId) { mutableStateOf(false) }
+    var designFrame by remember(viewModel.canvasId) { mutableStateOf<CanvasNode?>(null) }
+    if (frameDialog && !kidsMode && boardEditingEnabled) CanvasPosterFrameDialog(viewModel.canvasId, designFrame) { frameDialog = false }
     var showImageStudio by remember { mutableStateOf(false) }
     var showAi by rememberSaveable { mutableStateOf(false) }
     var draftReviewOpen by rememberSaveable(viewModel.canvasId) { mutableStateOf(true) }
@@ -217,6 +221,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     var aiInstructions by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var arrangeTarget by remember(viewModel.canvasId) { mutableStateOf<Pair<Set<String>, Int>?>(null) }
+    var layoutRequest by remember(viewModel.canvasId) { mutableStateOf<CanvasLayoutRequest?>(null) }
     // NB04: one contextual suggestion, never an automatic graph mutation.
     // The user must have explicitly selected four cards. Dismissing this
     // suggestion leaves the cards and selection untouched.
@@ -228,10 +233,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     var picker by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
     var cardMenu by remember { mutableStateOf(false) }
-    var listEditCard by remember(viewModel.canvasId) { mutableStateOf<CanvasNode?>(null) }
-    var listEditText by remember(viewModel.canvasId) { mutableStateOf("") }
-    var listEditSaving by remember(viewModel.canvasId) { mutableStateOf(false) }
-    var listEditSaveError by remember(viewModel.canvasId) { mutableStateOf(false) }
+    val cardDraft by viewModel.cardDraft.collectAsStateWithLifecycle()
     LaunchedEffect(boardEditingEnabled) { if (!boardEditingEnabled) cardMenu = false }
     var inboxCapture by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -300,7 +302,8 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     var stitchPickerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var annotationVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var annotationOriginal by rememberSaveable { mutableStateOf("") }
-    var searchOpen by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable(viewModel.canvasId) { mutableStateOf(false) }
+    var listJump by remember(viewModel.canvasId) { mutableStateOf<String?>(null) }
     var navigationControls by rememberSaveable(viewModel.canvasId) { mutableStateOf(false) }
     var handMode by rememberSaveable(viewModel.canvasId) { mutableStateOf(false) }
     var minimapOpen by remember(viewModel.canvasId) { mutableStateOf(false) }
@@ -332,12 +335,13 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         },
         helpDescription = stringResource(com.halo.app.R.string.zone5_help_canvas),
         guidanceBlocked = connecting || appearanceDraft != null || navigationControls || minimapOpen || shapeOpen ||
-            frameOpen || presenting || alignOpen != null || groupSelection != null || reviewIndex || pinPlacing ||
-            pinPosition != null || reviewPinId != null || !boardEditingEnabled || insertMenu || picker || showAi ||
+            frameOpen || presenting || alignOpen != null || layoutRequest != null || arrangeTarget != null ||
+            groupSelection != null || reviewIndex || pinPlacing ||
+            pinPosition != null || reviewPinId != null || !boardEditingEnabled || insertMenu || cardDraft != null || picker || showAi ||
             state.aiDraft != null || menu || toolsExpanded || searchOpen || sketchOpen || showImageStudio,
         completedGuideIds = if (!state.loading && !state.missing && state.nodes.isNotEmpty()) setOf("canvas-add.v1", "canvas-new.v1") else emptySet(),
         helpSteps = listOf(com.halo.app.ui.presence.ShellGuideStep("canvas-add.v1", "page.canvas.add", stringResource(com.halo.app.R.string.zone5_guide_canvas), !state.loading && !state.missing && state.nodes.isNotEmpty())),
-        nextStep = if (boardEditingEnabled && state.nodes.isEmpty() && !insertMenu && !picker && !showAi && state.aiDraft == null &&
+        nextStep = if (boardEditingEnabled && state.nodes.isEmpty() && !insertMenu && cardDraft == null && !picker && !showAi && state.aiDraft == null &&
             !menu && !toolsExpanded && !searchOpen && !sketchOpen && !showImageStudio)
             com.halo.app.ui.presence.ShellNextStep("canvas-add.v1", "page.canvas.add", stringResource(com.halo.app.R.string.zone5_guide_canvas)) else null,
         canonicalToolIds = listOf("halo_canvas_current", "halo_canvas_get", "halo_canvas_add_text", "halo_canvas_arrange",
@@ -384,7 +388,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         ShellPageAction("page.canvas.options", "Tools", HaloGlyph.ACTION, !state.loading && !state.missing) { menu = true },
         ShellPageAction("page.canvas.appearance", stringResource(R.string.alive_tool_edit_page), HaloGlyph.APPEARANCE,
             canCustomize, ::customize),
-        ShellPageAction("page.canvas.find", "Find on canvas", HaloGlyph.SEARCH, !state.loading && !state.missing) { searchOpen = true; toolsExpanded = true },
+        ShellPageAction("page.canvas.find", stringResource(R.string.canvas_find_title), HaloGlyph.SEARCH, !state.loading && !state.missing) { searchOpen = true },
         ShellPageAction("page.canvas.tools", "More tools", HaloGlyph.TOOL) { toolsExpanded = !toolsExpanded },
         ShellPageAction("page.canvas.undo", "Undo", HaloGlyph.PREVIOUS, boardEditingEnabled && state.undoAvailable) { viewModel.undo() },
         ShellPageAction("page.canvas.export", "Export to note", HaloGlyph.FILE, boardEditingEnabled && state.nodes.isNotEmpty()) { viewModel.exportToNote() },
@@ -422,15 +426,20 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             }
         } }, onFit = viewModel::fitToContent, onReset = viewModel::resetViewport,
         onDismiss = { navigationControls = false }, kidsMode = kidsMode)
-    var boardSearch by rememberSaveable { mutableStateOf("") }
-    var searchType by rememberSaveable { mutableStateOf("All") }
-    LaunchedEffect(boardSearch, searchType, state.nodes.map { it.text }, state.edges, state.references) {
-        val types = when (searchType) {
-            "Notes" -> setOf(com.halo.app.data.notebook.WorkspaceObjectType.NOTE)
-            "Files" -> setOf(com.halo.app.data.notebook.WorkspaceObjectType.FILE, com.halo.app.data.notebook.WorkspaceObjectType.MEDIA)
-            else -> emptySet()
+    if (searchOpen && !state.loading && !state.missing) {
+        ModalBottomSheet(onDismissRequest = { searchOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            CanvasFinder(state, viewModel::searchCanvas, onDismiss = { searchOpen = false }) { id ->
+                val current = viewModel.uiState.value
+                if (current.nodes.any { it.id == id } && !current.missing && !connecting) {
+                    if (showAsList) {
+                        if (!current.selectionMode) viewModel.selectNode(id)
+                        listJump = id
+                    } else viewModel.focusNode(id)
+                    searchOpen = false
+                }
+            }
         }
-        viewModel.searchCanvas(boardSearch, types)
     }
     var recognizing by remember { mutableStateOf(false) }
     var groupDialog by remember { mutableStateOf(false) }
@@ -476,39 +485,16 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     var tagDialog by remember { mutableStateOf(false) }
     var tagTitle by rememberSaveable { mutableStateOf("") }
 
-    listEditCard?.let { original ->
-        val latest = state.nodes.firstOrNull { it.id == original.id }
-        val matches = latest != null && latest.revision == original.revision && latest.text == original.text && latest.canEditListText()
-        val maxChars = when (original.type) {
-            CanvasNodeType.GROUP, CanvasNodeType.FRAME -> 80
-            CanvasNodeType.TAG -> 50
-            else -> Int.MAX_VALUE
-        }
-        AlertDialog(onDismissRequest = { if (!listEditSaving) listEditCard = null }, title = { Text(uiText("Edit card")) },
-            text = {
-                if (!matches) Text(stringResource(com.halo.app.R.string.canvas_presentation_card_changed))
-                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HaloTextField(listEditText, { listEditText = it.take(maxChars) }, enabled = boardEditingEnabled && !listEditSaving,
-                        kind = VoiceFieldKind.TEXT, maxChars = maxChars, readText = null,
-                        label = { Text(uiText("Text")) }, minLines = 2, maxLines = 6)
-                    if (listEditSaveError) Text(uiText("Could not save that change. Try again."),
-                        color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = matches && boardEditingEnabled && !listEditSaving && listEditText != original.text, onClick = {
-                    listEditSaving = true
-                    listEditSaveError = false
-                    scope.launch {
-                        viewModel.saveListCardText(original, listEditText) { listEditCard = null }.join()
-                        listEditSaving = false
-                        listEditSaveError = listEditCard != null
-                    }
-                }) { Text(uiText("Save")) }
-            },
-            dismissButton = { TextButton(onClick = { listEditCard = null }, enabled = !listEditSaving) { Text(uiText("Cancel")) } })
+    cardDraft?.let { draft ->
+        CanvasTextCardDialog(draft, state, viewModel::editTextCard, viewModel::cancelTextCard) { viewModel.saveTextCard() }
     }
 
+    layoutRequest?.let { request ->
+        CanvasLayoutDialog(state, request.selection, onDismiss = { layoutRequest = null }) { plan ->
+            layoutRequest = null
+            viewModel.applyTidyLayout(plan, fit = !showAsList)
+        }
+    }
     arrangeTarget?.let { target ->
         val currentIds = state.selectedNodeIds.ifEmpty { setOfNotNull(state.selectedNodeId) }
         val valid = boardEditingEnabled && state.nodes.hashCode() == target.second && currentIds == target.first
@@ -523,6 +509,15 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(com.halo.app.R.string.zone5_arrange), style = MaterialTheme.typography.titleLarge)
                 if (!valid) Text(stringResource(com.halo.app.R.string.zone5_document_changed))
+                if (target.first.size >= 2) {
+                    Zone5ActionButton(stringResource(R.string.canvas_tidy_selection), "studio_align", valid, Modifier.fillMaxWidth()) {
+                        applyCurrent { layoutRequest = CanvasLayoutRequest(target.first) }
+                    }
+                }
+                Zone5ActionButton(stringResource(R.string.canvas_tidy_board), "studio_align", valid && state.nodes.size >= 2, Modifier.fillMaxWidth()) {
+                    applyCurrent { layoutRequest = CanvasLayoutRequest() }
+                }
+                HorizontalDivider()
                 Zone5ActionButton(uiText("Organize whole board"), "action_organize", valid, Modifier.fillMaxWidth()) {
                     applyCurrent { viewModel.organize(wholeBoard = true, ai = false) }
                 }
@@ -572,6 +567,8 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     alignOpen?.let { (ids, fingerprint) ->
         val valid = boardEditingEnabled && state.nodes.hashCode() == fingerprint && state.selectedNodeIds == ids
         com.halo.app.ui.zone6.Zone6ButtonSheet(uiText("Align and distribute"), { alignOpen = null }) {
+            TextButton(onClick = { alignOpen = null; layoutRequest = CanvasLayoutRequest(ids) },
+                enabled = valid && ids.size >= 2) { Text(stringResource(R.string.canvas_tidy_selection)) }
             val commands = listOf("Align left", "Align center", "Align right", "Align top", "Align middle", "Align bottom",
                 "Distribute horizontally", "Distribute vertically")
             commands.forEachIndexed { index, action ->
@@ -602,7 +599,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { insertMenu = false; viewModel.addTextNode() },
+                    onClick = { insertMenu = false; viewModel.openTextCard() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 ) { Text(uiText("Add text card")) }
                 OutlinedButton(
@@ -628,6 +625,8 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 ) { Text(uiText("Add a file or PDF")) }
                 OutlinedButton(onClick = { insertMenu = false; groupDialog = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(uiText("Group")) }
+                if (!kidsMode) OutlinedButton(onClick = { insertMenu = false; designFrame = null; frameDialog = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.poster_frame_add)) }
                 if (viewModel.imageStudio != null) OutlinedButton(
                     onClick = {
                         insertMenu = false
@@ -925,8 +924,9 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.alive_canvas_look))
                 }
-                CanvasSheetAction("Find on canvas", com.halo.app.R.drawable.ic_halo_action_search) {
-                    menu = false; searchOpen = true; toolsExpanded = true
+                CanvasSheetAction(stringResource(R.string.canvas_find_title), com.halo.app.R.drawable.ic_halo_action_search,
+                    enabled = !connecting && !state.loading && !state.missing) {
+                    menu = false; searchOpen = true
                 }
                 CanvasSheetAction("Fit all cards", com.halo.app.R.drawable.ic_halo_canvas_fit,
                     enabled = state.nodes.isNotEmpty() && !state.loading && !state.missing) {
@@ -1063,7 +1063,11 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 TextButton(onClick = { tagDialog = true }) { Text(uiText("Tag selected")) }
                 TextButton(onClick = { viewModel.duplicateSelected() }) { Text(uiText("Duplicate")) }
                 TextButton(onClick = { toolsExpanded = false; cardMenu = false; startConnect(selected.id) }, enabled = state.nodes.size > 1) { Text(uiText("Connect")) }
-                TextButton(onClick = { viewModel.manualSelectionAction("Arrange") }) { Text(uiText("Arrange selected")) }
+                TextButton(onClick = {
+                    cardMenu = false
+                    toolsExpanded = false
+                    layoutRequest = CanvasLayoutRequest(state.selectedNodeIds)
+                }, enabled = state.selectedNodeIds.size >= 2) { Text(uiText("Arrange selected")) }
                 TextButton(onClick = { viewModel.manualSelectionAction("Bring forward") }) { Text(uiText("Bring forward")) }
                 TextButton(onClick = { viewModel.manualSelectionAction("Ungroup") }, enabled = selected.type == CanvasNodeType.GROUP) { Text(uiText("Ungroup")) }
                 TextButton(onClick = { confirmDelete = true }) { Text(uiText("Remove selected cards")) }
@@ -1073,7 +1077,6 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = viewModel::toggleSelectionMode, enabled = boardEditingEnabled) { Text(uiText(if (state.selectionMode) "Done selecting" else "Select cards")) }
-            if (state.selectionMode) TextButton(onClick = viewModel::selectAll, enabled = boardEditingEnabled) { Text(uiText("Select all")) }
             if (state.selectedNodeIds.size in 1..6) {
                 val selection = state.nodes.filter { it.id in state.selectedNodeIds }
                 val mayContainImages = selection.any { node ->
@@ -1121,47 +1124,12 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         readText=voiceCard.text,
                         maxChars=if(voiceCard.type==CanvasNodeType.GROUP) 80 else if(voiceCard.type==CanvasNodeType.TAG) 50 else 12000,
                         appendDictation=voiceCard.type!=CanvasNodeType.GROUP && voiceCard.type!=CanvasNodeType.TAG,
+                        compactSpeechSetup = true,
                     )
                 }
             }
         }
-        if (searchOpen) {
-            val hits = state.searchHits
-            val matches = state.nodes.filter { node -> hits.any { it.nodeId == node.id } }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HaloTextField(boardSearch, { boardSearch = it.take(160) },
-                        label = { Text(uiText("Search this canvas")) },
-                        singleLine = true, modifier = Modifier.weight(1f), kind = VoiceFieldKind.SEARCH, maxChars = 160)
-                    TextButton(onClick = { searchOpen = false; boardSearch = "" }) { Text(uiText("Close")) }
-                }
-
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "Notes", "Files").forEach { type -> FilterChip(searchType == type, { searchType = type }, label = { Text(uiText(type)) }) }
-                }
-                if (boardSearch.isNotBlank()) {
-                    Text(uiText("%1\$d matching cards", matches.size),
-                        style = MaterialTheme.typography.bodySmall)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        matches.forEach { node ->
-                            val label = node.refObjectId?.let { id -> state.references.firstOrNull { it.id.value == id }?.title }
-                                ?: when (node.type) {
-                                    CanvasNodeType.SKETCH -> uiText("Sketch")
-                                    CanvasNodeType.INK_SELECTION -> uiText("Ink selection")
-                                    else -> CanvasFileMarkupCodec.displayTitle(node.text)
-                                }
-                            TextButton(onClick = {
-                                if (showAsList) viewModel.selectNode(node.id) else viewModel.focusNode(node.id)
-                            }) {
-                                Text(label.take(28).ifBlank { uiText("Untitled card") })
-                            }
-                        }
-                    }
-                }
-            }
         }
-                }
     }
 
     Column(Modifier.fillMaxSize().background(com.halo.app.ui.theme.haloWorkspaceBackground()).then(if (shellOwnsOrb) Modifier else Modifier.imePadding())) {
@@ -1169,14 +1137,18 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             onToggle = { menu = true }, onBack = { viewModel.leave(onBack) },
             onHalo = if (com.halo.app.ui.presence.LocalShellHaloOrb.current) null else ({ showAi = true }),
             haloEnabled = boardEditingEnabled)
-        if (!state.loading && !state.missing) CanvasBoardModeSwitch(showAsList) { requestedList = it }
+        if (!state.loading && !state.missing) CanvasBoardModeSwitch(showAsList,
+            onFind = if (!kidsMode && !connecting && state.nodes.isNotEmpty()) ({ searchOpen = true }) else null,
+            onFit = if (!kidsMode && !showAsList && shellOwnsOrb && !connecting && state.nodes.isNotEmpty()) viewModel::fitToContent else null,
+            onUndo = if (!kidsMode && !connecting && boardEditingEnabled && state.undoAvailable) ({ viewModel.undo() }) else null,
+        ) { requestedList = it }
         if (!state.loading && !state.missing) {
             val canAct = boardEditingEnabled && !connecting
-            fun addText(sticky: Boolean) {
+            fun addSticky() {
                 requestedList = false
                 handMode = false
                 if (state.selectionMode) viewModel.toggleSelectionMode()
-                viewModel.addTextNode(sticky) { id -> autoFocusNewText = id }
+                viewModel.addTextNode(sticky = true) { id -> autoFocusNewText = id }
             }
             val instrumentActions = mapOf(
                 "canvas.select" to HaloInstrumentAction({ handMode = false; viewModel.toggleSelectionMode() }, canAct, selected = state.selectionMode && !handMode),
@@ -1185,9 +1157,9 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     if (state.selectionMode) viewModel.toggleSelectionMode()
                     handMode = !handMode
                 }, !connecting, selected = handMode && !showAsList),
-                "canvas.sticky_note" to HaloInstrumentAction({ addText(true) }, canAct, working = state.addingNode),
+                "canvas.sticky_note" to HaloInstrumentAction({ addSticky() }, canAct, working = state.addingNode),
                 "canvas.shape" to HaloInstrumentAction({ requestedList = false; handMode = false; shapeTarget = null; shapeOpen = true }, canAct),
-                "canvas.text" to HaloInstrumentAction({ addText(false) }, canAct, working = state.addingNode),
+                "canvas.text" to HaloInstrumentAction({ viewModel.openTextCard() }, canAct, working = cardDraft?.saving == true),
                 "canvas.connector" to HaloInstrumentAction({ handMode = false; startConnect() }, canAct && state.nodes.size > 1, selected = connecting),
                 "canvas.pen_highlighter" to HaloInstrumentAction({ sketchTarget = null; sketchOriginal = ""; sketchOpen = true }, canAct),
                 "canvas.picture_file" to HaloInstrumentAction({ filePicker.launch(arrayOf("*/*")) }, canAct, working = state.importing),
@@ -1201,7 +1173,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 "canvas.properties_panel" to HaloInstrumentAction({
                     selected?.let { card ->
                         if (card.type == CanvasNodeType.SHAPE) { shapeTarget = card; shapeOpen = true }
-                        else { listEditText = card.text; listEditSaveError = false; listEditCard = card }
+                        else viewModel.openTextCard(card)
                     }
                 }, canAct && state.selectedNodeIds.size <= 1 && selected?.let { it.type == CanvasNodeType.SHAPE || it.canEditListText() } == true),
                 "canvas.minimap" to HaloInstrumentAction({ minimapOpen = true }, state.nodes.isNotEmpty() && !connecting),
@@ -1228,6 +1200,12 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             }
             if (!kidsMode) {
                 HaloInstrumentBar("canvas", instrumentActions, primary = "canvas.pen_highlighter")
+                if (state.selectionMode && !connecting) CanvasSelectionBar(
+                    count = state.selectedNodeIds.size, total = state.nodes.size, enabled = canAct,
+                    onSelectAll = viewModel::selectAll, onClear = { viewModel.selectNode(null) },
+                    onArrange = { arrangeTarget = state.selectedNodeIds to state.nodes.hashCode() },
+                    onDone = viewModel::toggleSelectionMode,
+                )
             }
         }
         if (!shellOwnsOrb && !showAsList) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
@@ -1326,27 +1304,24 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Done")) }
             }
         }
-        Row(Modifier.weight(1f).fillMaxWidth()) {
+        HorizontalDivider()
+        Row(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
         if (showAsList && !state.loading && !state.missing) {
             if (state.nodes.isEmpty()) CanvasEmptyStarter(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 enabled = boardEditingEnabled,
-                onText = { viewModel.addTextNode() },
+                onText = { viewModel.openTextCard() },
                 onImport = { insertMenu = true },
                 onHalo = { showAi = true }
             ) else CanvasBoardList(state, if (connecting) setOfNotNull(connectionFrom, connectionTo) else null,
                 boardEditingEnabled,
                 onSelect = { id ->
                     if (connecting) { if (boardEditingEnabled) chooseConnectionNode(id) }
-                    else if (state.nodes.any { it.id == id && it.type == CanvasNodeType.COMMENT }) reviewPinId = id
+                    else if (!state.selectionMode && state.nodes.any { it.id == id && it.type == CanvasNodeType.COMMENT }) reviewPinId = id
                     else viewModel.selectNode(id)
                 },
-                onEdit = { node ->
-                    listEditText = node.text
-                    listEditSaveError = false
-                    listEditCard = node
-                },
+                onEdit = viewModel::openTextCard,
                 onCardActions = { id ->
                     if (viewModel.uiState.value.canEditBoard()) {
                         viewModel.selectNode(id)
@@ -1355,7 +1330,18 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     }
                 },
                 onOpenSource = { viewModel.openReference(it) },
+                onReviewPoster = if (kidsMode) null else { node -> designFrame = node; frameDialog = true },
+                onShowOnBoard = { id ->
+                    requestedList = false
+                    minimapJump = id
+                },
+                onFollowLink = { id ->
+                    viewModel.selectNode(id)
+                    listJump = id
+                },
                 appearance = appearance,
+                jumpTo = listJump,
+                onJumpHandled = { listJump = null },
                 modifier = Modifier.fillMaxSize()
             )
         } else Box(Modifier.matchParentSize().haloGestureAnchor(HaloGesture.CANVAS_LINK).onSizeChanged {
@@ -1374,7 +1360,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         val x = cardMotion[card.id]?.x?.value ?: card.x
                         val y = cardMotion[card.id]?.y?.value ?: card.y
                         point.x in x..(x + card.width) && point.y in y..(y + card.height)
-                    }.maxByOrNull { it.zIndex }?.id
+                    }.maxWithOrNull(canvasPaintOrder(board.selectedNodeId))?.id
                 }
                 detectDragGestures(
                     onDragStart = { position ->
@@ -1423,14 +1409,15 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             }
         }) {
             Canvas(Modifier.fillMaxSize()) {
-                // Round 2: dots anchored in board coordinates, not graph-paper lines.
-                val spacing = (32.dp.toPx() * state.viewportScale).coerceAtLeast(8.dp.toPx())
-                val dotRadius = 1.dp.toPx()
+                // Keep the grid aligned to card positions and thin it out at low zoom.
+                var spacing = 32.dp.toPx() * state.viewportScale.coerceAtLeast(.1f)
+                while (spacing < 16.dp.toPx()) spacing *= 2
+                val dotRadius = .9.dp.toPx()
                 var x = ((state.viewportX % spacing) + spacing) % spacing
                 while (x < size.width) {
                     var y = ((state.viewportY % spacing) + spacing) % spacing
                     while (y < size.height) {
-                        drawCircle(gridColor.copy(alpha = 0.42f), dotRadius, Offset(x, y))
+                        drawCircle(gridColor, dotRadius, Offset(x, y))
                         y += spacing
                     }
                     x += spacing
@@ -1464,7 +1451,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 state.nodes.isEmpty() -> CanvasEmptyStarter(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     enabled = boardEditingEnabled,
-                    onText = { viewModel.addTextNode() },
+                    onText = { viewModel.openTextCard() },
                     onImport = { insertMenu = true },
                     onHalo = { showAi = true }
                 )
@@ -1487,8 +1474,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             }
             val admittedPreviews = admittedCanvasPreviews(previewCandidates, boardWidth.toFloat(),
                 boardHeight.toFloat(), requestedPreviewId ?: state.selectedNodeId)
-            state.nodes.sortedWith(compareBy<CanvasNode> { !it.type.isCanvasContainer() }
-                .thenBy { it.zIndex }).forEach { node ->
+            state.nodes.sortedWith(canvasPaintOrder(state.selectedNodeId)).forEach { node ->
                 key(node.id) {
                     val position = cardMotion[node.id]
                     val x = with(density) { ((position?.x?.value ?: node.x).dp * state.viewportScale).toPx() } + state.viewportX
@@ -1499,7 +1485,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     val cardSelected = if (connecting) node.id == connectionFrom || node.id == connectionTo
                         else if (state.selectionMode) node.id in state.selectedNodeIds else node.id == state.selectedNodeId
                     val selectCard: () -> Unit = {
-                        if (node.type == CanvasNodeType.COMMENT) reviewPinId = node.id
+                        if (!state.selectionMode && node.type == CanvasNodeType.COMMENT) reviewPinId = node.id
                         else if (connecting) chooseConnectionNode(node.id)
                         else viewModel.selectNode(node.id)
                     }
@@ -1522,7 +1508,12 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                             if (!handMode) onClick(label = selectLabel) { selectCard(); true }
                         },
                         onClick = { if (!handMode) selectCard() },
-                        shape = com.halo.app.ui.design.HaloShapes.card,
+                        shape = if (node.type == CanvasNodeType.STICKY) RoundedCornerShape(6.dp) else MaterialTheme.shapes.large,
+                        shadowElevation = when {
+                            node.type == CanvasNodeType.SHAPE || node.type.isCanvasContainer() -> 0.dp
+                            cardSelected -> 4.dp
+                            else -> 1.dp
+                        },
                         color = if (node.type == CanvasNodeType.SHAPE) androidx.compose.ui.graphics.Color.Transparent else canvasCardColor(appearance, node,
                             node.refObjectId?.let { it in state.images || state.files[it]?.mimeType?.startsWith("image/") == true } == true),
                         border = if (node.type == CanvasNodeType.SHAPE && !cardSelected) null else BorderStroke(
@@ -1536,14 +1527,18 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         } else if (node.type.isCanvasContainer() || node.type == CanvasNodeType.TAG) Column(
                             Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(uiText(when (node.type) {
-                                CanvasNodeType.GROUP -> "Group title"
-                                CanvasNodeType.FRAME -> "Frame"
-                                else -> "Tag card"
-                            }),
+                            Text(when {
+                                node.isLinkedPosterFrame -> stringResource(R.string.poster_frame_kind)
+                                node.type == CanvasNodeType.GROUP -> uiText("Group title")
+                                node.type == CanvasNodeType.FRAME -> uiText("Frame")
+                                else -> uiText("Tag card")
+                            },
                                 style = MaterialTheme.typography.labelSmall)
                             if (node.id in lockedIds) Text(uiText("Position locked"), style = MaterialTheme.typography.labelSmall)
-                            if (state.selectionMode || handMode) Text(node.text, style = MaterialTheme.typography.titleMedium)
+                            if (node.isLinkedPosterFrame && !kidsMode) {
+                                PosterFrameReviewButton(node, node.text, boardEditingEnabled) { designFrame = it; frameDialog = true }
+                            }
+                            if (state.selectionMode || handMode || node.refObjectId != null) Text(node.text, style = MaterialTheme.typography.titleMedium)
                             else BasicTextField(node.text, { viewModel.updateNodeText(node.id, it.take(if (node.type.isCanvasContainer()) 80 else 50)) },
                                 readOnly = !boardEditingEnabled,
                                 textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -1612,7 +1607,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                             }
                         }
                         else if (node.refObjectId == null && (state.selectionMode || handMode)) {
-                            CanvasTextCardDecoration(node.text, Modifier.fillMaxSize().padding(14.dp)) {
+                            CanvasTextCardDecoration(node, cardSelected, Modifier.fillMaxSize().padding(14.dp)) {
                                 Text(node.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -1632,7 +1627,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                                 .onFocusChanged { if (it.isFocused && !state.selectionMode) viewModel.selectNode(node.id) },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            decorationBox = { inner -> CanvasTextCardDecoration(node.text, content = inner) },
+                            decorationBox = { inner -> CanvasTextCardDecoration(node, cardSelected, content = inner) },
                             )
                         }
                         else if (state.images[node.refObjectId] != null || state.files[node.refObjectId]?.isCanvasVisualSource() == true) {
@@ -1745,7 +1740,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         // is mutating the board. Selection/viewport are preserved on suspension.
         if (!shellOwnsOrb) CanvasBrandDock(enabled = boardEditingEnabled, haloThinking = state.aiBusy,
             selecting = state.selectionMode, onSelect = viewModel::toggleSelectionMode,
-            onText = { viewModel.addTextNode() },
+            onText = { viewModel.openTextCard() },
             onSketch = { sketchTarget = null; sketchOriginal = ""; sketchOpen = true },
             onLink = { picker = true }, onGroup = { groupDialog = true },
             onImport = { filePicker.launch(arrayOf("*/*")) }, onHalo = { showAi = true })
@@ -1754,16 +1749,20 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
 
 /** Selection uses ordinary Text so the card Surface receives body taps without opening an editor. */
 @Composable
-private fun CanvasTextCardDecoration(text: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun CanvasTextCardDecoration(node: CanvasNode, selected: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val ink = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(com.halo.app.R.drawable.halo_ic_card), contentDescription = null,
-                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(uiText("Text"), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HaloIcon(com.halo.app.R.drawable.halo_ic_card, contentDescription = null,
+                modifier = Modifier.size(16.dp), tint = ink)
+            Text(canvasKindName(node.type), style = MaterialTheme.typography.labelMedium, color = ink)
+            if (selected) {
+                Spacer(Modifier.weight(1f))
+                com.halo.app.ui.icons.HaloIcon(HaloGlyph.SUCCESS, null, Modifier.size(16.dp), tint = ink)
+            }
         }
         Box {
-            if (text.isBlank()) Text(uiText("Write an idea..."), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (node.text.isBlank()) Text(uiText("Write an idea..."), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium)
             content()
         }
@@ -1807,31 +1806,46 @@ internal fun CanvasEmptyStarter(
     onImport: () -> Unit,
     onHalo: () -> Unit,
 ) {
+    val shell = com.halo.app.ui.presence.LocalShellHaloOrb.current
     Column(
-        modifier = modifier.widthIn(max = 360.dp),
+        modifier = modifier.widthIn(max = 360.dp).verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp)).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) com.halo.app.ui.presence.HaloSignalFace(
+        if (shell) Box(Modifier.size(132.dp, 72.dp), contentAlignment = Alignment.Center) {
+            val colors = MaterialTheme.colorScheme
+            HaloIcon(R.drawable.halo_ic_sketch, null, Modifier.offset(x = (-33).dp).rotate(-12f)
+                .background(colors.tertiaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).size(28.dp),
+                tint = colors.onTertiaryContainer)
+            HaloIcon(R.drawable.halo_ic_card, null, Modifier.offset(x = 33.dp).rotate(12f)
+                .background(colors.secondaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).size(28.dp),
+                tint = colors.onSecondaryContainer)
+            HaloIcon(R.drawable.halo_ic_canvas, null, Modifier.offset(y = 3.dp)
+                .background(colors.primary, RoundedCornerShape(14.dp)).padding(12.dp).size(32.dp), tint = colors.onPrimary)
+        } else com.halo.app.ui.presence.HaloSignalFace(
             presentation = com.halo.app.ui.presence.HaloSignalPresentation(
                 label = "Ready", reducedMotion = true),
             size = 80.dp, contentDescription = uiText("Think with halo"),
         )
-        Text(uiText("Make room for your ideas"), style = MaterialTheme.typography.titleMedium)
+        Text(uiText("Make room for your ideas"), style = MaterialTheme.typography.titleMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(
-            uiText("Add cards, link your notes and connect what belongs together."),
+            if (shell) stringResource(R.string.canvas_first_card_hint)
+            else uiText("Add cards, link your notes and connect what belongs together."),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) com.halo.app.ui.components.HaloActionButton(onClick = onText, enabled = enabled,
+        if (!shell) com.halo.app.ui.components.HaloActionButton(onClick = onText, enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(uiText("Add text card"))
         }
-        if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) OutlinedButton(onClick = onImport, enabled = enabled,
+        if (!shell) OutlinedButton(onClick = onImport, enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(stringResource(com.halo.app.R.string.brand_canvas_import_choice))
         }
-        if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) OutlinedButton(onClick = onHalo, enabled = enabled,
+        if (!shell) OutlinedButton(onClick = onHalo, enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(uiText("Think with halo"))
         }
@@ -1880,7 +1894,7 @@ internal fun CanvasBrandDock(enabled: Boolean, selecting: Boolean, onSelect: () 
                         Column(Modifier.widthIn(min = if (showLabels) 60.dp else 48.dp).padding(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp))
+                            HaloIcon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
                             if (showLabels) {
                                 Text(uiText(visualLabel), style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -1916,7 +1930,7 @@ internal fun CanvasSheetAction(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(painterResource(icon), contentDescription = null,
+            HaloIcon(icon, contentDescription = null,
                 modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Text(uiText(label), modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
@@ -2007,7 +2021,7 @@ internal fun CanvasAiDraftReview(
         }
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(painterResource(com.halo.app.R.drawable.halo_ic_ai_draft),
+            HaloIcon(com.halo.app.R.drawable.halo_ic_ai_draft,
                 contentDescription = null, modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
@@ -2082,7 +2096,7 @@ internal fun CanvasInlineDraftCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(com.halo.app.R.drawable.halo_ic_ai_draft),
+                HaloIcon(com.halo.app.R.drawable.halo_ic_ai_draft,
                     contentDescription = null, modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f),

@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_find_average">Oblicz średnią</string>
+    <string name="sheet_literal_hint">Uwzględnia liczby wpisane w kolumnie. Aby uwzględnić wyniki formuł, dotknij litery kolumny.</string>
+    <string name="sheet_axis_hint">Dotknij nagłówka, by zobaczyć podsumowanie</string>
+    <string name="sheet_axis_row">Podsumowanie wiersza %1$d</string>
+    <string name="sheet_axis_column">Podsumowanie kolumny %1$s</string>
+    <string name="sheet_axis_all">Podsumowanie widocznych danych</string>
+    <string name="sheet_axis_average">Średnia · %1$s</string>
+    <string name="sheet_axis_min">Minimum · %1$s</string>
+    <string name="sheet_axis_max">Maksimum · %1$s</string>
+    <string name="sheet_axis_value">Wartość · %1$s</string>
+    <string name="sheet_axis_errors">Pominięte błędne formuły · %1$d</string>
+    <string name="sheet_axis_replace">Zastąpić istniejące wpisy?</string>
+    <string name="sheet_axis_confirm">Zastąp wpisy</string>
+</resources>

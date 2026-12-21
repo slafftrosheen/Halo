@@ -1,11 +1,22 @@
 package com.halo.app.data.search
 
 import com.halo.app.data.notebook.*
+import com.halo.app.data.studio.StudioDocumentCodec
+import com.halo.app.data.studio.StudioLayerKind
 import java.text.Normalizer
 import java.util.Locale
 
 /** Authoritative Room projection supplements AppSearch; no stale binary or model draft hits. */
 internal object WorkspaceLocalContentSearch {
+    /** Do not search raw project JSON, hidden layer names, session history or unsaved Studio edits. */
+    fun studioText(committed: String): String? = try {
+        StudioDocumentCodec.decode(committed).layers.asSequence()
+            .filter { it.kind == StudioLayerKind.TEXT && it.visible && it.opacity > 0 }
+            .joinToString("\n") { it.text }
+    } catch (_: Exception) {
+        null
+    }
+
     fun folded(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
     fun matches(text: String, query: String) = folded(text).contains(folded(query.trim()))
     fun snippet(text: String, query: String): String {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_access_local">Instalētie modeļi darbojas bezsaistē. Lai lejupielādētu failus, ieslēdziet Power un atļaujiet savienotos pakalpojumus.</string>
+    <string name="model_access_online">Lai lejupielādētu failus, Power profilā atļaujiet savienotos pakalpojumus. Pēc tam vēlreiz izvēlieties lejupielādi.</string>
+    <string name="model_access_power">Ieslēgt Power lejupielādēm</string>
+    <string name="model_access_services">Pārskatīt savienotos pakalpojumus</string>
+    <string name="model_access_storage">Instalēti %1$d · Brīvi %2$s</string>
+    <string name="access_provider_policy">Halo bloķēja pieprasījumu. Pārbaudiet Power režīmu un atļaujiet sarunas un modeļu rīkus, pēc tam mēģiniet vēlreiz.</string>
+    <string name="access_provider_network">Pārbaudiet interneta savienojumu. Ja ievadījāt savu adresi, pārbaudiet arī tās pareizību.</string>
+    <string name="access_provider_later">Mēģiniet vēlreiz pēc brīža. Ja problēma atkārtojas, izvēlieties citu pakalpojumu sniedzēju.</string>
+    <string name="access_provider_limit">Pakalpojumu sniedzējs ierobežo pieprasījumus. Pagaidiet vai pārbaudiet konta limitus.</string>
+    <string name="access_provider_empty">Modelis neatgrieza gala tekstu. Izmēģiniet citu teksta modeli.</string>
+</resources>

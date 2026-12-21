@@ -21,6 +21,7 @@ fun providerOutcomeLabel(outcome: ProviderTestOutcome): String = when (outcome) 
     ProviderTestOutcome.CANCELLED -> "Check cancelled"
     ProviderTestOutcome.SECRET_STORE_ERROR -> "Protected credential storage is unavailable"
     ProviderTestOutcome.CONSENT_REQUIRED -> "Confirm online usage before testing an answer"
+    ProviderTestOutcome.ONLINE_ACCESS_BLOCKED -> "Power mode"
     ProviderTestOutcome.MODEL_REQUIRED -> "Choose an available text model first"
     ProviderTestOutcome.NO_FINAL_ANSWER -> "A final answer was not received"
 }

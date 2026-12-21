@@ -74,7 +74,8 @@ class StudioDeviceTest {
         var applied: StudioLayer? = null
         val layer = StudioLayer(id = "fixture", name = "Synthetic layer", kind = StudioLayerKind.TEXT, text = "Local artwork")
         compose.setContent {
-            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config, LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config,
+                androidx.compose.ui.platform.LocalResources provides localized.resources, LocalInspectionMode provides true) {
                 HaloTheme(fontScale = 2f) { StudioLayerDialog(layer, { applied = it }, { dismissed = true }) }
             }
         }

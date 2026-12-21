@@ -63,6 +63,18 @@ class SpeechRule(
         if (com.halo.cognition.language.ConversationSemantics.answerFromModel(transcript))
             return RuleMatch(confidence = confidence.coerceAtLeast(0.7f), intent = QuestionIntent,
                 consumedTokens = consumedTokens, diagnostics = "Conversational response")
+        // Clock owns explicit alarm requests even if the optional intent model would answer conversationally.
+        com.halo.cognition.language.AlarmCommand.parse(originalTranscript)?.let { alarm ->
+            val expression = alarm.expression
+            val parsed = TemporalExpressionParser().parse(expression)
+            val entity = when (parsed) {
+                is TemporalParseResult.Parsed -> TimeEntity(parsed.value, expression, 0.99f)
+                is TemporalParseResult.Incomplete -> UnresolvedTimeEntity(expression, parsed.missingField, 0.99f)
+                is TemporalParseResult.Invalid -> UnresolvedTimeEntity(expression, null, 0.99f)
+            }
+            return RuleMatch(confidence = 0.99f, intent = SetAlarmIntent, entities = listOf(entity),
+                consumedTokens = consumedTokens, diagnostics = "Detected alarm command")
+        }
         val command = NativeCommandParser.match(originalTranscript)
         val native = command.intent
         if (native == null && com.halo.cognition.language.ConversationSemantics.isExplanation(transcript))
@@ -77,6 +89,11 @@ class SpeechRule(
             return RuleMatch(confidence = 0.99f, intent = intent, consumedTokens = consumedTokens,
                 diagnostics = "Resolved native command slots")
         }
+        // Keep exact screen and Clock commands ahead of general result lookups.
+        if (com.halo.cognition.language.HaloToolLanguage.reference(originalTranscript) != null ||
+            com.halo.cognition.language.HaloToolLanguage.navigation(originalTranscript) != null)
+            return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ConversationIntent,
+                consumedTokens = consumedTokens, diagnostics = "Result reference requires conversation context")
         // Saved material requires its owner even if the optional classifier would answer from model knowledge.
         if (actionReason == com.halo.cognition.language.ToolActionReason.WORKSPACE_LOOKUP)
             return RuleMatch(confidence = 0.95f, intent = com.halo.cognition.language.ToolActionIntent(actionReason),
@@ -189,43 +206,6 @@ class SpeechRule(
                 diagnostics = "Detected pause command"
             )
 
-            alarmPattern.matches(transcript) -> {
-                val expression = alarmPattern.matchEntire(transcript)?.groupValues?.get(1)?.trim().orEmpty()
-                val parsed = TemporalExpressionParser().parse(expression)
-                val entities = when (parsed) {
-                    is TemporalParseResult.Parsed ->
-                        listOf(
-                            TimeEntity(
-                                value = parsed.value,
-                                expression = expression,
-                                confidence = 0.99f
-                            )
-                        )
-                    is TemporalParseResult.Incomplete ->
-                        listOf(
-                            UnresolvedTimeEntity(
-                                originalText = expression,
-                                missingField = parsed.missingField,
-                                confidence = 0.99f
-                            )
-                        )
-                    is TemporalParseResult.Invalid ->
-                        listOf(
-                            UnresolvedTimeEntity(
-                                originalText = expression,
-                                missingField = null,
-                                confidence = 0.99f
-                            )
-                        )
-                }
-                RuleMatch(
-                    confidence = 0.99f,
-                    intent = SetAlarmIntent,
-                    entities = entities,
-                    consumedTokens = consumedTokens,
-                    diagnostics = "Detected alarm command"
-                )
-            }
 
             searchPattern.containsMatchIn(transcript) -> {
                 val query = searchPattern.find(transcript)?.groupValues?.get(1)?.trim().orEmpty()
@@ -341,10 +321,6 @@ class SpeechRule(
         )
         val questionPattern = Regex(
             "^\\s*(?:what|when|where|who|why|how|can|could|would|is|are|do|does)\\b|\\?$",
-            RegexOption.IGNORE_CASE
-        )
-        val alarmPattern = Regex(
-            "^\\s*(?:set (?:an? )?alarm(?: for)?|alarm for|wake me at)\\s+(.+?)\\s*$",
             RegexOption.IGNORE_CASE
         )
         val showAlarmsPattern = Regex(

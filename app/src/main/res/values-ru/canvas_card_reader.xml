@@ -1,0 +1,11 @@
+<resources>
+    <string name="canvas_reader_title">Сведения о карточке</string>
+    <string name="canvas_reader_connections">Связи (%1$d)</string>
+    <string name="canvas_reader_show_board">Показать на доске</string>
+    <string name="canvas_reader_open">Прочитать карточку %1$s</string>
+    <string name="canvas_view_zoom_level">Масштаб %1$s</string>
+    <string name="canvas_view_actual_size">Исходный размер</string>
+    <string name="canvas_view_locked_selection">Чтобы переместить выбранные карточки, разблокируйте их.</string>
+    <string name="canvas_kind_sticky">Стикер</string>
+    <string name="canvas_first_card_hint">Нажмите «Добавить карточку» внизу, чтобы записать идею, сделать набросок или связать заметку.</string>
+</resources>

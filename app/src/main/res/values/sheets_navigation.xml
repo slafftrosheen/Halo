@@ -1,0 +1,21 @@
+<resources>
+    <string name="sheet_nav_filtered">Filter · %1$s</string>
+    <string name="sheet_nav_clear">Clear row filter</string>
+    <string name="sheet_nav_column">Choose a column</string>
+    <string name="sheet_nav_hint">Tap a cell to edit</string>
+    <string name="sheet_nav_blank">Empty cell</string>
+    <string name="sheet_nav_exit_range">Exit range selection</string>
+    <string name="sheet_nav_edit">Edit %1$s</string>
+    <string name="sheet_nav_find">Find a cell</string>
+    <string name="sheet_nav_query">Address, value or formula</string>
+    <string name="sheet_nav_jump">Go to %1$s</string>
+    <string name="sheet_nav_unhide">Clear filter and go to %1$s</string>
+    <string name="sheet_nav_explain">Enter an address like B3, or search for text, a result or part of a formula. Choosing a cell selects it without editing.</string>
+    <string name="sheet_nav_none">No matching cells. Check the address or try a shorter search.</string>
+    <string name="sheet_nav_count">Matching cells · %1$d</string>
+    <string name="sheet_nav_ask">Formula for %1$s</string>
+    <string name="sheet_nav_content">Value or formula</string>
+    <string name="sheet_nav_stale">This sheet changed. Reopen the cell to edit the latest version.</string>
+    <string name="sheet_nav_formula_error">Cannot calculate this formula. Check the range, references and operators.</string>
+    <string name="sheet_nav_save">Save cell</string>
+</resources>

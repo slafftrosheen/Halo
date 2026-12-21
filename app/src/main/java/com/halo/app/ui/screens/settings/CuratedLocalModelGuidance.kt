@@ -43,22 +43,22 @@ internal fun rememberLocalModelCapacity(context: Context, revision: Any?): State
     }
 
 @Composable
-internal fun CuratedLocalModelGuidance(model: LiteRtCatalogModel, fit: LocalModelDeviceFit.Verdict) {
+internal fun CuratedLocalModelGuidance(model: LiteRtCatalogModel, fit: LocalModelDeviceFit.Verdict, installed: Boolean) {
     val candidate = CuratedLocalCatalog.entry(model)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(if (candidate != null) R.string.curated_models_candidate else R.string.curated_models_owned),
-            style = MaterialTheme.typography.labelMedium)
-        candidate?.let {
-            Text(stringResource(when (it.role) {
-                CuratedLocalRole.INTENT_CANDIDATE -> R.string.curated_models_intent
-                CuratedLocalRole.LOCAL_SEARCH_CANDIDATE -> R.string.curated_models_search
-                CuratedLocalRole.CONVERSATION_CANDIDATE -> R.string.offline59_chat_candidate
-            }), style = MaterialTheme.typography.bodySmall)
+        if (candidate == null) {
+            Text(stringResource(R.string.curated_models_owned), style = MaterialTheme.typography.labelMedium)
+        } else if (!installed) {
+            Text(stringResource(if (model.requiresLicenseAcceptance) R.string.model_access_required else R.string.model_public),
+                style = MaterialTheme.typography.labelMedium)
+        }
+        if (candidate?.role == CuratedLocalRole.INTENT_CANDIDATE) {
+            Text(stringResource(R.string.curated_models_intent), style = MaterialTheme.typography.bodySmall)
         }
         if (CuratedLocalCatalog.isEnglishFirst(model)) {
             Text(stringResource(R.string.curated_models_lfm), style = MaterialTheme.typography.bodySmall)
         }
-        Text(stringResource(when (fit) {
+        if (!installed || fit == LocalModelDeviceFit.Verdict.MEMORY_PRESSURE) Text(stringResource(when (fit) {
             LocalModelDeviceFit.Verdict.ESTIMATED_FIT -> R.string.curated_models_fit_estimate
             LocalModelDeviceFit.Verdict.MEMORY_PRESSURE -> R.string.curated_models_fit_memory
             LocalModelDeviceFit.Verdict.STORAGE_SHORTAGE -> R.string.curated_models_fit_storage

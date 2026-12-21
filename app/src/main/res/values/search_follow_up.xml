@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_search_elsewhere">Search elsewhere</string>
+    <string name="home_convert_area">Area in ft²</string>
+    <string name="home_convert_perimeter">Perimeter in ft</string>
+    <string name="home_convert_area_request">Convert the area to square feet</string>
+    <string name="home_convert_perimeter_request">Convert the perimeter to feet</string>
+</resources>

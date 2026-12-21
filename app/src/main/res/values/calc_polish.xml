@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_polish_retry">Retry save</string>
+    <string name="calc_polish_repeat">Repeat %1$s</string>
+    <string name="calc_polish_read">Read result aloud</string>
+    <string name="calc_polish_use">Use result</string>
+    <string name="calc_polish_save">Save</string>
+    <string name="calc_polish_hint">Tap a calculation to edit it. Select lines to add their results together.</string>
+    <string name="calc_polish_more">Show next %1$d</string>
+    <string name="calc_polish_selected">Selected (%1$d)</string>
+    <string name="calc_polish_unselect">Clear selection</string>
+    <string name="calc_polish_no_sum">Couldn’t verify this total. Check the selected calculations.</string>
+    <string name="calc_polish_sum">Sum = %1$s</string>
+    <string name="calc_polish_use_sum">Use sum</string>
+    <string name="calc_polish_keep_selected">Save selected</string>
+    <string name="calc_polish_check">Select calculation %1$d</string>
+    <string name="calc_polish_edit">Edit calculation</string>
+</resources>

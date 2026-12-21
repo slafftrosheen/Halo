@@ -8,13 +8,8 @@ import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.language.uiText
 
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.res.painterResource
 import com.halo.app.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -544,7 +539,7 @@ internal fun SettingsLink(glyph: HaloGlyph, title: String, subtitle: String, onC
                 Text(uiText(subtitle), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(androidx.compose.material.icons.Icons.Default.ChevronRight,
+            HaloIcon(R.drawable.halo_control_chevron_right,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp))
@@ -674,10 +669,10 @@ internal fun LanguagePickerPage(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 singleLine = true,
                 placeholder = { Text(uiText("Search languages")) },
-                leadingIcon = { Icon(painterResource(R.drawable.halo_ic_search), contentDescription = null) },
+                leadingIcon = { HaloIcon(R.drawable.halo_ic_search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotBlank()) IconButton(onClick = { query = "" }) {
-                        Icon(androidx.compose.material.icons.Icons.Default.Close,
+                        HaloIcon(R.drawable.halo_ic_close,
                             contentDescription = uiText("Clear"))
                     }
                 },
@@ -735,7 +730,7 @@ internal fun LanguagePickerPage(
                                             color = scheme.onSurfaceVariant)
                                     }
                                     if (checked) {
-                                        Icon(androidx.compose.material.icons.Icons.Default.Check,
+                                        HaloIcon(R.drawable.halo_ic_check,
                                             contentDescription = null,
                                             tint = scheme.primary,
                                             modifier = Modifier.size(20.dp))

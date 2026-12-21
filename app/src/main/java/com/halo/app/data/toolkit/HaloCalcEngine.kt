@@ -9,9 +9,9 @@ internal object HaloCalcEngine {
     private val math = MathContext.DECIMAL128
     private val hundred = BigDecimal(100)
     private val operand = """[+-]?\d+(?:[.,]\d+)?"""
-    private val portion = Regex("""^($operand)\s*%\s*(?:of|от)\s*($operand)$""", RegexOption.IGNORE_CASE)
-    private val split = Regex("""^(?:split|divide|раздели(?:ть)?)\s+[$€£₽]?\s*($operand)\s+(?:by|among|на)\s+($operand)$""", RegexOption.IGNORE_CASE)
-    private val calculationPrefix = Regex("""^(?:what is|calculate|evaluate|сколько будет|посчитай|вычисли)\s+""", RegexOption.IGNORE_CASE)
+    private val portion = Regex("""^($operand)\s*%\s*(?:of|от|no|z)\s*($operand)$""", RegexOption.IGNORE_CASE)
+    private val split = Regex("""^(?:split|divide|раздели(?:ть)?|sadali|dali|podziel)\s+[$€£₽]?\s*($operand)\s+(?:by|among|на|ar|uz|przez|na)\s+($operand)$""", RegexOption.IGNORE_CASE)
+    private val calculationPrefix = Regex("""^(?:what is|calculate|evaluate|сколько будет|посчитай|вычисли|cik ir|aprēķini|ile to|oblicz)\s+""", RegexOption.IGNORE_CASE)
 
     data class Calculation(val expression: String, val result: BigDecimal, val steps: List<String>)
     data class Sample(val x: Double, val y: Double?)
@@ -196,7 +196,7 @@ internal object HaloCalcEngine {
     }
 }
 
-internal enum class CalcUnitKind { LENGTH, AREA, VOLUME, SPEED, MASS, TIME, TEMPERATURE, CURRENCY }
+internal enum class CalcUnitKind { LENGTH, AREA, VOLUME, SPEED, MASS, TIME, TEMPERATURE, ENERGY, PRESSURE, STORAGE, CURRENCY }
 
 internal enum class CalcUnit(val kind: CalcUnitKind, val symbol: String, private val factor: String = "1") {
     MM(CalcUnitKind.LENGTH, "mm", "0.001"),
@@ -226,6 +226,24 @@ internal enum class CalcUnit(val kind: CalcUnitKind, val symbol: String, private
     C(CalcUnitKind.TEMPERATURE, "°C"),
     F(CalcUnitKind.TEMPERATURE, "°F"),
     K(CalcUnitKind.TEMPERATURE, "K"),
+    J(CalcUnitKind.ENERGY, "J"),
+    KJ(CalcUnitKind.ENERGY, "kJ", "1000"),
+    WH(CalcUnitKind.ENERGY, "Wh", "3600"),
+    KWH(CalcUnitKind.ENERGY, "kWh", "3600000"),
+    KCAL(CalcUnitKind.ENERGY, "kcal", "4184"),
+    PA(CalcUnitKind.PRESSURE, "Pa"),
+    KPA(CalcUnitKind.PRESSURE, "kPa", "1000"),
+    BAR(CalcUnitKind.PRESSURE, "bar", "100000"),
+    PSI(CalcUnitKind.PRESSURE, "psi", "6894.757293168361"),
+    B(CalcUnitKind.STORAGE, "B"),
+    KB(CalcUnitKind.STORAGE, "kB", "1000"),
+    MB(CalcUnitKind.STORAGE, "MB", "1000000"),
+    GB(CalcUnitKind.STORAGE, "GB", "1000000000"),
+    TB(CalcUnitKind.STORAGE, "TB", "1000000000000"),
+    KIB(CalcUnitKind.STORAGE, "KiB", "1024"),
+    MIB(CalcUnitKind.STORAGE, "MiB", "1048576"),
+    GIB(CalcUnitKind.STORAGE, "GiB", "1073741824"),
+    TIB(CalcUnitKind.STORAGE, "TiB", "1099511627776"),
     EUR(CalcUnitKind.CURRENCY, "EUR"),
     USD(CalcUnitKind.CURRENCY, "USD"),
     GBP(CalcUnitKind.CURRENCY, "GBP"),

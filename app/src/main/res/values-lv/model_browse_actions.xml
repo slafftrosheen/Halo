@@ -1,0 +1,5 @@
+<resources>
+    <string name="model_show_results">Rādīt rezultātus (%1$d)</string>
+    <string name="model_transfer_saved">Lejupielāde pārtraukta · Progress saglabāts</string>
+    <string name="model_transfer_failed">Lejupielāde neizdevās</string>
+</resources>

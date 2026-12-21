@@ -18,12 +18,14 @@ data class MemoryDetailUi(val item: MemoryUiItem? = null, val revisions: List<Me
 class MemoryDetailViewModel(private val id: String, private val repository: MemoryRepository,
     private val scopeName: suspend (MemoryScope, String) -> String?,
     private val exists: suspend (MemoryEvidenceRef) -> Boolean,
-    private val sourceObject: suspend (String) -> WorkspaceObject?) : ViewModel() {
+    private val sourceObject: suspend (String) -> WorkspaceObject?,
+    internal val chatSelection: MemoryChatSelection? = null,
+) : ViewModel() {
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
     private val refresh = MutableStateFlow(0L)
     val state = refresh.flatMapLatest { combine(repository.observeMemories(), repository.observeRevisions(id), repository.observePageMetadata()) { records, revisions, metadata ->
-        val record = records.firstOrNull { it.id == id }
+        val record = records.firstOrNull { it.id == id && it.isMemoryPage() }
         val validPages = records.filter(MemoryRecord::isMemoryPage).map(MemoryRecord::id).toSet()
         suspend fun pageObjects(ids: List<String>): List<WorkspaceObject> = ids.asSequence().filter { it in validPages }
             .take(100).toList().mapNotNull { pageId -> sourceObject(pageId) }

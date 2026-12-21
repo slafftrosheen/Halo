@@ -19,7 +19,11 @@ internal data class WorkspaceFileToolsState(val selected: WorkspaceFileToolsObje
     val output: WorkspaceFile? = null, val textHistory: WorkspaceTextDocuments.HistoryStatus = WorkspaceTextDocuments.HistoryStatus())
 
 internal data class OfficeLibraryStatus(val objectsLoading: Boolean = true, val filesLoading: Boolean = true,
-    val objectsError: Boolean = false, val filesError: Boolean = false)
+    val objectsError: Boolean = false, val filesError: Boolean = false,
+    val sheetsLoading: Boolean = true, val sheetsError: Boolean = false) {
+    val refreshing get() = objectsLoading || filesLoading || sheetsLoading
+    val failed get() = objectsError || filesError || sheetsError
+}
 
 /** Screen adapter only. Mutations use the same revision/source contracts as assistant actions. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -30,6 +34,16 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
     private val libraryRevision = MutableStateFlow(0L)
     private val mutableLibraryStatus = MutableStateFlow(OfficeLibraryStatus())
     val libraryStatus = mutableLibraryStatus.asStateFlow()
+    val sheetIds = libraryRevision.flatMapLatest {
+        tools.text.observeSheetIds()
+            .onStart { mutableLibraryStatus.update { it.copy(sheetsLoading = true, sheetsError = false) } }
+            .map { it.toSet() }
+            .onEach { mutableLibraryStatus.update { it.copy(sheetsLoading = false, sheetsError = false) } }
+            .catch {
+                mutableLibraryStatus.update { it.copy(sheetsLoading = false, sheetsError = true) }
+                emit(emptySet())
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val objects = libraryRevision.flatMapLatest {
         tools.workspace.observe(WorkspaceQuery(types = setOf(WorkspaceObjectType.FILE, WorkspaceObjectType.NOTE)))
             .onStart { mutableLibraryStatus.update { it.copy(objectsLoading = true, objectsError = false) } }
@@ -72,6 +86,11 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
             }
         }
     }
+    fun saveSheetReport(selection: SheetChartSelection, kind: SheetChartKind, labels: SheetReportLabels = SheetReportLabels(), saved: (String) -> Unit) = operation(FileToolOperation.CREATE) {
+        saved(tools.text.sheetReports.save(selection, kind, labels).getString("reportId"))
+    }
+    fun openSheet(continuity: WorkspaceContinuity, id: String, version: String, navigate: (String) -> Unit) =
+        operation(FileToolOperation.OPEN) { navigate(continuity.sheetRoute(id, version.toLong())) }
     fun open(id: String) = operation(FileToolOperation.OPEN) {
         observation?.cancel(); selectedId = id; savedState["fileToolsObject"] = id
         mutable.value = WorkspaceFileToolsState(loading = true, busy = true)

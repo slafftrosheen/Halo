@@ -144,11 +144,11 @@ class LiteRtCatalogTest {
     }
 
     @Test
-    fun `catalog exposes the development matrix and six downloadable models`() {
-        assertEquals(13, LiteRtModelCatalog.BUILT_IN_MODELS.size)
-        assertEquals(10, LiteRtModelCatalog.DIRECT_DOWNLOAD_MODELS.size)
-        assertEquals(3, LiteRtModelCatalog.IMPORT_ONLY_MODELS.size)
-        assertEquals(setOf(gemma, LiteRtModelCatalog.GEMMA3N_E2B, LiteRtModelCatalog.GEMMA3N_E4B), LiteRtModelCatalog.IMPORT_ONLY_MODELS.toSet())
+    fun `public and gated models use distinct acquisition paths`() {
+        assertEquals(16, LiteRtModelCatalog.BUILT_IN_MODELS.size)
+        assertEquals(12, LiteRtModelCatalog.DIRECT_DOWNLOAD_MODELS.size)
+        assertEquals(setOf(gemma, LiteRtModelCatalog.GEMMA3_270M_IT, LiteRtModelCatalog.GEMMA3N_E2B,
+            LiteRtModelCatalog.GEMMA3N_E4B), LiteRtModelCatalog.IMPORT_ONLY_MODELS.toSet())
         assertTrue(LiteRtModelCatalog.BUILT_IN_MODELS.all { it.directDownloadAllowed || it.requiresLicenseAcceptance })
     }
 

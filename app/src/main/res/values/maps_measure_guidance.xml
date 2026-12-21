@@ -1,0 +1,21 @@
+<resources>
+    <string name="map_place_kept">Place saved on this phone.</string>
+    <string name="map_saved_intro">Save a place by name and coordinates to use it offline.</string>
+    <string name="map_add_place">Add a place</string>
+    <string name="map_more_places">Show more places</string>
+    <string name="map_distance_hint">Choose the endpoint to set, then pick a saved place or tap a dot. You can also enter coordinates below.</string>
+    <string name="map_pick_saved">Choose a saved place</string>
+    <string name="map_clear_points">Clear both points</string>
+    <string name="ruler_first">1 of 4 · Tap one end of the reference object.</string>
+    <string name="ruler_second">2 of 4 · Tap the other end of the reference.</string>
+    <string name="ruler_third">3 of 4 · Tap where your measurement starts.</string>
+    <string name="ruler_fourth">4 of 4 · Tap where your measurement ends.</string>
+    <string name="ruler_complete">All four points set. Check the reference length below.</string>
+    <string name="ruler_undo">Undo last point</string>
+    <string name="ruler_again">Reuse reference</string>
+    <string name="ruler_reference_short">Reference points are too close. Clear them and mark a longer reference.</string>
+    <string name="ruler_object_short">The last two points are too close. Undo the last point and try again.</string>
+    <string name="room_length_range">Use a length from 0.01 to 100 metres.</string>
+    <string name="room_replace">Replace the current outline?</string>
+    <string name="room_replace_hint">Drawing a rectangle replaces all the walls in this sketch.</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="measure_room_current">Bieżący szkic</string>
+    <string name="measure_room_open">Naszkicuj pokój</string>
+    <string name="measure_room_rect">Prostokąt</string>
+    <string name="measure_room_l">Kształt L</string>
+    <string name="measure_room_custom">Po jednej ścianie</string>
+    <string name="measure_room_corner">Wpisz pełną szerokość i głębokość, a następnie wymiary wycięcia w prawym dolnym rogu.</string>
+    <string name="measure_cut_width">Szerokość wycięcia, m</string>
+    <string name="measure_cut_depth">Głębokość wycięcia, m</string>
+    <string name="measure_cut_limit">Zostaw co najmniej 0,01 m dolnej i prawej ściany.</string>
+    <string name="measure_room_draw_l">Narysuj kształt L</string>
+    <string name="measure_room_preview">Podgląd</string>
+    <string name="measure_room_replace_hint">Wszystkie ściany na tym szkicu zostaną zastąpione. Możesz to cofnąć.</string>
+    <string name="measure_room_clear">Wyczyść szkic</string>
+    <string name="measure_room_clear_question">Usunąć wszystkie ściany ze szkicu?</string>
+    <string name="measure_last_wall">Usuń ostatnią ścianę</string>
+    <string name="measure_room_limit">Osiągnięto limit 120 ścian.</string>
+</resources>

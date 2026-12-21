@@ -1,0 +1,11 @@
+<resources>
+    <string name="canvas_reader_title">Kartītes informācija</string>
+    <string name="canvas_reader_connections">Savienojumi (%1$d)</string>
+    <string name="canvas_reader_show_board">Parādīt uz tāfeles</string>
+    <string name="canvas_reader_open">Lasīt kartīti %1$s</string>
+    <string name="canvas_view_zoom_level">Mērogs %1$s</string>
+    <string name="canvas_view_actual_size">Faktiskais izmērs</string>
+    <string name="canvas_view_locked_selection">Lai pārvietotu atlasītās kartītes, atbloķējiet tās.</string>
+    <string name="canvas_kind_sticky">Līmlapiņa</string>
+    <string name="canvas_first_card_hint">Pieskarieties pogai Pievienot kartīti, lai pierakstītu ideju, zīmētu vai piesaistītu piezīmi.</string>
+</resources>

@@ -13,8 +13,8 @@
     <string name="device_files_cancel">Apturēt pārsūtīšanu</string>
     <string name="device_files_failed">Neizdevās nolasīt vai nokopēt failus. Pārbaudiet izvēlētās brilles, Wi-Fi atļauju un brīvo vietu, tad atsvaidziniet sarakstu. Saglabātie faili paliek Bibliotēkā.</string>
     <string name="device_files_cancelled">Pārsūtīšana apturēta. Saglabātie faili paliek Bibliotēkā.</string>
-    <string name="device_files_partial">Neizdevās importēt %1$d failus. Atsvaidziniet sarakstu un atlasiet tos vēlreiz.</string>
-    <string name="device_files_complete">Apstrādāti %1$d faili. Saglabātās kopijas ir zemāk.</string>
+    <string name="device_files_partial">Neizdevušies importi · %1$d. Atsvaidziniet sarakstu un vēlreiz atlasiet trūkstošos failus.</string>
+    <string name="device_files_complete">Apstrādātie faili · %1$d. Saglabātās kopijas ir zemāk.</string>
     <string name="device_files_all">Visi</string>
     <string name="device_files_photos">Foto</string>
     <string name="device_files_videos">Video</string>

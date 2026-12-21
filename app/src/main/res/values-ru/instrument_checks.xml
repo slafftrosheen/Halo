@@ -1,0 +1,8 @@
+<resources>
+    <string name="instrument_next_page">Следующие инструменты, страница %1$d из %2$d</string>
+    <string name="speech_catalog_find">Поиск по названию или ID</string>
+    <string name="speech_catalog_results">Найдено %1$d из %2$d</string>
+    <string name="speech_catalog_clear">Очистить поиск</string>
+    <string name="check_power_needed">Для проверки включите режим Power.</string>
+    <string name="check_cloud_cost">Для воспроизведения короткая тестовая фраза будет отправлена в голосовой сервис. Могут списаться кредиты.</string>
+</resources>

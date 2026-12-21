@@ -1,0 +1,17 @@
+<resources>
+    <string name="studio_find_recent">Найти недавние проекты</string>
+    <string name="studio_find_boards">Найти недавние холсты</string>
+    <string name="studio_board_count">Холсты · %1$d</string>
+    <string name="studio_project_count">Проекты · %1$d</string>
+    <string name="studio_sort_recent">По дате изменения</string>
+    <string name="studio_sort_name">По названию</string>
+    <string name="studio_no_recent_matches">Среди недавних названий совпадений нет.</string>
+    <string name="studio_clear_filter">Очистить поиск</string>
+    <string name="studio_edited_time">Изменено %1$s</string>
+    <string name="studio_new_board">Новый холст</string>
+    <string name="studio_start_hint">Выберите размер страницы, затем рисуйте или добавьте фотографию. Черновики хранятся на устройстве.</string>
+    <string name="studio_layer_locked_short">Заблокирован</string>
+    <string name="studio_layer_hidden_short">Скрыт</string>
+    <string name="studio_zoom_level">Масштаб %1$d%%</string>
+    <string name="studio_fit_view">Вписать изображение</string>
+</resources>

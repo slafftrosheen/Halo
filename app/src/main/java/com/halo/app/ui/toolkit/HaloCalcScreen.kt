@@ -5,19 +5,28 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,13 +38,15 @@ import com.halo.app.data.toolkit.CalcUnitKind
 import com.halo.app.data.toolkit.HaloCalcEngine
 import com.halo.app.data.toolkit.CurrencyReferenceRates
 import com.halo.app.data.toolkit.HaloCurrencyRates
+import com.halo.app.data.notebook.NotebookNote
+import com.halo.app.data.workspace.WorkspaceDestination
 import com.halo.app.di.ManualDependencyGraph
-import com.halo.app.ui.components.HaloTextField
-import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.instruments.HaloInstrumentAction
 import com.halo.app.ui.instruments.HaloInstrumentBar
-import com.halo.app.language.uiText
 import com.halo.app.ui.workspace.WorkspaceNoteDestination
+import com.halo.app.ui.workspace.WorkspaceAskHaloButton
+import com.halo.app.ui.workspace.ToolNoteOrigin
+import com.halo.app.ui.workspace.markToolOrigin
 import com.halo.app.ui.workspace.prepareWorkspaceNoteHandoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +65,7 @@ private enum class CalcPane(@StringRes val label: Int) {
     GRAPH(R.string.halo11_tool_calc_graph),
 }
 
-private data class CalcHistoryLine(val input: String, val value: String)
+internal data class CalcHistoryLine(val input: String, val value: String)
 
 private class CalcTape(context: Context, child: Boolean) {
     private val store = context.getSharedPreferences(if (child) "halo_calc_kids_tape" else "halo_calc_tape", Context.MODE_PRIVATE)
@@ -100,35 +111,37 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     val tape = remember(context, child) { CalcTape(context, child) }
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable { mutableStateOf(CalcPane.KEYS) }
-    var expression by rememberSaveable { mutableStateOf("") }
-    var exactResult by rememberSaveable { mutableStateOf<String?>(null) }
-    var resolvedExpression by rememberSaveable { mutableStateOf<String?>(null) }
+    val drafts = rememberSaveableStateHolder()
+    var editor by rememberSaveable(stateSaver = CalcEditor.Saver) { mutableStateOf(CalcEditor()) }
+    val expression = editor.text
+    val exactResult = editor.answer
+    val resolvedExpression = remember(expression, exactResult) {
+        exactResult?.let { runCatching { HaloCalcEngine.calculate(expression.trim()).expression }.getOrNull() }
+    }
     var history by remember { mutableStateOf(emptyList<CalcHistoryLine>()) }
     var saving by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
-    var exportLines by remember { mutableStateOf<List<CalcHistoryLine>?>(null) }
-    var exportFailed by remember { mutableStateOf(false) }
+    var reviewDraft by remember { mutableStateOf<CalcLibraryDraft?>(null) }
     var error by remember { mutableIntStateOf(0) }
     LaunchedEffect(tape) {
-        history = withContext(Dispatchers.IO) { runCatching { tape.recent() }.getOrDefault(emptyList()) }
+        val loaded = withContext(Dispatchers.IO) { runCatching { tape.recent() }.getOrDefault(emptyList()) }
+        if (history.isEmpty()) history = loaded
     }
 
-    fun write(value: String) {
-        expression = value.take(180)
-        exactResult = null
-        resolvedExpression = null
-        error = 0
+    fun update(next: CalcEditor) {
+        if (next.text != editor.text || next.answer != editor.answer) error = 0
+        editor = next
     }
+
+    fun write(value: String) = update(editor.replace(value))
 
     fun evaluate() {
-        val input = expression.trim()
-        if (saving || input.isEmpty()) return
+        val input = editor.calculationInput(retry = error == R.string.halo11_tool_calc_tape_failed) ?: return
+        if (saving || editor.overLimit || input.isEmpty()) return
         val calculated = try { HaloCalcEngine.calculate(input) }
         catch (_: IllegalArgumentException) { error = R.string.halo11_tool_calc_invalid; return }
         catch (_: ArithmeticException) { error = R.string.halo11_tool_calc_invalid; return }
-        val value = calculated.result.stripTrailingZeros().toString()
-        exactResult = value
-        resolvedExpression = calculated.expression
+        editor = editor.evaluated(calcOperand(calculated.result), input)
         error = 0
         saving = true
         scope.launch {
@@ -138,7 +151,9 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
                     tape.recent()
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = R.string.halo11_tool_calc_tape_failed }
+            catch (_: Exception) {
+                if (editor.text == input && editor.answer != null) error = R.string.halo11_tool_calc_tape_failed
+            }
             finally { saving = false }
         }
     }
@@ -149,50 +164,37 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     }
 
     fun select(pane: CalcPane) { selected = pane }
+    val tapeLabel = stringResource(R.string.beta_tape_note)
+    val review: ((List<CalcHistoryLine>) -> Unit)? = if (child) null else { lines ->
+        if (!saving && lines.isNotEmpty()) reviewDraft = calcHistoryDraft(lines, tapeLabel)
+    }
     val explanationEnabled = if (child) onCoach != null else exactResult != null
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Halo11ToolHeader(R.string.halo11_tool_calc_title, onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val editing = selected == CalcPane.KEYS || selected == CalcPane.WORDS
+        CalcHeader(onBack, if (editing) editor else null, ::update)
+        val scroll = key(selected) { rememberScrollState() }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
+            .padding(vertical = if (editing) 4.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (editing) 6.dp else 10.dp)) {
             when (selected) {
-                CalcPane.KEYS, CalcPane.WORDS -> {
-                    HaloTextField(expression, ::write, modifier = Modifier.fillMaxWidth(),
-                        kind = VoiceFieldKind.TEXT, singleLine = true,
-                        label = { Text(stringResource(R.string.halo11_tool_calc_input)) })
-                    exactResult?.toBigDecimalOrNull()?.let { value ->
-                        Text(HaloCalcEngine.display(value),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace))
-                    }
-                    if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                    if (selected == CalcPane.KEYS) {
-                        CalcKeypad(append = { key ->
-                            val current = exactResult
-                            write(when {
-                                current == null -> expression + key
-                                key in setOf("+", "−", "×", "÷", "^", "%") -> current + key
-                                else -> key
-                            })
-                        }, clear = { write("") }, erase = { write(expression.dropLast(1)) })
-                    } else Text(stringResource(R.string.halo11_tool_calc_example), style = MaterialTheme.typography.bodySmall)
-                    if (explanationEnabled) TextButton(::explain) { Text(stringResource(R.string.halo11_tool_calc_explain)) }
-                    if (child && onCoach == null)
-                        Text(stringResource(R.string.halo11_tool_calc_explain_child), style = MaterialTheme.typography.bodySmall)
+                CalcPane.KEYS, CalcPane.WORDS -> CalcInputPanel(editor, ::update, selected == CalcPane.WORDS,
+                    child, saving, error, ::evaluate, if (explanationEnabled) ::explain else null,
+                    onReview = review)
+                CalcPane.TAPE -> drafts.SaveableStateProvider(selected.name) {
+                    CalcTapeContent(history, saving,
+                        onReview = review,
+                        useNumber = { value -> update(editor.useOperand(value)); select(CalcPane.KEYS) },
+                        reuse = { write(it.input); select(CalcPane.KEYS) })
                 }
-                CalcPane.TAPE -> {
-                    if (!child && history.isNotEmpty()) {
-                        OutlinedButton(onClick = { exportFailed = false; exportLines = history }, enabled = !saving) {
-                            Text(stringResource(R.string.beta_keep_tape))
-                        }
-                    }
-                    CalcTapeContent(history) { write(it.input); select(CalcPane.KEYS) }
+                CalcPane.UNITS -> drafts.SaveableStateProvider(selected.name) {
+                    CalcConversion(initial = exactResult?.toBigDecimalOrNull()?.let(::calcOperand) ?: expression,
+                        adult = !child, onReview = if (child || saving) null else ({ reviewDraft = it }),
+                        useNumber = { value ->
+                            write(value)
+                            select(CalcPane.KEYS)
+                        })
                 }
-                CalcPane.UNITS -> CalcConversion(initial = exactResult ?: expression, adult = !child)
-                CalcPane.GRAPH -> CalcGraph()
-            }
-        }
-        if (selected == CalcPane.KEYS || selected == CalcPane.WORDS) {
-            Button(::evaluate, enabled = !saving && expression.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.halo11_tool_recalculate))
+                CalcPane.GRAPH -> drafts.SaveableStateProvider(selected.name) { CalcGraph() }
             }
         }
         fun paneAction(pane: CalcPane) = HaloInstrumentAction({ select(pane) }, selected = selected == pane, paneLabel = pane.label)
@@ -205,42 +207,128 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
             "calc.explain" to HaloInstrumentAction(::explain, enabled = explanationEnabled),
         ), primary = "calc.keys")
     }
-    exportLines?.let { lines ->
-        val title = stringResource(R.string.beta_tape_note)
-        val body = remember(lines) { lines.asReversed().joinToString("\n") { "${it.input} = ${it.value}" } }
-        AlertDialog(onDismissRequest = { if (!saving) exportLines = null }, title = { Text(title) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(pluralStringResource(R.plurals.beta_tape_review, lines.size, lines.size))
-                Text(body, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
-                if (exportFailed) Text(stringResource(R.string.beta_tape_failed), color = MaterialTheme.colorScheme.error)
-                for (destination in WorkspaceNoteDestination.entries) {
-                    OutlinedButton(onClick = {
-                        if (saving) return@OutlinedButton
-                        saving = true
-                        exportFailed = false
-                        scope.launch {
-                            try {
-                                val family = requireAdultToolkit(context)
-                                fun verify() {
-                                    requireAdultToolkit(context, family)
-                                    check(!ManualDependencyGraph.haloPause.isPaused())
+    if (!child) reviewDraft?.let { draft ->
+        val pause = ManualDependencyGraph.haloPause
+        val paused by pause.state.collectAsStateWithLifecycle()
+        val pauseVersion = remember(draft) { paused.version }
+        val privacyVersion = remember(draft) { ManualDependencyGraph.privacyModes.revision }
+        val family = remember(draft) { runCatching { requireAdultToolkit(context) }.getOrNull() }
+        var saved by remember(draft) { mutableStateOf<NotebookNote?>(null) }
+        var failed by remember(draft) { mutableStateOf(false) }
+        var title by remember(draft) { mutableStateOf(draft.title) }
+        var exclude by remember(draft) { mutableStateOf(false) }
+        val valid = validCalcTitle(title)
+        val enabled = valid && !saving && saved == null
+        fun verify() {
+            requireAdultToolkit(context, checkNotNull(family))
+            check(!pause.isPaused() && pause.state.value.version == pauseVersion)
+            check(ManualDependencyGraph.privacyModes.revision == privacyVersion)
+        }
+        fun save(destination: WorkspaceNoteDestination?) {
+            if (saving || saved != null || !validCalcTitle(title) || reviewDraft !== draft) return
+            val name = title.trim()
+            val excluded = exclude
+            if (excluded && destination != null && destination != WorkspaceNoteDestination.NOTES) return
+            saving = true
+            failed = false
+            scope.launch {
+                try {
+                    var created: NotebookNote? = null
+                    // Resolve the Notes route inside the same transaction, even for an in-place save.
+                    val route = prepareWorkspaceNoteHandoff(destination ?: WorkspaceNoteDestination.NOTES, ::verify) {
+                        draft.keepNote(name, excluded, ManualDependencyGraph.workspaceMediaAiPolicy) { body, noteTitle ->
+                            ManualDependencyGraph.notebookUseCases.createNote(body, noteTitle)
+                                .markToolOrigin(ToolNoteOrigin.CALC)
+                        }.also { created = it }
+                    }
+                    saved = checkNotNull(created)
+                    if (destination != null) {
+                        verify()
+                        onOpen(route)
+                        reviewDraft = null
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { failed = true }
+                finally { saving = false }
+            }
+        }
+        fun open(note: NotebookNote) {
+            if (saving || saved !== note || reviewDraft !== draft) return
+            saving = true
+            failed = false
+            scope.launch {
+                try {
+                    verify()
+                    val route = ManualDependencyGraph.workspaceContinuity.route(note.id, note.revision.toString(), WorkspaceDestination.OPEN)
+                    verify()
+                    onOpen(route)
+                    reviewDraft = null
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { failed = true }
+                finally { saving = false }
+            }
+        }
+        if (family == null || paused.paused || paused.version != pauseVersion) {
+            LaunchedEffect(draft) { reviewDraft = null }
+        } else AlertDialog(onDismissRequest = { if (!saving) reviewDraft = null },
+            title = {
+                Text(stringResource(if (saved == null) R.string.calc_library_review else R.string.calc_library_kept),
+                    modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val receipt = saved
+                        if (receipt == null) {
+                            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), enabled = !saving,
+                                singleLine = true, label = { Text(stringResource(R.string.calc_library_title)) },
+                                isError = !valid, supportingText = if (valid) null else ({
+                                    Text(stringResource(R.string.calc_library_title_invalid, CALC_TITLE_LIMIT))
+                                }))
+                            draft.calculations?.let { Text(pluralStringResource(R.plurals.beta_tape_review, it, it)) }
+                        } else Text(receipt.title, style = MaterialTheme.typography.titleMedium)
+                        Text(draft.body, Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                        if (receipt == null) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .toggleable(exclude, enabled = !saving, role = Role.Checkbox, onValueChange = { exclude = it }),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(exclude, onCheckedChange = null, enabled = !saving)
+                                Text(stringResource(R.string.calc_library_exclude))
+                            }
+                            if (!exclude) WorkspaceAskHaloButton(title.trim(), draft.body,
+                                stringResource(if ((draft.calculations ?: 1) > 1) R.string.ask_tool_tape else R.string.ask_tool_result),
+                                enabled = enabled, origin = ToolNoteOrigin.CALC) { route -> reviewDraft = null; onOpen(route) }
+                            for (destination in WorkspaceNoteDestination.entries) {
+                                if (exclude && destination != WorkspaceNoteDestination.NOTES) continue
+                                OutlinedButton(onClick = { save(destination) }, enabled = enabled,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text(stringResource(when (destination) {
+                                        WorkspaceNoteDestination.NOTES -> R.string.calc_library_save_notes
+                                        WorkspaceNoteDestination.CANVAS -> R.string.calc_library_save_canvas
+                                        WorkspaceNoteDestination.STUDY -> R.string.calc_library_save_study
+                                    }))
                                 }
-                                val route = prepareWorkspaceNoteHandoff(destination, ::verify) {
-                                    ManualDependencyGraph.notebookUseCases.createNote(body, title)
-                                }
-                                exportLines = null
-                                verify()
-                                onOpen(route)
-                            } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { exportFailed = true }
-                            finally { saving = false }
-                        }
-                    }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(uiText(destination.label)) }
+                            }
+                        } else if (exclude) Text(stringResource(R.string.calc_library_excluded))
+                    }
+                    if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (failed) Text(stringResource(if (saved == null) R.string.beta_tape_failed else R.string.calc_library_open_failed),
+                        color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-            } }, confirmButton = {}, dismissButton = { TextButton({ exportLines = null }, enabled = !saving) {
-                Text(stringResource(android.R.string.cancel))
-            } })
+            }, confirmButton = {
+                val receipt = saved
+                Button(onClick = { if (receipt == null) save(null) else open(receipt) },
+                    enabled = if (receipt == null) enabled else !saving, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(if (receipt == null) R.string.halo11_tool_keep else R.string.calc_library_open))
+                }
+            }, dismissButton = {
+                TextButton({ reviewDraft = null }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(if (saved == null) android.R.string.cancel else R.string.halo11_tool_close))
+                }
+            })
     }
     if (explaining && !child) {
         val result = exactResult?.toBigDecimalOrNull()?.let(HaloCalcEngine::display).orEmpty()
@@ -254,6 +342,11 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
                 if (stages.isEmpty()) Text(stringResource(R.string.halo11_tool_calc_explain_order))
                 else stages.forEach { stage -> Text(stage, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)) }
                 Text(result, style = MaterialTheme.typography.titleLarge)
+                if (!resolvedExpression.isNullOrBlank() && result.isNotBlank()) {
+                    WorkspaceAskHaloButton(calcHistoryDraft(listOf(CalcHistoryLine(resolvedExpression, result)), tapeLabel).title,
+                        "$resolvedExpression = $result", stringResource(R.string.ask_tool_result),
+                        enabled = !saving, origin = ToolNoteOrigin.CALC) { route -> explaining = false; onOpen(route) }
+                }
             } },
             confirmButton = { TextButton({ explaining = false }) { Text(stringResource(R.string.halo11_tool_close)) } },
         )
@@ -270,51 +363,23 @@ internal fun Halo11ToolHeader(@StringRes title: Int, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CalcKeypad(append: (String) -> Unit, clear: () -> Unit, erase: () -> Unit) {
-    var scientific by rememberSaveable { mutableStateOf(false) }
-    TextButton({ scientific = !scientific }) {
-        Text(stringResource(if (scientific) R.string.halo11_tool_calc_basic else R.string.halo11_tool_calc_scientific))
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        val rows = listOf("7 8 9 ÷", "4 5 6 ×", "1 2 3 −", "0 . % +", "( ) ^ π") +
-            if (scientific) listOf("sqrt( abs( sin( cos(", "tan( ln( log( exp(") else emptyList()
-        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row.split(' ').forEach { token ->
-                FilledTonalButton({ append(token) }, Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 3.dp)) { Text(token) }
-            }
-        } }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(erase, Modifier.weight(1f)) { Text(stringResource(R.string.halo11_tool_calc_delete)) }
-            TextButton(clear, Modifier.weight(1f)) { Text(stringResource(R.string.halo11_tool_calc_clear)) }
-        }
-    }
-}
-
-@Composable
-private fun CalcTapeContent(lines: List<CalcHistoryLine>, reuse: (CalcHistoryLine) -> Unit) {
-    Text(stringResource(R.string.halo11_tool_calc_tape), style = MaterialTheme.typography.titleLarge)
-    if (lines.isEmpty()) Text(stringResource(R.string.halo11_tool_calc_empty))
-    lines.forEach { line ->
-        Card({ reuse(line) }, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(line.input, style = MaterialTheme.typography.bodyMedium)
-                Text(line.value, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace))
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalcConversion(initial: String, adult: Boolean) {
+internal fun CalcConversion(initial: String, adult: Boolean, onReview: ((CalcLibraryDraft) -> Unit)? = null,
+    useNumber: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf(initial) }
     var from by rememberSaveable { mutableStateOf(CalcUnit.M) }
     var to by rememberSaveable { mutableStateOf(CalcUnit.CM) }
     var rate by rememberSaveable { mutableStateOf("") }
+    var inputTooLong by rememberSaveable { mutableStateOf(false) }
+    var rateTooLong by rememberSaveable { mutableStateOf(false) }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
     var resultDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var appliedRate by rememberSaveable { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    val answer = remember { BringIntoViewRequester() }
+    // Reveal a submitted answer once. Restoring a pane or browsing equivalents keeps the scroll position.
+    var submissions by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<CurrencyReferenceRates?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -326,21 +391,50 @@ private fun CalcConversion(initial: String, adult: Boolean) {
     }
     fun clearConversion() {
         rate = ""
+        rateTooLong = false
         result = null
         failed = false
         refreshFailed = false
     }
-    OutlinedTextField(input, { input = it.take(180); result = null; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(stringResource(R.string.halo11_tool_calc_input)) })
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        UnitMenu(from, CalcUnit.entries, R.string.halo11_tool_calc_from, Modifier.weight(1f)) {
-            from = it
-            if (to.kind != it.kind) to = CalcUnit.entries.first { unit -> unit.kind == it.kind && unit != it }
+    val units = CalcUnit.entries.filter { it.kind == from.kind }
+    ConversionMenu(from.kind, CalcUnitKind.entries, R.string.calc_quantity, Modifier.fillMaxWidth(),
+        labelFor = { stringResource(it.label) }) { kind ->
+        if (kind != from.kind) {
+            val pair = kind.defaultPair
+            from = pair.first
+            to = pair.second
             clearConversion()
         }
-        UnitMenu(to, CalcUnit.entries.filter { it.kind == from.kind }, R.string.halo11_tool_calc_to, Modifier.weight(1f)) {
-            to = it; clearConversion()
+    }
+    OutlinedTextField(input, {
+        inputTooLong = it.length > CALC_LIMIT
+        if (!inputTooLong) input = it
+        result = null
+        failed = false
+    }, Modifier.fillMaxWidth(), singleLine = true, isError = inputTooLong,
+        label = { Text(stringResource(R.string.calc_amount)) }, placeholder = { Text("12 + 3") })
+    if (inputTooLong) Text(stringResource(R.string.calc_too_long), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error)
+    if (initial.isNotBlank() && (initial != input || inputTooLong)) {
+        TextButton(onClick = { input = initial; inputTooLong = false; result = null; failed = false },
+            modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.calc_reuse_input, initial), maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ConversionMenu(from, units, R.string.halo11_tool_calc_from, Modifier.weight(1f), { it.symbol }) {
+            if (it == to) to = from
+            from = it
+            clearConversion()
+        }
+        ConversionMenu(to, units.filter { it != from }, R.string.halo11_tool_calc_to, Modifier.weight(1f), { it.symbol }) {
+            to = it
+            clearConversion()
+        }
+    }
+    if (from.kind == CalcUnitKind.STORAGE) {
+        Text(stringResource(R.string.calc_storage_hint), style = MaterialTheme.typography.bodySmall)
     }
     TextButton(onClick = {
         val previous = from
@@ -380,82 +474,172 @@ private fun CalcConversion(initial: String, adult: Boolean) {
             }
         }
         Text(stringResource(R.string.halo11_tool_calc_manual))
-        OutlinedTextField(rate, { rate = it.take(32); result = null; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(rate, {
+            rateTooLong = it.length > 32
+            if (!rateTooLong) rate = it
+            result = null
+            failed = false
+        }, Modifier.fillMaxWidth(), singleLine = true, isError = rateTooLong,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             label = { Text(stringResource(R.string.halo11_tool_calc_rate, from.symbol, to.symbol)) })
+        if (rateTooLong) Text(stringResource(R.string.calc_rate_too_long), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error)
     }
     Button(onClick = {
+        focus.clearFocus()
+        submissions++
         failed = false
         val reference = rate.isBlank() && needsRate
         resultDate = quote?.date?.toString().takeIf { reference }
-        result = runCatching { HaloCalcEngine.display(HaloCalcEngine.convert(input, from, to,
-            if (needsRate) rate.takeIf(String::isNotBlank) ?: sourceRate else null)) }
+        appliedRate = if (needsRate) rate.takeIf(String::isNotBlank)?.trim() ?: sourceRate else null
+        result = runCatching { calcOperand(HaloCalcEngine.convert(input, from, to, appliedRate)) }
             .onFailure { failed = true }.getOrNull()
-    }, enabled = input.isNotBlank() && (!needsRate || rate.isNotBlank() || sourceRate != null)) {
+    }, enabled = !inputTooLong && !rateTooLong && input.isNotBlank() && (!needsRate || rate.isNotBlank() || sourceRate != null)) {
         Text(stringResource(R.string.halo11_tool_calc_convert_action))
     }
-    result?.let { value ->
+    result?.let { operand ->
+        val value = HaloCalcEngine.display(operand.toBigDecimal())
         val displayed = when {
             !needsRate -> "$value ${to.symbol}"
             resultDate != null -> stringResource(R.string.halo11_calc_ecb_output, value, to.symbol, resultDate.orEmpty())
             else -> stringResource(R.string.halo11_tool_calc_rate_output, value, to.symbol)
         }
-        Text(displayed,
-            style = MaterialTheme.typography.titleLarge)
+        val quantity = stringResource(from.kind.label)
+        val source = when {
+            !needsRate -> null
+            resultDate != null -> stringResource(R.string.calc_library_ecb, resultDate.orEmpty())
+            else -> stringResource(R.string.calc_library_manual)
+        }
+        val draft = if (adult && onReview != null && !refreshing)
+            remember(input, from, to, operand, quantity, appliedRate, source) {
+                calcConversionDraft(input, from, to, operand, quantity, appliedRate, source)
+            } else null
+        Box(Modifier.bringIntoViewRequester(answer)) {
+            ConversionAnswer(displayed, operand, useNumber,
+                onReview = if (draft != null && onReview != null) ({ onReview(draft) }) else null)
+        }
+        if (!needsRate) ConversionComparison(input, from, to) { choice ->
+            to = choice.unit
+            result = choice.operand
+        }
     }
-    if (failed) Text(stringResource(R.string.halo11_tool_calc_invalid), color = MaterialTheme.colorScheme.error)
+    if (failed) Text(stringResource(R.string.halo11_tool_calc_invalid),
+        Modifier.bringIntoViewRequester(answer).semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error)
+    if (submissions > 0 && (result != null || failed)) LaunchedEffect(submissions) {
+        withFrameNanos { }
+        answer.bringIntoView()
+    }
 }
 
+private val CalcUnitKind.label: Int
+    @StringRes get() = when (this) {
+        CalcUnitKind.LENGTH -> R.string.calc_length
+        CalcUnitKind.AREA -> R.string.calc_area
+        CalcUnitKind.VOLUME -> R.string.calc_volume
+        CalcUnitKind.SPEED -> R.string.calc_speed
+        CalcUnitKind.MASS -> R.string.calc_mass
+        CalcUnitKind.TIME -> R.string.calc_time
+        CalcUnitKind.TEMPERATURE -> R.string.calc_temperature
+        CalcUnitKind.ENERGY -> R.string.calc_energy
+        CalcUnitKind.PRESSURE -> R.string.calc_pressure
+        CalcUnitKind.STORAGE -> R.string.calc_storage
+        CalcUnitKind.CURRENCY -> R.string.calc_currency
+    }
+
+internal val CalcUnitKind.defaultPair: Pair<CalcUnit, CalcUnit>
+    get() = when (this) {
+        CalcUnitKind.LENGTH -> CalcUnit.M to CalcUnit.CM
+        CalcUnitKind.AREA -> CalcUnit.M2 to CalcUnit.FT2
+        CalcUnitKind.VOLUME -> CalcUnit.L to CalcUnit.ML
+        CalcUnitKind.SPEED -> CalcUnit.KM_H to CalcUnit.M_S
+        CalcUnitKind.MASS -> CalcUnit.KG to CalcUnit.LB
+        CalcUnitKind.TIME -> CalcUnit.H to CalcUnit.MIN
+        CalcUnitKind.TEMPERATURE -> CalcUnit.C to CalcUnit.F
+        CalcUnitKind.ENERGY -> CalcUnit.KWH to CalcUnit.KJ
+        CalcUnitKind.PRESSURE -> CalcUnit.BAR to CalcUnit.PSI
+        CalcUnitKind.STORAGE -> CalcUnit.GB to CalcUnit.MIB
+        CalcUnitKind.CURRENCY -> CalcUnit.EUR to CalcUnit.USD
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnitMenu(
-    selected: CalcUnit, units: List<CalcUnit>, @StringRes label: Int, modifier: Modifier = Modifier,
-    onSelect: (CalcUnit) -> Unit,
+private fun <T> ConversionMenu(
+    selected: T, options: List<T>, @StringRes label: Int, modifier: Modifier,
+    labelFor: @Composable (T) -> String, onSelect: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
-            Text(stringResource(label) + ": " + selected.symbol)
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(label) + " · " + labelFor(selected), Modifier.weight(1f))
+            ExposedDropdownMenuDefaults.TrailingIcon(expanded = open)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            units.forEach { unit -> DropdownMenuItem({ Text(unit.symbol) }, onClick = { open = false; onSelect(unit) }) }
+            options.forEach { option ->
+                DropdownMenuItem({ Text(labelFor(option)) }, onClick = {
+                    open = false
+                    if (option != selected) onSelect(option)
+                })
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CalcGraph() {
+internal fun CalcGraph() {
     var formula by rememberSaveable { mutableStateOf("x^2") }
     var first by rememberSaveable { mutableStateOf("-10") }
     var last by rememberSaveable { mutableStateOf("10") }
-    var samples by remember { mutableStateOf(emptyList<HaloCalcEngine.Sample>()) }
-    var plotted by remember { mutableStateOf("") }
-    var failed by remember { mutableStateOf(false) }
-    var point by remember { mutableIntStateOf(0) }
-    OutlinedTextField(formula, { formula = it.take(180) }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(stringResource(R.string.halo11_tool_calc_formula)) })
+    var plotted by rememberSaveable { mutableStateOf(false) }
+    var trace by rememberSaveable { mutableIntStateOf(-1) }
+    fun invalidate() { plotted = false; trace = -1 }
+    val start = first.trim().replace(',', '.').toDoubleOrNull()
+    val end = last.trim().replace(',', '.').toDoubleOrNull()
+    val validRange = start != null && end != null && abs(start) <= 1_000_000 &&
+        abs(end) <= 1_000_000 && end - start >= 1e-6
+    val samples = remember(plotted, formula, start, end) {
+        if (!plotted || !validRange) emptyList() else try {
+            HaloCalcEngine.graph(formula, requireNotNull(start), requireNotNull(end))
+        } catch (_: IllegalArgumentException) { emptyList() }
+        catch (_: ArithmeticException) { emptyList() }
+    }
+    OutlinedTextField(formula, { formula = it.take(180); invalidate() }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(R.string.halo11_tool_calc_formula)) },
+        isError = plotted && validRange && samples.isEmpty())
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("x^2", "sin(x)", "1/x").forEach { example ->
+            FilterChip(selected = formula == example, label = { Text(example) },
+                onClick = { if (formula != example) { formula = example; invalidate() } })
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(first, { first = it.take(16) }, Modifier.weight(1f), singleLine = true,
+        OutlinedTextField(first, { first = it.take(16); invalidate() }, Modifier.weight(1f), singleLine = true,
+            isError = plotted && !validRange,
             label = { Text(stringResource(R.string.halo11_tool_calc_min)) })
-        OutlinedTextField(last, { last = it.take(16) }, Modifier.weight(1f), singleLine = true,
+        OutlinedTextField(last, { last = it.take(16); invalidate() }, Modifier.weight(1f), singleLine = true,
+            isError = plotted && !validRange,
             label = { Text(stringResource(R.string.halo11_tool_calc_max)) })
     }
-    Button(onClick = {
-        failed = false
-        samples = runCatching { HaloCalcEngine.graph(formula, first.replace(',', '.').toDouble(), last.replace(',', '.').toDouble()) }
-            .onFailure { failed = true }.getOrDefault(emptyList())
-        point = samples.size / 2
-        plotted = formula
-    }) { Text(stringResource(R.string.halo11_tool_calc_plot)) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = { plotted = true; trace = -1 }, enabled = formula.isNotBlank()) {
+            Text(stringResource(R.string.halo11_tool_calc_plot))
+        }
+        if (first != "-10" || last != "10") TextButton(onClick = {
+            first = "-10"; last = "10"; invalidate()
+        }) { Text(stringResource(R.string.calc_reset_range)) }
+    }
     if (samples.isNotEmpty()) {
+        val point = trace.takeIf { it in samples.indices } ?: (samples.size / 2)
         val selected = samples[point]
-        CalcGraphCanvas(samples, point, { point = it }, label = stringResource(R.string.halo11_tool_calc_graph_summary, plotted))
-        Slider(point.toFloat(), { point = it.roundToInt() }, valueRange = 0f..samples.lastIndex.toFloat(),
-            modifier = Modifier.semantics { contentDescription = plotted })
+        CalcGraphCanvas(samples, point, { trace = it }, label = stringResource(R.string.halo11_tool_calc_graph_summary, formula))
+        Slider(point.toFloat(), { trace = it.roundToInt() }, valueRange = 0f..samples.lastIndex.toFloat(),
+            modifier = Modifier.semantics { contentDescription = formula })
         val y = selected.y?.toBigDecimal()?.let(HaloCalcEngine::display) ?: stringResource(R.string.halo11_tool_calc_missing_y)
         Text(stringResource(R.string.halo11_tool_calc_trace, HaloCalcEngine.display(selected.x.toBigDecimal()), y))
         Text(stringResource(R.string.halo11_tool_calc_tap_trace), style = MaterialTheme.typography.bodySmall)
-    }
-    if (failed) Text(stringResource(R.string.halo11_tool_calc_invalid), color = MaterialTheme.colorScheme.error)
+    } else if (plotted) Text(stringResource(if (validRange) R.string.halo11_tool_calc_invalid else R.string.calc_invalid_range),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

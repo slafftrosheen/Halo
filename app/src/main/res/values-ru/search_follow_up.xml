@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_search_elsewhere">Искать в другом месте</string>
+    <string name="home_convert_area">Площадь в кв. футах</string>
+    <string name="home_convert_perimeter">Периметр в футах</string>
+    <string name="home_convert_area_request">Переведи площадь в квадратные футы</string>
+    <string name="home_convert_perimeter_request">Переведи периметр в футы</string>
+</resources>

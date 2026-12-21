@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="related_query">Meklēt</string>
+    <string name="related_scope">Atlasītie avoti · %1$d</string>
+    <string name="related_found">Atbilstošie avoti · %1$d</string>
+    <string name="related_settings">Pārvaldīt</string>
+    <string name="related_back">Atgriezties meklēšanā, nepiemērojot izmaiņas</string>
+    <string name="related_selected">Atlasīti · %1$d no 64</string>
+    <string name="related_hidden">Noņemt atlasi avotiem ārpus šī saraksta (%1$d)</string>
+    <string name="related_study">Mācību sesija</string>
+    <string name="related_video_limit">Izvēlieties līdz divām minūtēm ilgu video, kura izmērs nepārsniedz 24 MB.</string>
+    <string name="related_inventory_error">Neizdevās pārbaudīt instalētos modeļus. Atveriet ierīces modeļus un mēģiniet vēlreiz.</string>
+    <string name="related_sources_error">Neizdevās ielādēt avotus.</string>
+    <string name="related_filter_empty">Šim filtram neatbilst neviens avota nosaukums.</string>
+    <string name="related_title">Saistītais saturs</string>
+    <string name="related_setup">Iestatīt vietējo meklēšanu</string>
+    <string name="related_model_title">Meklēšanas modelis</string>
+    <string name="related_sources_title">Meklēšanas avoti</string>
+    <string name="related_intro">Atrodiet piezīmes pēc nozīmes, pat ja vārdi atšķiras.</string>
+    <string name="related_install">Instalējiet meklēšanas modeli</string>
+    <string name="related_verified">Izvēlieties pārbaudītu modeli</string>
+    <string name="related_private">Meklēšana notiek šajā tālrunī. Jūs izvēlaties, kurus avotus halo drīkst lasīt.</string>
+    <string name="related_text">Tikai teksts piezīmēs, uz audekliem un mācību sesijās.</string>
+    <string name="related_media">Teksts, attēli, audio un īsu video kadri saderīgos tālruņos.</string>
+    <string name="related_rebuild">Mainot modeli, indekss tiek dzēsts. Tas būs jāizveido no jauna.</string>
+    <string name="related_media_model">Izvēlieties EmbeddingGemma 2 740M vai noņemiet multivides atlasi, lai meklētu tikai tekstā.</string>
+    <string name="related_remove_media">Noņemt multivides atlasi (%1$d)</string>
+    <string name="related_replies">Pēc izvēles. Atrastais teksts var palīdzēt veidot atbildes ierīcē. To nesūta uz mākoņpakalpojumiem.</string>
+    <string name="related_video_privacy">halo pārbauda četrus kadrus no katra video un izlaiž skaņu.</string>
+    <string name="related_no_sources">Šeit vēl nav avotu. Pievienojiet piezīmi bibliotēkā un vēlreiz atveriet vietējo meklēšanu.</string>
+    <string name="related_empty_index">Nav satura, kurā meklēt. Izvēlieties citu avotu vai pievienojiet tekstu piezīmei.</string>
+    <string name="related_clear_filter">Notīrīt filtru</string>
+    <string name="related_consent">halo šajā tālrunī lasīs un indeksēs tikai atlasītos avotus.</string>
+    <string name="related_reset_replies">halo šajā tālrunī indeksēs tikai atlasītos avotus. Mainot atlasi, atrastais teksts vairs netiks izmantots atbildēs.</string>
+    <string name="related_allow">Atļaut un izveidot indeksu</string>
+    <string name="related_update">Atjaunināt indeksu</string>
+    <string name="related_back_sources">Atpakaļ pie avotiem</string>
+    <string name="related_hint">Aprakstiet, ko atceraties, piemēram, braucienu ar prāmi. Meklēšana notiek šajā tālrunī.</string>
+    <string name="related_no_results">Nav atrasts saistīts saturs. Izmēģiniet citu frāzi vai sadaļā «Pārvaldīt» izvēlieties vairāk avotu.</string>
+</resources>

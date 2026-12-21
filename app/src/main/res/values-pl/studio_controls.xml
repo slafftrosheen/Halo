@@ -1,0 +1,5 @@
+<resources>
+    <string name="studio_controls_more">Więcej działań dla warstwy „%1$s”</string>
+    <string name="studio_controls_front">Przenieś na wierzch</string>
+    <string name="studio_controls_back">Przenieś na spód</string>
+</resources>

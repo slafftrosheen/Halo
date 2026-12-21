@@ -13,6 +13,11 @@ import com.halo.sdk.provider.AiResponse
  * orchestration must enforce exactly the same response identity invariants.
  */
 object AiResponseValidator {
+    // Providers can finish a syntactically valid first call before cutting off the rest of a batch.
+    private val incompleteToolFinishes = setOf(
+        "length", "max_tokens", "max_output_tokens", "incomplete", "failed", "cancelled",
+        "content_filter", "safety", "malformed_function_call",
+    )
 
     fun validate(
         provider: AiProvider,
@@ -31,6 +36,20 @@ object AiResponseValidator {
             throw AiProviderException(
                 AiErrorType.INVALID_RESPONSE,
                 "Provider returned tool calls without TOOLS capability"
+            )
+        }
+
+        val finish = response.finishReason?.trim()?.lowercase()
+        if (response.toolCalls.isNotEmpty() && finish in incompleteToolFinishes) {
+            throw AiProviderException(
+                AiErrorType.INVALID_RESPONSE,
+                "The model stopped before completing the action request. No action from this response was run."
+            )
+        }
+        if (response.toolCalls.isEmpty() && (finish == "tool_calls" || finish == "tool_use")) {
+            throw AiProviderException(
+                AiErrorType.INVALID_RESPONSE,
+                "The model requested an action without supplying a complete tool call."
             )
         }
 

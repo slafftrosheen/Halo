@@ -1,0 +1,15 @@
+<resources>
+    <string name="home_calculate_next">Calculate further</string>
+    <string name="home_step_hint">Use the full result of the last calculation in this chat. Review the draft before sending.</string>
+    <string name="home_step_add">Add</string>
+    <string name="home_step_subtract">Subtract</string>
+    <string name="home_step_multiply">Multiply</string>
+    <string name="home_step_divide">Divide</string>
+    <string name="home_step_portion">Percentage of total</string>
+    <string name="home_step_increase">Add a percentage</string>
+    <string name="home_step_discount">Take a percentage off</string>
+    <string name="home_step_percent">Percentage</string>
+    <string name="home_step_number">Number</string>
+    <string name="home_step_zero">Choose a divisor greater than zero.</string>
+    <string name="home_step_invalid">Enter up to 12 digits and 8 decimal places.</string>
+</resources>

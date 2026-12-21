@@ -1,0 +1,22 @@
+<resources>
+    <string name="coach_review_complete">Solved</string>
+    <string name="coach_review_title">Check the question text</string>
+    <string name="coach_review_instructions">Correct any misread numbers or symbols. Put one problem on each line.</string>
+    <string name="coach_review_field">Question text</string>
+    <string name="coach_review_reset">Restore original</string>
+    <string name="coach_review_count">Ready to practise · %1$d</string>
+    <string name="coach_review_none">No supported questions yet. Try 27 + 15 or 1/2 + 1/4 without an answer.</string>
+    <string name="coach_review_practice">Practise these questions</string>
+    <string name="coach_review_back">Back to input</string>
+    <string name="coach_review_failed">Study did not open. Check your notes before trying again.</string>
+    <string name="coach_review_limit">Practice uses up to 12 different questions from the first 100 lines.</string>
+    <string name="coach_review_trimmed">Only the first 12,000 characters are shown. Check the end before continuing.</string>
+    <string name="coach_review_solved">Solved %1$d of %2$d</string>
+    <string name="coach_review_other">Start another worksheet</string>
+    <string name="coach_review_discard">Leave this worksheet?</string>
+    <string name="coach_review_warning">The current questions and progress will be cleared.</string>
+    <string name="coach_review_stay">Keep practising</string>
+    <string name="coach_review_stay_source">Keep this text</string>
+    <string name="coach_review_leave_source">Discard these edits?</string>
+    <string name="coach_review_discard_edits">Discard edits</string>
+</resources>

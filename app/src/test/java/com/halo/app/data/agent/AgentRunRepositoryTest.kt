@@ -19,6 +19,36 @@ import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 class AgentRunRepositoryTest {
+    @Test fun concurrentHistoryReadersSeeNewStepsAndSameTimeChanges() = kotlinx.coroutines.runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            kotlinx.coroutines.withTimeout(15000) {
+                val store = RoomAgentRunRepository(db)
+                val now = Instant.ofEpochMilli(1000)
+                val run = AgentRun(AgentRunId("parallel"), InteractionId("run"), "synthetic",
+                    AgentRunState.EXECUTING, createdAt = now, updatedAt = now)
+                store.create(run)
+                val readers = List(3) {
+                    async(kotlinx.coroutines.Dispatchers.Default) {
+                        store.observeRuns().first { it.singleOrNull()?.steps?.size == 1 }.single()
+                    }
+                }
+                val finalState = async(kotlinx.coroutines.Dispatchers.Default) {
+                    store.observeRuns().first { it.singleOrNull()?.state == AgentRunState.FAILED }
+                }
+                assertTrue(store.observeRuns().first().single().steps.isEmpty())
+                val failed = AgentStep.ToolFailed(AgentStepId("failure"), run.id, now, "call", "alarm", "denied")
+                assertTrue(store.appendStep(failed))
+                for (reader in readers) assertEquals(failed, reader.await().steps.single())
+                store.update(run.copy(state = AgentRunState.FAILED))
+                assertEquals(AgentRunState.FAILED, store.observeRuns().first().single().state)
+                assertEquals(failed, finalState.await().single().steps.single())
+                assertEquals(store.get(run.id), store.observeRuns().first().single())
+            }
+        } finally { db.close() }
+    }
+
     @Test fun providerContinuationMetadataSurvivesRoomReopenWithoutBecomingArguments() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "provider-continuation-fixture.db"

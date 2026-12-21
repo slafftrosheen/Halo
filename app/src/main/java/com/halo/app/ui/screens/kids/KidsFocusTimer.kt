@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.kids
 
+import com.halo.app.ui.icons.HaloIcon
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -7,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
@@ -39,7 +39,7 @@ internal fun KidsFocusTimer(paused: Boolean) {
     val running = deadline > 0L && !paused
     val time = stringResource(R.string.halo11_focus_kids_clock, seconds / 60, seconds % 60)
     OutlinedButton({ open = true }, enabled = !paused) {
-        Icon(painterResource(R.drawable.halo_ic_timer), null, Modifier.size(20.dp))
+        HaloIcon(R.drawable.halo_ic_timer, null, Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(if (running) time else stringResource(R.string.halo11_focus_kids_timer))
     }
@@ -51,7 +51,7 @@ internal fun KidsFocusTimer(paused: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
                     val fraction = if (running) (seconds / (duration * 60f)).coerceIn(0f, 1f) else 1f
-                    Icon(painterResource(R.drawable.halo_ic_timer), null,
+                    HaloIcon(R.drawable.halo_ic_timer, null,
                         Modifier.size((36 + 84 * fraction).dp), tint = MaterialTheme.colorScheme.tertiary)
                 }
                 if (running) Text(time, style = MaterialTheme.typography.headlineLarge)

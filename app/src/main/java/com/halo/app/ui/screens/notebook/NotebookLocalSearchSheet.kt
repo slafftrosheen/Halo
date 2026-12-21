@@ -1,15 +1,30 @@
 package com.halo.app.ui.screens.notebook
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.providers.litert.models.LocalModelInventoryState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.data.notebook.WorkspaceObjectLifecycle
 import com.halo.app.data.notebook.WorkspaceObjectType
 import com.halo.app.data.notebook.CanvasImageSearchSource
@@ -24,10 +39,19 @@ import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.providers.litert.models.LiteRtArtifactTask
 import com.halo.providers.litert.models.LiteRtModelCatalog
-import com.halo.runtime.cognition.workload.SemanticReference
+import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.ui.presence.LocalizedMaterialBottomSheet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A private, user-triggered Notebook feature, not a model diagnostic.
@@ -47,7 +71,11 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
     voiceMemoLabel: String = "Voice memo",
     inboxLabel: String = "Inbox",
     videoFallbackLabel: String = "Video clip",
-    canvasImageFallbackLabel: String = "Picture"): List<LocalSearchSourceChoice> {
+    canvasImageFallbackLabel: String = "Picture",
+    untitled: String = "Untitled",
+    studyFallback: String = "Study session",
+    // The title picker can browse beyond the default page. Consent always caps at 64 IDs.
+    limit: Int? = 64): List<LocalSearchSourceChoice> {
     val workspace = items.mapNotNull { item ->
         val row = item.objectRef
         if (row.lifecycle != WorkspaceObjectLifecycle.ACTIVE) return@mapNotNull null
@@ -56,7 +84,7 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
             WorkspaceObjectType.CANVAS -> "canvas"
             else -> return@mapNotNull null
         }
-        LocalSearchSourceChoice("$prefix:${row.id.value}",row.title.ifBlank { "Untitled" })
+        LocalSearchSourceChoice("$prefix:${row.id.value}",row.title.ifBlank { untitled })
     }
     val activeNotes = items.mapNotNull { item ->
         val row = item.objectRef
@@ -67,9 +95,9 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
         if (attachment.type != "IMAGE" || !attachment.mimeType.startsWith("image/")) return@mapNotNull null
         val label = attachment.caption?.takeIf { it.isNotBlank() }
             ?: attachment.displayName?.takeIf { it.isNotBlank() }
-            ?: "Picture"
+            ?: canvasImageFallbackLabel
         LocalSearchSourceChoice("attachment:${attachment.noteId}:${attachment.id}",
-            "${note.title.ifBlank { "Untitled" }} · $label")
+            "${note.title.ifBlank { untitled }} · $label")
     }
     val audio = audioAttachments.mapNotNull { attachment ->
         val note = activeNotes[attachment.noteId] ?: return@mapNotNull null
@@ -78,7 +106,7 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
             ?: attachment.displayName?.takeIf { it.isNotBlank() }
             ?: audioFallbackLabel
         LocalSearchSourceChoice("attachment:${attachment.noteId}:${attachment.id}",
-            "${note.title.ifBlank { "Untitled" }} · $label")
+            "${note.title.ifBlank { untitled }} · $label")
     }
     val videos = videoAttachments.mapNotNull { attachment ->
         val note = activeNotes[attachment.noteId] ?: return@mapNotNull null
@@ -87,7 +115,7 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
             ?: attachment.displayName?.takeIf { it.isNotBlank() }
             ?: videoFallbackLabel
         LocalSearchSourceChoice("attachment:${attachment.noteId}:${attachment.id}",
-            "${note.title.ifBlank { "Untitled" }} · $label")
+            "${note.title.ifBlank { untitled }} · $label")
     }
     val activeCanvases = items.mapNotNull { item ->
         item.objectRef.takeIf { it.lifecycle == WorkspaceObjectLifecycle.ACTIVE && it.type == WorkspaceObjectType.CANVAS }
@@ -97,10 +125,10 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
         if (source.objectId.isBlank() || source.mimeType.lowercase() !in setOf("image/png", "image/jpeg")) return@mapNotNull null
         val label = source.displayName.takeIf { it.isNotBlank() } ?: canvasImageFallbackLabel
         LocalSearchSourceChoice("canvas-image:${source.canvasId}:${source.nodeId}",
-            "${canvas.title.ifBlank { "Untitled" }} · $label")
+            "${canvas.title.ifBlank { untitled }} · $label")
     }
     val learning = sessions.map { session ->
-        LocalSearchSourceChoice("study:${session.id}",session.goal?.takeIf { it.isNotBlank() } ?: "Study session")
+        LocalSearchSourceChoice("study:${session.id}",session.goal?.takeIf { it.isNotBlank() } ?: studyFallback)
     }
     val activeFileOwners = items.mapNotNull { item ->
         item.objectRef.takeIf {
@@ -135,7 +163,7 @@ internal fun notebookSearchSources(items: List<NotebookWorkspaceItem>,
         for (group in groups) {
             val choice = group.getOrNull(index) ?: continue
             if (seen.add(choice.id)) sources += choice
-            if (sources.size == 64) return sources
+            if (sources.size == limit) return sources
         }
     }
     return sources
@@ -156,16 +184,14 @@ internal fun localSearchUserErrorMessage(error: Throwable): String = when (error
         "Choose which sources Halo may search, then build your local index."
     "MEMORY_NOT_ADMITTED", "INDEX_MEMORY_LIMIT" ->
         "Not enough free working memory. Close other models or select fewer sources."
-    "SEARCH_IMAGE_MODEL_UNSUPPORTED" ->
-        "Picture search needs the verified EmbeddingGemma 2 model. Deselect pictures to use text-only local search."
+    "SEARCH_IMAGE_MODEL_UNSUPPORTED", "SEARCH_AUDIO_MODEL_UNSUPPORTED", "SEARCH_VIDEO_MODEL_UNSUPPORTED" ->
+        MEDIA_MODEL_ERROR
     "VISION_CPU_UNSUPPORTED" ->
         "This phone cannot run the image encoder on CPU. Deselect pictures to continue with text-only local search."
     "IMAGE_INPUT_INVALID", "IMAGE_DIMENSIONS_UNSUPPORTED" ->
         "This picture format or size is not supported for local search. Use a PNG or JPEG up to 4 MiB."
     "IMAGE_SOURCE_PERMISSION_EXPIRED", "IMAGE_SOURCE_OUTSIDE_APP_STORAGE", "IMAGE_SOURCE_UNSUPPORTED" ->
         "A selected picture is unavailable or no longer permitted. Reattach it or remove it from local search."
-    "SEARCH_AUDIO_MODEL_UNSUPPORTED" ->
-        "Audio search needs the verified EmbeddingGemma 2 model. Deselect audio to use text-only local search."
     "AUDIO_CPU_UNSUPPORTED" ->
         "This phone cannot run the audio encoder on CPU. Deselect audio to continue with text-only local search."
     "AUDIO_INPUT_INVALID", "AUDIO_SOURCE_TOO_LARGE", "AUDIO_DURATION_UNSUPPORTED" ->
@@ -176,12 +202,10 @@ internal fun localSearchUserErrorMessage(error: Throwable): String = when (error
         "A selected recording changed while it was being read. Build local search again."
     "AUDIO_SOURCE_PERMISSION_EXPIRED", "AUDIO_SOURCE_OUTSIDE_APP_STORAGE", "AUDIO_SOURCE_UNSUPPORTED" ->
         "A selected recording is unavailable or no longer permitted. Reattach it or remove it from local search."
-    "SEARCH_VIDEO_MODEL_UNSUPPORTED" ->
-        "Video frame search needs the verified EmbeddingGemma 2 model. Deselect videos to use text-only local search."
     "VIDEO_CPU_UNSUPPORTED" ->
         "This phone cannot run the image encoder on CPU. Deselect videos to continue with text-only local search."
     "VIDEO_SOURCE_TOO_LARGE", "VIDEO_DURATION_UNSUPPORTED", "VIDEO_FRAME_UNAVAILABLE", "VIDEO_DECODE_UNSUPPORTED" ->
-        "This video is not supported for local frame search. Use a video up to two minutes and 24 MB."
+        VIDEO_LIMIT_ERROR
     "VIDEO_SOURCE_COUNT_LIMIT" ->
         "Select up to four video clips for local search."
     "VIDEO_SOURCE_CHANGED" ->
@@ -191,248 +215,539 @@ internal fun localSearchUserErrorMessage(error: Throwable): String = when (error
     else -> "Local search could not finish. Your notes were not sent to any cloud service."
 }
 
+private const val MEDIA_MODEL_ERROR = "Choose EmbeddingGemma 2 740M or deselect media to search text only."
+private const val EMPTY_INDEX = "No searchable content found. Choose another source or add text to a note."
+
+private const val VIDEO_LIMIT_ERROR =
+    "This video is not supported for local frame search. Use a video up to two minutes and 24 MB."
+
+@Composable
+internal fun localSearchErrorCopy(message: String): String = when (message) {
+    VIDEO_LIMIT_ERROR -> stringResource(R.string.related_video_limit)
+    MEDIA_MODEL_ERROR -> stringResource(R.string.related_media_model)
+    EMPTY_INDEX -> stringResource(R.string.related_empty_index)
+    else -> uiText(message)
+}
+
+private fun isSearchText(id: String) =
+    id.startsWith("note:") || id.startsWith("canvas:") || id.startsWith("study:")
+
+internal fun supportsSearchMedia(modelId: String?) = modelId == LiteRtModelCatalog.EMBEDDINGGEMMA2_740M.id
+
+// Existing media approvals can outlive a model switch. Never drop them implicitly or submit them to 270M.
+internal fun incompatibleSearchSources(modelId: String?, selected: Set<String>): Set<String> =
+    if (supportsSearchMedia(modelId)) emptySet() else selected.filterNotTo(mutableSetOf(), ::isSearchText)
+
+/** Observe metadata once per source scope. Typing never resubscribes to Room. */
+@Composable
+private fun rememberSourceChoices(
+    viewModel: NotebookViewModel,
+    sessions: List<StudySessionRecord>,
+    includeMedia: Boolean,
+): Result<List<LocalSearchSourceChoice>>? {
+    val untitled = uiText("Untitled")
+    val study = stringResource(R.string.related_study)
+    val library = remember(viewModel) { viewModel.relatedSourceItems() }
+    if (!includeMedia) {
+        val text = remember(library, sessions, untitled, study) {
+            library.map { items ->
+                Result.success(notebookSearchSources(items, sessions, untitled = untitled, studyFallback = study, limit = null))
+            }.catch { failure ->
+                if (failure is CancellationException) throw failure
+                emit(Result.failure(failure))
+            }.flowOn(Dispatchers.Default)
+        }
+        return key(text) { text.collectAsStateWithLifecycle(initialValue = null).value }
+    }
+    val authority = "${LocalContext.current.packageName}.captures"
+    val audio = uiText("Audio memo")
+    val voice = uiText("Voice memo")
+    val inbox = uiText("Inbox")
+    val video = uiText("Video clip")
+    val picture = uiText("Picture")
+    val choices = remember(library, sessions, authority, audio, voice, inbox, video, picture, untitled, study) {
+        val assets = ManualDependencyGraph.notebookAssetRepository
+        val notePictures = combine(library, assets.observeImageAttachments()) { items, pictures -> items to pictures }
+        combine(notePictures, assets.observeAudioAttachments(), assets.observeVideoAttachments(),
+            ManualDependencyGraph.notebookCanvasRepository.observeImageSearchSources(),
+            ManualDependencyGraph.workspaceFileRepository.observeFiles()) { (items, pictures), recordings, videos, canvas, files ->
+            Result.success(notebookSearchSources(items, sessions, pictures, recordings, videos, canvas, files,
+                authority, audio, voice, inbox, video, picture, untitled, study, limit = null))
+        }.catch { failure ->
+            if (failure is CancellationException) throw failure
+            emit(Result.failure(failure))
+        }.flowOn(Dispatchers.Default)
+    }
+    return key(choices) { choices.collectAsStateWithLifecycle(initialValue = null).value }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotebookLocalSearchSheet(
     viewModel: NotebookViewModel,
-    items: List<NotebookWorkspaceItem>,
+    initialQuery: String,
     studySessions: List<StudySessionRecord>,
+    onLibrarySearch: (String?) -> Unit,
     onOpenModels: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val service = remember { ManualDependencyGraph.semanticWorkspace }
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val imageAttachments by ManualDependencyGraph.notebookAssetRepository.observeImageAttachments()
-        .collectAsStateWithLifecycle(emptyList())
-    val audioAttachments by ManualDependencyGraph.notebookAssetRepository.observeAudioAttachments()
-        .collectAsStateWithLifecycle(emptyList())
-    val videoAttachments by ManualDependencyGraph.notebookAssetRepository.observeVideoAttachments()
-        .collectAsStateWithLifecycle(emptyList())
-    val canvasImages by ManualDependencyGraph.notebookCanvasRepository.observeImageSearchSources()
-        .collectAsStateWithLifecycle(emptyList())
-    val workspaceAudioFiles by ManualDependencyGraph.workspaceFileRepository.observeFiles()
-        .collectAsStateWithLifecycle(emptyList())
-    val audioFallbackLabel = uiText("Audio memo")
-    val voiceMemoLabel = uiText("Voice memo")
-    val inboxLabel = uiText("Inbox")
-    val videoFallbackLabel = uiText("Video clip")
-    val canvasImageFallbackLabel = uiText("Picture")
-    val choices = remember(items,studySessions,imageAttachments,audioAttachments,videoAttachments,canvasImages,
-        workspaceAudioFiles,configuration,audioFallbackLabel,voiceMemoLabel,inboxLabel,videoFallbackLabel,canvasImageFallbackLabel) {
-        notebookSearchSources(items,studySessions,imageAttachments,audioAttachments,videoAttachments,canvasImages,
-            workspaceAudioFiles = workspaceAudioFiles,
-            captureAuthority = "${context.packageName}.captures",
-            audioFallbackLabel = audioFallbackLabel,
-            voiceMemoLabel = voiceMemoLabel,
-            inboxLabel = inboxLabel,
-            videoFallbackLabel = videoFallbackLabel, canvasImageFallbackLabel = canvasImageFallbackLabel)
-    }
-    val access = remember { service.localSearchAccess() }
-    var approved by remember { mutableStateOf(access.enabled) }
-    var assistantContext by remember { mutableStateOf(access.assistantContextEnabled) }
-    var approvedIds by remember { mutableStateOf(access.sourceIds) }
-    var draftIds by remember { mutableStateOf(access.sourceIds) }
-    var modelChoice by remember { mutableStateOf(service.selectedSearchModel()) }
-    var modelId by remember { mutableStateOf(modelChoice?.modelId) }
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<SemanticReference>>(emptyList()) }
-    var indexCount by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    val modelInventory by ManualDependencyGraph.modelManager.inventoryState.collectAsStateWithLifecycle()
-    val installedEmbedding = remember(modelInventory) {
-        (modelInventory as? LocalModelInventoryState.Ready)?.models.orEmpty().filter { descriptor ->
+    val inventory by ManualDependencyGraph.modelManager.inventoryState.collectAsStateWithLifecycle()
+    val installed = remember(inventory) {
+        (inventory as? LocalModelInventoryState.Ready)?.models.orEmpty().filter { descriptor ->
             val model = LiteRtModelCatalog.byId(descriptor.id)
             model != null && descriptor.valid && descriptor.verified &&
                 descriptor.sha256 == model.sha256 && model.task == LiteRtArtifactTask.EMBEDDING
-        }
-    }
-    LaunchedEffect(Unit) { indexCount = service.readyIndexSize() }
-    DisposableEffect(Unit) { onDispose { job?.cancel() } }
-
-    fun launchAction(action: suspend () -> Unit) {
-        if (busy) return
-        job = scope.launch {
-            busy = true
-            error = null
-            message = null
-            try { action() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = localSearchUserErrorMessage(failure) }
-            finally { busy = false; job = null }
-        }
+        }.map { it.id }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(uiText("Find related notes"), style = MaterialTheme.typography.titleLarge)
-            Text(uiText("Search selected Notebook, Canvas, and Study text, pictures, audio, and short video clips locally on this phone. For videos, only four sampled frames are used; audio tracks are not processed. Halo reads only the sources you approve when you build local search."),
-                style = MaterialTheme.typography.bodyMedium)
+    var access by remember { mutableStateOf(service.localSearchAccess()) }
+    var prepared by remember { mutableStateOf(service.selectedSearchModel()) }
+    var choosing by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    // Seed once. Library refreshes must not overwrite edits or launch an embedding request.
+    val query = remember { mutableStateOf(initialQuery.takeIf { it.length <= 4096 }.orEmpty()) }
+    var draftIds by remember { mutableStateOf(access.sourceIds) }
+    var indexCount by remember { mutableStateOf<Int?>(if (access.enabled) null else 0) }
+    var settings by remember { mutableStateOf(false) }
+    var reviewSelected by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val busy = job != null
+    val currentModel = prepared?.takeIf {
+        it.modelId in installed && LiteRtModelCatalog.byId(it.modelId)?.sha256 == it.sha256
+    }?.modelId
+    val showModels = currentModel == null || choosing
+    val changed = !access.enabled || draftIds != access.sourceIds
+    val indexed = currentModel != null && access.enabled && access.sourceIds.isNotEmpty() &&
+        (indexCount ?: 0) > 0 && incompatibleSearchSources(currentModel, access.sourceIds).isEmpty()
+    val searching = indexed && !settings && !showModels && !changed
+    val media = supportsSearchMedia(currentModel)
+    val sources = if (showModels) null else key(retry) { rememberSourceChoices(viewModel, studySessions, media) }
+    val choices = sources?.getOrNull().orEmpty()
 
-            Text(uiText("Local search model"), style = MaterialTheme.typography.titleSmall)
-            if (installedEmbedding.isEmpty()) {
-                Text(uiText("No verified local search model is installed."),
-                    style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { onDismiss(); onOpenModels() }) {
-                    Text(uiText("Browse on-device models"))
-                }
-            } else {
-                installedEmbedding.forEach { installed ->
-                    val selected = modelId == installed.id
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = selected, enabled = !busy, onClick = {
-                            modelId = installed.id
-                            results = emptyList()
-                        })
-                        Text(installed.displayName, Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium)
+    LaunchedEffect(service) {
+        if (indexCount != null) return@LaunchedEffect
+        indexCount = try {
+            withContext(Dispatchers.IO) { service.readyIndexSize() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = localSearchUserErrorMessage(failure)
+            0
+        }
+    }
+
+    fun clearStatus() {
+        error = null
+        message = null
+    }
+
+    fun launchSetup(action: suspend () -> Unit) {
+        if (job != null || indexCount == null) return
+        clearStatus()
+        // Install the handle before work can complete or another tap can submit.
+        val next = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = localSearchUserErrorMessage(failure)
+            } finally {
+                // Source consent may have committed even if the subsequent indexing was stopped.
+                access = service.localSearchAccess()
+                prepared = service.selectedSearchModel()
+                job = null
+            }
+        }
+        job = next
+        next.start()
+    }
+
+    fun openSource(source: String) {
+        val current = service.localSearchAccess()
+        if (!current.enabled || current.sourceIds != access.sourceIds || source !in current.sourceIds) {
+            access = current
+            draftIds = current.sourceIds
+            indexCount = 0
+            settings = true
+            return
+        }
+        val id = source.substringAfter(':')
+        onDismiss()
+        when (source.substringBefore(':')) {
+            "study" -> viewModel.openStudy(id)
+            "attachment" -> viewModel.openReferencedObject(id.substringBefore(':'))
+            "canvas-image" -> {
+                val parts = id.split(':', limit = 2)
+                if (parts.size == 2) viewModel.openCanvasNode(parts[0], parts[1])
+            }
+            else -> viewModel.openReferencedObject(id)
+        }
+    }
+
+    LocalizedMaterialBottomSheet(onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).fillMaxHeight(.95f)
+            .imePadding().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val backToSources = choosing && currentModel != null
+                if (backToSources || (indexed && !searching)) {
+                    IconButton(enabled = !busy, onClick = {
+                        if (backToSources) choosing = false
+                        else {
+                            draftIds = access.sourceIds
+                            settings = false
+                        }
+                        clearStatus()
+                    }, modifier = Modifier.size(48.dp)) {
+                        HaloIcon(R.drawable.halo_ic_back, stringResource(
+                            if (backToSources) R.string.related_back_sources else R.string.related_back))
                     }
                 }
-                if (modelId != null && modelChoice?.modelId != modelId) {
-                    Button(enabled = !busy, onClick = {
-                        val target = modelId ?: return@Button
-                        launchAction {
-                            modelChoice = service.prepareSearchModel(target)
-                            indexCount = 0
-                            results = emptyList()
-                            message = "Local search model ready. Choose your sources next."
-                        }
-                    }) { Text(uiText("Use for local search")) }
+                val title = when {
+                    searching || inventory is LocalModelInventoryState.Loading || indexCount == null -> R.string.related_title
+                    showModels -> if (choosing) R.string.related_model_title else R.string.related_setup
+                    else -> R.string.related_sources_title
+                }
+                Text(stringResource(title), modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(R.drawable.halo_ic_close, uiText("Close"))
                 }
             }
 
-            Text(uiText("Choose what Halo can search"), style = MaterialTheme.typography.titleSmall)
-            if (choices.isEmpty()) {
-                Text(uiText("No available Notebook, Canvas, Study or media sources. Add one or return to the Library to choose sources."),
-                    style = MaterialTheme.typography.bodySmall)
-            } else {
-                Text(uiText("Only checked sources can enter the private search index."),
-                    style = MaterialTheme.typography.bodySmall)
-                choices.forEach { choice ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = choice.id in draftIds, enabled = !busy, onCheckedChange = { checked ->
-                            draftIds = if (checked) {
-                                if (draftIds.size < 64) draftIds + choice.id else draftIds
-                            } else draftIds - choice.id
-                            results = emptyList()
-                        })
-                        Text(choice.title, Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+            val body = Modifier.weight(1f)
+            when {
+                indexCount == null || inventory is LocalModelInventoryState.Loading -> SearchProgress(uiText("Loading…"))
+                searching -> key(access.sourceIds, prepared) {
+                    NotebookRelatedResults(choices, access.sourceIds, search = { term ->
+                        withContext(Dispatchers.IO) { service.searchLocalSources(term) }
+                    }, open = ::openSource, modifier = body, queryState = query,
+                        manage = { reviewSelected = false; settings = true },
+                        manageSelected = { reviewSelected = true; settings = true },
+                        librarySearch = onLibrarySearch, loadingSources = sources == null,
+                        failedSources = sources?.isFailure == true,
+                        repliesEnabled = access.assistantContextEnabled)
+                }
+                else -> {
+                    val incompatible = remember(currentModel, draftIds) { incompatibleSearchSources(currentModel, draftIds) }
+                    val hidden = remember(draftIds, choices, incompatible) {
+                        draftIds - choices.map { it.id }.toSet() - incompatible
                     }
-                }
-            }
-
-            val ready = modelChoice != null && modelChoice?.modelId == modelId
-            val changed = !approved || draftIds != approvedIds
-            Button(enabled = !busy && ready && draftIds.isNotEmpty(), onClick = {
-                launchAction {
-                    // Permission is stored before native indexing, and may be revoked below.
-                    service.configure(true,draftIds)
-                    approved = true
-                    approvedIds = draftIds
-                    // The service revokes previous assistant-context consent whenever
-                    // the source allowlist changes. Keep the visible toggle truthful.
-                    assistantContext = service.localSearchAccess().assistantContextEnabled
-                    indexCount = 0
-                    results = emptyList()
-                    service.buildLocalSearchIndex()
-                    indexCount = service.readyIndexSize()
-                    results = emptyList()
-                    message = "Local search is ready for ${draftIds.size} selected sources."
-                }
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text(uiText(if (changed) "Allow sources and build local search" else "Update local search index"))
-            }
-
-            if (approved && !busy && indexCount == 0) Text(
-                uiText("Choose which sources Halo may search, then build your local index."),
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (approved) TextButton(enabled = !busy, onClick = {
-                launchAction {
-                    service.configure(false,emptySet())
-                    approved = false
-                    assistantContext = false
-                    approvedIds = emptySet()
-                    draftIds = emptySet()
-                    indexCount = 0
-                    results = emptyList()
-                    message = "Local search is off and its stored index was cleared."
-                }
-            }) { Text(uiText("Turn off local search and clear index")) }
-
-            if (approved && approvedIds.isNotEmpty() && ready && !changed && indexCount > 0) {
-                if (approvedIds.any { it.startsWith("note:") || it.startsWith("canvas:") || it.startsWith("study:") }) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(uiText("Use matches in local Halo replies"),
-                                style = MaterialTheme.typography.bodyMedium)
-                            Text(uiText("Optional. Selected passages may help on-device replies; remote providers do not receive this automatic context."),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = assistantContext, enabled = !busy, onCheckedChange = { enabled ->
-                            launchAction {
-                                service.configureAssistantContext(enabled)
-                                assistantContext = enabled
+                    val contextAvailable = indexed && !changed && access.sourceIds.any(::isSearchText)
+                    var filters by remember(currentModel) {
+                        mutableStateOf(RelatedSourceFilters(selectedOnly = reviewSelected && draftIds.isNotEmpty()))
+                    }
+                    val shown = remember(choices, filters, draftIds) { filters.applyTo(choices, draftIds) }
+                    val density = LocalDensity.current
+                    // With a keyboard or large fonts, let the action scroll with the other controls.
+                    val inlineAction = density.fontScale > 1.4f || LocalConfiguration.current.screenHeightDp < 480 ||
+                        WindowInsets.ime.getBottom(density) > 0
+                    val buildAction: @Composable () -> Unit = {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val failure = error
+                            val notice = message
+                            if (failure != null || notice != null) Text(
+                                if (failure != null) localSearchErrorCopy(failure) else uiText(notice.orEmpty()),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (sources?.isSuccess == true && (choices.isNotEmpty() || draftIds.isNotEmpty())) {
+                                RelatedSourceConsent(draftIds.size, changed, incompatible.isEmpty(),
+                                    resetContext = changed && access.assistantContextEnabled,
+                                    build = {
+                                        val selected = draftIds
+                                        launchSetup {
+                                            indexCount = 0
+                                            service.configure(true, selected)
+                                            val count = withContext(Dispatchers.IO) {
+                                                service.buildLocalSearchIndex()
+                                                service.readyIndexSize()
+                                            }
+                                            indexCount = count
+                                            if (count > 0) settings = false else error = EMPTY_INDEX
+                                        }
+                                    })
                             }
-                        })
+                        }
+                    }
+                    // Changing steps returns to the top without moving the list on each filter edit.
+                    val listState = key(showModels, currentModel) { rememberLazyListState() }
+                    LazyColumn(body.fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 8.dp)) {
+                        if (showModels) {
+                            item("models") {
+                                RelatedModelSetup(installed, currentModel, inventory is LocalModelInventoryState.Failed,
+                                    busy = busy, replacingIndex = access.enabled && prepared != null,
+                                    browse = { onDismiss(); onOpenModels() },
+                                    librarySearch = { onLibrarySearch(null) },
+                                    prepare = { id ->
+                                        launchSetup {
+                                            service.prepareSearchModel(id)
+                                            indexCount = 0
+                                            choosing = false
+                                        }
+                                    }, clearStatus = ::clearStatus)
+                            }
+                        } else {
+                            item("model") {
+                                Column {
+                                    FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            HaloIcon(HaloGlyph.MODEL, null, Modifier.size(20.dp))
+                                            RelatedModelName(currentModel)
+                                        }
+                                        TextButton(enabled = !busy, onClick = { choosing = true; clearStatus() },
+                                            modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Change")) }
+                                    }
+                                    RelatedModelCapabilities(currentModel)
+                                }
+                            }
+                            if (contextAvailable || access.assistantContextEnabled) item("context") {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .toggleable(access.assistantContextEnabled, enabled = !busy, role = Role.Switch) { enabled ->
+                                        launchSetup { service.configureAssistantContext(enabled) }
+                                    }, verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(uiText("Use matches in local Halo replies"), style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(R.string.related_replies), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = access.assistantContextEnabled, enabled = !busy, onCheckedChange = null)
+                                }
+                            }
+                        }
+                        if (access.enabled) item("revoke") {
+                            TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                                launchSetup {
+                                    service.configure(false, emptySet())
+                                    draftIds = emptySet()
+                                    filters = RelatedSourceFilters()
+                                    reviewSelected = false
+                                    query.value = ""
+                                    indexCount = 0
+                                    settings = false
+                                    message = "Local search is off and its stored index was cleared."
+                                }
+                            }) { Text(uiText("Turn off local search and clear index")) }
+                        }
+
+                        if (!showModels) {
+                            item("sources") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    when {
+                                        sources == null -> SearchProgress(uiText("Loading…"))
+                                        sources.isFailure -> {
+                                            Text(stringResource(R.string.related_sources_error),
+                                                color = MaterialTheme.colorScheme.error)
+                                            TextButton(enabled = !busy, onClick = { retry++ },
+                                                modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Try again")) }
+                                        }
+                                        choices.isEmpty() -> {
+                                            Text(stringResource(R.string.related_no_sources), style = MaterialTheme.typography.bodyMedium)
+                                            RelatedLibrarySearchButton(enabled = !busy) { onLibrarySearch(null) }
+                                        }
+                                        else -> {
+                                            Text(uiText("Choose what Halo can search"), style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier.semantics { heading() })
+                                            if (media) Text(stringResource(R.string.related_video_privacy),
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            RelatedSourceControls(choices, draftIds, filters, shown.size, enabled = !busy,
+                                                edit = { filters = it })
+                                        }
+                                    }
+                                }
+                            }
+                            if (incompatible.isNotEmpty()) item("media") {
+                                Column {
+                                    Text(stringResource(R.string.related_media_model), color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                                        draftIds -= incompatible
+                                        clearStatus()
+                                    }) { Text(stringResource(R.string.related_remove_media, incompatible.size)) }
+                                }
+                            }
+                            if (sources?.isSuccess == true && hidden.isNotEmpty()) item("hidden") {
+                                TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                                    draftIds -= hidden
+                                    clearStatus()
+                                }) { Text(stringResource(R.string.related_hidden, hidden.size)) }
+                            }
+                        }
+                        if (!busy && inlineAction) item("build") { buildAction() }
+                        items(shown, key = { it.id }, contentType = { "source" }) { choice ->
+                            val checked = choice.id in draftIds
+                            val enabled = !busy && (checked || draftIds.size < 64)
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .toggleable(checked, enabled = enabled, role = Role.Checkbox) { include ->
+                                    draftIds = if (include) draftIds + choice.id else draftIds - choice.id
+                                    clearStatus()
+                                }, verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Checkbox(checked, onCheckedChange = null, enabled = enabled)
+                                RelatedSourceTitle(choice, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    if (busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SearchProgress(uiText("Working locally…"), Modifier.weight(1f))
+                            TextButton(onClick = { job?.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(uiText("Stop"))
+                            }
+                        }
+                    } else if (!inlineAction) {
+                        buildAction()
                     }
                 }
-                Text(uiText("Search selected sources"), style = MaterialTheme.typography.titleSmall)
-                HaloTextField(value = query, onValueChange = { query = it.take(4096) },
-                    modifier = Modifier.fillMaxWidth(), kind = VoiceFieldKind.SEARCH,
-                    label = { Text(uiText("What are you looking for?")) }, singleLine = true)
-                Button(enabled = !busy && query.isNotBlank(), onClick = {
-                    launchAction {
-                        results = service.searchLocalSources(query)
-                        message = if (results.isEmpty()) "No related passages found. Build or update the index if the source changed." else null
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RelatedModelSetup(
+    installed: List<String>,
+    current: String?,
+    inventoryFailed: Boolean,
+    busy: Boolean,
+    replacingIndex: Boolean,
+    browse: () -> Unit,
+    prepare: (String) -> Unit,
+    clearStatus: () -> Unit,
+    librarySearch: (() -> Unit)? = null,
+) {
+    var selected by remember(installed, current) { mutableStateOf(current ?: installed.singleOrNull()) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (current == null) {
+            Text(stringResource(R.string.related_intro), style = MaterialTheme.typography.bodyLarge)
+        }
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (inventoryFailed) {
+                    Text(stringResource(R.string.related_inventory_error), color = MaterialTheme.colorScheme.error)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HaloIcon(HaloGlyph.MODEL, null, Modifier.size(20.dp))
+                        Text(stringResource(if (installed.isEmpty()) R.string.related_install else R.string.related_verified),
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     }
-                },modifier = Modifier.fillMaxWidth()) { Text(uiText("Find related content")) }
-                results.distinctBy { it.sourceId }.take(8).forEach { hit ->
-                    Surface(shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val title = choices.firstOrNull { it.id == hit.sourceId }?.title
-                                ?: hit.provenance.substringAfter(':')
-                            Text(title, style = MaterialTheme.typography.titleSmall)
-                            Text(hit.excerpt.take(260), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = {
-                                onDismiss()
-                                val id = hit.sourceId.substringAfter(':')
-                                if (hit.sourceId.startsWith("study:")) viewModel.openStudy(id)
-                                else if (hit.sourceId.startsWith("attachment:"))
-                                    viewModel.openReferencedObject(id.substringBefore(':'))
-                                else if (hit.sourceId.startsWith("canvas-image:")) {
-                                    val canvasImage = hit.sourceId.removePrefix("canvas-image:").split(':', limit = 2)
-                                    if (canvasImage.size == 2) viewModel.openCanvasNode(canvasImage[0], canvasImage[1])
+                    if (installed.isEmpty()) {
+                        Column { RelatedModelLabel(LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M.id) }
+                        Column { RelatedModelLabel(LiteRtModelCatalog.EMBEDDINGGEMMA2_740M.id) }
+                    } else {
+                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            installed.forEach { id ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .selectable(selected == id, enabled = !busy, role = Role.RadioButton) {
+                                        selected = id
+                                        clearStatus()
+                                    }, verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    RadioButton(selected == id, enabled = !busy, onClick = null)
+                                    Column(Modifier.weight(1f)) { RelatedModelLabel(id) }
                                 }
-                                else viewModel.openReferencedObject(id)
-                            }) { Text(uiText("Open source")) }
+                            }
                         }
                     }
                 }
             }
-            if (busy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(uiText("Working locally…"))
-                }
-                TextButton(onClick = { job?.cancel() }) { Text(uiText("Stop")) }
-            }
-            message?.let { Text(uiText(it), style = MaterialTheme.typography.bodySmall) }
-            error?.let { Text(uiText(it),color=MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                Text(uiText("Done"))
+        }
+        val model = selected
+        if (model != null && model != current && model in installed && !inventoryFailed) {
+            if (replacingIndex) Text(stringResource(R.string.related_rebuild), style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = { prepare(model) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(uiText("Use for local search"))
             }
         }
+        val target = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        if (installed.isEmpty() || inventoryFailed) {
+            Button(onClick = browse, enabled = !busy, modifier = target) { Text(uiText("Browse on-device models")) }
+        } else {
+            TextButton(onClick = browse, enabled = !busy, modifier = target) { Text(uiText("Browse on-device models")) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HaloIcon(HaloGlyph.SECURITY, null, Modifier.size(20.dp))
+            Text(stringResource(R.string.related_private), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (librarySearch != null && current == null) {
+            RelatedLibrarySearchButton(enabled = !busy, onClick = librarySearch)
+        }
+    }
+}
+
+@Composable
+private fun RelatedModelName(modelId: String) {
+    val name = when (modelId) {
+        LiteRtModelCatalog.EMBEDDINGGEMMA2_740M.id -> "EmbeddingGemma 2 740M"
+        LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M.id -> "EmbeddingGemma 2 270M"
+        else -> LiteRtModelCatalog.byId(modelId)?.displayName ?: uiText("Local search model")
+    }
+    Text(name, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun RelatedModelCapabilities(modelId: String) {
+    Text(stringResource(if (supportsSearchMedia(modelId)) R.string.related_media else R.string.related_text),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun RelatedModelLabel(modelId: String) {
+    RelatedModelName(modelId)
+    RelatedModelCapabilities(modelId)
+}
+
+@Composable
+internal fun RelatedSourceFilter(filter: String, empty: Boolean, enabled: Boolean, edit: (String) -> Unit) {
+    HaloTextField(filter, { edit(it.take(160)) }, VoiceFieldKind.SEARCH,
+        Modifier.fillMaxWidth(), enabled = enabled, clearable = true, maxChars = 160,
+        label = { Text(uiText("Find sources")) })
+    if (empty) {
+        Text(stringResource(R.string.related_filter_empty), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton(onClick = { edit("") }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.related_clear_filter))
+        }
+    }
+}
+
+@Composable
+internal fun RelatedSourceConsent(
+    selected: Int,
+    changed: Boolean,
+    compatible: Boolean,
+    resetContext: Boolean,
+    build: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.related_selected, selected), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(stringResource(if (resetContext) R.string.related_reset_replies else R.string.related_consent),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(enabled = selected in 1..64 && compatible, onClick = build,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(if (changed) R.string.related_allow else R.string.related_update))
+        }
+    }
+}
+
+@Composable
+private fun SearchProgress(label: String, modifier: Modifier = Modifier) {
+    Row(modifier.heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator(Modifier.size(24.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }

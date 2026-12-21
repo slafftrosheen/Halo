@@ -23,6 +23,40 @@ import org.robolectric.annotation.Config
 class NotebookGuidanceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun libraryDestinationsWrapAndKeepTheSelectedOwnerAtLargeTextSizes() {
+        val actions = mutableListOf<String>()
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            HaloTheme(darkTheme = false, fontScale = 2f) {
+                Box(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    LibraryDestinations(enabled.value, { actions += "boards" }, { actions += "studio" },
+                        { actions += "private" }, { actions += "note" })
+                }
+            }
+        }
+        compose.onNodeWithText("New note").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Canvases").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Studio").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Private").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { enabled.value = false }
+        compose.onNodeWithText("Studio").assertIsNotEnabled()
+        assertEquals(listOf("note", "boards", "studio", "private"), actions)
+    }
+
+    @Test fun narrowLibraryKeepsFiltersAndActiveCategoryInReach() {
+        val filter = mutableStateOf(NotebookFilter.ALL)
+        compose.setContent {
+            HaloTheme(darkTheme = false) {
+                Box(Modifier.width(280.dp)) { FilterBar(filter.value) { filter.value = it } }
+            }
+        }
+        compose.onNodeWithContentDescription("Filters").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Canvases").performScrollTo().performClick()
+        compose.onNodeWithText("Canvases").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("All").assertIsDisplayed().performClick()
+        compose.onNodeWithText("All").assertIsSelected()
+    }
+
     @Test fun emptyCollectionRecoversWithoutCreatingOrDeletingAnything() {
         var creates = 0
         var recoveries = 0
@@ -30,7 +64,7 @@ class NotebookGuidanceTest {
             HaloTheme(darkTheme = false, fontScale = 2f) {
                 Box(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     NotebookEmptyGuidance("", NotebookFilter.ALL, true, true,
-                        { creates++ }, { creates++ }, { recoveries++ })
+                        { creates++ }, { creates++ }, { recoveries++ }, { error("No active query") })
                 }
             }
         }
@@ -47,7 +81,7 @@ class NotebookGuidanceTest {
         compose.setContent {
             HaloTheme(darkTheme = true) {
                 NotebookEmptyGuidance("", NotebookFilter.CANVASES, false, enabled.value,
-                    { notes++ }, { canvases++; enabled.value = false }, {})
+                    { notes++ }, { canvases++; enabled.value = false }, {}, { error("No active query") })
             }
         }
         compose.onNodeWithText("New canvas").performClick()
@@ -57,9 +91,21 @@ class NotebookGuidanceTest {
     }
 
     @Test fun searchAndTrashDoNotSuggestCreatingReplacementData() {
-        assertEquals(NotebookEmptyAction.SHOW_LIBRARY, notebookEmptyAction("missing", NotebookFilter.CANVASES, false))
+        assertEquals(NotebookEmptyAction.CLEAR_SEARCH, notebookEmptyAction("missing", NotebookFilter.CANVASES, false))
         assertEquals(NotebookEmptyAction.SHOW_LIBRARY, notebookEmptyAction("", NotebookFilter.TRASH, false))
         assertEquals(NotebookEmptyAction.CREATE_NOTE, notebookEmptyAction("", NotebookFilter.NOTES, false))
         assertEquals(NotebookEmptyAction.CREATE_CANVAS, notebookEmptyAction("", NotebookFilter.CANVASES, false))
+    }
+
+    @Test fun unsuccessfulSearchOffersToClearTheQueryInTheCurrentCollection() {
+        var clears = 0
+        compose.setContent {
+            HaloTheme(darkTheme = false) {
+                NotebookEmptyGuidance("airport", NotebookFilter.NOTES, true, true,
+                    { error("Create note") }, { error("Create canvas") }, { error("Leave collection") }, { clears++ })
+            }
+        }
+        compose.onNodeWithText("Clear search").performClick()
+        assertEquals(1, clears)
     }
 }

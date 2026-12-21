@@ -1,0 +1,19 @@
+<resources>
+    <string name="related_picker_library">Otwórz wyszukiwanie tekstowe w bibliotece</string>
+    <string name="related_picker_search_words">Wyszukaj te słowa w bibliotece</string>
+    <string name="related_picker_selected">Tylko wybrane</string>
+    <string name="related_picker_shown">Widoczne %1$d z %2$d</string>
+    <string name="related_picker_none">Nie wybrano źródeł.</string>
+    <string name="related_picker_no_matches">Żadne źródło nie pasuje do tych filtrów.</string>
+    <string name="related_picker_show">Pokaż wybrane źródła</string>
+    <string name="related_picker_hide">Ukryj wybrane źródła</string>
+    <string name="related_picker_see_all">Przejrzyj wszystkie wybrane źródła (%1$d)</string>
+    <string name="related_picker_unavailable">Wybrane źródła spoza listy · %1$d</string>
+    <string name="related_picker_choose_again">Wybrane źródła są niedostępne. Wybierz inne w sekcji Zarządzaj.</string>
+    <string name="related_picker_stopped">Wyszukiwanie zatrzymane. Możesz zmienić słowa lub wyszukać ponownie.</string>
+    <string name="related_picker_expand">Czytaj cały fragment</string>
+    <string name="related_picker_collapse">Pokaż mniej</string>
+    <string name="related_picker_passages">Czytaj pasujące fragmenty (%1$d)</string>
+    <string name="related_picker_replies_on">Halo może używać pasującego tekstu w odpowiedziach na urządzeniu.</string>
+    <string name="related_picker_replies_off">Automatyczne używanie wyników w odpowiedziach na urządzeniu jest wyłączone.</string>
+</resources>

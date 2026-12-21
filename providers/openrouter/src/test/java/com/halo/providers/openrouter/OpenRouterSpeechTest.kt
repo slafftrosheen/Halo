@@ -93,7 +93,7 @@ class OpenRouterSpeechTest {
         val disk = Memory().apply { putString(OpenRouterSpeechProvider.KEY, "fixture-key") }
         val provider = OpenRouterSpeechProvider(disk, { pcm }, baseUrl = server.url("/").toString())
         try {
-            server.enqueue(MockResponse().setBody("""{"data":[{"id":"vendor/speech","name":"Speech","supported_voices":["Kore","Zephyr","Kore"],"architecture":{"output_modalities":["speech"]}}]}"""))
+            server.enqueue(MockResponse().setBody("""{"data":[null,{"architecture":{"output_modalities":["speech","transcription"]}},{"id":"vendor/speech","name":"Speech","supported_voices":["Kore","Zephyr","Kore"],"architecture":{"output_modalities":["speech"]}}]}"""))
             assertEquals(listOf("Kore", "Zephyr"), provider.refreshModels().single().voices)
             try { provider.configure("vendor/speech", "invented"); fail("Unsupported voice must fail") }
             catch (_: IllegalArgumentException) { }
@@ -101,6 +101,40 @@ class OpenRouterSpeechTest {
             provider.configure("vendor/speech", "Kore")
             assertEquals("Kore", disk.getString(OpenRouterSpeechProvider.VOICE))
             assertEquals(1, server.requestCount)
+        } finally { provider.close(); server.shutdown() }
+    }
+
+    @Test fun largeVoiceListsStaySelectableAndInvalidEntriesDoNotDropOtherModels() = runBlocking {
+        val server = MockWebServer(); server.start()
+        val disk = Memory().apply { putString(OpenRouterSpeechProvider.KEY, "fixture-key") }
+        val provider = OpenRouterSpeechProvider(disk, { pcm }, baseUrl = server.url("/").toString())
+        try {
+            fun model(id: String, voices: Any) = JSONObject().put("id", id).put("supported_voices", voices)
+                .put("architecture", JSONObject().put("output_modalities", org.json.JSONArray().put("speech")))
+            val entries = org.json.JSONArray()
+                .put(model("with/voices", org.json.JSONArray(List(502) { "voice-$it" }).put("").put(8)))
+                .put(model("bad/oversized", org.json.JSONArray(List(2049) { "id-$it" })))
+                .put(model("bad/type", "invalid"))
+                .put(model("bad/empty", org.json.JSONArray().put(" ")))
+            server.enqueue(MockResponse().setBody(JSONObject().put("data", entries).toString()))
+            assertEquals(502, provider.refreshModels().single().voices.size)
+            provider.configure("with/voices", "voice-501")
+            assertEquals("voice-501", disk.getString(OpenRouterSpeechProvider.VOICE))
+            assertTrue(runCatching { provider.configure("with/voices", "voice-502") }.isFailure)
+            assertEquals(1, server.requestCount)
+            // Optional live-catalog replay. Only a public model listing is read, and even in this
+            // mode all authenticated requests are made to the loopback fixture server.
+            System.getenv("HALO_PUBLIC_SPEECH_FIXTURE")?.let { path ->
+                val json = java.io.File(path).readText()
+                val records = JSONObject(json).getJSONArray("data")
+                server.enqueue(MockResponse().setBody(json))
+                val actual = provider.refreshModels()
+                assertEquals(records.length(), actual.size)
+                val largest = (0 until records.length()).maxOf { records.getJSONObject(it).optJSONArray("supported_voices")?.length() ?: 0 }
+                assertEquals(largest, actual.maxOf { it.voices.size })
+                println("HALO_SPEECH_CATALOG models=${actual.size} largest=$largest")
+            }
+            Unit
         } finally { provider.close(); server.shutdown() }
     }
 
@@ -141,6 +175,25 @@ class OpenRouterSpeechTest {
                 try { provider.synthesizeToPcm(provider.pinSpeechRequest(SpeechRequest("Hi"))); fail("Expected failure") }
                 catch (error: SpeechProviderException) { assertFalse(error.message.orEmpty().contains("private server body")) }
             }
+        } finally { provider.close(); server.shutdown() }
+    }
+
+    @Test fun aCallDeadlineAndAnInterruptedBodyBothReportNetworkFailureBeforeDecoding() = runBlocking {
+        val server = MockWebServer().apply { start() }
+        val disk = Memory().apply { putString(OpenRouterSpeechProvider.KEY, "fixture-key") }
+        val client = OpenRouterSpeechProvider.defaultClient().newBuilder()
+            .callTimeout(1500, TimeUnit.MILLISECONDS).build()
+        val provider = OpenRouterSpeechProvider(disk, { error("Incomplete speech reached the decoder") },
+            client, server.url("/").toString())
+        try {
+            val request = SpeechRequest("Hello", modelId = "vendor/speech", voiceId = "voice")
+            for (policy in listOf(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY, SocketPolicy.NO_RESPONSE)) {
+                server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg")
+                    .setBody("fixture-speech-bytes").setSocketPolicy(policy))
+                val failure = runCatching { withTimeout(5_000) { provider.synthesizeToPcm(request) } }.exceptionOrNull()
+                assertEquals(policy.name, SpeechErrorCode.NETWORK_ERROR, (failure as? SpeechProviderException)?.code)
+            }
+            assertEquals(2, server.requestCount)
         } finally { provider.close(); server.shutdown() }
     }
 

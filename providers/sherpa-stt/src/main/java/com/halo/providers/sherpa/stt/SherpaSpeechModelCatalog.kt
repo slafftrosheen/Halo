@@ -62,7 +62,9 @@ object SherpaSpeechModelCatalog {
         repository = "csukuangfj/sherpa-onnx-whisper-tiny", revision = "65176e2deb88badc814a94058666cadccc29b61c",
         sourceUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/tree/65176e2deb88badc814a94058666cadccc29b61c",
         supportedLanguageTags = whisperLanguages, recommendedThreads = 2,
-        whisperTailPaddings = 300, description = "Lowest latency and memory use. Best for simple commands. Lower recognition accuracy.",
+        // Tiny can repeat short commands at 300 feature frames. Keep the longer tail in
+        // the decoder so recognition metrics still describe the original audio.
+        whisperTailPaddings = 1_000, description = "Lowest latency and memory use. Best for simple commands. Lower recognition accuracy.",
         files = listOf(
             FileSpec("tiny-encoder.int8.onnx", 10000000L, 12937772L, "d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434", "encoder"),
             FileSpec("tiny-decoder.int8.onnx", 70000000L, 89855401L, "d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925", "decoder"),
@@ -114,7 +116,37 @@ object SherpaSpeechModelCatalog {
         )
     )
 
-    val recognitionModels = listOf(whisperTiny, whisperBase, whisperSmall, omnilingual300m)
+    val whisperMedium = ModelSpec(
+        id = "whisper-medium", providerId = "speech.sherpa_onnx.whisper_medium",
+        displayName = "Whisper Medium", tier = SpeechModelTier.QUALITY,
+        directoryName = "sherpa-whisper-medium",
+        repository = "csukuangfj/sherpa-onnx-whisper-medium", revision = "8c31d28503847560985df21f90e14f0c736e075e",
+        sourceUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/tree/8c31d28503847560985df21f90e14f0c736e075e",
+        supportedLanguageTags = whisperLanguages, recommendedThreads = 4, whisperTailPaddings = 300,
+        description = "Multilingual dictation for phones with more free memory.",
+        files = listOf(
+            FileSpec("medium-encoder.int8.onnx", 374196283L, 374196283L, "1c54582b4d829de0089f6cb63bbbdb3bf7555398bacaf855fbecf1a84dfd193e", "encoder"),
+            FileSpec("medium-decoder.int8.onnx", 571059257L, 571059257L, "595d00a338a365a7bfa0ca7f296cabc639583bef770ab6130df90f49a6412747", "decoder"),
+            FileSpec("medium-tokens.txt", 816730L, 816730L, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126", "tokens")
+        )
+    )
+
+    val whisperTurbo = ModelSpec(
+        id = "whisper-turbo", providerId = "speech.sherpa_onnx.whisper_turbo",
+        displayName = "Whisper Turbo", tier = SpeechModelTier.QUALITY,
+        directoryName = "sherpa-whisper-turbo",
+        repository = "csukuangfj/sherpa-onnx-whisper-turbo", revision = "2ca6ff69fc878651b770880507669577ac41c2ff",
+        sourceUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo/tree/2ca6ff69fc878651b770880507669577ac41c2ff",
+        supportedLanguageTags = whisperLanguages, recommendedThreads = 4, whisperTailPaddings = 300,
+        description = "Multilingual transcription with a large encoder and a shorter decoder.",
+        files = listOf(
+            FileSpec("turbo-encoder.int8.onnx", 674716297L, 674716297L, "b02dcdf54f348741e93fe732b67d933c8dcb6735655f710640143081db38878b", "encoder"),
+            FileSpec("turbo-decoder.int8.onnx", 361080764L, 361080764L, "20accd02388482eb3a46bd615631adfdc85e1eb2c7db9ea3f02a40ffe6b81547", "decoder"),
+            FileSpec("turbo-tokens.txt", 816730L, 816730L, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126", "tokens")
+        )
+    )
+
+    val recognitionModels = listOf(whisperTiny, whisperBase, whisperSmall, whisperMedium, whisperTurbo, omnilingual300m)
     fun byId(id: String): ModelSpec? = recognitionModels.firstOrNull { it.id == id }
     fun resolve(selection: String, installed: (ModelSpec) -> Boolean): ModelSpec? =
         if (selection == "AUTOMATIC") listOf(whisperBase, whisperTiny).firstOrNull(installed)

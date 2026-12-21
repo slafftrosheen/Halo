@@ -208,7 +208,8 @@ class HaloEmergencyActivity : androidx.activity.ComponentActivity() {
 internal fun LifePage(
     route: String, title: String, help: String, action: String, enabled: Boolean,
     onPrimary: () -> Unit, onBack: () -> Unit, guidanceBlocked: Boolean = false,
-    extra: List<ShellPageAction> = emptyList(), content: @Composable ColumnScope.() -> Unit,
+    extra: List<ShellPageAction> = emptyList(), inlinePrimary: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val back = stringResource(R.string.sheets_back)
     BindShellPageActions(ShellPageOwner(route, helpDescription = help, guidanceBlocked = guidanceBlocked),
@@ -216,8 +217,9 @@ internal fun LifePage(
             ShellPageAction("page.$route.back", back, HaloGlyph.PREVIOUS, true, onBack)) + extra)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, Modifier.haloEditablePageTitle(), style = MaterialTheme.typography.headlineMedium)
+        if (route == "winddown") TimerHeading(R.drawable.ic_workspace_sleep, title, help)
+        else Text(title, Modifier.haloEditablePageTitle(), style = MaterialTheme.typography.headlineMedium)
         content()
-        if (!LocalShellHaloOrb.current) Button(onPrimary, enabled = enabled, modifier = Modifier.heightIn(min = 52.dp)) { Text(action) }
+        if (!inlinePrimary && !LocalShellHaloOrb.current) Button(onPrimary, enabled = enabled, modifier = Modifier.heightIn(min = 52.dp)) { Text(action) }
     }
 }

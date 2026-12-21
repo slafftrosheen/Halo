@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_helper_formula">Błąd formuły</string>
+    <string name="sheet_helper_original">Pierwotna wartość</string>
+    <string name="sheet_helper_clearing">Zapisanie wyczyści tę komórkę</string>
+    <string name="sheet_helper_restore">Przywróć pierwotną wartość</string>
+    <string name="sheet_helper_summary">Widoczne liczby %1$d · Suma %2$s</string>
+    <string name="sheet_helper_select">Zaznacz %1$s</string>
+    <string name="sheet_helper_unhide">Wyczyść filtr i zaznacz %1$s</string>
+    <string name="sheet_helper_issues">Znajdź błędy formuł i danych</string>
+    <string name="sheet_helper_search">Wróć do wyszukiwania</string>
+    <string name="sheet_helper_hint">Wpisz adres komórki, np. B3, lub zakres, np. B2:D8. Możesz też wyszukać wartość lub formułę. Aby zaznaczyć zakres, przytrzymaj komórkę i dotknij innej.</string>
+    <string name="sheet_helper_clean">Nie znaleziono błędów formuł ani danych.</string>
+    <string name="sheet_helper_visible_clean">W widocznych wierszach nie ma błędów formuł ani danych.</string>
+    <string name="sheet_helper_start_range">Rozpocznij zakres od %1$s</string>
+    <string name="sheet_helper_numbers">Wpisz liczbę od %1$s do %2$s.</string>
+    <string name="sheet_helper_dates">Wpisz datę od %1$s do %2$s.</string>
+    <string name="sheet_helper_too_long">Skróć wpis do %1$d znaków.</string>
+    <string name="sheet_helper_limit">Ten wpis nie mieści się w arkuszu. Sprawdź długość i usuń nieobsługiwane znaki.</string>
+    <string name="sheet_helper_next">Po zapisaniu edytuj %1$s</string>
+    <string name="sheet_helper_clear">Wyczyść roboczą zawartość komórki</string>
+</resources>

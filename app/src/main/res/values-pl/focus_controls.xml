@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timer_decrease">Zmniejsz (%1$s)</string>
+    <string name="timer_increase">Zwiększ (%1$s)</string>
+    <string name="timer_tomorrow_at">%1$s jutro</string>
+    <string name="timer_spoken_duration">%1$d min %2$d s</string>
+    <string name="timer_focus_time">Czas skupienia</string>
+    <string name="timer_focus_running">Trwa skupienie</string>
+    <string name="timer_muted_active">Wyciszono · minutnik działa</string>
+    <string name="timer_playing_tone">Odtwarzanie „%1$s”</string>
+    <string name="timer_muted_ready">Dźwięk wyciszony</string>
+    <string name="timer_mute">Wycisz</string>
+    <string name="timer_restore_sound">Włącz dźwięk</string>
+    <string name="timer_open_focus_stop">Zatrzymaj dźwięki i otwórz Skupienie</string>
+    <string name="timer_open_focus">Otwórz Skupienie</string>
+    <string name="timer_quiet_duration">Uruchomić osobny minutnik Skupienia na %1$d min? Będzie działał także po zatrzymaniu dźwięków do snu.</string>
+    <string name="timer_silent_start">Uruchom cichy minutnik</string>
+    <string name="timer_playback_paused">Dźwięk wstrzymany · minutnik działa</string>
+</resources>

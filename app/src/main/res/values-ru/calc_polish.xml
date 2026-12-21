@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_polish_retry">Повторить сохранение</string>
+    <string name="calc_polish_repeat">Повторить %1$s</string>
+    <string name="calc_polish_read">Прочитать результат вслух</string>
+    <string name="calc_polish_use">Взять результат</string>
+    <string name="calc_polish_save">Сохранить</string>
+    <string name="calc_polish_hint">Нажмите на выражение, чтобы изменить его. Отметьте строки, чтобы сложить результаты.</string>
+    <string name="calc_polish_more">Показать ещё (%1$d)</string>
+    <string name="calc_polish_selected">Выбрано (%1$d)</string>
+    <string name="calc_polish_unselect">Снять выделение</string>
+    <string name="calc_polish_no_sum">Не удалось проверить сумму. Проверьте выбранные выражения.</string>
+    <string name="calc_polish_sum">Сумма = %1$s</string>
+    <string name="calc_polish_use_sum">Взять сумму</string>
+    <string name="calc_polish_keep_selected">Сохранить выбранное</string>
+    <string name="calc_polish_check">Выбрать вычисление %1$d</string>
+    <string name="calc_polish_edit">Изменить выражение</string>
+</resources>

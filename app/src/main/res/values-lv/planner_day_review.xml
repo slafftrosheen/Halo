@@ -1,0 +1,11 @@
+<resources>
+    <string name="planner_review_all">Visi · %1$d</string>
+    <string name="planner_review_tasks">Neizpildītie uzdevumi · %1$d</string>
+    <string name="planner_review_overlaps">Pārklājas · %1$d</string>
+    <string name="planner_review_events">Notikumi · %1$d</string>
+    <string name="planner_review_now">Tagad</string>
+    <string name="planner_review_next">Tālāk</string>
+    <string name="planner_review_conflicts">Notikumi, kas pārklājas · %1$d</string>
+    <string name="planner_review_open">Skatīt dienu · %1$d</string>
+    <string name="planner_review_empty">Šajā dienā šim skatam nekas neatbilst.</string>
+</resources>

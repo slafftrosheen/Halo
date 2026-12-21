@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun WorkspaceFileToolsRoute(objectId: String?, savedState: SavedStateHandle, onBack: () -> Unit,
     onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (String?) -> Unit,
-    onStudy: (String) -> Unit, onOpenCanvas: (String, String) -> Unit) {
+    onStudy: (String) -> Unit, onOpenSheets: (String) -> Unit, onOpenCanvas: (String, String) -> Unit) {
     val model: WorkspaceFileToolsViewModel = viewModel(key = "file-tools", factory = WorkspaceFileToolsViewModel.Factory(Graph.workspaceFileTools, objectId, savedState))
     val state by model.state.collectAsStateWithLifecycle()
     val request by model.tools.requests.pending.collectAsStateWithLifecycle()
@@ -36,7 +36,12 @@ fun WorkspaceFileToolsRoute(objectId: String?, savedState: SavedStateHandle, onB
             if (it.objectId == null) model.closeSelection() else model.open(it.objectId)
         }
     }
-    WorkspaceFileToolsScreen(model, onBack, onOpenNote, onOpenFile, onOpenStudio, onStudy, { attachSource = it })
+    val owner = LocalLifecycleOwner.current
+    WorkspaceFileToolsScreen(model, onBack, onOpenNote, onOpenFile, onOpenStudio, onStudy, { id, version ->
+        model.openSheet(Graph.workspaceContinuity, id, version) { route ->
+            if (owner.lifecycle.currentState == Lifecycle.State.RESUMED) onOpenSheets(route)
+        }
+    }, { attachSource = it })
     val output = state.output
     if (output != null && attachSource == null) {
         StudioAlertDialog(onDismissRequest = model::dismissOutput, title = { Text(stringResource(R.string.file52_output_saved)) }, text = {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="calc_use_number">Użyj liczby w kalkulatorze</string>
+    <string name="calc_reuse_input">Użyj danych z kalkulatora · %1$s</string>
+    <string name="calc_compare_units">Wybierz równoważną wartość</string>
+    <string name="calc_reset_range">Przywróć zakres</string>
+    <string name="calc_invalid_range">Minimum x musi być mniejsze od maksimum. Obie wartości muszą się mieścić w granicach ±1 000 000 i różnić co najmniej o 0,000001.</string>
+</resources>

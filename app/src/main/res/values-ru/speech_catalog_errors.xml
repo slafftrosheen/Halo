@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_catalog_error_key">Проверьте ключ OpenRouter в разделе сервисов ИИ и загрузите список ещё раз.</string>
+    <string name="speech_catalog_error_credits">Проверьте баланс кредитов в своём аккаунте OpenRouter.</string>
+    <string name="speech_catalog_error_rate">OpenRouter ограничил частоту запросов. Подождите немного и обновите список.</string>
+    <string name="speech_catalog_error_connection">Не удалось подключиться к OpenRouter. Проверьте соединение и повторите попытку.</string>
+    <string name="speech_catalog_error_empty">OpenRouter не вернул подходящих моделей для этой функции. Попробуйте позже.</string>
+    <string name="speech_catalog_error_blocked">Проверьте, разрешён ли этот запрос в режиме Power, и обновите список.</string>
+    <string name="speech_catalog_error_invalid">Не удалось прочитать список моделей. Загрузите его ещё раз.</string>
+</resources>

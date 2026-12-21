@@ -91,20 +91,22 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
         "maxEdge" to mapOf("type" to "integer", "enum" to listOf(512, 1024, 2048, 4096)),
         "format" to mapOf("type" to "string", "enum" to listOf("PNG", "JPEG")),
         "crop" to mapOf("anyOf" to listOf(rect, mapOf("type" to "null")))) + pixelFields, emptyList())
+    private val boardFields = mapOf("canvasId" to id, "canvasVersion" to mapOf("type" to "string", "pattern" to "^canvas:[1-9][0-9]{0,9}$"))
+    private val frameFields = boardFields + ("nodeId" to id)
     override fun definitions() = listOf(
-        definition("halo_studio_open", "Request presentation of an exact existing Studio project. Dispatch does not prove the page rendered.", mapOf("projectId" to id)),
+        definition("halo_studio_open", "Request presentation of an exact existing Studio project. For a design frame also supply canvasId, canvasVersion, nodeId and project revision together. Dispatch does not prove the page rendered.", mapOf("projectId" to id, "revision" to revision) + frameFields, listOf("projectId")),
         definition("halo_studio_ai_draft", "Request user review of an AI edit to an exact Studio revision. Opens the existing provider/privacy/spend review; does not generate or send pixels by itself. A kept result is a separate copy. Never infer provider billing from proposal status.",
             mapOf("projectId" to id, "revision" to revision, "prompt" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 4000))),
         definition("halo_studio_status", "Read a transient Studio presentation/proposal receipt. UNKNOWN after process death or expiry of retained history; never replay an uncertain action. Proposal disposition does not confirm provider billing.", mapOf("requestId" to id)),
         definition("halo_studio_current", "Read the project currently attached to Halo Studio UI, if any. This is a Studio document reference, not proof of OS foreground or file contents.", emptyMap()),
-        definition("halo_studio_list", "Find saved local Studio projects. Results contain IDs and current revisions, never pixels.",
-            mapOf("query" to mapOf("type" to "string", "maxLength" to 200)), emptyList()),
-        definition("halo_studio_create", "Create a separate local layered Studio project. Optional sourceId/sourceVersion together create a new project from that exact image; cannot combine with preset/dimensions. No provider or network. Originals remain unchanged.",
+        definition("halo_studio_list", "Find saved local Studio projects. postersOnly=true searches the Canvas poster library. Results contain IDs and current revisions, never pixels.",
+            mapOf("query" to mapOf("type" to "string", "maxLength" to 200), "postersOnly" to mapOf("type" to "boolean")), emptyList()),
+        definition("halo_studio_create", "Create a separate local layered Studio project. Use preset CANVAS_POSTER for a fixed 1080 by 1440 Canvas poster, not an ordinary board. Optional sourceId/sourceVersion together create a new project from that exact image; cannot combine with preset/dimensions. No provider or network. Originals remain unchanged.",
             mapOf("title" to text, "handoffId" to id, "sourceId" to id, "sourceVersion" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 200), "width" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 4096),
                 "height" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 4096),
                 "preset" to mapOf("type" to "string", "enum" to StudioPreset.entries.map { it.name })), listOf("title")),
-        definition("halo_studio_get", "Read Studio layer IDs and the current project revision. Pass vectorLayerId to read one editable path, with optional zero-based contour and nodeOffset. Path nodes and handles use 0 to 1 coordinates within that layer. Set includeBrushes=true with the project summary to discover available local preset IDs and versions for styled Ink.", mapOf(
-            "projectId" to id, "vectorLayerId" to id,
+        definition("halo_studio_get", "Read Studio layer IDs and the current project revision. Alternatively pass only projectId and previewRevision to render-check that exact revision locally. Returns dimensions, not pixels, display or export. Pass vectorLayerId to read one editable path, with optional zero-based contour and nodeOffset. Path nodes and handles use 0 to 1 coordinates within that layer. Set includeBrushes=true with the project summary to discover available local preset IDs and versions for styled Ink.", mapOf(
+            "projectId" to id, "previewRevision" to revision, "vectorLayerId" to id,
             "includeBrushes" to mapOf("type" to "boolean"),
             "contour" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOURS - 1),
             "nodeOffset" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOUR_NODES - 1),
@@ -119,10 +121,10 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
         definition("halo_studio_save", "Save a local draft as a version, save a separate copy, rename, or discard draft changes. Copy/rename require title. Exact revision required.",
             mapOf("projectId" to id, "revision" to revision, "action" to mapOf("type" to "string", "enum" to listOf("save", "copy", "rename", "discard")),
                 "title" to text), listOf("projectId", "revision", "action")),
-        definition("halo_studio_export", "Save an exact Studio revision as a new Workspace file. PNG and JPEG render the artwork. SVG and DXF require supported vector-only artwork. PDF uses document scale. PDF and HALO require artwork without external image sources.",
-            mapOf("projectId" to id, "revision" to revision, "format" to mapOf("type" to "string", "enum" to listOf("PNG", "JPEG", "SVG", "DXF", "PDF", "HALO")))),
-        definition("halo_studio_insert", "Insert a previously exported exact Studio image on an exact current Canvas revision as a new reference. The managed Workspace copy remains authoritative.",
-            mapOf("canvasId" to id, "canvasVersion" to mapOf("type" to "string", "maxLength" to 30), "outputId" to id, "fileVersion" to mapOf("type" to "string", "maxLength" to 200)))
+        definition("halo_studio_export", "Save an exact Studio revision as a new Workspace file. PNG and JPEG render the artwork. SVG and DXF require supported vector-only artwork. PDF uses document scale. PDF and HALO require artwork without external image sources. For frame-only PNG include the exact canvasId, canvasVersion and nodeId together; board contents outside the linked design are not exported.",
+            mapOf("projectId" to id, "revision" to revision, "format" to mapOf("type" to "string", "enum" to listOf("PNG", "JPEG", "SVG", "DXF", "PDF", "HALO"))) + frameFields, listOf("projectId", "revision", "format")),
+        definition("halo_studio_insert", "Insert a previously exported exact Studio image on an exact current Canvas revision as a new reference. Alternatively link a fixed-size editable design frame: pass projectId and revision instead of outputId and fileVersion. The canonical poster is not copied or exported.",
+            boardFields + mapOf("projectId" to id, "revision" to revision, "outputId" to id, "fileVersion" to mapOf("type" to "string", "maxLength" to 200)), boardFields.keys.toList())
     )
     override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
         fun rejected(kind: ToolRejectionKind = ToolRejectionKind.INVALID_ARGUMENTS) = ToolExecutionResult.Rejected(
@@ -147,13 +149,15 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
             require(value in 0.0..max.toDouble() && value % 1.0 == 0.0)
             return value.toInt()
         }
+        fun frame() = StudioService.Frame(objectId("canvasId"), string("canvasVersion"), objectId("nodeId"))
+        val framed = args.keys.any { it in frameFields }
         try {
             when (toolCall.functionName) {
                 "halo_studio_open", "halo_studio_ai_draft" -> {
                     val ai = toolCall.functionName == "halo_studio_ai_draft"
-                    exact(if (ai) setOf("projectId", "revision", "prompt") else setOf("projectId"))
+                    exact(if (ai) setOf("projectId", "revision", "prompt") else if (framed) frameFields.keys + setOf("projectId", "revision") else setOf("projectId"))
                     val project = objectId("projectId")
-                    val request = if (ai) studio.requestAiReview(project, number("revision"), string("prompt")) else studio.requestOpen(project)
+                    val request = if (ai) studio.requestAiReview(project, number("revision"), string("prompt")) else if (framed) studio.openFrame(frame(), project, number("revision")) else studio.requestOpen(project)
                     return ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                         JSONObject().put("requestId", request.id).put("state", "DISPATCHED").put("providerRequestSent", false).toString(),
                         com.halo.runtime.cognition.agent.ActionTruth.DISPATCHED)
@@ -169,9 +173,11 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     return success(studio.currentProject()?.let(::summary) ?: JSONObject().put("attached", false))
                 }
                 "halo_studio_list" -> {
-                    exact(emptySet(), setOf("query"))
+                    exact(emptySet(), setOf("query", "postersOnly"))
                     val query = if ("query" in args) string("query").also { require(it.length <= 200) } else ""
-                    val rows = studio.projects.observeProjects().first().filter { it.title.contains(query, ignoreCase = true) }
+                    val postersOnly = if ("postersOnly" in args) args["postersOnly"] as? Boolean ?: return rejected() else false
+                    val collection = if (postersOnly) studio.projects.observePosters() else studio.projects.observeProjects()
+                    val rows = collection.first().filter { it.title.contains(query, ignoreCase = true) }
                     val values = JSONArray()
                     rows.take(20).forEach { row -> studio.projects.get(row.id)?.let { values.put(summary(it)) } }
                     return success(JSONObject().put("projects", values).put("more", rows.size > 20))
@@ -194,6 +200,12 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     return success(summary(studio.projects.create(title, document)))
                 }
                 "halo_studio_insert" -> {
+                    if ("projectId" in args || "revision" in args) {
+                        exact(boardFields.keys + setOf("projectId", "revision"))
+                        val canvas = objectId("canvasId"); val id = objectId("projectId"); val rev = number("revision")
+                        val node = studio.linkFrame(canvas, string("canvasVersion"), id, rev)
+                        return success(JSONObject().put("canvasId", canvas).put("projectId", id).put("revision", rev).put("nodeId", node).put("linked", true))
+                    }
                     exact(setOf("canvasId", "canvasVersion", "outputId", "fileVersion"))
                     val version = string("fileVersion").also { require(it.length in 1..200) }
                     val canvas = objectId("canvasId"); val output = objectId("outputId")
@@ -201,6 +213,14 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     return success(JSONObject().put("canvasId", canvas).put("outputId", output).put("nodeId", node).put("inserted", true))
                 }
                 "halo_studio_get" -> {
+                    if ("previewRevision" in args) {
+                        exact(setOf("projectId", "previewRevision"))
+                        val projectId = objectId("projectId"); val rev = number("previewRevision")
+                        val bitmap = studio.preview(projectId, rev)
+                        try { return success(JSONObject().put("projectId", projectId).put("revision", rev)
+                            .put("previewWidth", bitmap.width).put("previewHeight", bitmap.height).put("renderedLocally", true)) }
+                        finally { bitmap.recycle() }
+                    }
                     exact(setOf("projectId"), setOf("vectorLayerId", "contour", "nodeOffset", "includeBrushes"))
                     val includeBrushes = if ("includeBrushes" in args) args["includeBrushes"] as? Boolean
                         ?: throw IllegalArgumentException("Expected includeBrushes flag") else false
@@ -216,6 +236,7 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     result.put("layers", JSONArray().apply { project.session.current.layers.forEach { layer ->
                         put(JSONObject().put("id", layer.id).put("name", layer.name.take(80)).put("kind", layer.kind.name)
                             .put("visible", layer.visible).put("locked", layer.locked).put("opacity", layer.opacity)
+                            .put("color", "#" + layer.color.toUInt().toString(16).padStart(8, '0')).put("fontSize", layer.fontSize)
                             .put("rotation", layer.rotation).put("canCombineShape", layer.canCombineShape())
                             .put("vectorShape", layer.vector?.shape?.name ?: JSONObject.NULL)
                             .put("vectorGeometry", layer.vector?.let { shape -> JSONObject()
@@ -265,14 +286,16 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     return success(summary(result))
                 }
                 "halo_studio_export" -> {
-                    exact(setOf("projectId", "revision", "format"))
+                    exact(setOf("projectId", "revision", "format") + if (framed) frameFields.keys else emptySet())
+                    val selectedFrame = if (framed) frame() else null
                     val format = string("format")
                     val projectId = objectId("projectId")
                     val source = number("revision")
-                    val output = if (format in setOf("PNG", "JPEG")) studio.export(projectId, source, CanvasImageFormat.valueOf(format))
+                    require(!framed || format == "PNG")
+                    val output = if (format in setOf("PNG", "JPEG")) studio.export(projectId, source, CanvasImageFormat.valueOf(format), selectedFrame)
                         else studio.exportProject(projectId, source, StudioProjectFormat.valueOf(format))
-                    return success(JSONObject().put("outputId", output.objectId.value).put("fileVersion", output.version)
-                        .put("mimeType", output.mimeType).put("bytes", output.sizeBytes).put("savedToWorkspace", true))
+                    return success(JSONObject().apply { selectedFrame?.let { put("canvasId", it.canvasId); put("canvasVersion", it.canvasVersion); put("nodeId", it.nodeId) } }.put("outputId", output.objectId.value).put("fileVersion", output.version)
+                        .put("projectId", projectId).put("revision", source).put("mimeType", output.mimeType).put("bytes", output.sizeBytes).put("savedToWorkspace", true))
                 }
                 else -> return rejected(ToolRejectionKind.TOOL_UNKNOWN)
             }
@@ -303,7 +326,7 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
 
     private fun summary(project: StudioProject) = JSONObject().put("projectId", project.id).put("revision", project.revision)
         .put("title", project.title).put("width", project.session.current.width).put("height", project.session.current.height)
-        .put("layerCount", project.session.current.layers.size).put("localDraft", project.hasUnsavedChanges)
+        .put("fixedPoster", project.session.current.fixedPoster).put("layerCount", project.session.current.layers.size).put("localDraft", project.hasUnsavedChanges)
         .put("selectedLayerId", project.session.current.selectedLayerId ?: JSONObject.NULL)
         .put("canUndo", project.session.undo.isNotEmpty()).put("canRedo", project.session.redo.isNotEmpty())
 }

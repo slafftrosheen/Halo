@@ -1,0 +1,23 @@
+<resources>
+    <string name="sheet_actions">Działania w arkuszu</string>
+    <string name="sheet_select_range">Zaznacz zakres</string>
+    <string name="sheet_pick_start">Dotknij pierwszej komórki</string>
+    <string name="sheet_pick_end">Dotknij ostatniej komórki</string>
+    <string name="sheet_review_range">Podsumowanie i wypełnianie</string>
+    <string name="sheet_range_count">Widoczne liczby · %1$d</string>
+    <string name="sheet_range_sum">Suma · %1$s</string>
+    <string name="sheet_range_chart">Wykres kolumny %1$s</string>
+    <string name="sheet_fill">Wypełnij w dół</string>
+    <string name="sheet_fill_hidden">Ukryte wiersze · %1$d. Przed wypełnieniem wyczyść filtr.</string>
+    <string name="sheet_fill_more">Zaznacz co najmniej dwa wiersze, aby skopiować górny wiersz w dół.</string>
+    <string name="sheet_fill_limit">Arkusz przekroczyłby limit rozmiaru. Wybierz mniejszy zakres.</string>
+    <string name="sheet_fill_invalid">Wartość skopiowana do %1$s naruszyłaby regułę kolumny.</string>
+    <string name="sheet_fill_no_change">Te komórki są już zgodne z pierwszym wierszem.</string>
+    <string name="sheet_fill_copy">Skopiuj wiersz %1$d w dół bez zmian, razem z pustymi komórkami i odwołaniami formuł. Zmienione komórki · %2$d</string>
+    <string name="sheet_fill_replace">Zastąpione wpisy · %1$d. W tym wyczyszczone · %2$d.</string>
+    <string name="sheet_formula_edit">Edytuj formułę</string>
+    <string name="sheet_formula_above">Użyj komórek powyżej · %1$s</string>
+    <string name="sheet_formula_example">Np. „suma od B2 do B8”</string>
+    <string name="sheet_formula_preview">Podgląd formuły</string>
+    <string name="sheet_formula_help">Zapytaj o sumę, średnią, liczbę, minimum lub maksimum. Podaj dwa adresy tak, aby zakres nie obejmował komórki wyniku.</string>
+</resources>

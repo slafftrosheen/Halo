@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -26,7 +28,32 @@ val verifyBuiltInSkillAssets by tasks.registering {
         check(missing.isEmpty()) { "Built-in skills missing manifests: ${missing.sorted().joinToString()}" }
     }
 }
-tasks.named("preBuild") { dependsOn(verifyBuiltInSkillAssets) }
+val verifyOfflineCommands by tasks.registering {
+    val assets = layout.projectDirectory.dir("src/main/assets/b2")
+    inputs.dir(assets)
+    doLast {
+        val pins = mapOf(
+            "python-3.12.0.wasm" to "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763",
+            "qjs-wasi.wasm" to "2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa",
+        )
+        check(assets.asFile.list()?.toSet() == pins.keys) { "Unexpected or missing B2 command assets" }
+        pins.forEach { (name, expected) ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            assets.file(name).asFile.inputStream().use { stream ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            check(digest.digest().joinToString("") { "%02x".format(it) } == expected) {
+                "Wrong B2 command bytes: $name. Restore the pinned release artifact."
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyBuiltInSkillAssets, verifyOfflineCommands) }
 
 fun getGitCommitHash(): String {
   System.getenv("GIT_COMMIT")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it.take(12) }
@@ -53,6 +80,10 @@ fun getGitDirty(): Boolean {
 
 android {
   namespace = "com.halo.app"
+  externalNativeBuild.cmake {
+    path = file("src/main/cpp/b2/CMakeLists.txt")
+    version = "3.22.1"
+  }
   sourceSets.getByName("debug").assets.srcDir("schemas")
   compileSdk = 37
 
@@ -194,8 +225,6 @@ dependencies {
   implementation(libs.androidx.camera.core)
   implementation(libs.androidx.camera.lifecycle)
   implementation(libs.androidx.camera.view)
-  implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.coil.compose)
   implementation("io.coil-kt:coil-svg:2.7.0")

@@ -15,6 +15,9 @@ object SpeechPackRegistry {
         setOf("en", "zh"), voices(103, setOf("en", "zh")), "Sherpa Kokoro ONNX pack", "publisher default", required,
         "sherpa-onnx/1.13.8", KokoroModelDownload.MULTI_URL, KokoroModelDownload.MULTI_HASH, KokoroModelDownload.MULTI_BYTES,
         768L * 1024 * 1024)
+    val multilingualV10 = multilingual.copy(id = "kokoro-multi-lang-v1_0", version = "1.0",
+        voices = voices(54, multilingual.languages), archiveUrl = KokoroModelDownload.MULTI_10_URL,
+        archiveSha256 = KokoroModelDownload.MULTI_10_HASH, archiveBytes = KokoroModelDownload.MULTI_10_BYTES)
     val int8 = multilingual.copy(id = "kokoro-int8-experimental", quantization = "INT8", archiveUrl = null,
         archiveSha256 = null, archiveBytes = null, experimental = true)
     val supertonic = SpeechModelPack("supertonic-3-candidate", "provider.supertonic.tts", "Supertone", "Supertonic", "3",
@@ -25,5 +28,5 @@ object SpeechPackRegistry {
         archiveBytes=SupertonicPackStore.OFFICIAL_BYTES,
         estimatedWorkingBytes = 768L * 1024 * 1024,
         experimental = false)
-    val candidates = listOf(english, multilingual, int8, supertonic)
+    val candidates = listOf(english, multilingual, multilingualV10, int8, supertonic)
 }

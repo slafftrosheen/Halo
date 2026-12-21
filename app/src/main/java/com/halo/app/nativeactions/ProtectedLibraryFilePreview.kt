@@ -280,4 +280,5 @@ private fun pictureSampling(bounds: BitmapFactory.Options): BitmapFactory.Option
 }
 
 private val pictureTypes = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/bmp", "image/avif")
-private val documentTypes = setOf("text/plain", "text/csv", "text/tab-separated-values", "text/markdown", "application/json")
+private val documentTypes = setOf("text/plain", "text/tab-separated-values", "text/markdown", "application/json") +
+    com.halo.app.data.workspace.WorkspaceTextFormat.csvTypes

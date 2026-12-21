@@ -101,6 +101,21 @@ object ConversationSemantics {
             "(?:refresh|reconnect|disconnect)\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b|" +
             "(?:import|download)\\s+(?:(?:my|the|new|selected)\\s+){0,2}(?:photos|videos|files)\\s+from\\s+(?:my |the )?(?:heycyan |smart )?glasses\\b)",
     )
+    private val scriptReview = cue("^(?:(?:edit|copy|export) (?:the |this )?script source|review (?:the |this )?script|check (?:the )?script status|cancel (?:the |this )?script review)(?: (?:in|from) (?:this|that|the selected) (?:chat |answer )?turn)?[.!?]?$")
+    fun requestedScriptOperation(text: String): String? {
+        if (answerFromModel(text)) return null
+        val command = commandText(text)
+        if (!scriptReview.matches(command)) return explicitToolName(text)?.takeIf { it in setOf("halo_script_review", "halo_script_status", "halo_script_cancel", "halo_script_copy", "halo_script_edit", "halo_script_export") }
+        return when {
+            command.startsWith("edit", true) -> "halo_script_edit"
+            command.startsWith("copy", true) -> "halo_script_copy"
+            command.startsWith("export", true) -> "halo_script_export"
+            command.startsWith("review", true) -> "halo_script_review"
+            command.startsWith("cancel", true) -> "halo_script_cancel"
+            else -> "halo_script_status"
+        }
+    }
+    private val answerCardSelection = cue("^(?:(?:check off|uncheck) .{1,160} (?:in|on) (?:the |my |this )?chat checklist|choose .{1,160} (?:in|on) (?:the |my |this )?chat quiz)$")
     private val savedChatRename = cue(
         "^(?:rename\\s+(?:my |the |this |that )?saved (?:chat|conversation)|" +
             "переименуй\\s+(?:(?:мой|этот)\\s+)?сохран[её]нн(?:ый чат|ую беседу)|" +
@@ -151,12 +166,14 @@ object ConversationSemantics {
     )
     private val searchEngineExplanation = cue("^search engines?\\b")
     fun answerFromModel(text: String): Boolean = modelOnly.containsMatchIn(text.replace('\u2019', '\''))
-    fun isExplanation(text: String): Boolean = !needsSavedContext(text) &&
+    fun isExplanation(text: String): Boolean = HaloRequests.match(text) == null && !needsSavedContext(text) &&
         !writeSavedNote.containsMatchIn(commandText(text)) && (explanation.containsMatchIn(text.trim()) ||
         multilingualExplanation.containsMatchIn(text.trim()) ||
         searchEngineExplanation.containsMatchIn(text.trim()))
     fun actionReason(text: String): ToolActionReason? {
-        if (answerFromModel(text) || isExplanation(text)) return null
+        if (answerFromModel(text)) return null
+        HaloRequests.match(text)?.let { return it.reason }
+        if (isExplanation(text)) return null
         val command = commandText(text)
         return when {
             explicitTool.containsMatchIn(command) -> ToolActionReason.EXPLICIT_TOOL_REQUEST
@@ -165,7 +182,7 @@ object ConversationSemantics {
             needsSavedContext(command) -> ToolActionReason.WORKSPACE_LOOKUP
             workspaceWrite.containsMatchIn(command) || personalSettingsAction.containsMatchIn(command) ||
                 writeSavedNote.containsMatchIn(command) || ownedAction.containsMatchIn(command) ||
-                savedChatRename.containsMatchIn(command) -> ToolActionReason.ACTION_INTENT
+                savedChatRename.containsMatchIn(command) || answerCardSelection.matches(command) || scriptReview.matches(command) -> ToolActionReason.ACTION_INTENT
             appWorkflow.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION
             workspace.containsMatchIn(command) -> ToolActionReason.WORKSPACE_LOOKUP
             screen.containsMatchIn(command) -> ToolActionReason.SCREEN_OPERATION

@@ -1,0 +1,11 @@
+<resources>
+    <string name="planner_review_all">All · %1$d</string>
+    <string name="planner_review_tasks">Open tasks · %1$d</string>
+    <string name="planner_review_overlaps">Overlaps · %1$d</string>
+    <string name="planner_review_events">Events · %1$d</string>
+    <string name="planner_review_now">Now</string>
+    <string name="planner_review_next">Next up</string>
+    <string name="planner_review_conflicts">Overlapping events · %1$d</string>
+    <string name="planner_review_open">Review day · %1$d</string>
+    <string name="planner_review_empty">Nothing matches this view for this day.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="translate_pick_language">Wybierz język</string>
+    <string name="translate_find_language">Znajdź język</string>
+    <string name="translate_language_missing">Brak wyników. Wpisz nazwę języka lub jego dwuliterowy kod.</string>
+    <string name="translate_phrase_count">Frazy: %1$d z %2$d</string>
+    <string name="translate_phrase_edit">Edytuj frazę</string>
+    <string name="translate_phrase_replace">Zastąpić wersję roboczą tą frazą?</string>
+    <string name="translate_clear_text">Wyczyść tekst</string>
+    <string name="translate_restore_text">Przywróć tekst</string>
+</resources>

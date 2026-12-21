@@ -1,0 +1,21 @@
+<resources>
+    <string name="capture_open_photo">Выбрать фото</string>
+    <string name="capture_open_pdf">Выбрать PDF</string>
+    <string name="capture_view_pages">К страницам (%1$d)</string>
+    <string name="capture_page_count">Страница %1$d из %2$d</string>
+    <string name="capture_page">Страница %1$d</string>
+    <string name="capture_add_page">Добавить страницу</string>
+    <string name="capture_organize_pages">Поворот и порядок</string>
+    <string name="capture_find">Найти</string>
+    <string name="capture_clear_filters">Сбросить фильтры</string>
+    <string name="capture_search_transcript">Поиск по тексту и переводу</string>
+    <string name="capture_no_matches">Совпадений в расшифровке нет.</string>
+    <string name="capture_earlier">Ранее</string>
+    <string name="capture_later">Позже</string>
+    <string name="capture_range">%1$d–%2$d из %3$d</string>
+    <string name="capture_play_hint">Нажмите на время, чтобы слушать с этого места.</string>
+    <string name="capture_pause">Пауза</string>
+    <string name="capture_resume">Продолжить запись</string>
+    <string name="capture_marker">Добавить метку</string>
+    <string name="capture_markers">Метки (%1$d)</string>
+</resources>

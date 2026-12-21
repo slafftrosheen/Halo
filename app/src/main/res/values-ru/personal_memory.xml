@@ -1,0 +1,31 @@
+<resources>
+    <string name="personal_memory_search">Поиск или #тег</string>
+    <string name="personal_memory_tags">Выберите тег</string>
+    <string name="personal_memory_tag_hint">Введите #, чтобы увидеть доступные теги, или проверьте фильтры.</string>
+    <string name="personal_memory_filter_hint">Уберите фильтр, чтобы увидеть больше результатов.</string>
+    <string name="personal_memory_query_hint">Сократите запрос или введите # для поиска тега.</string>
+    <string name="personal_memory_remove_filter">Убрать фильтр</string>
+    <string name="personal_memory_pending">Проверить предложения (%1$d)</string>
+    <string name="personal_memory_no_suggestions">Добавьте запись в память сами или выберите, когда Halo может предлагать новые записи.</string>
+    <string name="personal_memory_browse">Открыть память</string>
+    <string name="personal_memory_inbox">Просмотреть предложения по обучению</string>
+    <string name="personal_memory_updated">Обновлено · %1$s</string>
+    <string name="personal_memory_usage">Использований · %1$d</string>
+    <string name="personal_memory_last">Последнее использование · %1$s</string>
+    <string name="personal_memory_scope_missing">Исходная область недоступна</string>
+    <string name="personal_memory_invalid">Введите факт без паролей и секретных ключей.</string>
+    <string name="personal_memory_evidence">Источники · %1$d</string>
+    <string name="personal_memory_strong">Убедительные данные</string>
+    <string name="personal_memory_tentative">Требует проверки</string>
+    <string name="personal_memory_check_failed">Halo не удалось проверить, есть ли в памяти противоречия.</string>
+    <string name="personal_memory_multiple">Есть противоречия с несколькими записями. Измените предложение или сначала проверьте сохранённые записи.</string>
+    <string name="personal_memory_procedure">Процедура</string>
+    <string name="personal_memory_automation">Автоматизация</string>
+    <string name="personal_memory_capability">Настройка функции</string>
+    <string name="personal_memory_occurrences">Недавние повторения · %1$d</string>
+    <string name="personal_memory_default_name">Повторяющийся процесс</string>
+    <string name="personal_memory_default_description">Процесс, который я проверил и одобрил</string>
+    <string name="personal_memory_save_procedure">Сохранить проверенную процедуру</string>
+    <string name="personal_memory_review_procedure">Проверить процедуру</string>
+    <string name="personal_memory_suppress">Halo больше не предложит этот вариант. Другие предложения по-прежнему возможны.</string>
+</resources>

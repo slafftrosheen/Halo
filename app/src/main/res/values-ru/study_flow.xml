@@ -1,0 +1,17 @@
+<resources>
+    <string name="study_deck_all">Все · %1$d</string>
+    <string name="study_deck_due">Пора повторить · %1$d</string>
+    <string name="study_deck_again">Ещё раз · %1$d</string>
+    <string name="study_deck_drafts">Черновики · %1$d</string>
+    <string name="study_deck_write">Создать карточку</string>
+    <string name="study_deck_explain">Введите вопрос и ответ без интернета. Проверьте черновик и сохраните карточку, чтобы добавить её в план повторения.</string>
+    <string name="study_deck_search">Поиск по вопросам</string>
+    <string name="study_deck_reset_query">Очистить поиск</string>
+    <string name="study_deck_empty">Подходящих карточек нет.</string>
+    <string name="study_deck_reset">Показать все карточки</string>
+    <string name="study_deck_again_hint">Здесь карточки, ответы на которые в прошлый раз удалось вспомнить частично или совсем не удалось.</string>
+    <string name="study_deck_more">Показать ещё · осталось %1$d</string>
+    <string name="study_deck_save">Сохранить черновик</string>
+    <string name="study_deck_remaining">Осталось · %1$d   /   Пропущено · %2$d</string>
+    <string name="study_review_totals">На повторении · %1$d  /  Освоено · %2$d</string>
+</resources>

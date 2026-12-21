@@ -1,0 +1,15 @@
+<resources>
+    <string name="home_calculate_next">Oblicz dalej</string>
+    <string name="home_step_hint">Użyj pełnego wyniku ostatniego obliczenia w tym czacie. Sprawdź treść przed wysłaniem.</string>
+    <string name="home_step_add">Dodaj</string>
+    <string name="home_step_subtract">Odejmij</string>
+    <string name="home_step_multiply">Pomnóż</string>
+    <string name="home_step_divide">Podziel</string>
+    <string name="home_step_portion">Procent całości</string>
+    <string name="home_step_increase">Zwiększ o procent</string>
+    <string name="home_step_discount">Zmniejsz o procent</string>
+    <string name="home_step_percent">Procent</string>
+    <string name="home_step_number">Liczba</string>
+    <string name="home_step_zero">Wybierz dzielnik większy od zera.</string>
+    <string name="home_step_invalid">Wpisz do 12 cyfr i do 8 miejsc po przecinku.</string>
+</resources>

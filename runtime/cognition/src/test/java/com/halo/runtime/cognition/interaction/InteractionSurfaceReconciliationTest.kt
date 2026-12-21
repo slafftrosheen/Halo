@@ -14,6 +14,77 @@ import java.time.Instant
 class InteractionSurfaceReconciliationTest {
     private val now = Instant.parse("2026-10-23T00:00:00Z")
     private val id = AgentRunId("note")
+    @Test fun memoryPreviewIsBoundToOneExactReviewedFact() {
+        val fact = "My sample lantern is blue"
+        val json = ToolArgumentCanonicalizer.canonicalize(mapOf("content" to fact))
+        val digest = ToolArgumentCanonicalizer.digest(json)
+        val request = (pending().input as AgentInputRequest.Approval).copy(toolId = ToolId("halo_remember"),
+            action = "Save a memory", detail = "Review $fact", risk = "REVERSIBLE", argumentsDigest = digest)
+        val native = AgentStep.RunPrepared(AgentStepId("native"), id, now, AgentRunKind.NATIVE, RunRecoveryPolicy.USER_RESUME)
+        val prepared = AgentStep.ToolInvocationPrepared(AgentStepId("ready"), id, now, request.invocationId,
+            "call", request.toolId.value, json, digest, "key", 1, "NEVER")
+        fun review(input: AgentInputRequest.Approval, steps: List<AgentStep>) =
+            DefaultInteractionSurfaceFactory().forInput(input, run(steps)).content as InteractionContent.Confirmation
+        val visible = review(request, listOf(native, prepared))
+        assertEquals("Save to Memory", visible.subject)
+        assertEquals(fact, visible.detail)
+        assertEquals("Custom warning", review(request.copy(detail = "Custom warning"), listOf(native, prepared)).detail)
+        assertEquals(request.detail, review(request, listOf(native, prepared.copy(argumentsJson = "{}"))).detail)
+        assertEquals(request.detail, review(request, listOf(native, prepared, prepared)).detail)
+    }
+
+    @Test fun onlyExactNativeNoteArgumentsReachReviewAndCustomWarningsStayVisible() {
+        val json = ToolArgumentCanonicalizer.canonicalize(mapOf("title" to "Bluebird", "body" to "Violet lanterns at dawn"))
+        val digest = ToolArgumentCanonicalizer.digest(json)
+        val request = (pending().input as AgentInputRequest.Approval).copy(toolId = ToolId("halo_create_note"),
+            action = "Create a note", detail = "Create note", risk = "REVERSIBLE", argumentsDigest = digest)
+        val native = AgentStep.RunPrepared(AgentStepId("native"), id, now, AgentRunKind.NATIVE, RunRecoveryPolicy.USER_RESUME)
+        val prepared = AgentStep.ToolInvocationPrepared(AgentStepId("ready"), id, now, request.invocationId,
+            "call", request.toolId.value, json, digest, "key", 1, "NEVER")
+        fun review(input: AgentInputRequest.Approval = request, steps: List<AgentStep> = listOf(native, prepared)) =
+            DefaultInteractionSurfaceFactory().forInput(input, run(steps))
+        val surface = review()
+        val visible = surface.content as InteractionContent.Confirmation
+        assertEquals("Save to Notebook", visible.subject)
+        assertEquals("Bluebird\n\nViolet lanterns at dawn", visible.detail)
+        assertEquals("Create a note", surface.message)
+        assertEquals("Create note", request.detail)
+        assertNotEquals(visible.detail, visible.risk?.summary)
+        assertEquals(InteractionRiskLevel.REVERSIBLE, visible.risk?.level)
+        for (invalid in listOf(
+            review(steps = listOf(prepared)), review(steps = listOf(native, prepared, prepared)),
+            review(steps = listOf(native, prepared.copy(argumentsJson = "{}"))),
+            review(request.copy(invocationId = ToolInvocationId("different"))),
+            review(request.copy(toolId = ToolId("halo_create_empty_note"))),
+            review(request.copy(risk = "SENSITIVE")),
+        )) assertEquals("Create note", (invalid.content as InteractionContent.Confirmation).detail)
+        val warning = review(request.copy(detail = "Confirm the workspace"))
+        assertEquals("Confirm the workspace", (warning.content as InteractionContent.Confirmation).detail)
+    }
+
+    @Test fun onlyAnExactNativeInvocationCanShowTheReminderOnTheApprovalSurface() {
+        val json = ToolArgumentCanonicalizer.canonicalize(mapOf("record" to mapOf(
+            "kind" to "REMINDER", "title" to "call Mother",
+            "time" to mapOf("start" to "2026-12-16T10:00", "zoneId" to "Europe/Riga", "startOffset" to "+02:00"))))
+        val digest = ToolArgumentCanonicalizer.digest(json)
+        val request = (pending().input as AgentInputRequest.Approval).copy(toolId = ToolId("halo_organizer_create"),
+            action = "Create organizer item", detail = "Apply", argumentsDigest = digest)
+        val native = AgentStep.RunPrepared(AgentStepId("native"), id, now, AgentRunKind.NATIVE, RunRecoveryPolicy.USER_RESUME)
+        val prepared = AgentStep.ToolInvocationPrepared(AgentStepId("ready"), id, now, request.invocationId,
+            "call", request.toolId.value, json, digest, "key", 1, "NEVER")
+        fun review(vararg steps: AgentStep) = DefaultInteractionSurfaceFactory()
+            .forInput(request, run(steps.toList())).content as InteractionContent.Confirmation
+        val visible = review(native, prepared)
+        assertEquals("Save reminder", visible.subject)
+        assertTrue(visible.detail.orEmpty().contains("call Mother"))
+        assertTrue(visible.detail.orEmpty().contains("10:00"))
+        assertNotEquals(visible.detail, visible.risk?.summary)
+        assertEquals("Apply", review(prepared).detail)
+        assertEquals("Apply", review(native, prepared.copy(argumentsJson = "{}")).detail)
+        assertEquals("Apply", review(native, prepared.copy(invocationId = ToolInvocationId("other"))).detail)
+        assertEquals("Apply", request.detail)
+    }
+
     private fun pending(name: String = "approval", runId: AgentRunId = id) = AgentStep.InputRequested(
         AgentStepId("request-$name"), runId, now, AgentInputRequestId(name),
         AgentInputRequest.Approval(AgentInputRequestId(name), runId, now, invocationId = ToolInvocationId("invoke-$name"),

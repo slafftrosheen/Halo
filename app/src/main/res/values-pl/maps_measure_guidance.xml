@@ -1,0 +1,21 @@
+<resources>
+    <string name="map_place_kept">Miejsce zapisano na tym telefonie.</string>
+    <string name="map_saved_intro">Zapisz nazwę i współrzędne miejsca, aby korzystać z niego offline.</string>
+    <string name="map_add_place">Dodaj miejsce</string>
+    <string name="map_more_places">Pokaż więcej miejsc</string>
+    <string name="map_distance_hint">Wybierz początek lub koniec, a następnie zapisane miejsce lub punkt na wykresie. Możesz też wpisać współrzędne poniżej.</string>
+    <string name="map_pick_saved">Wybierz zapisane miejsce</string>
+    <string name="map_clear_points">Wyczyść oba punkty</string>
+    <string name="ruler_first">1 z 4 · Dotknij jednego końca przedmiotu o znanej długości.</string>
+    <string name="ruler_second">2 z 4 · Dotknij drugiego końca tego przedmiotu.</string>
+    <string name="ruler_third">3 z 4 · Dotknij początku mierzonego odcinka.</string>
+    <string name="ruler_fourth">4 z 4 · Dotknij końca mierzonego odcinka.</string>
+    <string name="ruler_complete">Ustawiono cztery punkty. Sprawdź poniżej długość wzorca.</string>
+    <string name="ruler_undo">Cofnij ostatni punkt</string>
+    <string name="ruler_again">Użyj wzorca ponownie</string>
+    <string name="ruler_reference_short">Punkty wzorca są zbyt blisko. Wyczyść je i zaznacz dłuższy wzorzec.</string>
+    <string name="ruler_object_short">Ostatnie dwa punkty są zbyt blisko. Cofnij ostatni punkt i spróbuj ponownie.</string>
+    <string name="room_length_range">Podaj długość od 0,01 do 100 metrów.</string>
+    <string name="room_replace">Zastąpić bieżący obrys?</string>
+    <string name="room_replace_hint">Narysowanie prostokąta zastąpi wszystkie ściany tego szkicu.</string>
+</resources>

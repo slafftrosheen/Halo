@@ -1,0 +1,5 @@
+<resources>
+    <string name="home_search_clear_topic">Очистить тему</string>
+    <string name="home_search_needs_topic">Опишите, что хотите найти.</string>
+    <string name="home_search_browse_hint">Оставьте поле пустым, чтобы просмотреть список.</string>
+</resources>

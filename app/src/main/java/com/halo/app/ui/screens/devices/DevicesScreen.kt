@@ -59,16 +59,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material.icons.filled.ChevronRight
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -841,8 +831,8 @@ private fun DeviceCard(
                     }
                 }
 
-                androidx.compose.material3.Icon(
-                    imageVector = Icons.Default.ChevronRight,
+                HaloIcon(
+                    resource = R.drawable.halo_control_chevron_right,
                     contentDescription = uiText("Open device"),
                     tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                 )

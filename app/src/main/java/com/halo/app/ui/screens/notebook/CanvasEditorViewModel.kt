@@ -116,10 +116,33 @@ data class CanvasEditorUiState(
     val files: Map<String, com.halo.app.data.workspace.WorkspaceFile> = emptyMap(),
     val transcribing: Boolean = false,
     val textDraft: CanvasRecognizedDraft? = null,
-    val searchHits: List<com.halo.app.data.search.WorkspaceSearchHit> = emptyList(),
     val drawingDraft: com.halo.app.data.notebook.CanvasDrawingDraft? = null,
     val inkSelection: com.halo.sdk.runtime.ink.InkSelectionContext? = null,
 )
+
+/** Bring the focused sibling forward while keeping frames behind their contents. */
+internal fun canvasPaintOrder(focusedId: String?) =
+    compareBy<CanvasNode> { !it.type.isCanvasContainer() }.thenBy { it.id == focusedId }.thenBy { it.zIndex }
+
+/** Place a 240 × 150 text or sticky card below occupied space in the same column. */
+internal fun freeCanvasTextPosition(nodes: List<CanvasNode>, x: Float, y: Float): Pair<Float, Float> {
+    val gap = 16f
+    var top = y
+    val column = nodes.filter { !it.type.isCanvasContainer() && it.x < x + 240f + gap && it.x + it.width + gap > x }
+    for (node in column.sortedBy { it.y }) {
+        if (top + 150f + gap <= node.y) break
+        top = maxOf(top, node.y + node.height + gap)
+    }
+    return x to top
+}
+
+internal fun CanvasEditorUiState.movableTargets(nodeId: String): Set<String> {
+    if (nodes.none { it.id == nodeId }) return emptySet()
+    val selected = if (nodeId in selectedNodeIds) selectedNodeIds else setOf(nodeId)
+    val targets = com.halo.app.data.notebook.canvasDragTargets(nodes, edges, selected)
+    val locked = canvasLockedIds(nodes, edges)
+    return if (targets.any { it in locked }) emptySet() else targets
+}
 
 /** A preview remains bound to the source versions reviewed when it was opened. */
 internal fun CanvasEditorUiState.organizationIsStale(): Boolean {
@@ -181,25 +204,18 @@ class CanvasEditorViewModel(
     private var organizationGeneration = 0L
     private var organizationJob: Job? = null
     private var organizationMotionJob: Job? = null
-    private var searchJob: Job? = null
-    fun searchCanvas(text: String, sourceTypes: Set<com.halo.app.data.notebook.WorkspaceObjectType> = emptySet()) {
-        searchJob?.cancel()
-        if (text.isBlank()) { mutableState.value = mutableState.value.copy(searchHits = emptyList()); return }
-        searchJob = viewModelScope.launch {
-            delay(225)
-            try {
-                val result = workspace?.searchCanvas(canvasId, text, sourceTypes)
-                mutableState.value = mutableState.value.copy(searchHits = result?.hits.orEmpty())
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { mutableState.value = mutableState.value.copy(searchHits = emptyList(), notice = "Search could not finish. Try again.") }
-        }
-    }
+    // The finder owns the coroutine so dismissing it cancels any in-flight search.
+    internal suspend fun searchCanvas(text: String, sourceTypes: Set<com.halo.app.data.notebook.WorkspaceObjectType>) =
+        checkNotNull(workspace).searchCanvas(canvasId, text, sourceTypes).hits
     val memoReadiness = memoTranscriber?.readiness ?: MutableStateFlow(com.halo.providers.sherpa.stt.RecognitionReadiness(phase = "Missing"))
     private var transcriptionJob: Job? = null
     private val mutableState = MutableStateFlow(CanvasEditorUiState())
     val uiState: StateFlow<CanvasEditorUiState> = mutableState.asStateFlow()
+    private val mutableCardDraft = MutableStateFlow<CanvasTextCardDraft?>(null)
+    internal val cardDraft = mutableCardDraft.asStateFlow()
     /** Read-only active-view projection; persisted edits remain with NotebookCanvasRepository. */
     suspend fun currentContextProjection(): com.halo.app.context.CanvasContextProjection? = withContext(Dispatchers.Main.immediate) {
+        if (mutableCardDraft.value != null) return@withContext null
         val state = mutableState.value
         state.toCurrentCanvasContext(canvasId, pendingNodeText.isNotEmpty() || pendingNodePositions.isNotEmpty() || pendingViewport != null)
     }
@@ -307,8 +323,7 @@ class CanvasEditorViewModel(
             updateNodeText(draft.nodeId, draft.text)
             flushPendingEdits()
         } else {
-            val (x, y) = insertionPoint()
-            val id = repository.addTextNode(canvasId, x, y, draft.text)
+            val id = insertTextCard(draft.text)
             selectNode(id)
         }
         mutableState.value = mutableState.value.copy(aiDraft = null)
@@ -442,7 +457,12 @@ class CanvasEditorViewModel(
         val state = mutableState.value
         mutableState.value = state.copy(selectionMode = !state.selectionMode, selectedNodeIds = emptySet(), selectedNodeId = null)
     }
-    fun selectAll() { mutableState.value = mutableState.value.copy(selectionMode = true, selectedNodeIds = mutableState.value.nodes.map { it.id }.take(100).toSet()) }
+    fun selectAll() {
+        val state = mutableState.value
+        if (!state.canEditBoard()) return
+        val ids = state.nodes.sortedWith(compareBy({ it.y }, { it.x })).take(100).mapTo(linkedSetOf()) { it.id }
+        mutableState.value = state.copy(selectionMode = true, selectedNodeIds = ids, selectedNodeId = ids.firstOrNull())
+    }
     internal fun selectInBounds(left: Float, top: Float, right: Float, bottom: Float) {
         val state = mutableState.value
         if (!state.canEditBoard() || !state.selectionMode) return
@@ -552,7 +572,10 @@ class CanvasEditorViewModel(
             notice = if (saved) "Organization saved. Original notes and files are unchanged."
                 else "This organization was already applied."
         )
-        if (saved && movedIds.isNotEmpty()) {
+        scheduleMotionEnd(movedIds)
+    }
+    private fun scheduleMotionEnd(movedIds: Set<String>) {
+        if (movedIds.isNotEmpty()) {
             val revision = mutableState.value.organizationCommitRevision
             organizationMotionJob = viewModelScope.launch {
                 delay(1000L)
@@ -562,6 +585,25 @@ class CanvasEditorViewModel(
             }
         }
     }
+    internal fun applyTidyLayout(plan: com.halo.app.data.notebook.CanvasTidyPlan, fit: Boolean = false) = command {
+        flushPendingEdits()
+        val state = mutableState.value
+        check(state.canEditBoard() && (plan.selection == null || plan.selection == state.selectedNodeIds)) { "Canvas changed" }
+        undoSnapshot = repository.applyTidyLayout(canvasId, plan)
+        organizationMotionJob?.cancel()
+        val current = mutableState.value
+        val positioned = current.nodes.map { node ->
+            plan.targets[node.id]?.let { node.copy(x = it.x, y = it.y) } ?: node
+        }
+        mutableState.value = current.copy(
+            nodes = positioned, selectionMode = false, selectedNodeId = null, selectedNodeIds = emptySet(),
+            undoAvailable = true, organizationCommitRevision = current.organizationCommitRevision + 1,
+            organizingMotionNodeIds = plan.movedIds, notice = null,
+        )
+        scheduleMotionEnd(plan.movedIds)
+        if (fit) fitToContent()
+    }
+
     fun manualSelectionAction(action: String) = manualSelectionActionOn(action, null)
 
     internal fun manualSelectionActionOn(action: String, expectedIds: Set<String>?) = command {
@@ -583,9 +625,8 @@ class CanvasEditorViewModel(
     fun addTextNode(sticky: Boolean = false, onAdded: (String) -> Unit = {}) = viewModelScope.launch {
         if (!mutableState.value.canEditBoard()) return@launch
         mutableState.value = mutableState.value.copy(addingNode = true, notice = null)
-        val (centerX, centerY) = insertionPoint()
         runCatching {
-            if (sticky) repository.addStickyNode(canvasId, centerX, centerY) else repository.addTextNode(canvasId, centerX, centerY)
+            insertTextCard("", sticky)
         }
             .onSuccess { id ->
                 mutableState.value = mutableState.value.copy(selectedNodeId = id, selectedNodeIds = setOf(id), addingNode = false)
@@ -652,27 +693,51 @@ class CanvasEditorViewModel(
         }
     }
 
-    /** A reviewed list edit commits only if the card still has the text the editor opened. */
-    internal fun saveListCardText(expected: CanvasNode, text: String, onSaved: () -> Unit) = command {
-        flushPendingEdits()
-        val current = mutableState.value.nodes.firstOrNull { it.id == expected.id }
-        check(mutableState.value.canEditBoard() && current != null && current.refObjectId == null && current.type == expected.type &&
-            current.revision == expected.revision && current.text == expected.text) { "Source changed. Review it again." }
-        check(repository.updateText(canvasId, expected.id, text, expectedText = expected.text)) { "Canvas card unavailable" }
-        onSaved()
+    internal fun openTextCard(original: CanvasNode? = null) {
+        if (mutableCardDraft.value != null || !mutableState.value.canEditBoard()) return
+        if (original != null && !original.canEditListText()) return
+        mutableCardDraft.value = CanvasTextCardDraft(original)
+    }
+
+    internal fun editTextCard(text: String) {
+        val draft = mutableCardDraft.value ?: return
+        if (!draft.saving) mutableCardDraft.value = draft.copy(text = text.take(draft.maxChars), failed = false)
+    }
+
+    internal fun cancelTextCard() {
+        if (mutableCardDraft.value?.saving == false) mutableCardDraft.value = null
+    }
+
+    /** A new card is inserted with its full text in one transaction. Edits keep the original revision guard. */
+    internal fun saveTextCard() = command {
+        val draft = mutableCardDraft.value ?: return@command
+        if (!draft.changed || draft.saving || !mutableState.value.canEditBoard()) return@command
+        mutableCardDraft.value = draft.copy(saving = true, failed = false)
+        try {
+            flushPendingEdits()
+            val state = mutableState.value
+            check(state.canEditBoard() && draft.isCurrent(state)) { "Source changed. Review it again." }
+            val original = draft.original
+            if (original == null) {
+                val id = insertTextCard(draft.text)
+                mutableState.value = mutableState.value.copy(selectedNodeId = id, selectedNodeIds = setOf(id), selectionMode = false)
+            } else {
+                check(repository.updateText(canvasId, original.id, draft.text, expectedText = original.text)) { "Canvas card unavailable" }
+            }
+            mutableCardDraft.value = null
+        } finally {
+            if (mutableCardDraft.value != null) mutableCardDraft.value = draft.copy(failed = true)
+        }
     }
 
     fun moveNode(nodeId: String, dx: Float, dy: Float) {
         if (!mutableState.value.canEditBoard()) return
         val state = mutableState.value
-        val root = state.nodes.firstOrNull { it.id == nodeId } ?: return
-        val selectedIds = if (nodeId in state.selectedNodeIds) state.selectedNodeIds else setOf(nodeId)
-        val targets = com.halo.app.data.notebook.canvasDragTargets(state.nodes, state.edges, selectedIds)
-        val locked = canvasLockedIds(state.nodes, state.edges)
-        if (targets.any { it in locked }) return
+        val targets = state.movableTargets(nodeId)
+        if (targets.isEmpty()) return
         val scale = state.viewportScale
         val updated = state.nodes.map { if (it.id in targets) it.copy(x = it.x + dx / scale, y = it.y + dy / scale) else it }
-        mutableState.value = state.copy(nodes = updated, selectedNodeId = root.id)
+        mutableState.value = state.copy(nodes = updated, selectedNodeId = nodeId)
         updated.filter { it.id in targets }.forEach { node -> pendingNodePositions[node.id] = node.x to node.y }
         publishSaveState()
         if (!flushing && nodePositionSaves["batch"]?.isActive != true) nodePositionSaves["batch"] = viewModelScope.launch {
@@ -982,6 +1047,24 @@ class CanvasEditorViewModel(
                 notice = if (conflict) "Source changed. Review it again." else "Could not save that change. Try again.",
             )
         }
+    }
+
+    private suspend fun insertTextCard(text: String, sticky: Boolean = false): String {
+        val (centerX, centerY) = insertionPoint()
+        val (x, y) = freeCanvasTextPosition(mutableState.value.nodes, centerX, centerY)
+        val id = if (sticky) repository.addStickyNode(canvasId, x, y)
+            else repository.addTextNode(canvasId, x, y, text)
+        // Pan only enough to reveal the new card and leave its neighbor in context.
+        if (y > centerY && viewportHeight > 0) {
+            val state = mutableState.value
+            val scale = displayDensity * state.viewportScale
+            val bottom = (y + 166f) * scale + state.viewportY
+            if (bottom > viewportHeight) {
+                val distance = minOf(bottom - viewportHeight, (y - centerY) * scale)
+                transform(0f, -distance, 1f)
+            }
+        }
+        return id
     }
 
     /** Center new cards in the visible viewport (not at the canvas origin). */
@@ -1582,7 +1665,7 @@ class CanvasEditorViewModel(
         val viewport = Triple(viewportWidth / 2 - (node.x + node.width / 2) * factor,
             viewportHeight / 2 - (node.y + node.height / 2) * factor, mutableState.value.viewportScale)
         pendingViewport = viewport
-        mutableState.value = mutableState.value.copy(viewportX = viewport.first, viewportY = viewport.second, selectedNodeId = nodeId)
+        mutableState.value = mutableState.value.withFinderTarget(nodeId).copy(viewportX = viewport.first, viewportY = viewport.second)
         savePendingViewport()
     }
 

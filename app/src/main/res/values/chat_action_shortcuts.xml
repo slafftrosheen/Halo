@@ -1,0 +1,36 @@
+<resources>
+    <string name="chat_shortcut_actions">Actions</string>
+    <string name="chat_shortcut_search">Search</string>
+    <string name="chat_shortcut_back">Back to local actions</string>
+    <string name="chat_shortcut_filter">Search actions</string>
+    <string name="chat_shortcut_notes">Notes and recordings</string>
+    <string name="chat_shortcut_notes_detail">Search saved notes, scans or recording notes by topic.</string>
+    <string name="chat_shortcut_work">Boards, designs and sheets</string>
+    <string name="chat_shortcut_work_detail">Find a saved Canvas board, Studio project or spreadsheet.</string>
+    <string name="chat_shortcut_results">Saved results</string>
+    <string name="chat_shortcut_results_detail">Find calculations, measurements, translations or map notes in your Library.</string>
+    <string name="chat_shortcut_find_notes">Find “packing list” in Notes</string>
+    <string name="chat_shortcut_find_scans">Find “receipt” in Scans</string>
+    <string name="chat_shortcut_find_record">Find “meeting” in Recordings</string>
+    <string name="chat_shortcut_find_canvas">Find “ideas” in Canvas</string>
+    <string name="chat_shortcut_find_studio">Find “poster” in Studio</string>
+    <string name="chat_shortcut_find_sheets">Find “budget” in Sheets</string>
+    <string name="chat_shortcut_find_calculator">Find “discount” in Calculations</string>
+    <string name="chat_shortcut_find_measure">Find “kitchen” in Measurements</string>
+    <string name="chat_shortcut_find_translate">Find “station” in Translations</string>
+    <string name="chat_shortcut_find_maps">Find “museum” in Map notes</string>
+    <string name="chat_shortcut_planner">Planner</string>
+    <string name="chat_shortcut_planner_detail">Review your agenda, reminders or tasks.</string>
+    <string name="chat_shortcut_agenda">Show my agenda today</string>
+    <string name="chat_shortcut_reminders">Show my reminders tomorrow</string>
+    <string name="chat_shortcut_tasks">List my tasks</string>
+    <string name="chat_shortcut_clock">World clocks</string>
+    <string name="chat_shortcut_clock_detail">See the time in your saved cities.</string>
+    <string name="chat_shortcut_clocks">Show my world clocks</string>
+    <string name="chat_shortcut_focus">Focus timer</string>
+    <string name="chat_shortcut_focus_detail">Check the status of your Focus session.</string>
+    <string name="chat_shortcut_focus_status">Check my Focus timer</string>
+    <string name="chat_shortcut_record">Recording status</string>
+    <string name="chat_shortcut_record_detail">Check whether Halo is recording audio.</string>
+    <string name="chat_shortcut_record_status">Am I recording?</string>
+</resources>

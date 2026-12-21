@@ -7,6 +7,9 @@
   "risk": "SENSITIVE",
   "requiredPermissions": [],
   "tools": [
+    "halo_script_status", "halo_script_review", "halo_script_cancel", "halo_script_copy", "halo_script_edit", "halo_script_export",
+    "halo_chat_answer_cards",
+    "halo_chat_answer_select",
     "halo_saved_chat_get",
     "halo_saved_chat_open",
     "halo_saved_chat_rename",
@@ -16,6 +19,14 @@
     "halo_saved_chats_search"
   ],
   "toolDefinitions": [
+    { "toolId": "halo_script_copy", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_script_edit", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_script_export", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_script_status", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_script_review", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_script_cancel", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_chat_answer_cards", "risk": "SENSITIVE", "requiredPermissions": [] },
+    { "toolId": "halo_chat_answer_select", "risk": "SENSITIVE", "requiredPermissions": [] },
     {
       "toolId": "halo_saved_chat_get",
       "risk": "SENSITIVE",

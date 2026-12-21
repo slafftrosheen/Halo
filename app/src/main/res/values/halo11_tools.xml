@@ -47,7 +47,7 @@
     <string name="halo11_tool_ruler">Ruler</string>
     <string name="halo11_tool_level">Level</string>
     <string name="halo11_tool_room">Room outline</string>
-    <string name="halo11_tool_keep">Keep to Library</string>
+    <string name="halo11_tool_keep">Save to Library</string>
     <string name="halo11_tool_measure_camera">Use camera</string>
     <string name="halo11_tool_measure_photo">Choose photo</string>
     <string name="halo11_tool_measure_snap">Capture reference photo</string>

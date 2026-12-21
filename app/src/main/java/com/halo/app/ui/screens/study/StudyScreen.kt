@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.study
 
+import com.halo.app.R
 import com.halo.app.ui.instruments.asInstrumentCsvCell
 
 import kotlinx.coroutines.launch
@@ -51,16 +52,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import com.halo.app.study.ResolvedStudySource
 import com.halo.sdk.runtime.study.*
@@ -68,7 +59,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -295,7 +285,8 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
         completedGuideIds = if (state.session != null && !state.loading) setOf("study-new.v1", "study-material.v1") else emptySet(),
         guidanceBlocked = !pageActionsReady || showComposer || showDetails || showMenu || showPresentation || showCourseOutline ||
             confirmDelete || state.reader?.speaking == true,
-        canonicalToolIds = listOf("halo_study_current", "halo_study_state", "halo_study_session_action"),
+        canonicalToolIds = listOf("halo_study_current", "halo_study_state", "halo_study_session_action",
+            "halo_study_card_create", "halo_study_card_edit", "halo_study_card_accept", "halo_study_card_review"),
         defaultDisabledActionReason = stringResource(when {
             state.loading -> com.halo.app.R.string.action_loading
             state.session == null || state.unavailable != null -> com.halo.app.R.string.zone5_open_lesson_first
@@ -673,21 +664,31 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
             }
             return@Column
         }
-        if (focusedReview) StudySessionGuide(state, reviewing = true)
-        else StudyJourneyProgress(state.journey.stage, helpActive = showHelp, finished = state.isFinished)
+        if (!focusedReview) StudyJourneyProgress(state.journey.stage, helpActive = showHelp, finished = state.isFinished)
         Spacer(Modifier.height(12.dp))
 
         if (focusedReview) {
-            val current = state.dueReviewItems.firstOrNull { it.id !in skippedReviewIds }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(uiText("Focused review"), style = MaterialTheme.typography.titleMedium)
-                Text(uiText("Remember first. Reveal the answer or check your own attempt, then rate what you remembered."),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val remaining = state.dueReviewItems.filterNot { it.id in skippedReviewIds }
+            val current = remaining.firstOrNull()
+            val skipped = state.dueReviewItems.size - remaining.size
+            val reviewScroll = key(current?.id, current != null && current.id in state.revealedAnswers) { rememberScrollState() }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(reviewScroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (current != null) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(stringResource(com.halo.app.R.string.study_deck_remaining, remaining.size, skipped),
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { skippedReviewIds = skippedReviewIds + current.id },
+                            enabled = current.id !in state.reviewing, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(uiText("Skip for now"))
+                        }
+                    }
+                }
                 if (current == null) {
                     HaloIcon(HaloGlyph.SUCCESS, contentDescription = null,
                         modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(uiText(if (state.dueReviewItems.isEmpty()) "You're caught up for now." else "You've skipped the remaining cards."))
-                    if (skippedReviewIds.isNotEmpty()) TextButton(onClick = { skippedReviewIds = emptyList() }) { Text(uiText("Return to skipped cards")) }
+                    if (skipped > 0) TextButton(onClick = { skippedReviewIds = emptyList() }) { Text(uiText("Return to skipped cards")) }
                     TextButton(onClick = { focusedReview = false }) { Text(uiText("Back to tutor")) }
                 } else key(current.id) {
                     val revealed = current.id in state.revealedAnswers
@@ -715,9 +716,12 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
                     val autoReviewed = result?.verdict != null
                     var writeAttempt by rememberSaveable(current.id) { mutableStateOf(answerDraft.isNotBlank()) }
                     StudyFocusFrame(active = !revealed && current.id !in state.reviewing) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             StudyReviewQuestionFace(current.question, answer = current.answer.takeIf { revealed })
+                            if (!revealed && !writeAttempt) {
+                                StudyShowAnswer(current.id !in state.reviewing) { confirmReveal = true }
+                            }
                             key(current.id, revealed) {
                                 HaloVoiceTextActions(text = "", allowDictation = false,
                                     onText = {}, enabled = current.id !in state.reviewing,
@@ -748,13 +752,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
                                     StudyActionLabel(HaloGlyph.SUCCESS, "Check answer")
                                 }
                                 }
-                                Button(onClick = { confirmReveal = true },
-                                    enabled = current.id !in state.reviewing,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                                    Text(uiText("Show answer"))
-                                }
+                                if (writeAttempt) StudyShowAnswer(current.id !in state.reviewing) { confirmReveal = true }
                             } else {
                                 result?.let { outcome ->
                                     CardMeaningFeedback(outcome)
@@ -774,10 +772,6 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
                             FlowRow(Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { skippedReviewIds = skippedReviewIds + current.id },
-                                    modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text(uiText("Skip for now"))
-                                }
                                 current.sourceObjectId?.let { id ->
                                     TextButton(onClick = {
                                         viewModel.stopReading("Opening source")
@@ -940,17 +934,24 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
     }
 }
 
-/** A question face only displays stored learner material; it never invents a hint or grade. */
+@Composable
+internal fun StudyShowAnswer(enabled: Boolean, onRequest: () -> Unit) {
+    Button(onClick = onRequest, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Text(uiText("Show answer"))
+    }
+}
+
+/** Only display stored material, with the back hidden until the learner confirms. */
 @Composable
 internal fun StudyReviewQuestionFace(question: String, answer: String? = null) {
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 148.dp),
         shape = com.halo.app.ui.design.HaloShapes.hero,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.fillMaxWidth().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+        Column(Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (answer == null) uiText("Question") else question,
                 style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
@@ -960,8 +961,8 @@ internal fun StudyReviewQuestionFace(question: String, answer: String? = null) {
             )
             val face = answer ?: question
             Text(face, style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = if (face.length > 120) 24.sp else 32.sp,
-                lineHeight = if (face.length > 120) 34.sp else 42.sp, fontWeight = FontWeight.SemiBold),
+                fontSize = if (face.length > 120) 20.sp else 24.sp,
+                lineHeight = if (face.length > 120) 28.sp else 32.sp, fontWeight = FontWeight.SemiBold),
                 textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
         }
     }
@@ -1006,11 +1007,11 @@ private fun ReaderPanel(reader: ReaderState, viewModel: StudyViewModel, presenta
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = viewModel::toggleReaderPlayback) {
-                    Icon(if (reader.speaking || reader.preparing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    HaloIcon(if (reader.speaking || reader.preparing) R.drawable.halo_ic_pause else R.drawable.halo_ic_play,
                         contentDescription = uiText(if (reader.preparing) "Cancel voice preparation" else if (reader.speaking) "Pause reading" else "Resume reading"))
                 }
                 IconButton(onClick = viewModel::closeReader) {
-                    Icon(Icons.Rounded.Stop, contentDescription = uiText("Stop reading"))
+                    HaloIcon(R.drawable.halo_ic_stop, contentDescription = uiText("Stop reading"))
                 }
             }
             LinearProgressIndicator(
@@ -1159,7 +1160,7 @@ private fun SourceCard(
                     onClick = { viewModel.readSourceAloud(source.objectId) },
                     enabled = state.narrationAvailable && !source.excerpt.isNullOrBlank(),
                 ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = uiText("Read source aloud"))
+                    HaloIcon(R.drawable.halo_ic_speaker, contentDescription = uiText("Read source aloud"))
                 }
             }
             TextButton(onClick = { viewModel.stopReading("Opening source"); onOpenSource(source.objectId) }) { StudyActionLabel(HaloGlyph.FILE, "Open source") }
@@ -1217,7 +1218,7 @@ private fun TutorTurnCard(turn: StudyTurn, state: StudyUiState, viewModel: Study
     var showFullReply by rememberSaveable(turn.id) { mutableStateOf(false) }
     val pictures = presentation.size == StudyPresentationSize.PICTURES
     val simpler = presentation.size != StudyPresentationSize.FULL
-    val replyText = if (cardPreview) remember(turn.text) { com.halo.app.ui.cards.cardPlainReply(turn.text) } else turn.text
+    val replyText = if (cardPreview) remember(turn.text) { com.halo.app.ui.cards.cardPlainReply(turn.text).ifBlank { turn.text } } else turn.text
     val firstParagraph = remember(replyText) {
         val text = replyText.trim()
         studyParagraphBreak.find(text)?.range?.first?.let(text::take) ?: text
@@ -1248,8 +1249,8 @@ private fun TutorTurnCard(turn: StudyTurn, state: StudyUiState, viewModel: Study
                         },
                         enabled = state.narrationAvailable,
                     ) {
-                        Icon(
-                            if (reading) Icons.Rounded.Stop else Icons.Rounded.GraphicEq,
+                        HaloIcon(
+                            if (reading) R.drawable.halo_ic_stop else R.drawable.halo_ic_speaker,
                             contentDescription = uiText(if (reading) "Stop reading" else "Read response aloud"),
                         )
                     }
@@ -1424,13 +1425,13 @@ private fun PracticeSection(state: StudyUiState, viewModel: StudyViewModel) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(uiText("Practice"), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    uiText("%1\$d cards in review · %2\$d mastered",
+                    stringResource(com.halo.app.R.string.study_review_totals,
                         state.practiceItems.count { it.accepted }, state.masteredCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (state.practiceItems.isNotEmpty()) {
+            if (state.curveFocusItemId?.let { state.curves[it] } != null) {
                 TextButton(onClick = { showProgress = !showProgress },
                     modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(uiText("Memory progress"))
@@ -1438,13 +1439,6 @@ private fun PracticeSection(state: StudyUiState, viewModel: StudyViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (state.practiceItems.isEmpty()) {
-            Text(uiText("Accepted cards appear here with a due date. Nothing enters the queue automatically."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return
-        }
         if (showProgress) state.curveFocusItemId?.let { focusId ->
             val curve = state.curves[focusId]
             val item = state.practiceItems.firstOrNull { it.id == focusId }
@@ -1459,9 +1453,13 @@ private fun PracticeSection(state: StudyUiState, viewModel: StudyViewModel) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        state.practiceItems.forEach { item ->
-            PracticeItemRow(item, state, viewModel)
-            Spacer(Modifier.height(12.dp))
+        val lesson = state.session
+        key(lesson?.id) {
+            StudyPracticeDeck(state.practiceItems, state.dueReviewItems.mapTo(hashSetOf()) { it.id },
+                canWrite = lesson?.lifecycle == StudySessionLifecycle.ACTIVE && !state.isGenerating && !state.isSubmitting,
+                save = { question, answer -> viewModel.writePracticeDraft(requireNotNull(lesson), question, answer) }) { item ->
+                PracticeItemRow(item, state, viewModel)
+            }
         }
     }
 }
@@ -1485,9 +1483,9 @@ private fun PracticeItemRow(
     val version = item.sourceVersion ?: item.sourceRevision?.toString()
     val stale = version != null && currentSource?.version != null && version != currentSource.version
     if (editCard) AlertDialog(onDismissRequest = { editCard = false }, title = { Text(uiText("Edit practice card")) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HaloTextField(editQuestion, { editQuestion = it.take(500) }, label = { Text(uiText("Question")) }, kind = VoiceFieldKind.TEXT, maxChars = 500)
-            HaloTextField(editAnswer, { editAnswer = it.take(1000) }, label = { Text(uiText("Answer")) }, kind = VoiceFieldKind.TEXT, maxChars = 1000)
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HaloTextField(editQuestion, { editQuestion = it.take(600) }, label = { Text(uiText("Question")) }, kind = VoiceFieldKind.TEXT, maxChars = 600)
+            HaloTextField(editAnswer, { editAnswer = it.take(2000) }, label = { Text(uiText("Answer")) }, kind = VoiceFieldKind.TEXT, maxChars = 2000)
         } }, confirmButton = { TextButton({ viewModel.updateCard(item.id, editQuestion, editAnswer, item.accepted); editCard = false },
             enabled = editQuestion.isNotBlank() && editAnswer.isNotBlank()) { Text(uiText("Save edit")) } },
         dismissButton = { TextButton({ editCard = false }) { Text(uiText("Cancel")) } })
@@ -1527,7 +1525,7 @@ private fun PracticeItemRow(
                 Surface(shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_flashcard),
+                        HaloIcon(com.halo.app.R.drawable.halo_ic_flashcard,
                             contentDescription = null, modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.primary)
                     }

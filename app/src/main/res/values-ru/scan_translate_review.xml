@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_pdf_select_pages">Выберите страницы PDF</string>
+    <string name="scan_pdf_available">Страниц в PDF · %1$d\nМожно добавить до %2$d стр.</string>
+    <string name="scan_pdf_first">Первая страница</string>
+    <string name="scan_pdf_last">Последняя страница</string>
+    <string name="scan_pdf_invalid">Проверьте номера страниц и ограничение на их количество.</string>
+    <string name="scan_pdf_add">Добавить страницы</string>
+    <string name="scan_review_previous">Предыдущее совпадение</string>
+    <string name="scan_review_matches">Совпадения · %1$d</string>
+    <string name="scan_review_limit">Чтобы сохранить текст, сократите его до %1$d символов.</string>
+    <string name="translate_pack_missing">Нужно скачать</string>
+    <string name="translate_pack_ready">Доступен офлайн</string>
+    <string name="translate_pack_check_failed">Не удалось проверить установленные языки.</string>
+    <string name="translate_recheck">Проверить ещё раз</string>
+    <string name="translate_too_long">Чтобы перевести текст, сократите его до %1$d символов.</string>
+</resources>

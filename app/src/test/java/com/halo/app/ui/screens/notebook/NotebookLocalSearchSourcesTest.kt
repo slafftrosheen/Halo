@@ -12,6 +12,7 @@ import com.halo.app.data.workspace.ContentOwnership
 import com.halo.app.data.workspace.FilePermissionMode
 import com.halo.app.data.workspace.WorkspaceFile
 import com.halo.app.data.workspace.WorkspaceFileAvailability
+import com.halo.providers.litert.models.LiteRtModelCatalog
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,17 @@ class NotebookLocalSearchSourcesTest {
         val one = item("n1",WorkspaceObjectType.NOTE)
         val ids = notebookSearchSources(listOf(one,one), emptyList()).map { it.id }
         assertEquals(listOf("note:n1"),ids)
+    }
+
+    @Test fun localizedFallbacksNeverUsePrivatePathsOrChangeTheSourceIdentity() {
+        val note = item("n1", WorkspaceObjectType.NOTE)
+        val unnamed = note.copy(objectRef = note.objectRef.copy(title = ""))
+        val picture = NoteAttachment("a1", "n1", "asset1", 0, null, "IMAGE", "image/png",
+            "MANAGED_FILE", "/private/scan.png", true, null, 24L, 10, 10, null)
+        val choices = notebookSearchSources(listOf(unnamed), emptyList(), imageAttachments = listOf(picture),
+            untitled = "Bez nosaukuma", canvasImageFallbackLabel = "Attēls")
+        assertEquals(listOf(LocalSearchSourceChoice("note:n1", "Bez nosaukuma"),
+            LocalSearchSourceChoice("attachment:n1:a1", "Bez nosaukuma · Attēls")), choices)
     }
 
     @Test fun pictureChoicesAreExactAttachmentsOwnedByVisibleActiveNotes() {
@@ -127,6 +139,31 @@ class NotebookLocalSearchSourcesTest {
         assertTrue(choices.any { it.id == "canvas-image:board1:node1" })
     }
 
+    @Test fun pickerFindsTitlesBeyondTheDefaultPageWithoutChangingApprovals() {
+        val notes = (1..85).map { item("note$it", WorkspaceObjectType.NOTE) }
+        val board = item("board", WorkspaceObjectType.CANVAS)
+        val choices = notebookSearchSources(notes + board + item("trashed", WorkspaceObjectType.NOTE,
+            WorkspaceObjectLifecycle.TRASHED), emptyList(), limit = null)
+        val selected = setOf("note:note85", "canvas:board", "note:missing")
+        val filters = RelatedSourceFilters(selectedOnly = true)
+        assertEquals(86, choices.size)
+        // The selection narrows the existing order. It must not group Canvas ahead of Notes.
+        assertEquals(listOf("note:note85", "canvas:board"), filters.applyTo(choices, selected).map { it.id })
+        assertEquals(listOf("note:note85"), filters.copy(title = " NOTE85 ", kind = RelatedSourceKind.NOTE)
+            .applyTo(choices, selected).map { it.id })
+        assertTrue(filters.copy(title = "note1").applyTo(choices, selected).isEmpty())
+        assertEquals(3, selected.size)
+    }
+
+    @Test fun mediaFiltersDoNotGuessFromSourceTitles() {
+        val sources = listOf(LocalSearchSourceChoice("note:one", "holiday.jpg"),
+            LocalSearchSourceChoice("attachment:one:pic", "Holiday"),
+            LocalSearchSourceChoice("workspace-audio:memo", "Inbox"),
+            LocalSearchSourceChoice("canvas-image:board:node", "Trip"))
+        assertEquals(sources.drop(1), RelatedSourceFilters(kind = RelatedSourceKind.MEDIA).applyTo(sources, emptySet()))
+        assertEquals(listOf(sources.first()), RelatedSourceFilters(kind = RelatedSourceKind.NOTE).applyTo(sources, emptySet()))
+    }
+
     @Test fun lowMemoryAndUnknownFailuresUseBoundedUserLanguage() {
         val unavailable = localSearchUserErrorMessage(IllegalStateException("ARTIFACT_LEASE_UNAVAILABLE"))
         assertTrue(unavailable.contains("model is not ready"))
@@ -137,5 +174,20 @@ class NotebookLocalSearchSourcesTest {
         val message = localSearchUserErrorMessage(raw)
         assertFalse(message.contains("private/source"))
         assertFalse(message.contains("export.json"))
+    }
+
+    @Test fun onlyThe740MModelCanKeepMediaWhenSwitchingSearchModels() {
+        val text = setOf("note:a", "canvas:b", "study:c")
+        val media = setOf("attachment:a:image", "canvas-image:b:picture", "workspace-audio:voice")
+        val selected = text + media
+        assertEquals(media, incompatibleSearchSources(LiteRtModelCatalog.EMBEDDINGGEMMA2_TEXT_270M.id, selected))
+        assertEquals(media, incompatibleSearchSources("other", selected))
+        assertTrue(incompatibleSearchSources(LiteRtModelCatalog.EMBEDDINGGEMMA2_740M.id, selected).isEmpty())
+        assertEquals(6, selected.size)
+        listOf("IMAGE", "AUDIO", "VIDEO").forEach { kind ->
+            val copy = localSearchUserErrorMessage(IllegalStateException("SEARCH_${kind}_MODEL_UNSUPPORTED"))
+            assertTrue(copy.contains("740M"))
+            assertTrue(copy.contains("deselect"))
+        }
     }
 }

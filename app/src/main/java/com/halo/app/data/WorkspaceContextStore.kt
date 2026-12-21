@@ -1,11 +1,16 @@
 package com.halo.app.data
 
 import androidx.room.*
+import com.halo.app.data.workspace.MeasureReading
 import com.halo.app.data.workspace.contentVersion
 import com.halo.app.data.workspace.isReadable
 import com.halo.app.ai.readRuntimeAiContextPolicy
 import com.halo.app.ai.savedPrivacyMode
 import com.halo.app.data.notebook.*
+import com.halo.app.data.search.SavedLibraryItem
+import com.halo.app.data.search.SavedLibraryOrigin
+import com.halo.app.data.search.WorkspaceLocalContentSearch
+import com.halo.app.data.workspace.WorkspaceTextFormat
 import com.halo.runtime.cognition.context.WorkspaceContextSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,9 +28,25 @@ data class ObjectProvenance(@PrimaryKey val objectId: String, val sourceId: Stri
 
 data class DayCaptureRow(val objectId: String, val title: String, val captured: Long, val uri: String, val metadata: String)
 data class LibraryCaptureOrigin(val objectId: String, val sourceId: String, val metadata: String)
+data class SavedPlaceCandidate(val id: String, val title: String, val updatedAt: Long, val metadata: String)
+
+data class SavedNoteCandidate(val id: String, val title: String, val body: String, val revision: Int, val sourceId: String?)
 
 @Dao
 interface WorkspaceContextDao {
+    // Plain committed notes can be compared together. Anything with a separate version, a passage
+    // restriction or a file-specific rendering still goes through its individual owner.
+    @Query("""SELECT w.id, w.title, n.body, n.revision, p.sourceId
+        FROM workspace_objects w JOIN notes n ON n.objectId = w.id
+        LEFT JOIN object_provenance p ON p.objectId = w.id
+        WHERE w.id IN (:ids) AND w.lifecycle = 'ACTIVE' AND w.type = 'NOTE' AND length(n.body) <= 32768
+        AND NOT EXISTS (SELECT 1 FROM working_set s WHERE s.objectId = w.id)
+        AND NOT EXISTS (SELECT 1 FROM memory_records m WHERE m.id = w.id)
+        AND NOT EXISTS (SELECT 1 FROM note_attachments a WHERE a.noteId = w.id)
+        AND NOT EXISTS (SELECT 1 FROM note_blocks b WHERE b.noteId = w.id
+            AND (b.language IS NOT NULL OR b.type = 'CODE' OR b.refObjectId IS NOT NULL))""")
+    suspend fun plainNoteCandidates(ids: List<String>): List<SavedNoteCandidate>
+
     @Query("""SELECT w.id AS objectId, w.title, a.createdAtEpochMs AS captured, a.pathOrUri AS uri, p.metadata
         FROM object_provenance p JOIN workspace_objects w ON w.id = p.objectId
         JOIN workspace_assets a ON a.objectId = w.id
@@ -36,6 +57,12 @@ interface WorkspaceContextDao {
 
     @Query("SELECT objectId FROM object_provenance WHERE sourceId = :source")
     fun observeLibraryOriginIds(source: String): Flow<List<String>>
+
+    @Query("""SELECT w.id, w.title, w.updatedAt, p.metadata
+        FROM object_provenance p JOIN workspace_objects w ON w.id = p.objectId
+        WHERE p.sourceId = :source AND w.lifecycle = 'ACTIVE' AND w.type = 'NOTE'
+        ORDER BY w.updatedAt DESC, w.id LIMIT 1001""")
+    suspend fun savedPlaceCandidates(source: String): List<SavedPlaceCandidate>
 
     @Query("""SELECT p.objectId FROM object_provenance p JOIN workspace_files f ON f.objectId = p.objectId
         WHERE f.mimeType = 'application/pdf' AND f.ownership = 'HALO_OWNED'
@@ -77,6 +104,8 @@ interface WorkspaceContextDao {
     /** Raw provenance metadata for one object; used to restore a saved structured answer (P2). */
     @Query("SELECT metadata FROM object_provenance WHERE objectId = :id LIMIT 1")
     suspend fun provenanceMetadata(id: String): String?
+    @Query("SELECT sourceId FROM object_provenance WHERE objectId = :id LIMIT 1")
+    suspend fun savedSourceId(id: String): String?
     @Query("SELECT * FROM object_provenance WHERE objectId = :id LIMIT 1")
     suspend fun provenanceFor(id: String): ObjectProvenance?
     @Query("SELECT * FROM object_provenance WHERE metadata LIKE :marker LIMIT 2")
@@ -117,6 +146,88 @@ class WorkspaceContextStore(private val database: AppDatabase, private val notes
     }
     fun remoteAllowed(type: String): Boolean = storage.readRuntimeAiContextPolicy().let {
         it.allowCloudWorkspace && (type != "MEMORY" || it.allowCloudMemories) }
+
+    internal suspend fun savedLibraryIds(origin: SavedLibraryOrigin? = null, limit: Int = 100) =
+        if (origin == null) database.notebookDao().activeLibraryIds(limit)
+        else database.notebookDao().activeLibraryOriginIds(origin.name, origin.noteSources, origin.filePrefix,
+            WorkspaceTextFormat.CSV.blockLanguage, limit)
+
+    /** Request-local only. Returned page rows must be reopened with savedLibraryItem before display. */
+    internal suspend fun plainNoteCandidates(ids: List<String>, local: Boolean): Map<String, SavedLibraryItem?> {
+        if (ids.isEmpty() || !local && !remoteAllowed("WORKSPACE")) return emptyMap()
+        val allowedIds = ids.filter { it.length in 1..100 && accessPolicy.permitsActiveObject(it, local) }
+        if (allowedIds.isEmpty()) return emptyMap()
+        return database.workspaceContextDao().plainNoteCandidates(allowedIds).associate { row ->
+            if (!accessPolicy.permitsActiveObject(row.id, local) ||
+                !WorkspaceLocalContentSearch.safe(row.title + "\n" + row.body)) return@associate row.id to null
+            row.id to SavedLibraryItem(row.id, "NOTE", row.title, row.revision.toString(),
+                row.body, SavedLibraryOrigin.note(row.sourceId))
+        }
+    }
+
+    /** Search hits are candidates only. Resolve the saved source and its privacy policy together.
+     * Do not follow links, include editor drafts, or widen a selected passage to a whole document. */
+    internal suspend fun savedLibraryItem(id: String, local: Boolean): SavedLibraryItem? = database.withTransaction {
+        if (!local && !remoteAllowed("WORKSPACE") || !permits(id, local)) return@withTransaction null
+        val row = database.notebookDao().getWorkspaceObject(id)?.takeIf { it.lifecycle == "ACTIVE" }
+            ?: return@withTransaction null
+        if (SavedLibraryItem.types.none { it.name == row.type }) return@withTransaction null
+        val version = versionFor(id) ?: return@withTransaction null
+        val selection = database.workspaceContextDao().selectedEntry(id)
+        val blocks = if (row.type == "NOTE") database.notebookDocumentDao().getBlocks(id) else emptyList()
+        if (blocks.any { it.language == com.halo.app.data.workspace.WorkspaceFileReceipts.LANGUAGE ||
+                it.language == com.halo.app.data.workspace.WorkspaceFileAnnotations.LANGUAGE }) return@withTransaction null
+        val literal = blocks.singleOrNull()?.takeIf { it.type == "CODE" }
+        val format = WorkspaceTextFormat.fromLanguage(literal?.language)
+        val kind = when {
+            format == WorkspaceTextFormat.CSV -> "SHEET"
+            format != null -> format.name
+            row.type == "ARTIFACT" && row.contentRef == "studio:$id" -> "STUDIO"
+            else -> row.type
+        }
+        var reviewedReading: String? = null
+        val origin = when (kind) {
+            "SHEET" -> SavedLibraryOrigin.SHEETS
+            "NOTE" -> SavedLibraryOrigin.note(database.workspaceContextDao().savedSourceId(id))
+            "STUDIO" -> SavedLibraryOrigin.STUDIO
+            "CANVAS" -> SavedLibraryOrigin.CANVAS
+            "FILE", "MEDIA" -> {
+                val sourceId = database.workspaceContextDao().savedSourceId(id)
+                val file = database.workspaceFileDao().getFile(id) ?: return@withTransaction null
+                if (sourceId?.startsWith(MeasureReading.SOURCE_PREFIX) == true) {
+                    val source = database.workspaceContextDao().provenanceFor(id) ?: return@withTransaction null
+                    reviewedReading = MeasureReading.read(row, file, source, version) ?: return@withTransaction null
+                    SavedLibraryOrigin.MEASURE
+                } else SavedLibraryOrigin.capture(sourceId, file)
+            }
+            else -> null
+        }
+        val body = when {
+            selection != null && (selection.source.startsWith(NOTE_SELECTION_SOURCE_PREFIX) ||
+                selection.source.startsWith(INK_SELECTION_SOURCE_PREFIX)) ->
+                resolveWorkingSetEntry(selection)?.second ?: return@withTransaction null
+            row.type == "NOTE" -> {
+                if (format != null && literal != null) {
+                    literal.text
+                } else notes.getNote(id)?.body ?: return@withTransaction null
+            }
+            row.type == "CANVAS" && row.contentRef == "canvas:$id" -> {
+                // Notebook references and hand-drawn, encoded, or linked media require their own owner.
+                val plain = setOf("TEXT", "STICKY", "GROUP", "TAG", "FRAME")
+                database.notebookCanvasDao().getNodes(id).asSequence()
+                    .filter { it.refObjectId == null && it.type in plain &&
+                        !it.text.startsWith("sketch:") && !it.text.startsWith("halo-markup:") }
+                    .map { it.text }.filter { it.isNotBlank() }.joinToString("\n\n")
+            }
+            row.type == "ARTIFACT" && row.contentRef == "studio:$id" -> {
+                val project = database.studioProjectDao().get(id) ?: return@withTransaction null
+                WorkspaceLocalContentSearch.studioText(project.committed) ?: return@withTransaction null
+            }
+            else -> reviewedReading // All other files are metadata only.
+        }
+        if (!WorkspaceLocalContentSearch.safe(row.title + "\n" + body.orEmpty())) return@withTransaction null
+        SavedLibraryItem(id, kind, row.title, version, body, origin)
+    }
     val workingSet = database.workspaceContextDao().observeWorkingSet()
     val memories = database.memoryRecordDao().observeActiveRecords().map { rows -> rows.filter { it.id.startsWith("mem_") }.map { row ->
         Memory(row.id.removePrefix("mem_").toIntOrNull() ?: 0,row.content,row.updatedAt,row.sourceObjectId,row.sourceRevision)
@@ -336,7 +447,7 @@ class WorkspaceContextStore(private val database: AppDatabase, private val notes
         return item.type to text
     }
 
-    private companion object {
+    internal companion object {
         const val INK_SELECTION_SOURCE_PREFIX = "INK_SELECTION:"
         const val NOTE_SELECTION_SOURCE_PREFIX = "NOTE_SELECTION:"
     }

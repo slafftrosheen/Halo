@@ -81,6 +81,11 @@ class WorkspaceContinuity(private val database: AppDatabase, private val context
         val source = fileTools.get(id)
         fileTools.attachToCanvas(canvasId, id, source.version)
     }
+    /** Files pins the document revision. The outgoing workspace version also includes any attachments. */
+    internal suspend fun sheetRoute(id: String, revision: Long): String = database.withTransaction {
+        require(fileTools.text.current(id, revision).format == WorkspaceTextFormat.CSV)
+        route(id, requireNotNull(objectVersion(id)), WorkspaceDestination.SHEETS)
+    }
     suspend fun route(id: String, expectedVersion: String, destination: WorkspaceDestination, handoffId: String? = null): String {
         if (handoffId != null) require(java.util.UUID.fromString(handoffId).toString() == handoffId)
         val item = current(id, expectedVersion)

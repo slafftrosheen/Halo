@@ -311,8 +311,15 @@ data class LibraryPracticeCard(
 // DAO
 // ---------------------------------------------------------------------------------------------
 
+data class StudySessionGoal(val id: String, val goal: String?, val lifecycle: String, val tutorStage: String)
+
 @Dao
 interface StudyDao {
+    @Query("""SELECT id, goal, lifecycle, tutorStage FROM study_sessions
+        WHERE :includeFinished OR lifecycle = 'ACTIVE'
+        ORDER BY updatedAtEpochMs DESC, id ASC LIMIT :limit""")
+    suspend fun sessionGoals(includeFinished: Boolean, limit: Int): List<StudySessionGoal>
+
     @Query("SELECT * FROM study_sessions WHERE :includeFinished OR lifecycle = 'ACTIVE' ORDER BY updatedAtEpochMs DESC, id ASC LIMIT :limit OFFSET :offset")
     suspend fun sessionPage(includeFinished: Boolean, limit: Int, offset: Int): List<StudySessionEntity>
 

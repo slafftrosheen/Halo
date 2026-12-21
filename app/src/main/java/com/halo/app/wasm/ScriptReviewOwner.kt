@@ -1,0 +1,115 @@
+package com.halo.app.wasm
+
+import android.content.Context
+import com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer
+import com.halo.runtime.cognition.conversation.ConversationTurn
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
+import java.util.UUID
+
+/** Release-source decision only. No preference, intent, model argument or remote override. */
+internal object CommandQualification { const val enabled = false }
+
+internal class TurnScript(val chat: String, val turn: String, val version: String, val language: CommandLanguage, val source: String) {
+    fun draft(input: String) = CommandDraft(chat, version, language, source, input)
+    companion object {
+        private val delimiter = Regex("(?m)^([^\\r\\n]*(?:```|~~~)[^\\r\\n]*)\\r?$")
+        fun from(turn: ConversationTurn): TurnScript? {
+            val answer = turn.assistantText
+            val commit = turn.metadata["commitId"]?.takeIf { it.isNotBlank() } ?: return null
+            val provider = turn.metadata["providerId"]?.takeUnless { it.isBlank() || it == "native" } ?: return null
+            if (answer.length > 65536) return null
+            val marks = delimiter.findAll(answer).take(3).toList()
+            if (marks.size != 2 || marks[1].groupValues[1] != "```") return null
+            val language = when (marks[0].groupValues[1]) {
+                "```python", "```py" -> CommandLanguage.PYTHON
+                "```javascript", "```js" -> CommandLanguage.JAVASCRIPT
+                else -> return null
+            }
+            val headerEnd = marks[0].range.first + marks[0].groupValues[1].length
+            val start = when {
+                answer.startsWith("\r\n", headerEnd) -> headerEnd + 2
+                answer.startsWith("\n", headerEnd) -> headerEnd + 1
+                else -> return null
+            }
+            if (start >= marks[1].range.first) return null
+            val source = answer.substring(start, marks[1].range.first)
+            val version = ToolArgumentCanonicalizer.sha256Hex(listOf(turn.conversationId, turn.id, commit, provider, answer).joinToString { "${it.length}:$it" })
+            return TurnScript(turn.conversationId, turn.id, version, language, source).takeIf { it.draft("").valid() }
+        }
+    }
+}
+
+/** One transient review. Never attach this state (including output or input) to the transcript. */
+internal class ScriptReviewOwner(context: Context, private val resolve: suspend (String, String) -> ConversationTurn,
+    private val current: (TurnScript) -> Boolean, private val captureAuthority: () -> (() -> Boolean)?,
+    private val exportSource: (suspend (Review, () -> Unit) -> com.halo.app.data.workspace.WorkspaceFile)? = null) {
+    private val clipboard = com.halo.app.di.tools.host.ClipboardTools(context)
+    internal class Review(val script: TurnScript, val id: String, val allowed: () -> Boolean,
+        val outcome: CommandOutcome? = null, val started: Boolean = false, val text: String = script.source,
+        val editVersion: String = UUID.randomUUID().toString())
+    private val mutable = MutableStateFlow<Review?>(null)
+    val state = mutable.asStateFlow()
+    private var running: Job? = null
+    private var admitted: CommandDraft? = null
+    private val host = OfflineCommandHost(context) { draft -> synchronized(this) {
+        draft === admitted && mutable.value?.let { it.allowed() && current(it.script) } == true
+    } }
+    suspend fun source(chat: String, turn: String): TurnScript {
+        val lease = requireNotNull(captureAuthority()); check(lease())
+        return requireNotNull(TurnScript.from(resolve(chat, turn))).also { check(lease() && current(it)) }
+    }
+    @Synchronized fun open(script: TurnScript, expected: String, routeAllowed: () -> Boolean = { true }): Review {
+        require(script.version == expected && current(script))
+        val lease = requireNotNull(captureAuthority()); check(lease())
+        check(running == null)
+        val openedAt = android.os.SystemClock.elapsedRealtime()
+        val allowed = { lease() && routeAllowed() && android.os.SystemClock.elapsedRealtime() - openedAt in 0L until 60_000L }
+        check(allowed())
+        return Review(script, UUID.randomUUID().toString(), allowed).also { mutable.value = it }
+    }
+    @Synchronized fun status(script: TurnScript): Review? = mutable.value?.takeIf { it.script.version == script.version && it.allowed() && current(script) }
+    @Synchronized fun dismiss(id: String): Boolean {
+        if (mutable.value?.id != id) return false
+        mutable.value = null; admitted = null; host.revoke(); running?.cancel(); running = null
+        return true
+    }
+    private fun verify(review: Review) {
+        check(mutable.value === review && !review.started && review.allowed() && current(review.script))
+    }
+    @Synchronized fun edit(review: Review, text: String): Review {
+        verify(review)
+        require(CommandDraft(review.script.chat, review.script.version, review.script.language, text, "").valid())
+        if (review.text == text) return review
+        return Review(review.script, review.id, review.allowed, text = text).also { mutable.value = it }
+    }
+    @Synchronized fun copy(review: Review) {
+        verify(review)
+        clipboard.copySensitiveSource(review.text)
+    }
+    suspend fun export(review: Review, route: () -> Boolean = { true }): com.halo.app.data.workspace.WorkspaceFile {
+        val guard = { synchronized(this) { verify(review); check(route()) } }
+        guard()
+        return requireNotNull(exportSource)(review, guard)
+    }
+    /** Only local UI calls this with its displayed review and literal input. */
+    suspend fun confirm(review: Review, input: String) {
+        val source = source(review.script.chat, review.script.turn)
+        val job = currentCoroutineContext().job
+        val draft = CommandDraft(source.chat, review.editVersion, source.language, review.text, input)
+        val ticket = synchronized(this) {
+            require(mutable.value === review && !review.started && running == null && source.version == review.script.version && review.allowed() && current(source))
+            val id = requireNotNull(host.confirmed(draft))
+            mutable.value = Review(source, review.id, review.allowed, started = true, text = review.text, editVersion = review.editVersion)
+            admitted = draft; running = job; id
+        }
+        try {
+            val result = host.execute(ticket, draft)
+            synchronized(this) { if (mutable.value?.id == review.id) mutable.value = if (review.allowed() && current(source))
+                Review(source, review.id, review.allowed, result.outcome, true, review.text, review.editVersion) else null }
+        } finally { synchronized(this) { if (running === job) { running = null; admitted = null; host.revoke() } } }
+    }
+}

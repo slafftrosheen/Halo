@@ -50,6 +50,41 @@ class SavedChatToolsTest {
             }
         }
     }
+    @Test fun checklistAndQuizUseTheCommittedTurnAndRejectStaleSelections() = runTest {
+        val db = database()
+        try {
+            val store = RoomConversationStore(db, backgroundScope); store.awaitReady()
+            val turn = store.append("Help me study", "## Checklist: Pack\n- [ ] Pen\n- [x] Paper\n## Quick check: Two plus two?\n- [ ] Five\n- [x] Four — Two pairs.", mapOf("providerId" to "local"))
+            val tools = SavedChatTools(store, { true })
+            val defs = tools.definitions().map { requireNotNull(com.halo.app.di.tools.HaloToolDescriptors.assistant(it)) }
+            val registry = ToolRegistry(listOf(tools), defs)
+            val ops = setOf(SavedChatTools.CARDS, SavedChatTools.SELECT)
+            assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("answer-cards", ops))).isEmpty())
+            val ids = mapOf("conversationId" to turn.conversationId, "turnId" to turn.id)
+            val get = ToolCall("get", SavedChatTools.CARDS, ids)
+            withContext(RunToolScope(AgentRunId("cards"))) {
+                suspend fun read() = JSONObject((tools.execute(get) as ToolExecutionResult.Success).output).getJSONArray("cards")
+                val before = read(); assertEquals(2, before.length())
+                for (i in 0..1) {
+                    val args = ids + mapOf("card" to i, "cardVersion" to before.getJSONObject(i).getString("cardVersion"), "row" to i) +
+                        (if (i == 0) mapOf("checked" to true) else emptyMap())
+                    val select = ToolCall("select", SavedChatTools.SELECT, args)
+                    assertTrue(tools.execute(select) is ToolExecutionResult.Rejected)
+                    assertTrue(tools.execute(select, ToolExecutionContext(directUserAuthority = true)) is ToolExecutionResult.Rejected)
+                    val direct = ToolExecutionContext(exactApproval = true)
+                    assertEquals(ActionTruth.CONFIRMED, (tools.execute(select, direct) as ToolExecutionResult.Success).actionTruth)
+                    assertTrue(tools.execute(select, direct) is ToolExecutionResult.Rejected)
+                }
+                val after = read()
+                assertTrue(after.getJSONObject(0).getJSONArray("rows").getJSONObject(0).getBoolean("checked"))
+                assertTrue(after.getJSONObject(1).getJSONArray("rows").getJSONObject(1).getBoolean("correct"))
+                assertEquals(turn.assistantText, store.turns.value.single().assistantText)
+                store.trashSavedConversation(turn.conversationId)
+                assertTrue(tools.execute(get) is ToolExecutionResult.Rejected)
+            }
+        } finally { withContext(NonCancellable) { backgroundScope.coroutineContext.job.cancelAndJoin(); db.close() } }
+    }
+
     private fun database() = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
         AppDatabase::class.java).allowMainThreadQueries().build()
 

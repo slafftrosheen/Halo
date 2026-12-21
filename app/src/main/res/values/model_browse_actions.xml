@@ -1,0 +1,5 @@
+<resources>
+    <string name="model_show_results">Show results (%1$d)</string>
+    <string name="model_transfer_saved">Download interrupted · Progress saved</string>
+    <string name="model_transfer_failed">Download failed</string>
+</resources>

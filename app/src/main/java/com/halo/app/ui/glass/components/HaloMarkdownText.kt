@@ -27,6 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.viewinterop.AndroidView
 import com.halo.app.language.uiText
+import com.halo.app.ui.cards.ChatTableDisclosure
+import com.halo.app.ui.cards.LocalChatTableOwner
+import com.halo.app.ui.cards.pipeCells
+import com.halo.app.ui.cards.isTableSeparator
 import kotlinx.coroutines.launch
 
 @Composable
@@ -35,15 +39,41 @@ fun HaloMarkdownText(
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     allowWebContent: Boolean = false,
+    interactivePlots: Boolean = false,
 ) {
     if (markdown.isBlank()) return
 
     val blocks = remember(markdown) { splitHaloMarkdown(markdown) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (block in blocks) {
+        val inChat = LocalChatTableOwner.current != null
+        var index = 0
+        var tableIndex = 0
+        var plotCount = 0
+        while (index < blocks.size) {
+            val block = blocks[index++]
             if (block.language != null) {
-                CodeBlock(block.text, block.language, allowWebContent)
+                if (interactivePlots && inChat && plotCount < 3 && block.isPlot()) {
+                    plotCount++
+                    key(index) { com.halo.app.ui.cards.ChatPlot(block.text) }
+                } else CodeBlock(block.text, block.language, allowWebContent)
                 continue
+            }
+            val header = if (inChat) pipeCells(block.text) else null
+            val separator = blocks.getOrNull(index)
+            if (header != null && separator != null && separator.language == null &&
+                isTableSeparator(separator.text, header.size)) {
+                var end = index + 1
+                while (end < blocks.size && blocks[end].language == null && pipeCells(blocks[end].text)?.size == header.size) end++
+                val firstRow = index + 1
+                if (end > firstRow) {
+                    val count = end - firstRow
+                    ChatTableDisclosure(tableIndex++ to header, count, count) {
+                        Text(block.text, color = textColor, style = MaterialTheme.typography.labelLarge)
+                        for (row in firstRow until end) Text(blocks[row].text, color = textColor)
+                    }
+                    index = end
+                    continue
+                }
             }
             val line = block.text
             val trimmed = line.trim()
@@ -119,7 +149,11 @@ fun HaloMarkdownText(
     }
 }
 
-internal data class HaloMarkdownBlock(val text: String, val language: String? = null)
+internal data class HaloMarkdownBlock(val text: String, val language: String? = null, val closed: Boolean = true) {
+    fun isPlot(): Boolean = closed && text.length in 1..com.halo.app.ui.cards.MAX_PLOT_SOURCE &&
+        (language.equals("halo-plot", ignoreCase = true) ||
+            language?.lowercase() in setOf("js", "javascript") && text.trimStart().startsWith("function plot("))
+}
 
 internal fun splitHaloMarkdown(markdown: String): List<HaloMarkdownBlock> = buildList {
     var delimiter = ""
@@ -144,7 +178,7 @@ internal fun splitHaloMarkdown(markdown: String): List<HaloMarkdownBlock> = buil
             else -> code += line
         }
     }
-    if (delimiter.isNotEmpty()) add(HaloMarkdownBlock(code.joinToString("\n"), language))
+    if (delimiter.isNotEmpty()) add(HaloMarkdownBlock(code.joinToString("\n"), language, closed = false))
 }
 
 @Composable

@@ -1,0 +1,22 @@
+<resources>
+    <string name="coach_review_complete">Rozwiązane</string>
+    <string name="coach_review_title">Sprawdź treść zadań</string>
+    <string name="coach_review_instructions">Popraw błędnie odczytane liczby i znaki. Każde zadanie wpisz w osobnym wierszu.</string>
+    <string name="coach_review_field">Treść zadań</string>
+    <string name="coach_review_reset">Przywróć oryginał</string>
+    <string name="coach_review_count">Gotowe do ćwiczeń · %1$d</string>
+    <string name="coach_review_none">Brak obsługiwanych zadań. Wpisz 27 + 15 lub 1/2 + 1/4 bez odpowiedzi.</string>
+    <string name="coach_review_practice">Ćwicz te zadania</string>
+    <string name="coach_review_back">Wróć do wprowadzania</string>
+    <string name="coach_review_failed">Nie udało się otworzyć nauki. Przed ponowną próbą sprawdź notatki.</string>
+    <string name="coach_review_limit">Ćwiczenia obejmują do 12 różnych zadań z pierwszych 100 wierszy.</string>
+    <string name="coach_review_trimmed">Widoczne jest tylko pierwsze 12 000 znaków. Sprawdź końcówkę przed przejściem dalej.</string>
+    <string name="coach_review_solved">Rozwiązano %1$d z %2$d</string>
+    <string name="coach_review_other">Zacznij nowy arkusz</string>
+    <string name="coach_review_discard">Opuścić ten arkusz?</string>
+    <string name="coach_review_warning">Bieżące zadania i postępy zostaną wyczyszczone.</string>
+    <string name="coach_review_stay">Ćwicz dalej</string>
+    <string name="coach_review_stay_source">Zachowaj tekst</string>
+    <string name="coach_review_leave_source">Odrzucić zmiany?</string>
+    <string name="coach_review_discard_edits">Odrzuć zmiany</string>
+</resources>

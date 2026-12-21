@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_browse_projects">Проекты Studio</string>
+    <string name="studio_browse_boards">Холсты</string>
+    <string name="studio_board_hint">Создайте холст для заметок, эскизов и файлов. Соединяйте карточки, чтобы показать связь между идеями.</string>
+    <string name="studio_limits_show">Показать ограничения проекта</string>
+    <string name="studio_limits_hide">Скрыть ограничения проекта</string>
+</resources>

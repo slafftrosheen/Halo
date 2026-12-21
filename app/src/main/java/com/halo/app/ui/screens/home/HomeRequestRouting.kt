@@ -4,11 +4,47 @@ import com.halo.cognition.language.*
 
 internal enum class HomeRequestKind { ANSWER, LOCAL_ACTION, STOP_SPEECH, REPEAT_REPLY }
 
+/** Present recorded operation IDs only. The underlying plan is unchanged. */
+internal fun homeActionDescription(operation: String): String? = when (operation) {
+    "halo_organizer_create" -> "Add an item to Planner"
+    "halo_source_query" -> "Check your sources and saved headlines"
+    "halo_set_alarm" -> "Send the alarm to Clock"
+    "halo_search_notebook" -> "Search your saved work"
+    "halo_search_memory" -> "Check your saved memories"
+    "halo_remember" -> "Review a personal memory"
+    "halo_get_workspace_object" -> "Read the saved item"
+    "halo_source_get" -> "Read the selected story"
+    "halo_clock_query" -> "Check your world clocks"
+    "halo_organizer_query" -> "Check your Planner"
+    "halo_focus_status" -> "Check your Focus timer"
+    "halo_record_status" -> "Check the recorder"
+    "halo_maps_saved_places" -> "List saved places"
+    "halo_study_sessions" -> "Find Study sessions"
+    "halo_calc_evaluate" -> "Calculate the result"
+    "halo_calc_convert" -> "Convert the units"
+    "halo_measure_outline" -> "Calculate the room area and perimeter"
+    "halo_provider_catalog" -> "Check your answer providers"
+    "halo_get_voice_configuration" -> "Check local voices"
+    "halo_speech_inventory" -> "Check speech models"
+    "halo_routines_list" -> "Find saved routines"
+    "halo_page_list" -> "Find saved Today pages"
+    "halo_discover_tools" -> "Check available skills"
+    "halo_create_note" -> "Save a note in Notebook"
+    else -> null
+}
+
 /** Match only device-owned requests whose interpretation already bypasses the answer model. */
 internal fun homeRequestKind(text: String): HomeRequestKind {
     // The local composer commands are short and contain no control characters. Bound work while editing a draft.
     val command = text.trim().takeIf { it.length in 1..384 && it.none(Char::isISOControl) } ?: return HomeRequestKind.ANSWER
     if (LocalClockQuery.parse(command) != null) return HomeRequestKind.LOCAL_ACTION
+    if (AlarmCommand.parse(command) != null || ReminderCommand.parse(command) != null ||
+        com.halo.cognition.language.LiteralNote.parse(command) != null ||
+        PersonalRecallLanguage.fact(command) != null ||
+        PersonalRecallLanguage.resultDestination(command) != null ||
+        HaloToolLanguage.localRead(command) != null || HaloToolLanguage.reference(command) != null ||
+        HaloToolLanguage.navigation(command) != null)
+        return HomeRequestKind.LOCAL_ACTION
     return when (val intent = NativeCommandParser.match(command).deterministicIntent) {
         NativeStopSpeechIntent -> HomeRequestKind.STOP_SPEECH
         NativeRepeatReplyIntent -> HomeRequestKind.REPEAT_REPLY

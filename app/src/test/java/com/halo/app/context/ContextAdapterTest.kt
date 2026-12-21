@@ -30,6 +30,39 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],manifest=Config.NONE,application=Application::class)
 class ContextAdapterTest {
+    @Test fun toolDraftRequiresExactChatVersionAndFreeAttachmentSlot() = runBlocking {
+        fixture { adapter, conversations, _, db, notes, policy, _ ->
+            val chat = requireNotNull(conversations.activeConversationId())
+            val working = WorkspaceContextStore(db, notes, Preferences())
+            val note = notes.createNote("Selected text only")
+            val version = requireNotNull(working.versionFor(note.id))
+            var commits = 0
+            suspend fun attach(id: String = note.id, expected: String = version, conversation: String = chat) {
+                adapter.attachWorkspaceDraft(id, expected, conversation) { commits++ }
+            }
+            assertTrue(runCatching { attach(conversation = "different") }.isFailure)
+            assertTrue(runCatching { attach(expected = "changed") }.isFailure)
+            assertTrue(runCatching {
+                adapter.attachWorkspaceDraft(note.id, version, chat) { error("Editor changed") }
+            }.isFailure)
+            assertTrue(adapter.owner.current(chat).isEmpty())
+            assertEquals(0, commits)
+            attach()
+            val refs = adapter.owner.current(chat).map { it.reference }
+            assertEquals(listOf(ContextReference.WorkspaceObject(note.id, version)), refs)
+            assertEquals("Selected text only", adapter.resolve(turn(chat, refs)).explicitWorkspaceText)
+            val other = notes.createNote("Another selection")
+            val otherVersion = requireNotNull(working.versionFor(other.id))
+            assertTrue(runCatching { attach(other.id, otherVersion) }.isFailure)
+            assertEquals(refs, adapter.owner.current(chat).map { it.reference })
+            adapter.remove(ContextCategory.WORKSPACE)
+            policy.setAccess(other.id, WorkspaceAiAccess.EXCLUDE_FROM_AI)
+            assertTrue(runCatching { attach(other.id, otherVersion) }.isFailure)
+            assertEquals(1, commits)
+            assertTrue(db.workspaceContextDao().selectedIds().isEmpty())
+        }
+    }
+
     @Test fun explicitCanvasContextUsesCanonicalBoardIdentityAndRejectsChangedRevision() = runBlocking {
         fixture { adapter, conversations, _, db, notes, policy, _ ->
             val canvases = NotebookCanvasRepository(db, db.notebookCanvasDao(), db.notebookDao())

@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_layer_content">Treść</string>
+    <string name="studio_layer_style">Wygląd</string>
+    <string name="studio_review_section">Sprawdź sekcję „%1$s”</string>
+    <string name="studio_color_format">#RRGGBB lub #AARRGGBB</string>
+    <string name="studio_layer_drawing">Rysunek</string>
+</resources>

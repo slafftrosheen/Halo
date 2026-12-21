@@ -1,0 +1,23 @@
+<resources>
+    <string name="sheet_actions">Действия с таблицей</string>
+    <string name="sheet_select_range">Выбрать диапазон</string>
+    <string name="sheet_pick_start">Коснитесь первой ячейки</string>
+    <string name="sheet_pick_end">Коснитесь последней ячейки</string>
+    <string name="sheet_review_range">Сводка и заполнение</string>
+    <string name="sheet_range_count">Видимые числа · %1$d</string>
+    <string name="sheet_range_sum">Сумма · %1$s</string>
+    <string name="sheet_range_chart">Диаграмма по столбцу %1$s</string>
+    <string name="sheet_fill">Заполнить вниз</string>
+    <string name="sheet_fill_hidden">Скрытые строки · %1$d. Перед заполнением снимите фильтр.</string>
+    <string name="sheet_fill_more">Выберите хотя бы две строки, чтобы скопировать верхнюю строку вниз.</string>
+    <string name="sheet_fill_limit">Размер таблицы превысит лимит. Выберите меньший диапазон.</string>
+    <string name="sheet_fill_invalid">Значение в %1$s нарушит правило столбца.</string>
+    <string name="sheet_fill_no_change">Значения уже совпадают с первой строкой.</string>
+    <string name="sheet_fill_copy">Скопировать строку %1$d вниз, включая пустые ячейки и ссылки в формулах. Изменится ячеек · %2$d</string>
+    <string name="sheet_fill_replace">Заменено записей · %1$d. Из них очищено · %2$d.</string>
+    <string name="sheet_formula_edit">Изменить формулу</string>
+    <string name="sheet_formula_above">Ячейки выше · %1$s</string>
+    <string name="sheet_formula_example">Например, «сложи от B2 до B8»</string>
+    <string name="sheet_formula_preview">Предпросмотр формулы</string>
+    <string name="sheet_formula_help">Запросите сумму, среднее, количество, минимум или максимум. Укажите два адреса так, чтобы диапазон не включал ячейку результата.</string>
+</resources>

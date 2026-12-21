@@ -1,0 +1,13 @@
+<resources>
+    <string name="rec_note_write">Написать заметки</string>
+    <string name="rec_note_edit">Изменить заметки</string>
+    <string name="rec_note_title">Заголовок заметки</string>
+    <string name="rec_note_default">Заметки к записи</string>
+    <string name="rec_note_hint">Пишите до или после записи. При сохранении в рабочей области появится копия заметок.</string>
+    <string name="rec_note_per_line">Пишите каждую задачу с новой строки, чтобы выбрать напоминание.</string>
+    <string name="rec_note_choose">Выберите задачу</string>
+    <string name="rec_note_planner">Выберите заголовок для проверки в планировщике. Там укажите время и сохраните напоминание.</string>
+    <string name="rec_note_preview">Просмотр заметок</string>
+    <string name="rec_note_text_only">Сохранится только текст ниже. Аудио останется отдельно.</string>
+    <string name="rec_note_shortened">Расшифровка сокращена.</string>
+</resources>

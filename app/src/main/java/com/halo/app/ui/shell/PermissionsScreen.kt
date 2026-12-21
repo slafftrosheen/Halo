@@ -28,13 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -213,23 +206,23 @@ fun PermissionsScreen(
         }
         if (technicalDetails) {
         HaloWorkspaceSection(title = uiText("Access")) {
-            PermissionRow(Icons.Default.Mic, "Microphone", micGranted, missingLabel = "Needed for voice")
-            PermissionRow(Icons.Default.Storage, "Contact names", contactsGranted, missingLabel = "Needed for contact lookup")
-            if (Build.VERSION.SDK_INT >= 37) PermissionRow(Icons.Default.Wifi, "Local network", localNetworkGranted, missingLabel = "Needed for local servers and transfers")
+            PermissionRow(R.drawable.halo_ic_mic, "Microphone", micGranted, missingLabel = "Needed for voice")
+            PermissionRow(R.drawable.ic_halo_memory_people, "Contact names", contactsGranted, missingLabel = "Needed for contact lookup")
+            if (Build.VERSION.SDK_INT >= 37) PermissionRow(R.drawable.ic_halo_device_wifi, "Local network", localNetworkGranted, missingLabel = "Needed for local servers and transfers")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            PermissionRow(Icons.Default.Bluetooth, "Bluetooth", bluetoothGranted, missingLabel = "Requested from Devices")
+            PermissionRow(R.drawable.halo_ic_bluetooth, "Bluetooth", bluetoothGranted, missingLabel = "Requested from Devices")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                PermissionRow(Icons.Default.Wifi, "Nearby Wi-Fi", wifiGranted, missingLabel = "Requested for transfers")
+                PermissionRow(R.drawable.ic_halo_device_wifi, "Nearby Wi-Fi", wifiGranted, missingLabel = "Requested for transfers")
             }
         }
 
         Spacer(Modifier.height(20.dp))
         HaloWorkspaceSection(title = uiText("Storage & Backup")) {
-            PermissionDetailRow(Icons.Default.Storage, "Workspace storage", "Private on this phone")
+            PermissionDetailRow(R.drawable.halo_ic_storage, "Workspace storage", "Private on this phone")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             PermissionDetailRow(
-                Icons.Default.Storage,
+                R.drawable.halo_ic_backup,
                 "Backup folder",
                 when (storageState?.backupLocation) {
                     is BackupLocationState.Available -> "User-selected folder · Connected"
@@ -239,11 +232,11 @@ fun PermissionsScreen(
                 }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            PermissionDetailRow(Icons.Default.Storage, "Imported files", "Selected files only")
+            PermissionDetailRow(R.drawable.halo_ic_import, "Imported files", "Selected files only")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            PermissionDetailRow(Icons.Default.Storage, "Media library", "No broad access")
+            PermissionDetailRow(R.drawable.halo_ic_image, "Media library", "No broad access")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            PermissionDetailRow(Icons.Default.Storage, "All files access", "Not requested")
+            PermissionDetailRow(R.drawable.halo_ic_permission, "All files access", "Not requested")
         }
         if (onOpenStorageBackup != null) {
             Spacer(Modifier.height(12.dp))
@@ -293,9 +286,9 @@ private fun PermissionAbilityRow(
 }
 
 @Composable
-private fun PermissionDetailRow(icon: ImageVector, title: String, detail: String) {
+private fun PermissionDetailRow(@androidx.annotation.DrawableRes icon: Int, title: String, detail: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        HaloIcon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(uiText(title), style = MaterialTheme.typography.bodyLarge)
             Text(uiText(detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -305,7 +298,7 @@ private fun PermissionDetailRow(icon: ImageVector, title: String, detail: String
 
 @Composable
 private fun PermissionRow(
-    icon: ImageVector,
+    @androidx.annotation.DrawableRes icon: Int,
     title: String,
     granted: Boolean,
     missingLabel: String
@@ -317,8 +310,8 @@ private fun PermissionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        HaloIcon(
+            resource = icon,
             contentDescription = null,
             tint = if (granted) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant

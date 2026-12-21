@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_pdf_select_pages">Wybierz strony PDF</string>
+    <string name="scan_pdf_available">Liczba stron w PDF · %1$d\nLimit stron do dodania · %2$d</string>
+    <string name="scan_pdf_first">Pierwsza strona</string>
+    <string name="scan_pdf_last">Ostatnia strona</string>
+    <string name="scan_pdf_invalid">Sprawdź numery stron i liczbę stron, które możesz dodać.</string>
+    <string name="scan_pdf_add">Dodaj strony</string>
+    <string name="scan_review_previous">Poprzednie dopasowanie</string>
+    <string name="scan_review_matches">Dopasowania · %1$d</string>
+    <string name="scan_review_limit">Aby zapisać, skróć tekst do %1$d znaków.</string>
+    <string name="translate_pack_missing">Wymaga pobrania</string>
+    <string name="translate_pack_ready">Dostępny offline</string>
+    <string name="translate_pack_check_failed">Nie udało się sprawdzić zainstalowanych języków.</string>
+    <string name="translate_recheck">Sprawdź ponownie</string>
+    <string name="translate_too_long">Aby przetłumaczyć, skróć tekst do %1$d znaków.</string>
+</resources>

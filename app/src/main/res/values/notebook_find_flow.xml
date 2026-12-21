@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="note_find_position">Match %1$d of %2$d</string>
+    <string name="note_find_hide_replace">Hide replacement</string>
+    <string name="note_find_replace_all">Replace all</string>
+    <string name="note_find_clear_hint">Try a different search or clear it to see the items in this view.</string>
+    <string name="note_library_sort_by">Sort · %1$s</string>
+</resources>

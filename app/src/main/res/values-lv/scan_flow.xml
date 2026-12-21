@@ -1,0 +1,16 @@
+<resources>
+    <string name="scan_flow_apply_removal">Noņemt %1$d un lietot</string>
+    <string name="scan_flow_order">Lai rediģētu, pieskarieties lapai. Numuri norāda sākotnējo secību.</string>
+    <string name="scan_flow_preview">Sākotnējā lapa %1$d, pagriezta par %2$d°</string>
+    <string name="scan_flow_thumbnail">Sākotnējā lapa %1$d, vieta %2$d</string>
+    <string name="scan_flow_earlier">Pārvietot agrāk</string>
+    <string name="scan_flow_later">Pārvietot vēlāk</string>
+    <string name="scan_flow_rotate">Pagriezt par 90°</string>
+    <string name="scan_flow_remove">Noņemt lapu</string>
+    <string name="scan_flow_reset">Atiestatīt izmaiņas</string>
+    <string name="scan_flow_failed">Neizdevās lietot izmaiņas. Lapas nav mainītas.</string>
+    <string name="scan_flow_discard">Sākt jaunu skenēšanu?</string>
+    <string name="scan_flow_unsaved">Nesaglabātās lapas · %1$d. Sākot no jauna, tās tiks noņemtas no šī skenējuma. Sākotnējie faili paliks neskarti.</string>
+    <string name="scan_flow_clear">Atmest lapas</string>
+    <string name="scan_flow_applying">Tiek lietotas lapu izmaiņas…</string>
+</resources>

@@ -1,0 +1,31 @@
+<resources>
+    <string name="personal_memory_search">Szukaj lub wpisz #tag</string>
+    <string name="personal_memory_tags">Wybierz tag</string>
+    <string name="personal_memory_tag_hint">Wpisz #, aby zobaczyć dostępne tagi, lub sprawdź filtry.</string>
+    <string name="personal_memory_filter_hint">Usuń filtr, aby zobaczyć więcej wyników.</string>
+    <string name="personal_memory_query_hint">Skróć zapytanie lub wpisz #, aby znaleźć tag.</string>
+    <string name="personal_memory_remove_filter">Usuń filtr</string>
+    <string name="personal_memory_pending">Przejrzyj sugestie (%1$d)</string>
+    <string name="personal_memory_no_suggestions">Możesz dodać wpis do pamięci lub wybrać, kiedy Halo ma proponować nowe wpisy.</string>
+    <string name="personal_memory_browse">Otwórz pamięć</string>
+    <string name="personal_memory_inbox">Przejrzyj sugestie dotyczące uczenia się</string>
+    <string name="personal_memory_updated">Aktualizacja · %1$s</string>
+    <string name="personal_memory_usage">Liczba użyć · %1$d</string>
+    <string name="personal_memory_last">Ostatnie użycie · %1$s</string>
+    <string name="personal_memory_scope_missing">Pierwotny zakres jest niedostępny</string>
+    <string name="personal_memory_invalid">Wpisz informację bez haseł i tajnych kluczy.</string>
+    <string name="personal_memory_evidence">Źródła · %1$d</string>
+    <string name="personal_memory_strong">Mocne przesłanki</string>
+    <string name="personal_memory_tentative">Do sprawdzenia</string>
+    <string name="personal_memory_check_failed">Halo nie udało się sprawdzić, czy wpisy w pamięci są sprzeczne.</string>
+    <string name="personal_memory_multiple">Kilka wpisów jest sprzecznych. Zmień sugestię lub najpierw sprawdź zapisane wpisy.</string>
+    <string name="personal_memory_procedure">Procedura</string>
+    <string name="personal_memory_automation">Automatyzacja</string>
+    <string name="personal_memory_capability">Konfiguracja funkcji</string>
+    <string name="personal_memory_occurrences">Ostatnie wystąpienia · %1$d</string>
+    <string name="personal_memory_default_name">Powtarzający się proces</string>
+    <string name="personal_memory_default_description">Sprawdzony i zatwierdzony przeze mnie proces</string>
+    <string name="personal_memory_save_procedure">Zapisz sprawdzoną procedurę</string>
+    <string name="personal_memory_review_procedure">Sprawdź procedurę</string>
+    <string name="personal_memory_suppress">Halo przestanie proponować ten element. Inne sugestie mogą nadal się pojawiać.</string>
+</resources>

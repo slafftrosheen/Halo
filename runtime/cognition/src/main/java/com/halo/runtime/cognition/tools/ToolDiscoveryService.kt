@@ -5,6 +5,20 @@ import java.text.Normalizer
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
+/** Match examples to actual permitted tools, never just the skill group. */
+internal val skillPrompts = mapOf(
+    "halo_search_notebook" to "Show my saved work",
+    "halo_source_query" to "Read the headlines from sources",
+    "halo_organizer_query" to "Show my reminders",
+    "halo_clock_query" to "Show my world clocks",
+    "halo_calc_evaluate" to "Calculate 12 * 8",
+    "halo_focus_status" to "Show my Focus timer",
+    "halo_study_sessions" to "List my Study sessions",
+    "halo_record_status" to "Am I recording?",
+    "halo_maps_saved_places" to "Show my saved places",
+    "halo_current_time" to "What time is it?",
+)
+
 /** Request-scoped visibility for discovery. Execution still uses the ordinary action authorizer. */
 internal class ToolDiscoveryScope(
     val allows: (ToolDescriptor) -> Boolean,
@@ -43,7 +57,7 @@ class ToolDiscoveryService(
          * Schema of the discovery meta-tool with optional bounded domain summary.
          */
         fun discoveryToolDefinition(summary: String = ""): ToolDefinition {
-            val baseDesc = "Find the actions Halo can actually perform on this device and make them callable " +
+            val baseDesc = "Use catalogue=true for a summary of available skills. Find the actions Halo can actually perform on this device and make them callable " +
                 "for this turn. Search by plain words such as \"alarm\", \"volume\", \"call Alice\" or \"settings\", " +
                 "or pass exact tool ids. Include the intended operation and relationship, not only the destination. " +
                 "If matches do not satisfy the requested effect (such as a source reference versus copied text), " +
@@ -57,6 +71,7 @@ class ToolDiscoveryService(
                 parameters = mapOf(
                     "type" to "object",
                     "properties" to mapOf(
+                        "catalogue" to mapOf("type" to "boolean", "description" to "List permitted skills without activating actions."),
                         "query" to mapOf(
                             "type" to "string",
                             "maxLength" to 200,
@@ -80,6 +95,21 @@ class ToolDiscoveryService(
 
     internal fun catalogueSummary(allows: (ToolDescriptor) -> Boolean): String =
         catalogueSummary(availableCatalogue().filter(allows))
+
+    /** Capability questions must reflect this turn's policy, availability and installed skills. */
+    internal fun skillSummary(allows: (ToolDescriptor) -> Boolean): String {
+        val groups = availableCatalogue().filter(allows).groupBy { descriptor ->
+            ownerOf(descriptor.name) ?: descriptor.category.name.lowercase()
+        }.toSortedMap()
+        return buildString {
+            appendLine("Available groups: " + groups.size)
+            for ((owner, group) in groups.entries.take(MAX_CATALOGUE_ENTRIES)) {
+                val example = group.minWith(compareBy<ToolDescriptor>({ it.name !in skillPrompts }, { it.name }))
+                appendLine(owner.take(60) + " (" + group.size + ") e.g. " + example.name.take(84))
+            }
+            if (groups.size > MAX_CATALOGUE_ENTRIES) appendLine("Partial list. Search by purpose for more.")
+        }.trim()
+    }
 
     private fun catalogueSummary(catalogue: List<ToolDescriptor>): String {
         if (catalogue.isEmpty()) return ""

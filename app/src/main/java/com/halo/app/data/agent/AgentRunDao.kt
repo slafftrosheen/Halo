@@ -36,6 +36,9 @@ interface AgentRunDao {
     @Query("SELECT * FROM agent_runs ORDER BY startedAt DESC")
     fun observeRuns(): Flow<List<AgentRunWithSteps>>
     @Transaction
+    @Query("SELECT * FROM agent_runs ORDER BY startedAt DESC")
+    suspend fun runHistory(): List<AgentRunWithSteps>
+    @Transaction
     @Query("SELECT * FROM agent_runs WHERE id = :id")
     suspend fun get(id: String): AgentRunWithSteps?
     @Transaction

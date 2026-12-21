@@ -98,4 +98,19 @@ class Zone5InstrumentContractsTest {
         compose.runOnIdle { assertEquals(expected, actual); palette.value = HaloPalette(HaloAccent.ROSE, HaloTone.WARM) }
         compose.runOnIdle { assertEquals(expected, actual) }
     }
+
+    @Test fun sheetAndEditorCommandsUseTheSameMarksAsTheToolbar() {
+        fun rendered(id: String): Int {
+            val command = HaloOrbContextAction("page:page.$id", "Translated", HaloGlyph.FILE)
+            val resource = requireNotNull(zone5ControlResource(zone5ActionIconId(command)))
+            return com.halo.app.ui.icons.haloControlArtwork(resource)
+        }
+        assertEquals(com.halo.app.R.drawable.halo_control_add_row, rendered("sheets.add"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_add, rendered("sheets.sum"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_sort, rendered("sheets.sort"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_search, rendered("tools.find"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_new_note, rendered("notebook.new-note"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_undo, rendered("canvas.undo"))
+        assertEquals(com.halo.app.R.drawable.halo_ic_redo, rendered("studio.redo"))
+    }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record_page_choose">Choose a transcript page</string>
+    <string name="record_page_of">Page %1$d of %2$d</string>
+    <string name="record_page_see">Show page</string>
+    <string name="record_page_first">First page</string>
+    <string name="record_page_last">Last page</string>
+    <string name="record_page_stays">Changing pages leaves playback where it is.</string>
+    <string name="record_page_auto">Follow playback</string>
+    <string name="record_page_previous">Previous transcript page</string>
+    <string name="record_page_next">Next transcript page</string>
+    <string name="record_context_show">Show nearby lines</string>
+    <string name="record_context_hide">Hide nearby lines</string>
+    <string name="record_line_count">Lines · %1$d</string>
+    <string name="record_speed_normal">Normal speed</string>
+</resources>

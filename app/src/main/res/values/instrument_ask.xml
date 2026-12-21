@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_more_place">What should I check before visiting this saved place? Ask for the city if the name is ambiguous.</string>
+    <string name="ask_more_place_scope">Only the saved name is attached. Map coordinates stay on this device.</string>
+    <string name="ask_more_level_hold">Hold reading</string>
+    <string name="ask_more_level_resume">Resume live readings</string>
+    <string name="ask_more_room">Check this room outline. Do the wall lengths and turns make sense? Explain any gap.</string>
+    <string name="ask_more_ruler">How can I check the accuracy of this ruler estimate? Explain which measurements I should repeat.</string>
+    <string name="ask_more_level">What do these two tilt angles mean, and how can I check whether the surface is level?</string>
+    <string name="ask_more_measure_scope">Only the measurements below will be saved as text. No photo is attached.</string>
+    <string name="ask_more_sheet">Summarize the attached spreadsheet and point out any missing values or unusual patterns. Cite cell addresses when possible.</string>
+    <string name="ask_more_sheet_scope">This attaches the entire saved sheet, including filtered rows and formulas. Review the saved data below.</string>
+    <string name="ask_more_long">This is a long source. Halo may only use relevant passages when answering.</string>
+    <string name="ask_more_restricted">This source is unavailable or excluded from AI. Check the original in Workspace.</string>
+</resources>

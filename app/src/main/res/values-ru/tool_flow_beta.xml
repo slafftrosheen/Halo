@@ -1,0 +1,13 @@
+<resources>
+    <string name="timer_until">Завершение в %1$s</string>
+    <string name="timer_if_now">Если начать сейчас, конец в %1$s</string>
+    <string name="timer_soft">Мягкий шум</string>
+    <string name="timer_waves">Волны</string>
+    <string name="timer_rain">Дождь</string>
+    <string name="finder_ready_only">Доступные</string>
+    <string name="finder_all_menus">Все меню</string>
+    <string name="finder_count">Действий показано %1$d из %2$d</string>
+    <string name="finder_selected">Выбрано</string>
+    <string name="finder_working">Выполняется</string>
+    <string name="cloud_retry_seconds">Провайдер просит подождать. Повторите через %1$d с.</string>
+</resources>

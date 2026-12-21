@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -158,8 +157,8 @@ internal fun StudyReviewEntry(count: Int, enabled: Boolean, onStart: () -> Unit)
 private fun StudyCardIcon(glyph: HaloGlyph) {
     Surface(shape = HaloShapes.control, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(if (glyph == HaloGlyph.MEMORY) com.halo.app.R.drawable.halo_ic_practise
-                else com.halo.app.R.drawable.halo_ic_study), null, Modifier.size(22.dp),
+            HaloIcon(if (glyph == HaloGlyph.MEMORY) com.halo.app.R.drawable.halo_ic_practise
+                else com.halo.app.R.drawable.halo_ic_study, null, Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.primary)
         }
     }

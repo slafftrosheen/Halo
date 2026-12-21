@@ -18,19 +18,6 @@ import com.halo.app.R
 import com.halo.app.language.uiText
 import kotlinx.coroutines.CancellationException
 
-@Composable
-internal fun HaloRecordScrubber(transport: HaloRecordTransport, selection: HaloRecordWindow?, elapsed: Int) {
-    val start: Int = selection?.startMs ?: 0
-    val end: Int = selection?.endMs ?: elapsed.coerceAtLeast(1) * 1000
-    Slider(transport.position.coerceIn(start, end).toFloat(), { transport.seek(it.toInt()) },
-        valueRange = start.toFloat()..end.toFloat())
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(onClick = { transport.seek(transport.position - 10_000) }) { Text("−10 s") }
-        Text(haloRecordControlClock(transport.position).substringBefore('.'), Modifier.align(Alignment.CenterVertically))
-        TextButton(onClick = { transport.seek(transport.position + 10_000) }) { Text("+10 s") }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HaloRecordTrimPanel(audio: HaloRecordAudio, initial: HaloRecordWindow, onClose: () -> Unit,

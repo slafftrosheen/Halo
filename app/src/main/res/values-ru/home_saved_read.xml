@@ -1,0 +1,19 @@
+<resources>
+    <string name="home_read_previous_part">Прочитай предыдущую страницу</string>
+    <string name="home_read_next_part">Читай дальше</string>
+    <string name="home_read_back_to_results">Назад к результатам</string>
+    <string name="home_read_more_results">Покажи ещё результаты</string>
+    <string name="home_read_draft_action">Добавить в черновик</string>
+    <string name="home_read_draft_hint">Выберите пункт для чтения</string>
+    <string name="home_read_item">Прочитай пункт %1$d</string>
+    <string name="home_read_draft_review">Проверьте новое сообщение. Его можно изменить перед отправкой.</string>
+    <string name="home_read_use_draft">Заменить черновик</string>
+    <string name="note_review_destination">Сохранить в блокноте</string>
+    <string name="note_review_effect">Будет добавлена одна заметка. Её можно изменить или удалить позже.</string>
+    <string name="home_read_from_list">Прочитать результат из того же списка</string>
+    <string name="memory_read_title">Прочитать запись из памяти</string>
+    <string name="memory_read_detail">HALO прочитает выбранную запись, чтобы ответить.</string>
+    <string name="memory_read_privacy">В ответе могут быть личные сведения.</string>
+    <string name="speech_repetition_title">Распознаны повторяющиеся слова</string>
+    <string name="speech_repetition_recovery">Ничего не отправлено. Попробуйте сказать короче или исправьте текст ниже перед отправкой.</string>
+</resources>

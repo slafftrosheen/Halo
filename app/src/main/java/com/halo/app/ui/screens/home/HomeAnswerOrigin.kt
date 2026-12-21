@@ -1,8 +1,7 @@
 package com.halo.app.ui.screens.home
 
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -35,6 +34,19 @@ internal fun homeAnswerOrigin(location: AiExecutionLocation?, walkedNativePath: 
 }
 
 @Composable
+internal fun HomeReplyHeading(
+    origin: HomeAnswerOrigin, provider: String?, model: String?, actions: List<HomeReplyAction>,
+    messageActions: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HaloIcon(HaloGlyph.HALO, uiText("halo"), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+        Box(Modifier.weight(1f)) { HomeAnswerOriginChip(origin, provider, model, actions) }
+        messageActions()
+    }
+}
+
+@Composable
 internal fun HomeAnswerOriginChip(origin: HomeAnswerOrigin, providerName: String? = null, modelId: String? = null,
     actions: List<HomeReplyAction> = emptyList()) {
     val localFact = origin == HomeAnswerOrigin.UNKNOWN && providerName == "local" && modelId == "fact-resolver"
@@ -56,7 +68,7 @@ internal fun HomeAnswerOriginChip(origin: HomeAnswerOrigin, providerName: String
                 if (actions.isNotEmpty()) Text(uiText("Actions for this reply"), style = MaterialTheme.typography.titleSmall)
                 actions.forEach { action ->
                     val name = safeReplyIdentity(action.toolId)?.let { id ->
-                        homeFxTool(id)?.let(::homeFxToolLabel)
+                        homeActionDescription(id) ?: homeFxTool(id)?.let(::homeFxToolLabel)
                             ?: id.removePrefix("halo_").replace('_', ' ').replaceFirstChar(Char::uppercaseChar)
                     } ?: uiText("Action")
                     Text("$name · ${uiText(action.status.label)}", style = MaterialTheme.typography.bodyMedium)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="note_find_position">Wynik %1$d z %2$d</string>
+    <string name="note_find_hide_replace">Ukryj zamianę</string>
+    <string name="note_find_replace_all">Zamień wszystkie</string>
+    <string name="note_find_clear_hint">Zmień zapytanie lub wyczyść wyszukiwanie, aby zobaczyć elementy w tym widoku.</string>
+    <string name="note_library_sort_by">Sortuj · %1$s</string>
+</resources>

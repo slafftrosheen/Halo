@@ -1,0 +1,17 @@
+<resources>
+    <string name="studio_find_recent">Find recent projects</string>
+    <string name="studio_find_boards">Find recent canvases</string>
+    <string name="studio_board_count">Canvases · %1$d</string>
+    <string name="studio_project_count">Projects · %1$d</string>
+    <string name="studio_sort_recent">Last edited</string>
+    <string name="studio_sort_name">By name</string>
+    <string name="studio_no_recent_matches">No recent titles match your search.</string>
+    <string name="studio_clear_filter">Clear search</string>
+    <string name="studio_edited_time">Edited %1$s</string>
+    <string name="studio_new_board">New canvas</string>
+    <string name="studio_start_hint">Choose a page size, then draw or add a photo. Your drafts stay on this device.</string>
+    <string name="studio_layer_locked_short">Locked</string>
+    <string name="studio_layer_hidden_short">Hidden</string>
+    <string name="studio_zoom_level">Zoom %1$d%%</string>
+    <string name="studio_fit_view">Fit image</string>
+</resources>

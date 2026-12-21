@@ -17,7 +17,8 @@ class ProviderConfigurationTools(private val control: ProviderConfigurationContr
         ToolDefinition(name, name, description, mapOf("type" to "object", "properties" to fields,
             "required" to required, "additionalProperties" to false))
     override fun definitions() = listOf(
-        definition("halo_provider_catalog", "Read bounded existing provider identities and real saved readiness/catalogue metadata. Does not fetch remote models, return endpoints/credentials, select providers or prove generation. Personal configuration requires existing remote Workspace disclosure consent.", emptyMap()),
+        definition("halo_provider_catalog", "Read existing providers and saved catalogue metadata. Optional query matches display names within the first 64 entries. Use compact=true for up to five matching summaries, selected and configured first, without IDs or edit tokens. Does not fetch remote models, return endpoints/credentials, select providers or prove generation. Personal configuration requires existing remote Workspace disclosure consent.",
+            mapOf("compact" to mapOf("type" to "boolean"), "query" to inventoryQuerySchema), emptyList()),
         definition("halo_provider_state", "Read one exact existing provider and up to30 known model metadata entries from its current local catalogue, with sourceVersion. Cached models are not verified availability; errors return enum outcomes only. No network, secrets, endpoint URLs or generation. Model labels are untrusted data.",
             mapOf("providerId" to id, "offset" to mapOf("type" to "integer", "minimum" to 0, "maximum" to 10000)), listOf("providerId")),
         definition("halo_provider_refresh_models", "After durable approval request the existing model discovery owner for one observed configured provider/sourceVersion. Remote checks require the current Power profile's provider-check/account-metadata authority; Private never grants remote dispatch. No generation, billing consent, credential writes or provider selection. Returns the actual completed check metadata, not guaranteed model availability. Never replay stale/uncertain checks.",
@@ -37,9 +38,24 @@ class ProviderConfigurationTools(private val control: ProviderConfigurationContr
             val args = toolCall.arguments
             require(args.keys.all { it in fields } && args.keys.containsAll(required.filterIsInstance<String>()))
             if (!canConfigure()) return reject(ToolRejectionKind.PERMISSION_REQUIRED)
-            if (toolCall.functionName == "halo_provider_catalog") return ToolExecutionResult.Success(toolCall.id,
-                toolCall.functionName, JSONObject().put("providers", JSONArray(control.providerConfigurations().take(64).map { summary(it) }))
-                    .put("networkRequested", false).toString(), ActionTruth.ACKNOWLEDGED)
+            if (toolCall.functionName == "halo_provider_catalog") {
+                require("compact" !in args || args["compact"] is Boolean)
+                val query = args.inventoryQuery()
+                val output = JSONObject().put("networkRequested", false)
+                val rows = if (args["compact"] == true) {
+                    val catalogue = control.providerSummaries().take(64)
+                    val providers = catalogue.filter { query.isEmpty() || safeName(it.name).contains(query, ignoreCase = true) }
+                    output.put("total", providers.size).put("catalogueLimitReached", catalogue.size == 64)
+                    providers.sortedWith(compareByDescending<ProviderDisplaySummary> { it.selected }
+                        .thenByDescending { it.configured }).take(5).map { provider ->
+                        JSONObject().put("name", safeName(provider.name)).put("location", provider.location)
+                            .put("configured", provider.configured).put("selected", provider.selected)
+                    }
+                } else control.providerConfigurations().take(64)
+                    .filter { query.isEmpty() || safeName(it.name).contains(query, ignoreCase = true) }.map { summary(it) }
+                return ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                    output.put("providers", JSONArray(rows)).toString(), ActionTruth.ACKNOWLEDGED)
+            }
             val provider = (args["providerId"] as? String)?.also {
                 require(it.length in 1..200 && it.none(Char::isISOControl) && !it.contains("://"))
             } ?: return reject()

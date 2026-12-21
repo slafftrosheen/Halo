@@ -49,6 +49,14 @@ class HaloCardDataTest {
         assertFalse(card.speak.contains("Bats are mammals"))
     }
 
+    @Test fun quizOnlyHidesTheKeyButUnprojectedFourthSectionStaysReadable() {
+        val quiz = "## Quick check: Pick one\n- [ ] A\n- [x] B — Explanation."
+        assertEquals("", cardPlainReply(quiz))
+        val three = (1..3).joinToString("\n") { "## Fact $it\n$it m" }
+        assertTrue(cardPlainReply("$three\n$quiz").contains(quiz))
+        assertTrue(cardPlainReply("$quiz\nAdditional prose").contains("Additional prose"))
+    }
+
     @Test fun keepsOnlyThreeBoundedCardsAndDoesNotInventPictureReferences() {
         val text = (1..6).joinToString("\n\n") { index -> "## ${"Long title ".repeat(20)}$index\n${index * 100} m" }
         val projected = cards(text)
@@ -63,6 +71,33 @@ class HaloCardDataTest {
         val ungraded = "Try these later.\n## Quick check: Which animal?\n- [ ] Frog\n- [ ] Bat"
         assertEquals(ungraded, cardPlainReply(ungraded))
         assertTrue(cards(ungraded).none { it.type == HaloCardType.QUICK_CHECK })
+    }
+
+    @Test fun tableCountsExcludeHeadersAndRetainOriginalNumericTextInTheBoundedChartPreview() {
+        val text = "|Day|Rain (mm)|\n|---|---|\n" + (1..30).joinToString("\n") { "|Day $it|0,50|" }
+        val chart = cards(text).single().body as HaloCardBody.Chart
+        assertEquals(30, chart.sourceTable.totalRows)
+        assertEquals(22, chart.points.size)
+        assertEquals(listOf("Day", "Rain (mm)"), chart.sourceTable.columns)
+        assertEquals(listOf("Day 22", "0,50"), chart.sourceTable.rows.last())
+        val mixed = cards("$text\n|Day 31|unknown|").single().body as HaloCardBody.Compare
+        assertEquals(31, mixed.totalRows)
+        assertEquals(22, mixed.rows.size)
+    }
+
+    @Test fun suppressOnlyFullyRepresentedStandaloneChartTables() {
+        val table = "|Day|Temp|\n|---|---|\n|Mon|-2|\n|Tue|3|"
+        assertEquals("", cardPlainReply(table, "Temperatures?"))
+        assertEquals(table, cardPlainReply(table, null))
+        for (text in listOf("Source\n$table", "$table\nNote", "$table\n$table",
+            "$table\n|Day|unknown|", table + "\n|Day|0|".repeat(21))) {
+            assertEquals(text, cardPlainReply(text, "Temperatures?"))
+        }
+    }
+
+    @Test fun clippedReplyDoesNotAdvertiseAPartialTableAsComplete() {
+        val text = "|a|b|\n|---|---|\n" + "|left|right|\n".repeat(1000)
+        assertTrue(cards(text).isEmpty())
     }
 
     @Test fun fencedCodeKeepsItsLanguageAndCannotBeMistakenForAnAnswerCard() {

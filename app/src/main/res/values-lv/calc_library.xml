@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_library_review">Pārskatīt piezīmi bibliotēkai</string>
+    <string name="calc_library_kept">Saglabāts bibliotēkā</string>
+    <string name="calc_library_title">Piezīmes nosaukums</string>
+    <string name="calc_library_title_invalid">Izmantojiet 1–%1$d rakstzīmes vienā rindā.</string>
+    <string name="calc_library_exclude">Neļaut MI izmantot šo piezīmi</string>
+    <string name="calc_library_excluded">MI nevar izmantot šo piezīmi.</string>
+    <string name="calc_library_open">Atvērt piezīmēs</string>
+    <string name="calc_library_open_failed">Piezīme ir saglabāta. Atveriet to bibliotēkā.</string>
+    <string name="calc_library_ecb">ECB atsauces kurss · %1$s</string>
+    <string name="calc_library_manual">Manuāli ievadīts kurss</string>
+    <string name="calc_library_save_notes">Saglabāt un atvērt piezīmēs</string>
+    <string name="calc_library_save_canvas">Saglabāt un atvērt jaunā audeklā</string>
+    <string name="calc_library_save_study">Saglabāt un atvērt mācību rīkā</string>
+    <string name="calc_rate_too_long">Izmantojiet līdz 32 rakstzīmēm. Iepriekšējais kurss nav mainīts.</string>
+</resources>

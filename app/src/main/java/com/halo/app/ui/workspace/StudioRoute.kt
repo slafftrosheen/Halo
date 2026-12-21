@@ -24,12 +24,14 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun StudioRoute(projectId: String?, sourceId: String?, attachmentId: String?, returnCanvasId: String?,
     savedState: SavedStateHandle, onBack: () -> Unit, onOpenFile: (String) -> Unit,
-    onOpenCanvas: (String, String?) -> Unit, sourceVersion: String? = null, handoffId: String? = null, canvasLibrary: Boolean = false) {
+    onOpenCanvas: (String, String?) -> Unit, sourceVersion: String? = null, handoffId: String? = null, canvasLibrary: Boolean = false,
+    onSwitchLibrary: (() -> Unit)? = null, onOpenPoster: ((String) -> Unit)? = null) {
     val model: StudioViewModel = viewModel(key = "studio", factory = StudioViewModel.Factory(Graph.studioService,
         Graph.workspaceFileRepository, Graph.workspaceImageService, Graph.notebookAssetRepository, projectId, savedState))
     if (canvasLibrary) {
         LaunchedEffect(model) { model.openedCanvases.collect { id -> onOpenCanvas(id, null) } }
-        StudioScreen(model, onBack, {}, {}, {}, {}, canvasLibrary = true,
+        LaunchedEffect(model, onOpenPoster) { if (onOpenPoster != null) model.openedPosters.collect { onOpenPoster(it) } }
+        StudioScreen(model, onBack, {}, {}, {}, {}, canvasLibrary = true, onSwitchLibrary = onSwitchLibrary, onOpenPoster = onOpenPoster,
             onOpenCanvas = { id -> onOpenCanvas(id, null) })
         return
     }
@@ -58,6 +60,10 @@ fun StudioRoute(projectId: String?, sourceId: String?, attachmentId: String?, re
         else pendingOutputId = output.objectId.value
     }, camera.take, { project -> model.prepareAi(project, aiTitle) },
         onRecoverCamera = camera.retry.takeIf { camera.recoveryAvailable }, externalBusy = camera.busy,
+        onSwitchLibrary = onSwitchLibrary.takeIf {
+            projectId == null && sourceId == null && attachmentId == null && returnCanvasId == null &&
+                sourceVersion == null && handoffId == null
+        },
         onOpenCanvas = { id -> onOpenCanvas(id, null) })
     if (state.aiReview) WorkspaceImageDialog(model.imageStudio, saveLabel = stringResource(R.string.studio_keep_copy),
         scopeLabel = stringResource(R.string.studio_ai_copy_scope), dismissLabel = stringResource(R.string.studio_discard_proposal)) { model.dismissAi() }

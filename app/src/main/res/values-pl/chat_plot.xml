@@ -1,0 +1,23 @@
+<resources>
+    <string name="plot_title">Wykres interaktywny</string>
+    <string name="plot_edit">Edytuj kod wykresu</string>
+    <string name="plot_hint">Jedno wyrażenie z x i opcjonalnymi suwakami a, b. Użyj + − * / lub Math.sin, cos, abs, sqrt, exp, log, pow, min, max i PI.</string>
+    <string name="plot_code">JavaScript · wykres</string>
+    <string name="plot_error">Sprawdź wyrażenie przy znaku %1$d.</string>
+    <string name="plot_reset">Resetuj</string>
+    <string name="plot_compile">Kompiluj</string>
+    <string name="plot_local">Na urządzeniu</string>
+    <string name="plot_volatile">Zmiany tymczasowe · Skopiuj kod</string>
+    <string name="plot_undefined">Brak wartości. Zmień parametry lub kod.</string>
+    <string name="plot_bars">Słupki</string>
+    <string name="plot_line">Linia</string>
+    <string name="plot_prompt">Narysuj interaktywny wykres sinusoidy z suwakiem amplitudy. Wyjaśnij zmiany.</string>
+    <string name="chat_choose_provider">Dostawca czatu</string>
+    <string name="chat_provider_notice">Wybór dotyczy wszystkich czatów. Każdy dostawca pamięta ostatni model. Chmura wymaga zgody.</string>
+    <string name="chat_provider_changed">Dostawca niedostępny. Sprawdź ustawienia.</string>
+    <string name="chat_provider_empty">Brak dostępnych dostawców</string>
+    <string name="chat_provider_device">Na urządzeniu</string>
+    <string name="chat_provider_network">Sieć lokalna</string>
+    <string name="chat_provider_cloud">Chmura</string>
+    <string name="chat_provider_setup">Skonfiguruj</string>
+</resources>

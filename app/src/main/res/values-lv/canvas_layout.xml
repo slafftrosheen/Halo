@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_tidy_selection">Atlasīto kartīšu izkārtojums</string>
+    <string name="canvas_tidy_board">Visa tāfeles izkārtojuma priekšskatījums</string>
+    <string name="canvas_tidy_row">Rinda</string>
+    <string name="canvas_tidy_column">Kolonna</string>
+    <string name="canvas_tidy_limit">Vienlaikus var sakārtot līdz %1$d kartītēm.</string>
+    <string name="canvas_tidy_minimum">Vajadzīgas vismaz divas brīvas kartītes.</string>
+    <string name="canvas_tidy_same">Kartītes jau ir šādi izkārtotas.</string>
+    <string name="canvas_tidy_count">Pārvietos: %1$d · Nemainīs: %2$d</string>
+    <string name="canvas_tidy_help">Pārvietos tikai brīvas kartītes. Grupas, rāmji, bloķētas kartītes, komentāri, birkas un atlasītie vilcieni paliks vietā. Izkārtojumu var atsaukt.</string>
+    <string name="canvas_selection_hint">Pieskarieties kartītēm</string>
+    <string name="canvas_selection_count">%1$d no %2$d</string>
+    <string name="canvas_selection_first">Pirmās 100</string>
+</resources>

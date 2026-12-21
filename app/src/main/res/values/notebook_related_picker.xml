@@ -1,0 +1,19 @@
+<resources>
+    <string name="related_picker_library">Open Library text search</string>
+    <string name="related_picker_search_words">Search these words in Library</string>
+    <string name="related_picker_selected">Selected only</string>
+    <string name="related_picker_shown">Showing %1$d of %2$d</string>
+    <string name="related_picker_none">No sources selected.</string>
+    <string name="related_picker_no_matches">No sources match these filters.</string>
+    <string name="related_picker_show">Show selected sources</string>
+    <string name="related_picker_hide">Hide selected sources</string>
+    <string name="related_picker_see_all">Review all selected sources (%1$d)</string>
+    <string name="related_picker_unavailable">Selected sources missing from this list · %1$d</string>
+    <string name="related_picker_choose_again">The selected sources are unavailable. Choose other sources in Manage.</string>
+    <string name="related_picker_stopped">Search stopped. You can edit the words or search again.</string>
+    <string name="related_picker_expand">Read full excerpt</string>
+    <string name="related_picker_collapse">Show less</string>
+    <string name="related_picker_passages">Read matching passages (%1$d)</string>
+    <string name="related_picker_replies_on">Halo can use matching text in on-device replies.</string>
+    <string name="related_picker_replies_off">Automatic use of matches in on-device replies is off.</string>
+</resources>

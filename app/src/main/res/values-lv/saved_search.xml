@@ -1,0 +1,34 @@
+<resources>
+    <string name="home_search_saved">Meklēt saglabātajā saturā</string>
+    <string name="home_search_refine">Precizēt meklēšanu</string>
+    <string name="home_search_scope">Izvēlēties, kur meklēt</string>
+    <string name="home_search_topic">Tēma vai nosaukums</string>
+    <string name="home_search_invalid">Ievadiet vienu tēmu līdz 100 rakstzīmēm bez pēdiņām vai komandām.</string>
+    <string name="home_search_scope_hint">Meklē visu rīku nosaukumos un pieejamajā tekstā bibliotēkā.</string>
+    <string name="home_search_group_content">Saglabātais saturs</string>
+    <string name="home_search_group_names">Pēc nosaukuma vai mērķa</string>
+    <string name="home_search_group_tools">Bibliotēka pēc rīka</string>
+    <string name="home_search_back">Atpakaļ uz meklēšanu</string>
+    <string name="home_search_preview">Tērzēšanas melnraksts</string>
+    <string name="home_search_same_topic_hint">Izmantojiet tikai pēdējās meklēšanas vārdus šajā sarunā.</string>
+    <string name="home_search_invalid_name">Ievadiet līdz 80 rakstzīmēm. Sāciet ar burtu vai ciparu un izlaidiet komandas un filtrus.</string>
+    <string name="home_search_place_name">Vietas nosaukums</string>
+    <string name="home_search_goal">Mācību mērķis</string>
+    <string name="home_search_routine_name">Rutīnas nosaukums</string>
+    <string name="home_search_page_title">Lapas nosaukums</string>
+    <string name="home_search_places_hint">Meklē kartēs saglabāto vietu nosaukumos.</string>
+    <string name="home_search_study_hint">Meklē aktīvo mācību sesiju mērķos.</string>
+    <string name="home_search_routines_hint">Atrodiet saglabātās rutīnas pēc nosaukuma, tās nepalaižot.</string>
+    <string name="home_search_pages_hint">Meklē sadaļā Šodien saglabāto lapu nosaukumos.</string>
+    <string name="home_search_maps_hint">Meklē bibliotēkā saglabātajās kartes piezīmēs. Vietu nosaukumus meklējiet sadaļā Saglabātās vietas.</string>
+    <string name="home_search_news_hint">Meklē jau saglabātajos izvēlēto avotu virsrakstos.</string>
+    <string name="home_search_memory_hint">Meklē jūsu apstiprinātos, aktuālos faktus.</string>
+    <string name="home_search_local_hint">Meklē šī rīka saglabātajos nosaukumos un pieejamajā tekstā.</string>
+    <string name="memory_review_destination">Saglabāt atmiņā</string>
+    <string name="memory_review_effect">Kad atmiņa ir ieslēgta, HALO šo faktu var izmantot turpmākajās sarunās.</string>
+    <string name="home_related_hint">Meklē pēc nozīmes piezīmēs, audeklos un mācību sesijās, ko atļāvāt izmantot vietējām atbildēm.</string>
+    <string name="home_result_remember">Atcerēties</string>
+    <string name="home_result_note">Saglabāt piezīmi</string>
+    <string name="home_result_memory_request">Atceries šo rezultātu</string>
+    <string name="home_result_note_request">Saglabā šo rezultātu piezīmēs</string>
+</resources>

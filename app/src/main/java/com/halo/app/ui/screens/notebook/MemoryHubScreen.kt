@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalFocusManager
 import com.halo.app.language.uiText
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,8 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import com.halo.app.ui.design.HaloFocusAction
 import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.Alignment
 import com.halo.app.ui.fx.HaloFxAnimation
@@ -34,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.data.memory.MemoryCandidate
 import com.halo.app.data.memory.MemoryScope
 import com.halo.app.data.memory.MemoryKind
+import com.halo.app.data.memory.MemoryRecord
 import com.halo.app.ui.workspace.*
 import com.halo.runtime.cognition.memory.MemoryConflictKind
 import com.halo.runtime.cognition.memory.MemoryLimits
@@ -47,7 +47,8 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
     onOpenMemory: (String) -> Unit, onSettings: () -> Unit, initialSection: String = "Memories",
     initialCandidate: MemoryCandidate? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val pending by viewModel.pending.collectAsStateWithLifecycle()
+    val pendingRows by viewModel.pending.collectAsStateWithLifecycle()
+    val pending = remember(pendingRows) { pendingRows.mapNotNull { it.reviewableSuggestion() } }
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
     val pendingStatus by viewModel.pendingStatus.collectAsStateWithLifecycle()
     val episodeStatus by viewModel.episodeStatus.collectAsStateWithLifecycle()
@@ -93,15 +94,22 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
         restore = { MemoryScopeChoice(MemoryScope.valueOf(it[0]), it[1].takeIf(String::isNotEmpty), it[2]) },
     )) { mutableStateOf(MemoryScopeChoice(MemoryScope.GLOBAL, null, "Everywhere")) }
     var search by rememberSaveable(initialContent, initialSection) { mutableStateOf("") }
-    LaunchedEffect(search, viewModel) { viewModel.search(search) }
+    LaunchedEffect(search, viewModel) {
+        val bounded = search.take(com.halo.runtime.cognition.memory.MemoryRetriever.MAX_QUERY_CHARS)
+        if (search != bounded) search = bounded
+        viewModel.search(bounded)
+    }
+    val matchesReady = state.canShowMatches(search)
     var pageTool by remember { mutableStateOf<MemoryPageTool?>(null) }
+    var selectedPage by remember { mutableStateOf<MemoryRecord?>(null) }
     val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
+    var openMemorySearch by remember { mutableStateOf(false) }
     val pageOwner = com.halo.app.ui.presence.ShellPageOwner("memory", sourceIdentity = "$savedRevision:$section:${state.group}:${state.scope}:${state.sort}:${search.hashCode()}:${state.query.hashCode()}:$editor:${review.hashCode()}:$busy",
         canonicalToolIds = listOf("halo_search_memory", "halo_read_memory", "halo_remember", "halo_propose_memory",
             "halo_memory_page_link", "halo_memory_page_tag", "halo_memory_page_connections"),
         helpDescription = stringResource(R.string.zone5_help_memory),
         defaultDisabledActionReason = stringResource(R.string.action_wait),
-        guidanceBlocked = busy || editor || review != null || pageTool != null || state.loading || state.error != null,
+        guidanceBlocked = busy || editor || review != null || pageTool != null || openMemorySearch || !matchesReady,
         completedGuideIds = if (state.count > 0 && !state.loading && state.error == null) setOf("memory-add.v1") else emptySet(),
         helpSteps = listOf(com.halo.app.ui.presence.ShellGuideStep("memory-add.v1", "page.memory.add", stringResource(R.string.zone5_guide_memory), state.count > 0 && !state.loading && state.error == null)),
         nextStep = if (state.count == 0 && !state.loading && state.error == null && !busy && !editor && review == null &&
@@ -124,7 +132,6 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
     val focus = LocalFocusManager.current
     var showUsage by rememberSaveable { mutableStateOf(false) }
     val headingBeforeTabs = shellOwnsOrb && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.4f
-    var openMemorySearch by remember { mutableStateOf(false) }
     var exportMemories by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     var lastBracketAt by remember { mutableLongStateOf(0) }
@@ -167,11 +174,16 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
                 "memory.timeline" to com.halo.app.ui.instruments.HaloInstrumentAction({ section = "Learning history" }, !busy, section == "Learning history"),
                 "memory.search" to com.halo.app.ui.instruments.HaloInstrumentAction({ openMemorySearch = true }, !busy),
                 "memory.ask_before_using" to com.halo.app.ui.instruments.HaloInstrumentAction(onSettings, !busy),
-                "memory.export" to com.halo.app.ui.instruments.HaloInstrumentAction({ exportMemories = true }, !busy && state.items.isNotEmpty()),
+                "memory.export" to com.halo.app.ui.instruments.HaloInstrumentAction({ exportMemories = true },
+                    !busy && section == "Memories" && matchesReady && state.items.isNotEmpty()),
             ), primary = "memory.page")
         }
         item {
-            Row(Modifier.fillMaxWidth()) { Text(uiText("Use memory in conversations"), Modifier.weight(1f)); Switch(useMemory, viewModel::useMemory) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(uiText("Use memory in conversations"), Modifier.weight(1f))
+                Switch(useMemory, viewModel::useMemory)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton({ showUsage = !showUsage }) { Text(stringResource(R.string.zone5_memory_usage_details)) }
                 TextButton(editPresentation, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(editLabel) }
@@ -189,57 +201,46 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
         when (section) {
             "Memories" -> {
                 item {
-                    HaloTextField(search, { search = it; viewModel.search(it) }, label = { Text(uiText("Search memory")) },
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.hasFocus },
-                        singleLine = true, kind = VoiceFieldKind.SEARCH)
-                    Text(uiText("Search by words or enter #tag."), style = MaterialTheme.typography.bodyMedium)
+                    MemoryBrowseControls(state, search, { search = it }, { searchFocused = it },
+                        viewModel::filter, viewModel::filterScope, viewModel::sort, onClear = {
+                            focus.clearFocus()
+                            search = ""
+                            viewModel.filter(MemoryGroup.ALL)
+                            viewModel.filterScope(null)
+                            viewModel.sort(MemorySort.UPDATED)
+                        })
+                    if (!shellOwnsOrb && state.count > 0) HaloFocusAction(uiText("Remember something"), HaloGlyph.MEMORY, !busy, { editor = true }, active = state.items.isEmpty())
                 }
-                item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MemoryGroup.entries.forEach { group -> FilterChip(state.group == group, { viewModel.filter(group) }, label = { Text(uiText(group.label)) }) }
+                if (!pendingStatus.loading && !pendingStatus.failed && pending.isNotEmpty() && search.isBlank()) item {
+                    FilledTonalButton(onClick = { focus.clearFocus(); section = "Suggestions" }, enabled = !busy,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        HaloIcon(HaloGlyph.APPROVAL, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.personal_memory_pending, pending.size))
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(state.scope == null, { viewModel.filterScope(null) },
-                            label = { Text(uiText("All places")) })
-                        listOf(MemoryScope.GLOBAL to "Everywhere", MemoryScope.PROJECT to "Projects", MemoryScope.DEVICE to "Devices", MemoryScope.WORKSPACE_OBJECT to "Workspace").forEach { (scope, label) ->
-                            FilterChip(state.scope == scope, { viewModel.filterScope(scope) }, label = { Text(uiText(label)) })
-                        }
-                    }
-                    if (search.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        MemorySort.entries.forEach { sort -> TextButton({ viewModel.sort(sort) }) { Text((if (state.sort == sort) "✓ " else "") + uiText(sort.label)) } }
-                    }
-                    if (!shellOwnsOrb) HaloFocusAction(uiText("Remember something"), HaloGlyph.MEMORY, !busy, { editor = true }, active = state.items.isEmpty())
                 }
-                if (state.loading) item { com.halo.app.ui.zone6.Zone6DelayedLoading(true) }
-                else if (state.error == null && state.items.isEmpty()) item {
-                    if (search.isBlank() && state.count == 0) com.halo.app.ui.zone6.Zone6RingEmptyState(
+                if (state.loading || state.query != search) item { com.halo.app.ui.zone6.Zone6DelayedLoading(true) }
+                else if (matchesReady && state.items.isEmpty() && search.isBlank() && state.count == 0 &&
+                    state.group == MemoryGroup.ALL && state.scope == null) item {
+                    com.halo.app.ui.zone6.Zone6RingEmptyState(
                         stringResource(R.string.z6_empty_memory_t), stringResource(R.string.z6_empty_memory_p), HaloGlyph.MEMORY,
                         if (busy) emptyList() else listOf(com.halo.app.ui.zone6.Zone6Start(uiText("Remember something"), HaloGlyph.MEMORY) { editor = true }),
-                    ) else Text(uiText("No memories match. Try another word or change the filters."))
+                    )
                 }
-                items(state.items, key = { it.record.id }) { item ->
-                    HaloWorkspaceCard {
-                        if (!simple) Text(uiText(item.kindLabel), style = MaterialTheme.typography.labelMedium)
-                        Text(item.record.content, style = MaterialTheme.typography.bodyLarge)
-                        val tags = state.pageMetadata.tagsOf(item.record.id)
-                        if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tags.forEach { tag ->
-                                AssistChip(onClick = { search = "#${tag.label}" }, label = { Text("#${tag.label}") })
-                            }
-                        }
-                        com.halo.app.ui.components.HaloReadAloud(item.record.content, category = com.halo.sdk.provider.RemoteDataCategory.MEMORIES)
-                        if (!simple) {
-                            Text(uiText(item.originLabel), style = MaterialTheme.typography.bodySmall)
-                            Text(uiText(item.confirmationLabel) + " · " + uiText(item.scopeLabel), style = MaterialTheme.typography.labelSmall)
-                        }
-                        if (item.stale) Text(uiText("Needs review · This memory may be outdated."))
-                        if (!simple && item.record.usageCount > 0) Text(item.usageSummary, style = MaterialTheme.typography.bodySmall)
-                        TextButton({ onOpenMemory(item.record.id) }, modifier = Modifier.heightIn(min = if (easy) 64.dp else 48.dp)) {
-                            Text(stringResource(R.string.page_memory_review_forget))
-                        }
-                    }
+                if (matchesReady) items(state.items, key = { it.record.id }) { item ->
+                    PersonalMemoryCard(item, state.pageMetadata.tagsOf(item.record.id), simple, easy,
+                        onTag = { label ->
+                            focus.clearFocus()
+                            search = "#$label"
+                            scope.launch { memoryScroll.scrollToItem(0) }
+                        }, onReview = { onOpenMemory(item.record.id) },
+                        onPageTool = if (busy) null else { tool ->
+                            focus.clearFocus()
+                            selectedPage = item.record
+                            pageTool = tool
+                        })
                 }
-                if (state.items.size == 100) item { Text(uiText("Showing up to 100 memories. Search to narrow the list.")) }
+                if (matchesReady && state.items.size == 100) item { Text(uiText("Showing up to 100 memories. Search to narrow the list.")) }
             }
             "Suggestions" -> {
                 if (suggestionIntro.value != "seen") item("suggestion_intro") {
@@ -254,15 +255,28 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
                 }
                 if (pendingStatus.loading) item { Text(stringResource(R.string.zone5_suggestions_loading)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 else if (pendingStatus.failed) item { Text(stringResource(R.string.zone5_memory_load_error), color = MaterialTheme.colorScheme.error); Zone5ActionButton(uiText("Try again"), "action_refresh", onClick = viewModel::retry) }
-                else if (pending.isEmpty()) item { Text(uiText("No suggestions awaiting review")) }
-                items(pending, key = { it.id }) { row -> SuggestionCard(row, notebook) { block -> viewModel.act(block); Unit } }
+                else if (pending.isEmpty()) item {
+                    HaloWorkspaceCard {
+                        Text(uiText("No suggestions awaiting review"), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.personal_memory_no_suggestions), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton({ section = "Memories" }, enabled = !busy) {
+                                Text(stringResource(R.string.personal_memory_browse))
+                            }
+                            TextButton(onSettings, enabled = !busy) { Text(uiText("Learning settings")) }
+                        }
+                    }
+                }
+                else items(pending, key = { it.row.id }) { suggestion ->
+                    SuggestionCard(suggestion, notebook, viewModel, busy)
+                }
             }
             else -> {
                 item { Text(uiText("Past tasks Halo may use to understand repeated workflows. These are historical summaries, not current facts about you.")) }
                 if (episodeStatus.loading) item { Text(stringResource(R.string.zone5_history_loading)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 else if (episodeStatus.failed) item { Text(stringResource(R.string.zone5_memory_load_error), color = MaterialTheme.colorScheme.error); Zone5ActionButton(uiText("Try again"), "action_refresh", onClick = viewModel::retry) }
                 else if (episodes.isEmpty()) item { Text(uiText("No meaningful task history yet.")) }
-                items(episodes, key = { it.id.value }) { episode ->
+                else items(episodes, key = { it.id.value }) { episode ->
                     HaloWorkspaceCard {
                         Text(uiText(MemoryPresentation.date(episode.endedAt.toEpochMilli())) + " · " + uiText(if (episode.unknownCompletion) "Completion wasn't confirmed" else when (episode.outcome) {
                             com.halo.runtime.cognition.memory.EpisodeOutcome.SUCCESS -> "Completed"
@@ -274,7 +288,7 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
                         }), style = MaterialTheme.typography.titleSmall)
                         Text(episode.summary)
                         Text(uiText("Referenced %1\$d Workspace items · %2\$d saved memories", episode.referencedObjectIds.size, episode.referencedMemoryIds.size))
-                        TextButton({ viewModel.act { viewModel.learning.dao.saveEpisode(episode.id.value) } }) { Text(uiText("Keep in learning history")) }
+                        TextButton({ viewModel.act { viewModel.learning.dao.saveEpisode(episode.id.value) } }, enabled = !busy) { Text(uiText("Keep in learning history")) }
                         Text(uiText("Keep this task in your history instead of letting it expire."),
                             style = MaterialTheme.typography.bodySmall)
                     }
@@ -302,25 +316,42 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
         request = exportMemories, onClose = { exportMemories = false })
     val activePageTool = pageTool
     if (activePageTool != null) MemoryPageToolsDialog(activePageTool, state.pages, state.pageMetadata, busy, state.error,
-        viewModel, close = { pageTool = null }, openPage = onOpenMemory)
-    if (openMemorySearch) StudioAlertDialog(onDismissRequest = { openMemorySearch = false }, title = { Text(uiText("Search memory")) },
-        text = { HaloTextField(search, { search = it }, kind = VoiceFieldKind.SEARCH, label = { Text(uiText("Search")) }) },
-        confirmButton = { TextButton(onClick = { section = "Memories"; openMemorySearch = false }) { Text(uiText("Done")) } },
-        dismissButton = {})
+        viewModel, close = { pageTool = null; selectedPage = null }, openPage = onOpenMemory, initialPage = selectedPage)
+    if (openMemorySearch) {
+        var proposed by rememberSaveable { mutableStateOf(search) }
+        StudioAlertDialog(onDismissRequest = { openMemorySearch = false }, title = { Text(uiText("Search memory")) },
+            text = { HaloTextField(proposed, { proposed = it }, kind = VoiceFieldKind.SEARCH, clearable = true,
+                maxChars = com.halo.runtime.cognition.memory.MemoryRetriever.MAX_QUERY_CHARS,
+                label = { Text(stringResource(R.string.learnhub_mem_find)) }) },
+            confirmButton = { TextButton(onClick = {
+                search = proposed
+                section = "Memories"
+                openMemorySearch = false
+                scope.launch { memoryScroll.scrollToItem(0) }
+            }) { Text(stringResource(R.string.learnhub_mem_show)) } },
+            dismissButton = { TextButton(onClick = { openMemorySearch = false }) {
+                Text(stringResource(R.string.learnhub_mem_cancel))
+            } })
+    }
     if (editor && review == null) StudioAlertDialog(onDismissRequest = { if (!busy) editor = false }, title = { Text(uiText("Remember something")) }, text = {
         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (initialCandidate != null) Text(uiText("Review what becomes memory. The original note stays in Notebook."))
             if (draft.length > MemoryLimits.CONTENT) Text(uiText("This note is too long to store as one memory. Write the concise fact Halo should remember."))
             HaloTextField(draft, { draft = it }, enabled = !busy, label = { Text(uiText("What should halo remember?")) }, modifier = Modifier.fillMaxWidth(), maxLines = 6, kind = VoiceFieldKind.TEXT)
             if (draft.length >= 900) Text("${draft.length}/${MemoryLimits.CONTENT}")
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(MemoryKind.PREFERENCE, MemoryKind.FACT, MemoryKind.PERSON, MemoryKind.DEVICE, MemoryKind.INSTRUCTION, MemoryKind.WORKFLOW).forEach { type ->
-                    FilterChip(kind == type, { kind = type }, label = { Text(uiText(MemoryPresentation.kind(type))) })
+                    FilterChip(kind == type, { kind = type }, enabled = !busy, label = { Text(uiText(MemoryPresentation.kind(type))) })
                 }
-                if (scopes.any { it.scope == MemoryScope.PROJECT }) FilterChip(kind == MemoryKind.PROJECT, { kind = MemoryKind.PROJECT }, label = { Text(uiText("Project")) })
+                if (scopes.any { it.scope == MemoryScope.PROJECT }) FilterChip(kind == MemoryKind.PROJECT, { kind = MemoryKind.PROJECT }, enabled = !busy, label = { Text(uiText("Project")) })
             }
             Text(uiText("Where it applies"))
-            Row(Modifier.horizontalScroll(rememberScrollState())) { scopes.forEach { choice -> FilterChip(scopeChoice == choice, { scopeChoice = choice }, enabled = !busy, label = { Text(if (choice.scope == MemoryScope.GLOBAL) uiText("Everywhere") else choice.label) }) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                scopes.forEach { choice ->
+                    FilterChip(scopeChoice == choice, { scopeChoice = choice }, enabled = !busy,
+                        label = { Text(if (choice.scope == MemoryScope.GLOBAL) uiText("Everywhere") else choice.label) })
+                }
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = { TextButton(enabled = !busy && draft.trim().length in 1..MemoryLimits.CONTENT && (kind != MemoryKind.PROJECT || scopeChoice.scope == MemoryScope.PROJECT), onClick = {

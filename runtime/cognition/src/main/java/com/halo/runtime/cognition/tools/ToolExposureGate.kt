@@ -89,7 +89,7 @@ class DefaultToolExposureGate(
                 (descriptor.name in CLOUD_SCREEN_GATED_TOOLS || descriptor.name.startsWith("halo_appfn_"))) {
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.REMOTE_SCREEN_DISABLED)
             }
-            if ((descriptor.id.value == "halo_search_memory" || descriptor.id.value == "halo_propose_memory") && !context.policy.allowCloudMemories) {
+            if (toolName in WorkspaceToolAccess.memoryTools && !context.policy.allowCloudMemories) {
                 return ToolExposureDecision.Deny(ToolExposureDenyReason.REMOTE_MEMORY_DISABLED)
             }
             // Personal metadata must not bypass disclosure merely because its

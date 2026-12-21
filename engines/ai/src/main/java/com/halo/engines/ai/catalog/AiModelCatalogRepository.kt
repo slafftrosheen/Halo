@@ -87,11 +87,18 @@ class DefaultAiModelCatalogRepository(
                         if (configurations[provider.id] != cacheKey(provider)) ProviderResult(provider.id, null, "Provider configuration changed; refresh again")
                         else ProviderResult(provider.id, models.map { it.toEntry(provider, provider.getStatus()) }, null)
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: AiProviderException) {
-                        ProviderResult(provider.id, null, "Model metadata could not be refreshed",
-                            AiProviderFailure(error.type, error.details.httpStatus, error.details.retryAfterMs, safeProviderErrorCode(error.details.providerCode)))
+                    catch (error: Exception) {
+                        val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+                        val providerError = causes.filterIsInstance<AiProviderException>().firstOrNull()
+                        val failure = when {
+                            causes.any { it is com.halo.sdk.provider.RemoteDispatchBlocked } ->
+                                AiProviderFailure(com.halo.sdk.provider.AiErrorType.CAPABILITY_DISABLED, null, null)
+                            providerError != null -> AiProviderFailure(providerError.type, providerError.details.httpStatus,
+                                providerError.details.retryAfterMs, safeProviderErrorCode(providerError.details.providerCode))
+                            else -> null
+                        }
+                        ProviderResult(provider.id, null, "Model metadata could not be refreshed", failure)
                     }
-                    catch (_: Exception) { ProviderResult(provider.id, null, "Model metadata could not be refreshed") }
                 } }.awaitAll()
             }
             val currentResults = results.filter { selectedRevisions[it.providerId] == (revisions[it.providerId] ?: 0L) }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_control_previous">Предыдущая страница</string>
+    <string name="scan_control_next">Следующая страница</string>
+    <string name="scan_control_undo">Отменить</string>
+    <string name="scan_control_redo">Повторить</string>
+    <string name="scan_control_left">Повернуть влево</string>
+    <string name="scan_control_right">Повернуть вправо</string>
+    <string name="scan_control_view">Перейти к странице %1$d</string>
+    <string name="scan_control_full">Достигнут лимит в %1$d страниц. Удалите страницу или начните новое сканирование.</string>
+    <string name="scan_control_resume">Вернуться к сканированию?</string>
+    <string name="scan_control_pending">Страниц в текущем документе: %1$d. Просмотрите их перед импортом PDF. Можно добавить страницы к этому документу или начать новое сканирование.</string>
+</resources>

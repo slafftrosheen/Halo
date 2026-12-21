@@ -1,0 +1,23 @@
+<resources>
+    <string name="sheet_actions">Tabulas darbības</string>
+    <string name="sheet_select_range">Atlasīt diapazonu</string>
+    <string name="sheet_pick_start">Pieskarieties pirmajai šūnai</string>
+    <string name="sheet_pick_end">Pieskarieties pēdējai šūnai</string>
+    <string name="sheet_review_range">Kopsavilkums un aizpildīšana</string>
+    <string name="sheet_range_count">Redzamie skaitļi · %1$d</string>
+    <string name="sheet_range_sum">Summa · %1$s</string>
+    <string name="sheet_range_chart">Kolonnas %1$s diagramma</string>
+    <string name="sheet_fill">Aizpildīt uz leju</string>
+    <string name="sheet_fill_hidden">Paslēptās rindas · %1$d. Pirms aizpildīšanas noņemiet filtru.</string>
+    <string name="sheet_fill_more">Lai kopētu augšējo rindu uz leju, atlasiet vismaz divas rindas.</string>
+    <string name="sheet_fill_limit">Tiktu pārsniegts tabulas izmēra ierobežojums. Atlasiet mazāku diapazonu.</string>
+    <string name="sheet_fill_invalid">Kopētā vērtība šūnā %1$s neatbilst kolonnas kārtulai.</string>
+    <string name="sheet_fill_no_change">Šīs šūnas jau atbilst pirmajai rindai.</string>
+    <string name="sheet_fill_copy">Kopēt %1$d. rindu uz leju, saglabājot tukšās šūnas un formulu atsauces. Maināmās šūnas · %2$d</string>
+    <string name="sheet_fill_replace">Aizstātie ieraksti · %1$d. No tiem tiks notīrīti · %2$d.</string>
+    <string name="sheet_formula_edit">Rediģēt formulu</string>
+    <string name="sheet_formula_above">Izmantot šūnas virs · %1$s</string>
+    <string name="sheet_formula_example">Piemēram, “saskaiti B2 līdz B8”</string>
+    <string name="sheet_formula_preview">Priekšskatīt formulu</string>
+    <string name="sheet_formula_help">Vaicājiet summu, vidējo, skaitu, minimumu vai maksimumu. Norādiet divas adreses tā, lai diapazonā nebūtu rezultāta šūnas.</string>
+</resources>

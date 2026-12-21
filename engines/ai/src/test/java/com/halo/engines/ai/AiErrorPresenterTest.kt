@@ -14,6 +14,15 @@ import org.junit.Test
  * and a busy session must read differently from a broken provider.
  */
 class AiErrorPresenterTest {
+    @Test fun blockedDispatchDoesNotSuggestAnInternetOutage() {
+        val error = AiProviderException(AiErrorType.NETWORK_ERROR, "private",
+            java.io.IOException(com.halo.sdk.provider.RemoteDispatchBlocked()))
+        val presenter = DefaultAiErrorPresenter()
+        assertTrue(presenter.message(error).contains("Power profile"))
+        assertTrue(presenter.spoken(error).contains("Power profile"))
+        assertFalse(presenter.message(error).contains("private"))
+    }
+
     @Test fun `memory and artifact recovery use structured codes without exposing native traces`() {
         val presenter = DefaultAiErrorPresenter()
         val memory = AiProviderException(AiErrorType.MODEL_LOAD_FAILED, "native private stack trace",

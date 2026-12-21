@@ -143,7 +143,22 @@ class AndroidInteractionContextAdapter(
         } }
         message.value = null
     }
-    suspend fun selectWorkspace(objectId: String, expectedVersion: String? = null) = lock.withLock {
+    suspend fun selectWorkspace(objectId: String, expectedVersion: String? = null) =
+        selectWorkspace(objectId, expectedVersion, null)
+
+    internal fun workspaceDraftEnabled(conversation: String) = effectivePolicy(conversation).includeWorkspace
+
+    /** A reviewed draft and its source must be committed to the same conversation, without replacing an attachment. */
+    internal suspend fun attachWorkspaceDraft(
+        objectId: String, expectedVersion: String, expectedConversation: String, commitDraft: () -> Unit,
+    ) = selectWorkspace(objectId, expectedVersion) { conversation ->
+        check(conversation == expectedConversation && conversations.activeConversationId() == expectedConversation)
+        check(workspaceDraftEnabled(conversation))
+        check(leases[conversation] == null && owner.current(conversation).none { it.category != ContextCategory.RESULT })
+        commitDraft()
+    }
+
+    private suspend fun selectWorkspace(objectId: String, expectedVersion: String?, draft: ((String) -> Unit)?) = lock.withLock {
         val conversation = conversation()
         val item = database.notebookDao().getWorkspaceObject(objectId)?.takeIf { it.lifecycle == "ACTIVE" } ?: error("Source unavailable")
         check(policy.access(objectId) != com.halo.app.data.workspace.WorkspaceAiAccess.EXCLUDE_FROM_AI) { "Source excluded from AI" }
@@ -158,11 +173,17 @@ class AndroidInteractionContextAdapter(
         check(workspace.versionFor(objectId) == version) { "Source changed. Select it again." }
         currentCoroutineContext().ensureActive()
         val reference = ContextReference.WorkspaceObject(objectId,version)
+        if (draft != null) {
+            // No suspension between validating the source, acknowledging the editor revision and selecting this note.
+            check(item.type == "NOTE" && source !is ResolvedStudySource.Visual)
+            draft(conversation)
+        } else {
+            releaseVisual(conversation)
+            currentCoroutineContext().ensureActive()
+            owner.remove(conversation,ContextCategory.VISUAL)
+        }
         titles[reference] = item.title.take(160)
         if(source is ResolvedStudySource.Visual) visualReferences.add(reference)
-        releaseVisual(conversation)
-        currentCoroutineContext().ensureActive()
-        owner.remove(conversation,ContextCategory.VISUAL)
         owner.select(InteractionContextFocus(conversation,reference,ContextCategory.WORKSPACE,ContextFocusReason.USER_SELECTED_WORKSPACE,nowMs(),null))
         message.value = null
     }

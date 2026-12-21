@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_layer_content">Содержимое</string>
+    <string name="studio_layer_style">Оформление</string>
+    <string name="studio_review_section">Проверить раздел «%1$s»</string>
+    <string name="studio_color_format">#RRGGBB или #AARRGGBB</string>
+    <string name="studio_layer_drawing">Рисунок</string>
+</resources>

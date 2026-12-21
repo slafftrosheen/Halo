@@ -37,6 +37,86 @@ class MemoryRepositoryTest {
         memoryContextSource = BoundedMemoryContextSource(memoryRepo)
     }
 
+    @Test fun compactMemoryReadFollowsCorrectionsAndForgettingAndNeverIncludesEpisodes() = runTest {
+        val tools = com.halo.app.di.tools.MemoryToolExecutor(memoryRepo, memoryContextSource,
+            PersonalLearningRepository(db, memoryRepo), { com.halo.runtime.cognition.memory.LearningPreferences() },
+            { emptySet() }, { false }, com.halo.runtime.cognition.memory.InteractionWorkingMemory())
+        val record = memoryRepo.promoteCandidate(MemoryCandidate("Bluebird uses green folders"))
+        suspend fun read(local: Boolean = true, intent: String = "CURRENT") =
+            kotlinx.coroutines.withContext(com.halo.runtime.cognition.tools.RunToolScope(
+                com.halo.runtime.cognition.agent.AgentRunId("read-test"), targetIsLocal = local)) {
+                tools.execute(com.halo.sdk.provider.ToolCall("read", "halo_search_memory",
+                    mapOf("query" to "Bluebird", "compact" to true, "intent" to intent)))
+            }
+        suspend fun rows() = org.json.JSONObject((read() as com.halo.runtime.cognition.tools.ToolExecutionResult.Success)
+            .output).getJSONArray("items")
+        val first = rows().getJSONObject(0)
+        assertEquals(record.id, first.getString("id"))
+        assertEquals(record.content, first.getString("content"))
+        assertTrue(read(false) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+        assertTrue(read(intent = "EPISODE") is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+        assertTrue(memoryRepo.correctMemory(record.id, "Bluebird uses orange folders"))
+        val second = rows().getJSONObject(0)
+        assertEquals("Bluebird uses orange folders", second.getString("content"))
+        assertTrue(first.getString("version") != second.getString("version"))
+        assertTrue(memoryRepo.forgetMemory(record.id))
+        assertEquals(0, rows().length())
+    }
+
+    @Test fun exactMemoryDetailsRequireAVerifiedVersionActiveScopeAndCurrentSourcePermission() = runTest {
+        var permit = true
+        var cloud = false
+        var activeScopes = emptySet<String>()
+        val source = BoundedMemoryContextSource(memoryRepo, permitsRecord = { _, local -> permit && local })
+        val tools = com.halo.app.di.tools.MemoryToolExecutor(memoryRepo, source,
+            PersonalLearningRepository(db, memoryRepo), { com.halo.runtime.cognition.memory.LearningPreferences() },
+            { activeScopes }, { cloud }, com.halo.runtime.cognition.memory.InteractionWorkingMemory())
+        val content = "Bluebird " + "uses the green folders. ".repeat(14) + "Check the last folder."
+        val global = memoryRepo.promoteCandidate(MemoryCandidate(content))
+        val scope = com.halo.runtime.cognition.tools.RunToolScope(
+            com.halo.runtime.cognition.agent.AgentRunId("verify-memory"), targetIsLocal = true)
+        val query = com.halo.runtime.cognition.context.MemoryRecallQuery(text = "Bluebird", limit = 5, targetIsLocal = true)
+        val version = requireNotNull(source.recall(query).single().version)
+        val pinned = mapOf("id" to global.id, "version" to version, "compact" to true)
+        suspend fun read(args: Map<String, Any> = pinned, local: Boolean = true) = kotlinx.coroutines.withContext(
+            if (local) scope else com.halo.runtime.cognition.tools.RunToolScope(
+                com.halo.runtime.cognition.agent.AgentRunId("remote-memory"), targetIsLocal = false)) {
+            tools.execute(com.halo.sdk.provider.ToolCall("read", "halo_read_memory", args))
+        }
+        suspend fun denied(args: Map<String, Any> = pinned, local: Boolean = true) {
+            assertTrue(read(args, local) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+        }
+        val value = org.json.JSONObject((read() as com.halo.runtime.cognition.tools.ToolExecutionResult.Success).output)
+        assertEquals(content, value.getString("content"))
+        assertEquals("FACT", value.getString("kind"))
+        assertEquals("GLOBAL", value.getString("scope"))
+        assertEquals(version, value.getString("version"))
+        assertEquals(false, value.getBoolean("truncated"))
+        denied(pinned - "version")
+        denied(pinned - "compact")
+        denied(pinned + ("version" to "a".repeat(64)))
+        denied(pinned + ("id" to "episode:old"))
+        denied(pinned + ("extra" to false))
+        denied(local = false)
+        cloud = true
+        denied(local = false)
+        permit = false
+        denied()
+        denied(mapOf("id" to global.id))
+        permit = true
+        assertTrue(memoryRepo.correctMemory(global.id, "Bluebird switched folders"))
+        denied()
+        val updated = pinned + ("version" to requireNotNull(source.recall(query).single().version))
+        assertTrue(read(updated) is com.halo.runtime.cognition.tools.ToolExecutionResult.Success)
+        assertTrue(memoryRepo.forgetMemory(global.id))
+        denied(updated)
+        val scoped = memoryRepo.promoteCandidate(MemoryCandidate("Shared folders",
+            scope = MemoryScope.PROJECT, scopeId = "project"))
+        denied(mapOf("id" to scoped.id))
+        activeScopes = setOf("project")
+        assertTrue(read(mapOf("id" to scoped.id)) is com.halo.runtime.cognition.tools.ToolExecutionResult.Success)
+    }
+
     @After
     fun tearDown() {
         db.close()

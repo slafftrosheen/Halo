@@ -1,0 +1,36 @@
+<resources>
+    <string name="dailytool_find">Найти действие</string>
+    <string name="dailytool_no_match">Действия не найдены. Сократите запрос.</string>
+    <string name="dailytool_available">Доступные действия</string>
+    <string name="dailytool_unavailable">Сейчас недоступно</string>
+    <string name="dailytool_show">Показать на панели</string>
+    <string name="dailytool_watch">Как это работает</string>
+    <string name="dailytool_minutes">%1$d мин</string>
+    <string name="dailytool_times">Настроить время</string>
+    <string name="dailytool_work">Минуты работы</string>
+    <string name="dailytool_rest">Минуты перерыва</string>
+    <string name="dailytool_range">Введите от 1 до 120 минут.</string>
+    <string name="dailytool_apply">Применить</string>
+    <string name="dailytool_timer_failed">Не удалось изменить таймер. Повторите попытку.</string>
+    <string name="dailytool_note_end">Завершить с заметкой</string>
+    <string name="dailytool_select">Выбрать фото</string>
+    <string name="dailytool_chosen">Выбрано %1$d из 5</string>
+    <string name="dailytool_leave">Отменить выбор</string>
+    <string name="dailytool_story_order">Выберите до пяти фото в порядке показа.</string>
+    <string name="dailytool_story_full">Снимите отметку с фото, чтобы добавить другое.</string>
+    <string name="dailytool_story_auto">В историю войдут до пяти фото за первый найденный день. Можно выбрать другие.</string>
+    <string name="dailytool_story_order_index">Фото %1$d в истории</string>
+    <string name="dailytool_story_preview">Просмотр истории (%1$d)</string>
+    <string name="dailytool_from">С языка</string>
+    <string name="dailytool_to">На язык</string>
+    <string name="dailytool_swap">Поменять языки</string>
+    <string name="dailytool_copy">Копировать перевод</string>
+    <string name="dailytool_copied">Перевод скопирован</string>
+    <string name="dailytool_same">Выберите два разных языка.</string>
+    <string name="dailytool_plan_search">Поиск по плану</string>
+    <string name="dailytool_plan_apply">Показать результаты</string>
+    <string name="dailytool_plan_filter">Фильтр «%1$s»</string>
+    <string name="dailytool_add_event">Новое событие</string>
+    <string name="dailytool_add_task">Новая задача</string>
+    <string name="dailytool_add_reminder">Новое напоминание</string>
+</resources>

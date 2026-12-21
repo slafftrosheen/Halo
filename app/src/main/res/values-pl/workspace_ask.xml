@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_tool_keep">Zapisz ten tekst jako notatkę i dołącz ją do bieżącego czatu. Przed wysłaniem sprawdź pytanie na ekranie głównym.</string>
+    <string name="ask_tool_use">Dołącz zapisaną notatkę do bieżącego czatu. Przed wysłaniem sprawdź pytanie na ekranie głównym.</string>
+    <string name="ask_tool_append">Pytanie zostanie dopisane na końcu bieżącej wersji roboczej.</string>
+    <string name="ask_tool_save_prepare">Zapisz i przygotuj</string>
+    <string name="ask_tool_prepare">Przygotuj wersję roboczą</string>
+    <string name="ask_tool_disabled">Kontekst obszaru roboczego jest wyłączony dla tego czatu. Sprawdź ustawienia kontekstu na ekranie głównym.</string>
+    <string name="ask_tool_occupied">Ten czat ma już źródło. Najpierw sprawdź je lub usuń na ekranie głównym.</string>
+    <string name="ask_tool_unavailable">Sprawdź czat, wersję roboczą i źródło, a następnie spróbuj ponownie. Niczego nie wysłano.</string>
+    <string name="ask_tool_kept">Notatka trafiła do skrzynki odbiorczej. Otwórz ją tam i ponów próbę dołączenia. Niczego nie wysłano.</string>
+    <string name="ask_tool_tape">Sprawdź załączone obliczenia z kalkulatora i wyjaśnij ewentualne błędy.</string>
+    <string name="ask_tool_result">Jak uzyskać ten wynik? Wyjaśnij krok po kroku obliczenie z załączonej notatki.</string>
+    <string name="ask_tool_translation">Wyjaśnij to tłumaczenie (%1$s) i zaproponuj naturalny wariant.</string>
+    <string name="ask_tool_record">Jakie decyzje i dalsze kroki wymieniono w notatkach z nagrania? Wskaż niejasności.</string>
+    <string name="ask_tool_scan">Jakie są główne punkty zeskanowanego tekstu? Wskaż możliwe błędy rozpoznawania.</string>
+    <string name="ask_tool_selection">Co oznacza zaznaczony fragment skanu? Wskaż niejasne słowa.</string>
+</resources>

@@ -671,6 +671,18 @@ object ManualDependencyGraph {
     val speechPerceptionBridge get() = engineGraph.speechPerceptionBridge
 
     val conversationStore by lazy { com.halo.app.data.RoomConversationStore(appDatabase, infra.scope) }
+    internal val scriptReviews by lazy {
+        com.halo.app.wasm.ScriptReviewOwner(applicationContext, conversationStore::activeScriptTurn, { candidate ->
+            conversationStore.activeConversationId() == candidate.chat && conversationStore.turns.value
+                .singleOrNull { it.id == candidate.turn && it.conversationId == candidate.chat }
+                ?.let(com.halo.app.wasm.TurnScript::from)?.version == candidate.version
+        }, captureAuthority = {
+            val modeRevision = privacyModes.revision
+            captureSavedChatMutationAuthority()?.let { adult -> { adult() && privacyModes.revision == modeRevision } }
+        }, exportSource = { review, guard -> workspaceFileRepository.saveScriptSource(review, guard) { id ->
+            workspaceMediaAiPolicy.setAccess(id, com.halo.app.data.workspace.WorkspaceAiAccess.EXCLUDE_FROM_AI)
+        } })
+    }
     val composerDraftStore by lazy {
         com.halo.app.ui.screens.home.ComposerDraftStore(
             com.halo.app.security.ComposerDraftSecretStorage(secretStore), infra.scope,
@@ -710,7 +722,7 @@ object ManualDependencyGraph {
             infra.scope, permitted)
     }
     val workspaceTextDocuments by lazy { com.halo.app.data.workspace.WorkspaceTextDocuments(applicationContext, appDatabase,
-        notebookRepository, notebookDocumentRepository, workspaceFileRepository, workspaceRepository) }
+        notebookRepository, notebookDocumentRepository, workspaceFileRepository, workspaceRepository, workspaceMediaAiPolicy) }
     val workspaceFileReceipts by lazy { com.halo.app.data.workspace.WorkspaceFileReceipts(appDatabase, notebookRepository, notebookDocumentRepository) }
     val workspaceMediaFiles by lazy { com.halo.app.data.workspace.WorkspaceMediaFiles(applicationContext, workspaceFileRepository, workspaceFileVersions, workspaceFileReceipts) }
     val workspaceFileAnnotations by lazy { com.halo.app.data.workspace.WorkspaceFileAnnotations(applicationContext, appDatabase,
@@ -1233,12 +1245,19 @@ object ManualDependencyGraph {
         val notificationExecutor = notificationDigestTool
         val storageExecutor = StorageStatusToolExecutor(storageUsageRepository, storageAccessRepository)
         val fileExecutor = com.halo.app.di.tools.FileToolExecutor(applicationContext, workspaceFileRepository, workspaceRepository,
-            com.halo.app.di.tools.WorkspaceFileEditingActions(workspaceFileTools))
+            com.halo.app.di.tools.WorkspaceFileEditingActions(workspaceFileTools, reviewAllowed = verify@{ call ->
+                val scope = kotlinx.coroutines.currentCoroutineContext()[com.halo.runtime.cognition.tools.RunToolScope] ?: return@verify false
+                val run = agentRunStore.get(scope.runId) ?: return@verify false
+                SheetReviewBinding.allowed(run, call.functionName, com.halo.runtime.cognition.agent.ToolArgumentCanonicalizer.canonicalize(call.arguments))
+            }, permitsSheet = workspaceMediaAiPolicy::permitsObject))
         val studioExecutor = com.halo.app.di.tools.StudioToolExecutor(studioService)
         val modelSetupExecutor = com.halo.app.di.tools.LocalModelSetupToolExecutor(localRolePackInstaller,
             reviewLanguage = { appLanguagePreferences.language.value.tag })
         val workspaceExecutor = WorkspaceToolExecutor(
             notebookRepository, workspaceRepository, workspaceContext, assistantContextRepository,
+            savedSearch = workspaceSearchEngine,
+            relatedSearch = { semanticWorkspace },
+            savedReadAllowed = { kidsPreferences.loadedState.value && !kidsPreferences.enabled.value },
             studySessionDescriptions = { sessionId -> studyUseCases.describeSession(sessionId) },
             continuity = com.halo.app.di.tools.WorkspaceContinuityActions(workspaceContinuity),
             canvas = com.halo.app.di.tools.WorkspaceCanvasActions(appDatabase, notebookCanvasRepository, currentCanvasContext),
@@ -1383,7 +1402,7 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.HaloRecordControls {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
-                com.halo.app.di.tools.host.HaloScanTranslationTools {
+                com.halo.app.di.tools.host.HaloScanTranslationTools(applicationContext.resources) {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
                 com.halo.app.di.tools.host.ScanPaperTextTools {
@@ -1420,6 +1439,7 @@ object ManualDependencyGraph {
                     power={privacyModes.mode.value==com.halo.app.ai.PrivacyMode.CLOUD},
                     ready={(applicationContext as com.halo.app.HaloApplication).awaitOrganizerBootstrap();collectorBootstrap.ensureInitialized()},readState=::everydayDisclosureState,
                     articleContent = articleContentStore::read, knowledge = { offlineKnowledge },
+                    settleReminder = organizerDelivery::reconcileCreatedReminder,
                     phoneCity = {
                         com.halo.app.everyday.collectors.android.PhoneCity.resolve(applicationContext, offlineCities)
                     },
@@ -1477,6 +1497,13 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.NotebookLibraryTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookOrganizationTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookBatchTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
+                com.halo.app.wasm.ScriptReviewTools(scriptReviews, requestedOperation = { scope, context ->
+                    val run = agentRunStore.get(scope.runId)
+                    val prepared = run?.steps?.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.RunPrepared>()?.singleOrNull()
+                    if (run != null && run.parentRunId == null && run.interactionId.value == context.interactionId &&
+                        prepared?.kind == com.halo.runtime.cognition.agent.AgentRunKind.INTERACTIVE && prepared.conversationId == context.conversationId)
+                        com.halo.cognition.language.ConversationSemantics.requestedScriptOperation(run.request) else null
+                }) { remoteWorkspaceAuthority(conversation = true) },
                 com.halo.app.di.tools.host.SavedChatTools(conversationStore,
                     canAccess = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value },
                     remoteAuthority = { remoteWorkspaceAuthority(conversation = true) },
@@ -2087,7 +2114,12 @@ object ManualDependencyGraph {
             providerRouter = aiProviderRouter,
             contextAcquisitionCoordinator = contextAcquisitionCoordinator,
             contextAssembler = contextAssembler,
-            resolveContextSelection = { interactionContext.resolve(it) },
+            resolveContextSelection = { turn ->
+                val effective = turn.conversationId?.let { conversationContextPolicies.get(it)?.applyTo(turn.policy) }
+                    ?: turn.policy
+                interactionContext.resolve(turn.copy(policy = effective))
+            },
+            lastConversationTurn = { id -> conversationStore.turnsForConversation(id).lastOrNull() },
             permitsSelectedWorkspace = { id,local -> interactionContext.permitsWorkspace(id,local) },
             agentRunStore = agentRunStore,
             toolExposurePlanner = toolExposurePlanner,
@@ -2184,6 +2216,44 @@ object ManualDependencyGraph {
             },
             conversationId = { conversationStore.awaitReady(); conversationStore.activeConversationId() },
             onRunStarted = { interactionContinuity.restore(it) },
+            workspaceBlocked = { chat, tool ->
+                val global = storage.readRuntimeAiContextPolicy()
+                val policy = chat?.let { conversationContextPolicies.get(it)?.applyTo(global) } ?: global
+                val descriptor = toolRegistry.descriptor(tool)
+                val gate = com.halo.runtime.cognition.tools.ToolExposureContext(
+                    toolExposurePlanner.enabledSkillIds(), policy, cognitiveModeRepository.mode.value, isLocalTarget = true)
+                when {
+                    !policy.includeAvailableTools -> "Skills and tools are off for this chat. Review the chat’s context settings."
+                    tool in setOf("halo_search_memory", "halo_read_memory", "halo_remember") && !policy.includeMemories ->
+                        "Memory access is off for this chat. Review the chat’s context settings."
+                    tool == "halo_remember" && learningPreferences().mode == com.halo.runtime.cognition.memory.LearningPreference.OFF ->
+                        "Learning is off. You can still save a note in Notebook."
+                    !policy.includeWorkspace && tool !in setOf("halo_calc_evaluate", "halo_discover_tools") ->
+                        "Workspace access is off for this chat. Review the chat’s context settings."
+                    descriptor == null || toolExposureGate.evaluate(descriptor, gate) !is com.halo.runtime.cognition.tools.ToolExposureDecision.Allow ->
+                        "This action is blocked by the current mode or skill settings. Review Skills and the chat mode."
+                    else -> null
+                }
+            },
+            readHistory = { chat ->
+                conversationStore.awaitReady()
+                val global = storage.readRuntimeAiContextPolicy()
+                val policy = conversationContextPolicies.get(chat)?.applyTo(global) ?: global
+                if (policy.includeConversation && policy.includeAvailableTools && policy.includeWorkspace &&
+                    conversationStore.activeConversationId() == chat) conversationStore.turnsForConversation(chat).takeLast(65)
+                else emptyList()
+            },
+            bindSheetReview = SheetReviewBinding::bind,
+            reviewedSheetResumeAllowed = { run, invocation -> SheetReviewBinding.allowed(run, invocation.toolId, invocation.argumentsJson) },
+            discoveryFilter = { chat ->
+                val global = storage.readRuntimeAiContextPolicy()
+                val policy = chat?.let { conversationContextPolicies.get(it)?.applyTo(global) } ?: global
+                val gate = com.halo.runtime.cognition.tools.ToolExposureContext(
+                    toolExposurePlanner.enabledSkillIds(), policy, cognitiveModeRepository.mode.value, isLocalTarget = true)
+                fun allowed(descriptor: com.halo.runtime.cognition.tools.ToolDescriptor) =
+                    toolExposureGate.evaluate(descriptor, gate) is com.halo.runtime.cognition.tools.ToolExposureDecision.Allow
+                ::allowed
+            },
             resolveScreenTarget = { intent, expectedApp ->
                 com.halo.app.di.tools.host.NativeScreenTargetResolver(applicationContext).resolve(intent, expectedApp)
             })
@@ -2206,6 +2276,12 @@ object ManualDependencyGraph {
             scope = infra.scope,
             blackboard = blackboard,
             defaultPolicyProvider = { storage.readRuntimeAiContextPolicy() },
+            sourceSpeechRevision = { chat ->
+                val revision = privacyModes.revision
+                val base = storage.readRuntimeAiContextPolicy()
+                val policy = chat?.let { conversationContextPolicies.get(it)?.applyTo(base) } ?: base
+                if (policy.includeWorkspace && policy.allowCloudWorkspace && policy.includeAvailableTools) revision else -1L
+            },
             activeTurnCoordinator = activeTurnCoordinator,
             agentRecoveryExecutor = agentRecoveryExecutor,
             turnExecutor = cognitiveTurnExecutor,
@@ -2309,6 +2385,7 @@ object ManualDependencyGraph {
                         val active = com.halo.host.android.assistant.AssistantEligibilityInspector(applicationContext).inspect().activeVoiceInteractionService
                         val available = skillRegistry.skills.value.flatMap { skillExecutionService.check(it.id).entries }.filter { it.value == "Available" }.map { it.key }.toSet()
                         com.halo.app.ui.screens.home.HomeDashboardState(assistantActive = active, quickTools = available, nativeReady = "halo_open_app" in available && "halo_timer" in available) },
+                    chooseChatProvider = providerControlRepository::useDefault,
                     catalog = { request ->
                         hostGraph.capabilityPublisher.publishInto(capabilityCatalogue)
                         homeToolCatalogReader.read(request)

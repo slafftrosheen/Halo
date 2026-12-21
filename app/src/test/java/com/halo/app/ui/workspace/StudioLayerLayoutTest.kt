@@ -40,4 +40,35 @@ class StudioLayerLayoutTest {
     fun russianShortLandscape200() = render(true, 2f, "Применить", "Закрыть", "layer-dark-ru-landscape-200")
     @Test @Config(qualifiers = "lv-rLV-w412dp-h900dp")
     fun latvianLargePhone200() = render(false, 2f, "Lietot", "Aizvērt", "layer-light-lv-412-200")
+
+    @Test fun transformOpensAtGeometryAndPreservesEditsAcrossSections() {
+        val layer = StudioLayer(name = "Title", kind = StudioLayerKind.TEXT, text = "Draft")
+        var saved: StudioLayer? = null
+        compose.setContent { HostlessHaloTheme {
+            StudioLayerDialog(layer, { saved = it }, {}, geometryFirst = true)
+        } }
+        compose.onNodeWithText("Position and size").assertIsSelected()
+        val width = compose.onNode(hasSetTextAction() and hasText("Width"))
+        width.performScrollTo().performTextReplacement("0")
+        compose.onNodeWithText("Apply").assertIsNotEnabled()
+        compose.onNodeWithText("Content").performScrollTo().performClick()
+        compose.onNodeWithText("Review Position and size").performScrollTo().performClick()
+        width.performScrollTo().performTextReplacement("75,5")
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Color")).performScrollTo().performTextReplacement("#1199cc")
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(755, saved?.bounds?.width)
+        assertEquals(0xff1199cc.toInt(), saved?.color)
+    }
+
+    @Test fun backgroundSupportsOpaqueAndTransparentHexWithImmediateValidation() {
+        var saved: Int? = null
+        compose.setContent { HostlessHaloTheme { StudioBackgroundDialog(0, { saved = it }, {}) } }
+        val color = compose.onNode(hasSetTextAction() and hasText("Color"))
+        color.performTextReplacement("FF")
+        compose.onNodeWithText("Apply").assertIsNotEnabled()
+        color.performTextReplacement("80010203")
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(0x80010203.toInt(), saved)
+    }
 }

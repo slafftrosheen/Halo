@@ -12,9 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.language.uiText
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import com.halo.app.ui.icons.HaloIcon
 
 /** Keep Close independent of translated subview widths and preserve all existing routes. */
 @Composable
@@ -34,7 +34,7 @@ internal fun BellSubviewControls(route: String?, onNavigate: (String) -> Unit, o
             }
         }
         if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Close, uiText("Close"), Modifier.size(24.dp))
+            HaloIcon(R.drawable.halo_ic_close, uiText("Close"), Modifier.size(24.dp))
         }
     }
 }

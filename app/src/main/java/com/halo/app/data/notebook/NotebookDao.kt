@@ -14,11 +14,35 @@ interface NotebookDao {
     suspend fun dayObjects(from: Long, until: Long, limit: Int): List<DayWorkspaceRow>
     @Query("SELECT w.* FROM workspace_objects w WHERE w.type = 'NOTE' AND w.lifecycle = 'ACTIVE' ORDER BY w.updatedAt DESC, w.id LIMIT :limit")
     suspend fun recentNoteObjects(limit: Int): List<WorkspaceObjectEntity>
-    @Query("""SELECT w.id, w.type, w.title, COALESCE(n.body, m.content, t.userText || ' ' || t.assistantText, w.title) AS snippet
+    @Query("""SELECT id FROM workspace_objects WHERE lifecycle = 'ACTIVE'
+        AND type IN ('NOTE', 'CANVAS', 'ARTIFACT', 'FILE', 'MEDIA')
+        ORDER BY updatedAt DESC, id LIMIT :limit""")
+    suspend fun activeLibraryIds(limit: Int): List<String>
+
+    @Query("SELECT id FROM workspace_objects WHERE lifecycle = 'ACTIVE' AND id IN (:ids)")
+    suspend fun activeSearchIds(ids: List<String>): List<String>
+
+    // Narrow before applying the candidate limit. An unrelated burst of notes must not bury a saved scan.
+    @Query("""SELECT w.id FROM workspace_objects w LEFT JOIN object_provenance p ON p.objectId = w.id
+        WHERE w.lifecycle = 'ACTIVE' AND (
+            (w.type = 'NOTE' AND (p.sourceId IN (:sources) OR :origin = 'NOTE' OR
+                (:origin = 'SHEETS' AND EXISTS (SELECT 1 FROM note_blocks b
+                    WHERE b.noteId = w.id AND b.type = 'CODE' AND b.language = :csvLanguage))))
+            OR (w.type IN ('FILE','MEDIA') AND :prefix IS NOT NULL AND instr(p.sourceId, :prefix) = 1)
+            OR (:origin = 'CANVAS' AND w.type = 'CANVAS')
+            OR (:origin = 'STUDIO' AND w.type = 'ARTIFACT' AND w.contentRef = ('studio:' || w.id)))
+        ORDER BY w.updatedAt DESC, w.id LIMIT :limit""")
+    suspend fun activeLibraryOriginIds(origin: String, sources: List<String>, prefix: String?,
+        csvLanguage: String, limit: Int): List<String>
+    @Query("""SELECT w.id, w.type, w.title, COALESCE(n.body, m.content, t.userText || ' ' || t.assistantText, w.title) AS snippet,
+        s.committed AS studioDocument
         FROM workspace_objects w LEFT JOIN notes n ON n.objectId = w.id
+        LEFT JOIN studio_projects s ON s.objectId = w.id AND w.type = 'ARTIFACT' AND w.contentRef = ('studio:' || w.id)
         LEFT JOIN memory_records m ON m.id = w.id LEFT JOIN conversation_turns t ON t.conversationId = w.id
-        WHERE w.lifecycle = 'ACTIVE' ORDER BY w.updatedAt DESC, w.id, t.timestamp LIMIT :limit OFFSET :offset""")
-    suspend fun localSearchCandidates(limit: Int = 64, offset: Int = 0): List<WorkspaceSearchRow>
+        WHERE w.lifecycle = 'ACTIVE' AND (:allTypes OR w.type IN (:types))
+        ORDER BY w.updatedAt DESC, w.id, t.timestamp LIMIT :limit OFFSET :offset""")
+    suspend fun localSearchCandidates(limit: Int = 64, offset: Int = 0,
+        types: List<String> = emptyList(), allTypes: Boolean = types.isEmpty()): List<WorkspaceSearchRow>
 
     @Query("""SELECT c.canvasId, c.id AS nodeId, w.title AS boardTitle, c.type AS nodeType,
         c.refObjectId, r.type AS sourceType, r.title AS sourceTitle,
@@ -28,9 +52,10 @@ interface NotebookDao {
         FROM canvas_nodes c JOIN workspace_objects w ON w.id = c.canvasId
         LEFT JOIN workspace_objects r ON r.id = c.refObjectId
         LEFT JOIN notes n ON n.objectId = c.refObjectId
-        WHERE w.lifecycle = 'ACTIVE' AND c.type NOT IN ('SKETCH', 'INK_SELECTION') AND
+        WHERE w.lifecycle = 'ACTIVE' AND (:canvasId IS NULL OR c.canvasId = :canvasId)
+        AND c.type NOT IN ('SKETCH', 'INK_SELECTION') AND
         (c.refObjectId IS NULL OR r.lifecycle = 'ACTIVE') ORDER BY c.id LIMIT :limit OFFSET :offset""")
-    suspend fun canvasSearchCandidates(limit: Int = 64, offset: Int = 0): List<CanvasSearchRow>
+    suspend fun canvasSearchCandidates(limit: Int = 64, offset: Int = 0, canvasId: String? = null): List<CanvasSearchRow>
     @Query(
         """
         SELECT w.id AS id, w.type AS type, w.title AS title,
@@ -40,7 +65,7 @@ interface NotebookDao {
                    (SELECT SUBSTR(c.userText || ' ' || c.assistantText, 1, 160)
                     FROM conversation_turns c WHERE c.conversationId = w.id ORDER BY c.timestamp DESC LIMIT 1),
                    w.title
-               ) AS snippet
+               ) AS snippet, NULL AS studioDocument
         FROM workspace_objects w
         WHERE w.title LIKE :pattern ESCAPE '\'
            OR EXISTS (SELECT 1 FROM notes n WHERE n.objectId = w.id AND n.body LIKE :pattern ESCAPE '\')
@@ -216,7 +241,8 @@ data class WorkspaceSearchRow(
     val id: String,
     val type: String,
     val title: String,
-    val snippet: String?
+    val snippet: String?,
+    val studioDocument: String? = null,
 )
 
 data class CanvasSearchRow(val canvasId: String, val nodeId: String, val boardTitle: String,

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.halo.app.data.AppDatabase
+import com.halo.app.data.ObjectProvenance
 import com.halo.app.data.notebook.WorkspaceObjectEntity
 import com.halo.app.data.notebook.WorkspaceObjectId
 import com.halo.app.data.notebook.WorkspaceObjectLifecycle
@@ -169,14 +170,63 @@ class RoomWorkspaceFileRepository(
         metadata: String, validateSource: suspend () -> Unit, prepareSource: suspend () -> String): WorkspaceFile =
         createManaged(displayName, mimeType, bytes, "prepared-source", "1", metadata, {}, validateSource, prepareSource)
 
+    /** A reviewed chat turn is not a workspace object. Record its identity without inventing an intermediate note. */
+    internal suspend fun saveScriptSource(review: com.halo.app.wasm.ScriptReviewOwner.Review, authorize: () -> Unit,
+        protect: (String) -> Unit): WorkspaceFile {
+        authorize()
+        val script = review.script
+        val name = if (script.language == com.halo.app.wasm.CommandLanguage.PYTHON) "script.py" else "script.js"
+        return publishManaged(name, "text/plain", review.text.encodeToByteArray(), published = {
+            protect(it.objectId.value); authorize()
+        }) { id, digest ->
+            authorize()
+            ObjectProvenance(id, script.turn, script.version, org.json.JSONObject().put("operation", "reviewed-script-source")
+                .put("conversationId", script.chat).put("turnId", script.turn).put("sourceVersion", script.version)
+                .put("editVersion", review.editVersion).put("sha256", digest).toString())
+        }
+    }
+
+    /** A reviewed reading is an original capture, with no separate source document or note. */
+    internal suspend fun keepMeasurement(displayName: String, jpeg: ByteArray, reviewedText: String,
+        authorize: () -> Unit): WorkspaceFile {
+        authorize()
+        return publishManaged(displayName, "image/jpeg", jpeg, published = { authorize() }) { id, digest ->
+            authorize()
+            MeasureReading.provenance(id, digest, reviewedText)
+        }
+    }
+
     private suspend fun createManaged(displayName: String, mimeType: String, bytes: ByteArray,
         sourceObjectId: String, sourceRevision: String, metadata: String,
         published: suspend (WorkspaceFile) -> Unit, validateSource: suspend () -> Unit,
-        prepareSource: (suspend () -> String)?): WorkspaceFile = withContext(Dispatchers.IO) {
+        prepareSource: (suspend () -> String)?): WorkspaceFile {
+        require(WorkspaceActionIds.isValid(sourceObjectId) && sourceRevision.length in 1..200)
+        require(metadata.length <= 2_100_000)
+        return publishManaged(displayName, mimeType, bytes, published = { file ->
+            published(file)
+            if (prepareSource != null) validateSource()
+        }) { id, _ ->
+            if (prepareSource != null) validateSource()
+            val sourceId = prepareSource?.invoke() ?: sourceObjectId
+            require(WorkspaceActionIds.isValid(sourceId))
+            require(db.notebookDao().getWorkspaceObject(sourceId)?.lifecycle == "ACTIVE") { "Source unavailable" }
+            validateSource()
+            ObjectProvenance(id, sourceId, sourceRevision, metadata)
+        }
+    }
+
+    private suspend fun publishManaged(displayName: String, mimeType: String, bytes: ByteArray,
+        published: suspend (WorkspaceFile) -> Unit,
+        provenance: suspend (String, String) -> ObjectProvenance): WorkspaceFile = withContext(Dispatchers.IO) {
         require(displayName.isNotBlank() && displayName.length <= 120)
         require(mimeType.length <= 100)
         if (mimeType.startsWith("image/")) require(bytes.size in 1..20_000_000)
-        else if (mimeType == "video/mp4") {
+        else if (mimeType == "application/pdf") {
+            // A bounded native PDF projection, not UTF-8 document content.
+            require(bytes.size in 8..32 * 1024 * 1024 && bytes.copyOfRange(0, 5).contentEquals("%PDF-".toByteArray(Charsets.US_ASCII))) {
+                "Invalid managed PDF output"
+            }
+        } else if (mimeType == "video/mp4") {
             require(bytes.size in 12..64 * 1024 * 1024)
             require(bytes.copyOfRange(4, 8).contentEquals(byteArrayOf(0x66, 0x74, 0x79, 0x70))) { "Invalid MP4 output" }
         }
@@ -190,8 +240,6 @@ class RoomWorkspaceFileRepository(
             val text = WorkspaceTextEncoding.decode(bytes)
             if (format == WorkspaceTextFormat.CSV) WorkspaceCsv.parse(text)
         }
-        require(WorkspaceActionIds.isValid(sourceObjectId) && sourceRevision.length in 1..200)
-        require(metadata.length <= 2_100_000)
         val id = newId()
         val directory = File(ownedRoot, safe(id)).also { check(it.exists() || it.mkdirs()) }
         val destination = File(directory, safe(displayName))
@@ -204,11 +252,7 @@ class RoomWorkspaceFileRepository(
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             val timestamp = now()
             db.withTransaction {
-                if (prepareSource != null) validateSource()
-                val sourceId = prepareSource?.invoke() ?: sourceObjectId
-                require(WorkspaceActionIds.isValid(sourceId))
-                require(db.notebookDao().getWorkspaceObject(sourceId)?.lifecycle == "ACTIVE") { "Source unavailable" }
-                validateSource() // Local owner revalidation runs in the publication transaction.
+                val origin = provenance(id, digest) // Owner revalidation shares the publication transaction.
                 db.notebookDao().insertWorkspaceObject(WorkspaceObjectEntity(id, "FILE", displayName, timestamp, timestamp,
                     "USER_CREATED", "ACTIVE", true, "READY", "file:$id"))
                 db.workspaceFileDao().insertFile(WorkspaceFileEntity(objectId = id, uri = ownedUri(destination).toString(),
@@ -216,11 +260,9 @@ class RoomWorkspaceFileRepository(
                     ownedCopyPath = destination.absolutePath, permissionPersisted = false,
                     ownership = ContentOwnership.HALO_OWNED.name, availability = WorkspaceFileAvailability.OWNED_LOCAL.name,
                     sha256 = digest))
-                db.workspaceContextDao().provenance(com.halo.app.data.ObjectProvenance(id, sourceId, sourceRevision, metadata))
-                published(requireNotNull(db.workspaceFileDao().getFile(id)).toDomain())
-                if (prepareSource != null) validateSource()
+                db.workspaceContextDao().provenance(origin)
+                requireNotNull(db.workspaceFileDao().getFile(id)).toDomain().also { published(it) }
             }
-            requireNotNull(getFile(WorkspaceObjectId(id)))
         } catch (failure: Throwable) {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 temporary.delete()

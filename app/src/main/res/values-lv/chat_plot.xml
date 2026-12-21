@@ -1,0 +1,23 @@
+<resources>
+    <string name="plot_title">Interaktīvs grafiks</string>
+    <string name="plot_edit">Rediģēt grafika kodu</string>
+    <string name="plot_hint">Viena izteiksme ar x un papildu slīdņiem a, b. Izmanto + − * / vai Math.sin, cos, abs, sqrt, exp, log, pow, min, max un PI.</string>
+    <string name="plot_code">JavaScript · grafiks</string>
+    <string name="plot_error">Pārbaudi izteiksmi pie %1$d. rakstzīmes.</string>
+    <string name="plot_reset">Atiestatīt</string>
+    <string name="plot_compile">Kompilēt</string>
+    <string name="plot_local">Šajā ierīcē</string>
+    <string name="plot_volatile">Pagaidu izmaiņas · Saglabā kopiju</string>
+    <string name="plot_undefined">Nav vērtību. Maini parametrus vai kodu.</string>
+    <string name="plot_bars">Stabiņi</string>
+    <string name="plot_line">Līnija</string>
+    <string name="plot_prompt">Uzzīmē interaktīvu sinusa grafiku ar amplitūdas slīdni. Paskaidro izmaiņas.</string>
+    <string name="chat_choose_provider">Tērzēšanas pakalpojums</string>
+    <string name="chat_provider_notice">Izvēle attiecas uz visām sarunām. Katrs pakalpojums atceras pēdējo modeli. Mākoņa izmantošanai vajag atļauju.</string>
+    <string name="chat_provider_changed">Pakalpojums nav pieejams. Pārbaudi iestatījumus.</string>
+    <string name="chat_provider_empty">Nav pieejamu pakalpojumu</string>
+    <string name="chat_provider_device">Ierīcē</string>
+    <string name="chat_provider_network">Lokālais tīkls</string>
+    <string name="chat_provider_cloud">Mākonī</string>
+    <string name="chat_provider_setup">Iestatīt</string>
+</resources>

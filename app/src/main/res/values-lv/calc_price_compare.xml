@@ -1,0 +1,15 @@
+<resources>
+    <string name="calc_compare_prices">Salīdzināt cenas</string>
+    <string name="calc_compare_hint">Abiem iepakojumiem izmanto vienu valūtu. Ievadi katra iepakojuma cenu un daudzumu.</string>
+    <string name="calc_compare_items">Gabali</string>
+    <string name="calc_compare_less">%1$s vienības cena ir par %2$s zemāka</string>
+    <string name="calc_compare_equal">Vienāda cena par vienību</string>
+    <string name="calc_compare_item">gab.</string>
+    <string name="calc_compare_per">Cena par %1$s · pieskaries cenai, lai to izmantotu kalkulatorā</string>
+    <string name="calc_compare_use">Izmantot %1$s · %2$s</string>
+    <string name="calc_compare_copy">Kopēt salīdzinājumu</string>
+    <string name="calc_compare_price">Cena %1$s</string>
+    <string name="calc_compare_qty">Daudzums %1$s</string>
+    <string name="calc_compare_count_error">Ievadi veselu skaitli no 1 līdz 99 999 999.</string>
+    <string name="calc_compare_qty_error">Ievadi pozitīvu daudzumu ar līdz 8 cipariem pirms komata un 4 aiz tā.</string>
+</resources>

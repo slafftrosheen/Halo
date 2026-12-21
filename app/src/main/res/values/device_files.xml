@@ -13,8 +13,8 @@
     <string name="device_files_cancel">Stop transfer</string>
     <string name="device_files_failed">Files could not be read or copied. Check the selected glasses, Wi-Fi approval and free storage, then refresh. Completed imports remain in Library.</string>
     <string name="device_files_cancelled">Transfer stopped. Completed imports remain in Library.</string>
-    <string name="device_files_partial">%1$d files could not be imported. Refresh and select them again.</string>
-    <string name="device_files_complete">%1$d files processed. Saved copies are listed below.</string>
+    <string name="device_files_partial">Failed imports · %1$d. Refresh the list and select the missing files again.</string>
+    <string name="device_files_complete">Files processed · %1$d. Saved copies are listed below.</string>
     <string name="device_files_all">All</string>
     <string name="device_files_photos">Photos</string>
     <string name="device_files_videos">Videos</string>

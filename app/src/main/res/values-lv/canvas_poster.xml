@@ -1,0 +1,20 @@
+<resources>
+    <string name="canvas_poster">Canvas plakāts</string>
+    <string name="canvas_new_poster">Jauns plakāts · 1080 × 1440</string>
+    <string name="canvas_saved_posters">Rediģējami plakāti</string>
+    <string name="poster_frame_title">Plakāta dizaina rāmis</string>
+    <string name="poster_frame_kind">Plakāta dizaina rāmis · 1080 × 1440</string>
+    <string name="poster_frame_add">Piesaistīt plakāta dizaina rāmi</string>
+    <string name="poster_frame_review">Pārskatīt plakāta rāmi: %1$s</string>
+    <string name="poster_frame_choice">%1$s · ID %2$s · redakcija %3$d</string>
+    <string name="poster_frame_link">Piesaistīt plakātu: %1$s</string>
+    <string name="poster_frame_open">Atvērt lietotnē Studio</string>
+    <string name="poster_frame_export">Saglabāt rāmja PNG darbvietā</string>
+    <string name="poster_frame_empty">Vispirms izveidojiet plakātu Canvas bibliotēkā.</string>
+    <string name="poster_frame_unavailable">Piesaistītais plakāts vai rāmis nav pieejams.</string>
+    <string name="poster_frame_failed">Darbību neizdevās apstiprināt. Pirms atkārtota mēģinājuma pārbaudiet tāfeli un darbvietu.</string>
+    <string name="poster_frame_linked">Rāmis ir piesaistīts šim plakātam.</string>
+    <string name="poster_frame_requested">Pieprasīta Studio atvēršana.</string>
+    <string name="poster_frame_saved">Rāmja PNG saglabāts darbvietā: %1$s</string>
+    <string name="poster_frame_loading">Ielādē plakāta informāciju…</string>
+</resources>

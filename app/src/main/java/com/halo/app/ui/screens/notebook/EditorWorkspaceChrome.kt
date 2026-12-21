@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.halo.app.language.uiText
+import com.halo.app.ui.icons.HaloIcon
 
 /** The editor remains composed when tools are hidden, preserving draft and keyboard focus. */
 @Composable
@@ -29,7 +30,7 @@ internal fun EditorWorkspaceHeader(title: String, expanded: Boolean, onToggle: (
         color = androidx.compose.ui.graphics.Color.Transparent) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_back), contentDescription = uiText("Back"))
+            HaloIcon(com.halo.app.R.drawable.halo_ic_back, contentDescription = uiText("Back"))
         }
         Column(
             Modifier.weight(1f).then(
@@ -54,7 +55,7 @@ internal fun EditorWorkspaceHeader(title: String, expanded: Boolean, onToggle: (
         val label = uiText("Tools")
         val toolState = uiText(if (expanded) "Hide tools" else "More tools")
         IconButton(onClick = onToggle, modifier = Modifier.size(48.dp).semantics { stateDescription = toolState }) {
-            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_more), label, Modifier.size(24.dp))
+            HaloIcon(com.halo.app.R.drawable.halo_ic_more, label, Modifier.size(24.dp))
         }
     }
     }

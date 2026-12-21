@@ -11,10 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.data.memory.MemoryPageMetadata
 import com.halo.app.data.memory.MemoryPageNeighborhood
 import com.halo.app.data.memory.MemoryRecord
@@ -45,8 +47,9 @@ internal fun MemoryPageToolsDialog(
     viewModel: MemoryHubViewModel,
     close: () -> Unit,
     openPage: (String) -> Unit,
+    initialPage: MemoryRecord? = null,
 ) {
-    var sourceId by remember(tool) { mutableStateOf(if (pages.size == 1) pages.first().id else null) }
+    var sourceId by remember(tool, initialPage) { mutableStateOf(initialPage?.id ?: pages.singleOrNull()?.id) }
     val source = pages.firstOrNull { it.id == sourceId }
     val byId = remember(pages) { pages.associateBy(MemoryRecord::id) }
     fun open(id: String) {
@@ -58,17 +61,22 @@ internal fun MemoryPageToolsDialog(
         title = { Text(uiText(tool.title)) },
         text = {
             Column(Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (source == null) {
+                if (initialPage != null && (source == null || initialPage.updatedAt != source.updatedAt ||
+                    initialPage.content != source.content)) {
+                    Text(stringResource(R.string.mem_chat_page_changed), color = MaterialTheme.colorScheme.error)
+                } else if (source == null) {
                     Text(uiText("Choose a memory page"))
                     MemoryPagePicker(pages, busy) { sourceId = it.id }
                 } else {
                     Text(memoryPageTitle(source), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { sourceId = null }, enabled = !busy) { Text(uiText("Choose another page")) }
+                    if (initialPage == null) TextButton(onClick = { sourceId = null }, enabled = !busy) {
+                        Text(uiText("Choose another page"))
+                    }
                     when (tool) {
                         MemoryPageTool.LINK -> MemoryLinkEditor(source, pages, metadata, busy,
                             onExisting = { page, linked -> viewModel.linkPage(source, page, linked) },
                             onCreate = { viewModel.linkNewPage(source, it) })
-                        MemoryPageTool.TAG -> MemoryTagEditor(source.id, metadata, busy) { label, tagged ->
+                        MemoryPageTool.TAG -> MemoryTagEditor(source.id, byId.keys, metadata, busy) { label, tagged ->
                             viewModel.tagPage(source, label, tagged)
                         }
                         MemoryPageTool.BACKLINKS -> MemoryBacklinks(
@@ -140,14 +148,27 @@ private fun MemoryLinkEditor(
     } else MemoryPagePicker(pages.filter { it.id != source.id && it.id !in links }, busy) { onExisting(it, true) }
 }
 
+internal fun availableMemoryTags(id: String, pages: Set<String>, metadata: MemoryPageMetadata, query: String): List<String> {
+    val assigned = metadata.tagsOf(id).mapTo(hashSetOf()) { it.key }
+    val prefix = query.trim().removePrefix("#")
+    return metadata.tags.asSequence()
+        .filter { it.memoryId in pages && it.key !in assigned && it.label.startsWith(prefix, ignoreCase = true) }
+        .distinctBy { it.key }.map { it.label }.sortedWith(String.CASE_INSENSITIVE_ORDER).take(5).toList()
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MemoryTagEditor(id: String, metadata: MemoryPageMetadata, busy: Boolean, onTag: (String, Boolean) -> Unit) {
+private fun MemoryTagEditor(id: String, pages: Set<String>, metadata: MemoryPageMetadata, busy: Boolean, onTag: (String, Boolean) -> Unit) {
     var value by remember(id) { mutableStateOf("") }
+    var submitted by remember(id) { mutableStateOf<String?>(null) }
     val tag = runCatching { memoryPageTag(value) }.getOrNull()
     val assigned = metadata.tagsOf(id)
-    LaunchedEffect(assigned, tag) {
-        if (tag != null && assigned.any { it.key == tag.first }) value = ""
+    val suggestions = remember(id, pages, metadata.tags, value) { availableMemoryTags(id, pages, metadata, value) }
+    LaunchedEffect(assigned, submitted) {
+        if (submitted != null && assigned.any { it.key == submitted }) {
+            if (tag?.first == submitted) value = ""
+            submitted = null
+        }
     }
     Text(uiText("Tags group pages across folders and scopes."), style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -156,9 +177,19 @@ private fun MemoryTagEditor(id: String, metadata: MemoryPageMetadata, busy: Bool
                 label = { Text(uiText("Remove tag #%1\$s", existing.label)) })
         }
     }
-    HaloTextField(value, { value = it.take(34) }, enabled = !busy, singleLine = true,
+    HaloTextField(value, { submitted = null; value = it.take(34) }, enabled = !busy, singleLine = true,
         label = { Text(uiText("New tag")) }, kind = VoiceFieldKind.TEXT)
-    Button(onClick = { tag?.let { onTag(it.second, true) } }, enabled = tag != null && !busy) {
+    if (suggestions.isNotEmpty()) {
+        Text(stringResource(R.string.mem_chat_reuse), style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            suggestions.forEach { label ->
+                AssistChip(onClick = { submitted = null; value = label }, enabled = !busy,
+                    label = { Text("#$label") }, modifier = Modifier.heightIn(min = 48.dp))
+            }
+        }
+    }
+    Button(onClick = { tag?.let { submitted = it.first; onTag(it.second, true) } },
+        enabled = tag != null && assigned.none { it.key == tag.first } && !busy) {
         Text(uiText("Add tag"))
     }
 }
@@ -172,13 +203,14 @@ internal fun MemoryBacklinks(pages: List<MemoryRecord>, open: (String) -> Unit) 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryMap(sourceId: String, pages: Map<String, MemoryRecord>, metadata: MemoryPageMetadata, open: (String) -> Unit) {
     var depth by remember(sourceId) { mutableIntStateOf(1) }
     val graph = remember(sourceId, metadata.links, pages.keys, depth) {
         memoryPageNeighborhood(sourceId, metadata.links, pages.keys, depth)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         (1..3).forEach { step ->
             FilterChip(step == depth, { depth = step }, label = { Text(uiText("Depth %1\$d", step)) })
         }

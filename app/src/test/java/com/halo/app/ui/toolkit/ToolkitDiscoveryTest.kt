@@ -5,6 +5,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolkitDiscoveryTest {
+    @Test fun everydayRequestsFindActionsAcrossWorkspaces() {
+        val available = HaloToolkit.tools
+        val names = available.associateWith { it.route }
+        val tasks = available.associateWith(::toolkitTaskDescription)
+        for ((query, route) in listOf(
+            "make a reminder" to "planner", "set a timer" to "focus", "record a meeting" to "record",
+            "wind" to "winddown", "sleep timer" to "winddown", "звуки сна" to "winddown",
+            "scan a PDF" to "scan", "plan a route" to "maps", "nagraj spotkanie" to "record",
+            "ierakstit sapulci" to "record", "записать встречу" to "record",
+            "reorder photos" to "album", "average column" to "sheets",
+            "quick phrases" to "translate", "rozmówki" to "translate", "frāzes" to "translate",
+            "перерыв" to "focus", "distance km" to "maps",
+        )) assertEquals(query, route, searchToolkit(available, query, names, tasks).firstOrNull()?.route)
+    }
+
     @Test fun sixWorkspacesIncludeEveryExistingActionExactlyOnce() {
         val workspaces = ToolkitWorkspace.entries
         val routes = workspaces.flatMap { it.routes.toList() }
@@ -17,6 +32,17 @@ class ToolkitDiscoveryTest {
     }
     private val titles = tools.zip(listOf("Halo Studio", "Halo Scan", "Halo Record", "Mācības", "Photo Coach")).toMap()
     private val descriptions = tools.associateWith(::toolkitTaskDescription)
+
+    @Test fun spellingHintsRequireAnExplicitChoiceAndRespectAvailableRoutes() {
+        for (misspelling in listOf("stduio", "studo", "studiio", "stadio")) {
+            assertEquals(listOf("studio"), similarToolNames(tools, misspelling, titles).map { it.route })
+            assertTrue(similarToolNames(tools.drop(1), misspelling, titles).isEmpty())
+        }
+        assertTrue(results("stduio").isEmpty())
+        assertTrue(similarToolNames(tools, "sca", titles).isEmpty())
+        assertTrue(similarToolNames(tools, "stu", titles).isEmpty())
+        assertTrue(similarToolNames(tools, "other", titles).isEmpty())
+    }
 
     private fun results(query: String, available: List<ToolkitTool> = tools) =
         searchToolkit(available, query, titles, descriptions).map(ToolkitTool::route)
@@ -41,7 +67,8 @@ class ToolkitDiscoveryTest {
         val names = available.associateWith { it.route }
         val descriptions = available.associateWith(::toolkitTaskDescription)
         for ((query, route) in listOf("room area" to "measure", "platiba" to "measure", "obwod" to "measure",
-            "периметр" to "measure", "speed conversion" to "calc", "vienibas" to "calc")) {
+            "периметр" to "measure", "speed conversion" to "calc", "vienibas" to "calc",
+            "GB to MiB" to "calc", "spiediens" to "calc", "ciśnienie" to "calc", "энергия" to "calc")) {
             assertEquals(route, searchToolkit(available, query, names, descriptions).first().route)
         }
     }

@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_find">Znajdź dostawcę</string>
+    <string name="provider_everywhere">Wszyscy</string>
+    <string name="provider_configured_filter">Skonfigurowani</string>
+    <string name="provider_no_results">Żaden dostawca nie pasuje do tych filtrów.</string>
+    <string name="model_quick_list">Porównaj pliki</string>
+    <string name="model_quick_hint">Dotknij pliku, aby zobaczyć szczegóły. Ocena uwzględnia wolną pamięć RAM i miejsce na dysku.</string>
+    <string name="model_browse_order">Kolejność z listy</string>
+    <string name="model_smallest_first">Najmniejsze najpierw</string>
+    <string name="model_quick_failed">Sprawdź pobieranie</string>
+</resources>

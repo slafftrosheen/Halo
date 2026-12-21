@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timer_decrease">Уменьшить (%1$s)</string>
+    <string name="timer_increase">Увеличить (%1$s)</string>
+    <string name="timer_tomorrow_at">%1$s завтра</string>
+    <string name="timer_spoken_duration">%1$d мин %2$d с</string>
+    <string name="timer_focus_time">Время фокуса</string>
+    <string name="timer_focus_running">Фокус включён</string>
+    <string name="timer_muted_active">Без звука · таймер идёт</string>
+    <string name="timer_playing_tone">Играет «%1$s»</string>
+    <string name="timer_muted_ready">Звук выключен</string>
+    <string name="timer_mute">Без звука</string>
+    <string name="timer_restore_sound">Вкл. звук</string>
+    <string name="timer_open_focus_stop">Остановить звуки и открыть Фокус</string>
+    <string name="timer_open_focus">Открыть Фокус</string>
+    <string name="timer_quiet_duration">Запустить отдельный таймер Фокуса на %1$d мин? Он продолжит отсчёт после остановки звуков для сна.</string>
+    <string name="timer_silent_start">Запустить таймер без звука</string>
+    <string name="timer_playback_paused">Воспроизведение на паузе · таймер идёт</string>
+</resources>

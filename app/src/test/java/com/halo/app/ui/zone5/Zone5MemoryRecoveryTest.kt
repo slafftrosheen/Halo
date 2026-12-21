@@ -53,6 +53,10 @@ class Zone5MemoryRecoveryTest {
     private lateinit var fixture: WorkspaceFileToolsFixture
     private lateinit var memories: RoomMemoryRepository
     private lateinit var model: MemoryHubViewModel
+    private lateinit var chatSelection: MemoryChatSelection
+    private lateinit var chatWorkspace: WorkspaceUseCases
+    private lateinit var chatPreferences: Storage
+    private var adultRevision = 1L
     private val retriever = object : MemoryRetriever {
         @Volatile var unavailable = false
         override suspend fun search(query: String, scope: MemorySearchScope, limit: Int): List<MemorySearchResult> {
@@ -113,6 +117,10 @@ class Zone5MemoryRecoveryTest {
         }
         val workspace = WorkspaceUseCases(fixture.workspace, search,
             WorkspaceContextStore(fixture.database, fixture.notes, preferences), conversations, fixture.files, memories, notes)
+        chatPreferences = preferences
+        chatWorkspace = workspace
+        chatSelection = MemoryChatSelection(fixture.database, workspace, preferences,
+            PersonalLearningRepository(fixture.database, memories)::exists) { adultRevision }
         lateinit var notebook: NotebookViewModel
         compose.runOnUiThread {
             notebook = NotebookViewModel(workspace, notes, NotebookOrganizationRepository(fixture.database.notebookOrganizationDao()), fixture.canvases)
@@ -121,7 +129,9 @@ class Zone5MemoryRecoveryTest {
         val memoryId = runBlocking { memories.observeMemories().first().single().id }
         lateinit var detailModel: MemoryDetailViewModel
         if (detail) compose.runOnUiThread {
-            detailModel = MemoryDetailViewModel(memoryId, memories, { _, _ -> null }, { false }, { null }); own("detail", detailModel)
+            detailModel = MemoryDetailViewModel(memoryId, memories, { _, _ -> null }, { false }, { null },
+                chatSelection = chatSelection)
+            own("detail", detailModel)
         }
         compose.setContent { HostlessHaloTheme(darkTheme = true, palette = com.halo.app.ui.theme.HaloPalette(com.halo.app.ui.theme.HaloAccent.BLUE, com.halo.app.ui.theme.HaloTone.COOL)) {
             val utility = remember { mutableStateOf<com.halo.app.ui.presence.ShellUtilityProjection?>(null) }
@@ -147,6 +157,57 @@ class Zone5MemoryRecoveryTest {
         await { if (detail) detailModel.state.value.item != null else !model.state.value.loading }
         compose.onRoot().captureRoboImage()
     }
+    @Test fun memoryChatReferenceNeedsReviewAndCanBeRemovedAfterMemoryIsDisabled() {
+        renderHub(detail = true)
+        runBlocking {
+            val saved = memories.observeMemories().first().single()
+            assertTrue(runCatching { chatSelection.review(saved, add = true) }.isFailure)
+            chatWorkspace.setUseMemories(true)
+            val review = chatSelection.review(saved, add = true)
+            assertFalse(review.cloud)
+            assertTrue(chatWorkspace.workingSet.first().isEmpty())
+            chatSelection.apply(review)
+            assertEquals(listOf(saved.id), chatWorkspace.workingSet.first())
+            assertTrue(runCatching { chatSelection.apply(review) }.isFailure)
+            chatWorkspace.setUseMemories(false)
+            chatSelection.apply(chatSelection.review(saved, add = false))
+            assertTrue(chatWorkspace.workingSet.first().isEmpty())
+            assertEquals(saved, memories.getMemory(saved.id))
+        }
+    }
+
+    @Test fun memoryChatRejectsChangedFamilyPolicySourceAndFact() {
+        renderHub(detail = true)
+        runBlocking {
+            chatWorkspace.setUseMemories(true)
+            val saved = memories.observeMemories().first().single()
+            val family = chatSelection.review(saved, add = true)
+            adultRevision++
+            assertTrue(runCatching { chatSelection.apply(family) }.isFailure)
+            val policy = chatSelection.review(saved, add = true)
+            chatWorkspace.setUseMemories(false)
+            assertTrue(runCatching { chatSelection.apply(policy) }.isFailure)
+            chatWorkspace.setUseMemories(true)
+            val local = chatSelection.review(saved, add = true)
+            chatPreferences.putBoolean(com.halo.app.ai.KEY_CLOUD_WORKSPACE, true)
+            chatPreferences.putBoolean("policy_cloud_memories", true)
+            val access = com.halo.app.data.workspace.WorkspaceMediaAiPolicy(fixture.database, chatPreferences)
+            access.setAccess(saved.id, com.halo.app.data.workspace.WorkspaceAiAccess.ALLOW_CONFIGURED_CLOUD)
+            assertTrue(chatSelection.review(saved, add = true).cloud)
+            assertTrue(runCatching { chatSelection.apply(local) }.isFailure)
+            val note = fixture.notes.createNote(title = "Garden")
+            val derived = memories.promoteCandidate(MemoryCandidate("Water the garden on Sunday.",
+                com.halo.app.data.notebook.WorkspaceObjectId(note.id), note.revision, acceptedByUser = true))
+            val source = chatSelection.review(derived, add = true)
+            access.setAccess(note.id, com.halo.app.data.workspace.WorkspaceAiAccess.EXCLUDE_FROM_AI)
+            assertTrue(runCatching { chatSelection.apply(source) }.isFailure)
+            val edited = chatSelection.review(saved, add = true)
+            memories.correctMemory(saved.id, "Basil needs direct sun.")
+            assertTrue(runCatching { chatSelection.apply(edited) }.isFailure)
+            assertTrue(chatWorkspace.workingSet.first().isEmpty())
+        }
+    }
+
     @Test fun hostedMemoryViewMenuInvalidatesThePreviousSectionProjection() {
         renderHub()
         compose.onNodeWithText("View").performClick()

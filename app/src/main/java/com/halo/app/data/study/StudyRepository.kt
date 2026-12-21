@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 
 data class StudySummaryArtifact(val noteId: String, val revision: Long)
+internal data class StudyGoalWindow(val matches: List<StudySessionGoal>, val truncated: Boolean)
 
 /**
  * Persistence for guided Study. The repository owns durable state only; teaching policy lives in the
@@ -75,6 +76,14 @@ class StudyRepository(
     suspend fun sessionPage(includeFinished: Boolean, offset: Int): List<StudySessionRecord> {
         require(offset in 0..100_000)
         return dao.sessionPage(includeFinished, 21, offset).map(StudySessionEntity::toRecord)
+    }
+
+    /** Same lifecycle and order as sessionPage, without loading sources, attempts or cards. */
+    internal suspend fun sessionGoals(includeFinished: Boolean, query: String): StudyGoalWindow {
+        require(query.length <= 80 && query.none(Char::isISOControl))
+        val candidates = dao.sessionGoals(includeFinished, 1001)
+        val matches = candidates.take(1000).filter { query.isEmpty() || it.goal?.contains(query, ignoreCase = true) == true }
+        return StudyGoalWindow(matches, candidates.size > 1000)
     }
 
     suspend fun practicePage(sessionId: String, offset: Int): List<StudyPracticeItem> {

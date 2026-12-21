@@ -1,0 +1,7 @@
+<resources>
+    <string name="note_start_with">С чего начать</string>
+    <string name="note_start_checklist">Список дел</string>
+    <string name="note_start_bullets">Маркеры</string>
+    <string name="note_start_steps">Нумерация</string>
+    <string name="note_start_templates">Шаблоны</string>
+</resources>

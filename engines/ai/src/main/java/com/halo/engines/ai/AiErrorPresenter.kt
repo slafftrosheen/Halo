@@ -61,6 +61,7 @@ object RetryAfterText {
 class DefaultAiErrorPresenter : AiErrorPresenter {
 
     override fun message(error: AiProviderException, providerLabel: String?): String {
+        if (error.blockedByMode()) return "Halo blocked this request. Review the Power profile in Intelligence before trying again."
         val provider = label(providerLabel) ?: "The selected provider"
         val retry = RetryAfterText.describe(error.details.retryAfterMs)
         return when (error.type) {
@@ -111,6 +112,7 @@ class DefaultAiErrorPresenter : AiErrorPresenter {
     }
 
     override fun spoken(error: AiProviderException, providerLabel: String?): String {
+        if (error.blockedByMode()) return "Check the Power profile in Intelligence."
         val retry = RetryAfterText.describe(error.details.retryAfterMs)
         return when (error.type) {
             AiErrorType.MODEL_NOT_SELECTED -> "No local model is selected."
@@ -145,6 +147,9 @@ class DefaultAiErrorPresenter : AiErrorPresenter {
         error.details.activeSessionId?.let { put("ai.active.session.id", it) }
         error.details.activeMode?.let { put("ai.active.mode", it) }
     }
+
+    private fun AiProviderException.blockedByMode() =
+        generateSequence<Throwable>(this) { it.cause }.take(8).any { it is com.halo.sdk.provider.RemoteDispatchBlocked }
 
     private fun busyMessage(error: AiProviderException): String {
         val mode = error.details.activeMode?.trim()?.takeIf { it.isNotEmpty() }

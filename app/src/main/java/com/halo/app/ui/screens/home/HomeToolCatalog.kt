@@ -11,7 +11,7 @@ enum class HomeToolGroup(val title: Int) {
 
 enum class HomeToolAction {
     NEW_NOTE, ATTACH, WEB, RESEARCH_DRAFT, MAPS_DRAFT, NOTEBOOK, STUDIO, FILE_TOOLS, STUDY,
-    TIMER, OPEN_APP, CONNECTIONS, VOICE_MODE, START_VOICE, END_VOICE, INBOX, REPEAT_VOICE, PLANNED,
+    TIMER, OPEN_APP, CONNECTIONS, VOICE_MODE, START_VOICE, END_VOICE, INBOX, REPEAT_VOICE, LOCAL_DRAFT, PLANNED,
 }
 
 enum class HomeToolStatus(val label: Int) {
@@ -31,7 +31,7 @@ enum class HomeToolReason(val text: Int) {
     WEB_KEY(R.string.home_tool_web_key), WEB_LIMIT(R.string.home_tool_web_limit),
     RESEARCH_OFF(R.string.home_tool_research_off), VOICE(R.string.home_tool_voice_setup),
     BUSY(R.string.home_tool_busy),
-    PYTHON(R.string.home_tool_python_future), CALCULATOR(R.string.home_tool_calculator_future),
+    PYTHON(R.string.home_tool_python_future),
 }
 
 enum class HomeAnswerReadiness { READY, UNCHECKED, NEEDS_SETUP, OFFLINE }
@@ -63,8 +63,10 @@ data class HomeToolDescriptor(
         HomeToolAction.CONNECTIONS -> HaloGlyph.INTEGRATIONS
         HomeToolAction.VOICE_MODE, HomeToolAction.START_VOICE, HomeToolAction.END_VOICE -> HaloGlyph.LISTEN
         HomeToolAction.REPEAT_VOICE -> HaloGlyph.SPEAK
+        HomeToolAction.LOCAL_DRAFT -> HaloGlyph.ACTION
         HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.PLANNED -> HaloGlyph.TOOL
     },
+    val examples: HomeLocalExamples? = null,
 )
 
 data class HomeToolEntry(
@@ -99,7 +101,12 @@ data class HomeToolCatalogInput(
 )
 
 data class HomeToolCatalogRequest(val voiceModeActive: Boolean, val repeatVoiceAvailable: Boolean,
-    val voiceStartAllowed: Boolean = true)
+    val voiceStartAllowed: Boolean = true, val localOnly: Boolean = false, val localEntryId: String? = null) {
+    companion object {
+        fun local(entryId: String? = null) =
+            HomeToolCatalogRequest(false, false, localOnly = true, localEntryId = entryId)
+    }
+}
 
 data class HomeToolCatalogSnapshot(val entries: List<HomeToolEntry> = emptyList(), val loading: Boolean = true,
     val answerProviderName: String? = null, val answerOffDevice: Boolean = false)
@@ -138,10 +145,6 @@ internal object HomeToolCatalog {
             HomeToolAction.ATTACH),
         HomeToolDescriptor("work.files", HomeToolGroup.WORK, R.string.file52_title, R.string.file52_local_scope,
             HomeToolAction.FILE_TOOLS, setOf("halo_file_tool_capabilities", "halo_text_edit", "halo_image_transform", "halo_pdf_annotation_create")),
-        HomeToolDescriptor("work.calculate", HomeToolGroup.WORK, R.string.home_tool_calculator, R.string.home_tool_calculator_future,
-            HomeToolAction.PLANNED),
-        HomeToolDescriptor("work.python", HomeToolGroup.WORK, R.string.home_tool_python, R.string.home_tool_python_future,
-            HomeToolAction.PLANNED),
         HomeToolDescriptor("phone.timer", HomeToolGroup.PHONE, R.string.home_tool_timer, R.string.home_tool_timer_detail,
             HomeToolAction.TIMER, setOf("halo_timer"), needsAnswers = true),
         HomeToolDescriptor("phone.apps", HomeToolGroup.PHONE, R.string.home_tool_apps, R.string.home_tool_apps_detail,
@@ -152,18 +155,18 @@ internal object HomeToolCatalog {
             HomeToolAction.VOICE_MODE, needsAnswers = true),
         HomeToolDescriptor("phone.repeat", HomeToolGroup.PHONE, R.string.home_tool_repeat, R.string.home_tool_repeat_detail,
             HomeToolAction.REPEAT_VOICE),
-    )
+    ) + homeLocalActions + HomeToolDescriptor("work.python", HomeToolGroup.WORK, R.string.home_tool_python,
+        R.string.home_tool_python_future, HomeToolAction.PLANNED)
 
-    fun project(input: HomeToolCatalogInput): HomeToolCatalogSnapshot = HomeToolCatalogSnapshot(
-        descriptors.filter { it.action != HomeToolAction.REPEAT_VOICE || input.repeatVoiceAvailable }
+    fun project(input: HomeToolCatalogInput, candidates: List<HomeToolDescriptor> = descriptors) = HomeToolCatalogSnapshot(
+        candidates.filter { it.action != HomeToolAction.REPEAT_VOICE || input.repeatVoiceAvailable }
             .map { descriptor -> entry(descriptor, input) }, loading = false,
         answerProviderName = input.answerProviderName, answerOffDevice = input.answerOffDevice)
 
     private fun entry(d: HomeToolDescriptor, s: HomeToolCatalogInput): HomeToolEntry {
         fun setup(reason: HomeToolReason, recovery: HomeToolRecovery) = HomeToolEntry(d, HomeToolStatus.NEEDS_SETUP, reason, recovery)
         fun limited(reason: HomeToolReason) = HomeToolEntry(d, HomeToolStatus.LIMITED, reason)
-        if (d.action == HomeToolAction.PLANNED) return HomeToolEntry(d, HomeToolStatus.IN_DEVELOPMENT,
-            if (d.id == "work.python") HomeToolReason.PYTHON else HomeToolReason.CALCULATOR)
+        if (d.action == HomeToolAction.PLANNED) return HomeToolEntry(d, HomeToolStatus.IN_DEVELOPMENT, HomeToolReason.PYTHON)
         if (d.action == HomeToolAction.VOICE_MODE) {
             if (s.voiceModeActive) return HomeToolEntry(d, HomeToolStatus.READY, HomeToolReason.READY)
             if (!s.voiceStartAllowed) return setup(HomeToolReason.BUSY, HomeToolRecovery.NONE)

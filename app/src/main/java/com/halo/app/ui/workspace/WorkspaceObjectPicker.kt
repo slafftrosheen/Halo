@@ -1,8 +1,5 @@
 package com.halo.app.ui.workspace
 
-import com.halo.app.ui.components.HaloTextField
-import com.halo.app.ui.components.VoiceFieldKind
-import com.halo.app.language.uiText
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -10,6 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import com.halo.app.data.notebook.WorkspaceObject
+import com.halo.app.language.uiText
+import com.halo.app.ui.components.HaloTextField
+import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.presence.*
 
 @Composable

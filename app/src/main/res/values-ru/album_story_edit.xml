@@ -1,0 +1,13 @@
+<resources>
+    <string name="album_story_edit">Изменить историю</string>
+    <string name="album_story_order">Порядок фото</string>
+    <string name="album_title_required">Введите название.</string>
+    <string name="album_playback_time">Фото · %1$d   /   %2$.1f с</string>
+    <string name="album_order_hint">Меняйте порядок показа стрелками. Убранные из истории фото останутся в альбоме.</string>
+    <string name="album_earlier">Показать фото %1$d раньше</string>
+    <string name="album_later">Показать фото %1$d позже</string>
+    <string name="album_remove_shot">Убрать фото %1$d из истории</string>
+    <string name="album_reset_changes">Сбросить изменения</string>
+    <string name="album_change_photos">Изменить выбор фото</string>
+    <string name="album_hidden_choices">Выбрано вне результатов поиска · %1$d</string>
+</resources>

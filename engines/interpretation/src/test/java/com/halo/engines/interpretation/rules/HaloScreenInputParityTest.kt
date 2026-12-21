@@ -17,6 +17,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HaloScreenInputParityTest {
+    @Test fun resultRequestsKeepDedicatedScreensAndClockShortcuts() = runBlocking {
+        val rule = SpeechRule { error("An exact command must not require a classifier") }
+        val read = ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP)
+        val requests = mapOf(
+            "Show my notebook" to NativeHaloScreenIntent("notebook"),
+            "Show my timers" to com.halo.cognition.language.NativeClockIntent("show_timers"),
+            "Show my reminders" to read, "Show my agenda tomorrow" to read, "List my timers" to read,
+            "Show my notes" to read, "What did I save in Calculator?" to read,
+            "What skills can you use?" to read, "Calculate 12 * 8" to read,
+            "Add 15 percent to that" to read, "Divide that by 4" to read,
+            "Search there for ferries" to read, "And in my scans?" to read,
+            "Read the second one" to com.halo.cognition.language.ConversationIntent,
+            "Read item 1" to com.halo.cognition.language.ConversationIntent,
+            "Read the first memory" to com.halo.cognition.language.ConversationIntent,
+            "Show me the second scan" to com.halo.cognition.language.ConversationIntent,
+            "Read the next result" to com.halo.cognition.language.ConversationIntent,
+            "Read the previous item" to com.halo.cognition.language.ConversationIntent,
+            "Search my memory for gardening" to read,
+            "Do I have any scans about gardening?" to read,
+            "Keep reading" to com.halo.cognition.language.ConversationIntent,
+            "Any reminders for tomorrow?" to read,
+        )
+        for ((phrase, expected) in requests) for (source in listOf(Source.USER, Source.MICROPHONE)) {
+            val context = InterpretationContext(observation = Observation(id = ObservationId("saved-work"),
+                modality = if (source == Source.USER) Modality.TEXT else Modality.AUDIO,
+                source = source, payload = SpeechRecognizedPayload(transcript = phrase, language = "en"),
+                timestamp = System.currentTimeMillis()),
+                workingMemory = WorkingMemorySnapshot(currentGoal = null, activeTask = null, latestObservation = null,
+                    latestInterpretation = null, focusedPerson = null, currentLocation = null),
+                goals = emptyList(), tasks = emptyList(), timestamp = Clock.System.now())
+            val match = requireNotNull(rule.match(context))
+            assertEquals("$source $phrase", expected, match.intent)
+            assertTrue(match.confidence >= 0.8f)
+        }
+    }
+
     @Test fun savedChatRenameRoutesToTheToolGateForTypedAndFinalSpeech() = runBlocking {
         val rule = SpeechRule { error("An explicit saved chat request should already have action intent") }
         val commands = listOf("Rename my saved chat to Weekend plans", "Переименуй сохранённый чат в Планы",

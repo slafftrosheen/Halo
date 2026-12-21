@@ -36,6 +36,15 @@ class ToolDiscoveryExecutor(
         val query = (toolCall.arguments["query"] as? String)?.trim().orEmpty()
 
         val allows = coroutineContext[ToolDiscoveryScope]?.allows ?: { _: ToolDescriptor -> true }
+        if (toolCall.arguments["catalogue"] == true) {
+            return ToolExecutionResult.Success(
+                toolCallId = toolCall.id,
+                toolId = toolCall.functionName,
+                output = ToolResultEnvelope.success(actionTruth = ActionTruth.ACKNOWLEDGED,
+                    details = discovery.skillSummary(allows)),
+                actionTruth = ActionTruth.ACKNOWLEDGED,
+            )
+        }
         if (requested.isEmpty() && query.isEmpty()) {
             val catalogue = discovery.catalogueSummary(allows)
             return ToolExecutionResult.Success(

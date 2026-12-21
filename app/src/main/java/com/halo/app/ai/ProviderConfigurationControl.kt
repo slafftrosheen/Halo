@@ -10,10 +10,14 @@ data class ProviderConfigurationSnapshot(val providerId: String, val name: Strin
     val sourceVersion: String, val models: List<ProviderModelMetadata>,
     val diagnosticStage: String? = null, val diagnosticOutcome: String? = null)
 enum class ProviderConfigurationCommand { REFRESH_MODELS, TEST_CONNECTION }
+data class ProviderDisplaySummary(val name: String, val location: String, val configured: Boolean, val selected: Boolean)
 
 /** Non-secret projections only. The implementation owns exact configuration admission. */
 interface ProviderConfigurationControl {
     suspend fun providerConfigurations(): List<ProviderConfigurationSnapshot>
+    suspend fun providerSummaries(): List<ProviderDisplaySummary> = providerConfigurations().map {
+        ProviderDisplaySummary(it.name, it.location, it.configured, it.selected)
+    }
     suspend fun providerConfiguration(providerId: String): ProviderConfigurationSnapshot?
     suspend fun requestProviderCheck(providerId: String, expectedVersion: String,
         command: ProviderConfigurationCommand, admitted: () -> Boolean): ProviderConfigurationSnapshot?

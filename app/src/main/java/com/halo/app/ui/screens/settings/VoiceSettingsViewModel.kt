@@ -7,6 +7,7 @@ import com.halo.providers.sherpa.stt.*
 import com.halo.sdk.runtime.Storage
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 data class LocaleOption(val displayName: String, val tag: String)
 
@@ -25,7 +26,7 @@ data class VoiceSettingsUiState(
     val failedModelId: String? = null,
     val isTesting: Boolean = false,
     val testRecording: Boolean = false,
-    val testResult: String? = null,
+    val testResult: MicCheckResult? = null,
     val isInstalled: Boolean = false,
     val isDownloading: Boolean = false,
     val downloadProgress: Float = 0f,
@@ -37,10 +38,17 @@ data class VoiceSettingsUiState(
     val wearablePhoneFallback: Boolean = false,
     val availableLocales: List<LocaleOption> = listOf(
         LocaleOption("Automatic", "auto"), LocaleOption("Latviešu", "lv"),
-        LocaleOption("English", "en"), LocaleOption("Русский", "ru"), LocaleOption("Deutsch", "de"),
-        LocaleOption("Spanish", "es"), LocaleOption("French", "fr"), LocaleOption("Chinese", "zh"),
-        LocaleOption("Japanese", "ja"), LocaleOption("Portuguese", "pt"), LocaleOption("Italian", "it")
-    )
+        LocaleOption("English", "en"), LocaleOption("Polski", "pl"), LocaleOption("Русский", "ru"),
+        LocaleOption("Deutsch", "de"), LocaleOption("Español", "es"), LocaleOption("Français", "fr"),
+        LocaleOption("中文", "zh"), LocaleOption("日本語", "ja"), LocaleOption("Português", "pt"),
+        LocaleOption("Italiano", "it"), LocaleOption("Eesti", "et"), LocaleOption("Lietuvių", "lt"),
+        LocaleOption("Українська", "uk"), LocaleOption("Suomi", "fi"), LocaleOption("Svenska", "sv"),
+        LocaleOption("Dansk", "da"), LocaleOption("Norsk", "no"), LocaleOption("Nederlands", "nl"),
+        LocaleOption("Čeština", "cs"), LocaleOption("Română", "ro"), LocaleOption("Türkçe", "tr"),
+        LocaleOption("한국어", "ko"), LocaleOption("العربية", "ar"), LocaleOption("हिन्दी", "hi")
+    ),
+    val savedDownloadBytes: Map<String, Long> = emptyMap(),
+    val effectiveModelId: String? = null,
 )
 
 class VoiceSettingsViewModel(
@@ -69,6 +77,8 @@ class VoiceSettingsViewModel(
                     _uiState.value = _uiState.value.copy(models = inventory.models, sileroInstalled = inventory.sileroInstalled,
                         selectedProviderId = reloadable()?.selectedProviderId ?: "AUTOMATIC",
                         selectedModelName = readiness.modelName,
+                        effectiveModelId = readiness.modelId,
+                        savedDownloadBytes = inventory.savedDownloadBytes,
                         recognitionPhase = readiness.phase, recognitionMessage = readiness.message,
                         residentModelId = reloadable()?.residentModelId,
                         isInstalled = reloadable()?.availability?.value ?: inventory.installed, missingFiles = inventory.missingFiles,
@@ -95,7 +105,7 @@ class VoiceSettingsViewModel(
         val spec = SherpaSpeechModelCatalog.recognitionModels.firstOrNull { it.providerId == providerId }
         if (spec != null && (!spec.supportsLanguage(_uiState.value.selectedLocale) || _uiState.value.models[spec.id] != true)) return
         reloadable()?.selectModel(providerId)
-        _uiState.value = _uiState.value.copy(selectedProviderId = providerId)
+        _uiState.value = _uiState.value.copy(selectedProviderId = providerId, testResult = null)
         viewModelScope.launch { reloadable()?.refresh()?.join(); refreshState() }
     }
     fun removeModel(modelId: String) {
@@ -123,6 +133,7 @@ class VoiceSettingsViewModel(
         if (_uiState.value.isDownloading || _uiState.value.isTesting) return
         installJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isDownloading = true, downloadingModelId = modelId,
+                downloadedBytes = 0L, expectedBytes = 0L,
                 downloadProgress = 0f, downloadError = null, verifying = false, failedModelId = null)
             try {
                 val result = speechInventory.install(modelId) { progress ->
@@ -135,19 +146,33 @@ class VoiceSettingsViewModel(
                     else it.message, failedModelId = modelId) }
                 reloadable()?.refresh()?.join()
                 refreshState()
-            } finally { _uiState.value = _uiState.value.copy(isDownloading = false, downloadingModelId = null) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // A user pause cancels the transfer job. The inventory refresh must outlive it.
+                viewModelScope.launch { speechInventory.refresh(languageSettings.languageMode.value) }
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(failedModelId = modelId, downloadError =
+                    if (error is com.halo.sdk.provider.RemoteDispatchBlocked) com.halo.sdk.provider.MODEL_DOWNLOAD_BLOCKED_MESSAGE
+                    else "Download failed") }
+            } finally { _uiState.update { it.copy(isDownloading = false, downloadingModelId = null) } }
         }
     }
     fun startTest() {
-        if (_uiState.value.isTesting || _uiState.value.isDownloading) return
+        val state = _uiState.value
+        if (!state.isInstalled || state.isTesting || state.isDownloading) return
         _uiState.value = _uiState.value.copy(isTesting = true, testRecording = true, testResult = null)
         testJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                _uiState.value = _uiState.value.copy(testResult = probe?.run { recording ->
-                    _uiState.value = _uiState.value.copy(testRecording = recording)
-                } ?: "Speech probe unavailable")
+                val result = probe?.check { recording ->
+                    _uiState.update { it.copy(testRecording = recording) }
+                } ?: MicCheckResult.Failed
+                ensureActive()
+                _uiState.update { it.copy(testResult = result) }
             } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-            catch (error: Exception) { _uiState.value = _uiState.value.copy(testResult = error.message) }
+            catch (_: Exception) {
+                ensureActive()
+                _uiState.update { it.copy(testResult = MicCheckResult.Failed) }
+            }
             finally {
                 testJob = null
                 _uiState.value = _uiState.value.copy(isTesting = false, testRecording = false)
@@ -156,15 +181,21 @@ class VoiceSettingsViewModel(
         }.also { it.start() }
     }
     fun finishTest() { probe?.finishCapture() }
-    fun cancelTest() { testJob?.cancel(); probe?.cancel() }
+    fun cancelTest() {
+        testJob?.cancel()
+        probe?.cancel()
+        clearTestResult()
+    }
+    fun clearTestResult() { _uiState.update { it.copy(testResult = null) } }
     fun selectLocale(tag: String) {
-        if (_uiState.value.isTesting) return
+        if (_uiState.value.isTesting || _uiState.value.isDownloading) return
         viewModelScope.launch {
             selectLocaleAndAwait(tag)
         }
     }
     suspend fun selectLocaleAndAwait(tag: String, expected: String? = null) {
         check(!_uiState.value.isTesting && !_uiState.value.isDownloading) { "Finish the voice test or download first" }
+        clearTestResult()
         if (expected == null) languageSettings.select(tag) else languageSettings.selectExpected(tag, expected)
         reloadable()?.refresh()?.join()
         speechInventory.refresh(tag)

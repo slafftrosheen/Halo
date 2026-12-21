@@ -1,0 +1,9 @@
+<resources>
+    <string name="speech_catalog_error_key">Sprawdź klucz OpenRouter w usługach AI i wczytaj listę ponownie.</string>
+    <string name="speech_catalog_error_credits">Sprawdź saldo kredytów na koncie OpenRouter.</string>
+    <string name="speech_catalog_error_rate">OpenRouter ogranicza liczbę żądań. Poczekaj chwilę i ponownie wczytaj listę.</string>
+    <string name="speech_catalog_error_connection">Nie udało się połączyć z OpenRouter. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="speech_catalog_error_empty">OpenRouter nie zwrócił modeli dostępnych dla tej funkcji. Spróbuj później.</string>
+    <string name="speech_catalog_error_blocked">Sprawdź, czy tryb Power zezwala na to żądanie, i ponownie wczytaj listę.</string>
+    <string name="speech_catalog_error_invalid">Nie udało się odczytać listy modeli. Wczytaj ją ponownie.</string>
+</resources>

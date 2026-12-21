@@ -1,5 +1,6 @@
 package com.halo.app.ui.toolkit
 
+import com.halo.app.ui.icons.HaloIconBadge
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -36,6 +38,7 @@ import com.halo.app.R
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.instruments.HaloInstrumentAction
 import com.halo.app.ui.instruments.HaloInstrumentBar
 import com.halo.app.ui.presence.BindShellPageActions
@@ -43,6 +46,7 @@ import com.halo.app.ui.presence.ShellPageAction
 import com.halo.app.ui.presence.ShellPageOwner
 import com.halo.app.ui.screens.notebook.ToolZoneHeader
 import com.halo.app.ui.workspace.WorkspaceNoteDestination
+import com.halo.app.ui.workspace.markToolOrigin
 import com.halo.app.ui.workspace.prepareWorkspaceNoteHandoff
 import com.halo.app.ui.zone6.rememberZone6PageSetting
 import com.halo.sdk.provider.*
@@ -65,6 +69,7 @@ import org.json.JSONObject
 private val recordSky = Color(0xFFBEE6FF)
 private val recordMint = Color(0xFF80E8B1)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val context = LocalContext.current
@@ -108,7 +113,8 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var preparingTranslation by remember { mutableStateOf(false) }
     var translationAttempt by remember { mutableIntStateOf(0) }
     var includeTranscript by rememberSaveable { mutableStateOf(false) }
-    var noteDestinationMenu by remember { mutableStateOf(false) }
+    var noteStep by remember { mutableStateOf<RecordNoteStep?>(null) }
+    var noteTitle by rememberSaveable { mutableStateOf("") }
     val translatedCaptions = remember(captionOwner, captionTranslation) { mutableStateMapOf<Int, String>() }
     var captionAvailable by remember { mutableStateOf<Boolean?>(null) }
     var speakerAvailable by remember { mutableStateOf<Boolean?>(null) }
@@ -128,16 +134,15 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var busy by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var savedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var summaryReady by rememberSaveable { mutableStateOf(false) }
     var decided by rememberSaveable { mutableStateOf("") }
     var todo by rememberSaveable { mutableStateOf("") }
-    var transportPanel by rememberSaveable { mutableStateOf(false) }
+    val hasNotes = decided.isNotBlank() || todo.isNotBlank()
     var speedPanel by rememberSaveable { mutableStateOf(false) }
     var markerEditor by rememberSaveable { mutableStateOf(false) }
+    var markerPosition by rememberSaveable { mutableIntStateOf(0) }
     var markerName by rememberSaveable { mutableStateOf("") }
     var markers by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var searchingCaptions by rememberSaveable { mutableStateOf(false) }
-    var captionQuery by rememberSaveable { mutableStateOf("") }
     var speakerFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var choosingSpeaker by rememberSaveable { mutableStateOf(false) }
     var trimOpen by remember { mutableStateOf(false) }
@@ -168,12 +173,10 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     fun canRecord(): Boolean = !pauseOwner.isPaused() && !Graph.kidsPreferences.enabled.value &&
         context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
 
-    fun keepMeetingNotes(destination: WorkspaceNoteDestination) {
-        if (busy != null || !canRecord()) return
+    fun keepMeetingNotes(destination: WorkspaceNoteDestination, title: String, body: String) {
+        if (busy != null || session != null || !canRecord() || body.isBlank()) return
         val familyRevision = runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() ?: return
-        val body = recordingNotesText(decided, todo, if (includeTranscript) activeCaptions else emptyList(),
-            translatedCaptions.toMap(), speakerPrefix)
-        if (body.isBlank()) return
+        noteStep = null
         busy = "Keeping the notes"
         scope.launch {
             try {
@@ -182,10 +185,10 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     Graph.kidsPreferences.requireAdultAction(familyRevision)
                 }
                 val route = prepareWorkspaceNoteHandoff(destination, ::verify) {
-                    Graph.notebookUseCases.createNote(body, "Recording notes")
+                    Graph.notebookUseCases.createNote(body, title).markToolOrigin(com.halo.app.ui.workspace.ToolNoteOrigin.RECORD)
                 }
                 verify()
-                preserveDraft = true
+                preserveDraft = draft != null
                 onOpen(route)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -254,17 +257,20 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         renamedChapters = arrayListOf()
         recordToolNotice = null
         markers = arrayListOf()
-        captionQuery = ""
+        markerEditor = false
+        markerName = ""
+        searchingCaptions = false
         speakerFilter = null
         decided = ""
         todo = ""
         includeTranscript = false
-        summaryReady = false
+        noteTitle = ""
+        noteStep = null
     }
 
     fun startRecord() {
         capturePaused = false
-        if (session != null || busy != null || draft != null || !canRecord()) return
+        if (session != null || busy != null || draft != null || noteStep != null || !canRecord()) return
         val familyRevision = runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() ?: return
         val recordedPermission = {
             canRecord() && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
@@ -362,6 +368,12 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             trimOpen = false
             exportOpen = false
             chaptersOpen = false
+            choosingSpeaker = false
+            markerEditor = false
+            speedPanel = false
+            searchingCaptions = false
+            speakerFilter = null
+            noteStep = null
             status = "Recording tools are paused or restricted."
         }
     }
@@ -416,20 +428,32 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     }
 
     fun summarize() {
-        if (busy != null || activeCaptions.isEmpty() || !canRecord()) return
+        if (busy != null || session != null || !canRecord()) return
+        if (activeCaptions.isEmpty() || hasNotes) {
+            noteStep = RecordNoteStep.WRITE
+            return
+        }
+        val source = draft?.file ?: return
+        val revision = runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() ?: return
+        val pauseVersion = pause.version
+        fun current() = draft?.file == source && decided.isBlank() && todo.isBlank() && canRecord() &&
+            pauseOwner.state.value.version == pauseVersion &&
+            runCatching { Graph.kidsPreferences.requireAdultAction(revision) }.isSuccess
         val text = activeCaptions.joinToString("\n") { it.text }.take(80_000)
         busy = "Preparing a summary on this phone"
         status = null
         scope.launch {
             try {
                 val summary = summarizeOnDevice(text)
+                if (!current()) return@launch
                 decided = summary.first
                 todo = summary.second
-                summaryReady = true
+                noteStep = RecordNoteStep.WRITE
                 status = "Review the draft against the recording."
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
-                summaryReady = true
+                if (!current()) return@launch
+                noteStep = RecordNoteStep.WRITE
                 status = "On-device summary unavailable. You can enter decisions and to-dos from the transcript."
             } finally { busy = null }
         }
@@ -453,11 +477,26 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         else -> "Start recording"
     })
     val actionEnabled = busy == null && !stopping && (session != null || !pause.paused && !profile)
-    val takeReminder = todo.lineSequence().map { it.trim().trimStart('-', '•').trim() }.firstOrNull { it.isNotBlank() }
-    fun sendReminder() {
-        val task = takeReminder ?: return
-        HaloPlannerHandoff.propose(task)
-        preserveDraft = true
+    val canAddMarker = actionEnabled && !pause.paused && !profile &&
+        ((session != null && startTime != 0L) || draft != null) && markers.size < 64
+    fun beginMarker() {
+        if (!canAddMarker || !canRecord()) return
+        // Mark the point the user heard, before the time spent naming it.
+        markerPosition = if (session != null) elapsed * 1000 else transport.position
+        markerName = ""
+        markerEditor = true
+    }
+    fun togglePause() {
+        val current = session ?: return
+        if (!actionEnabled || startTime == 0L || profile || pause.paused) return
+        capturePaused = !capturePaused
+        current.setPaused(capturePaused)
+    }
+    val tasks = remember(todo) { recordingTaskChoices(todo) }
+    fun sendReminder(task: String) {
+        if (session != null || busy != null || !canRecord() || task !in tasks || !HaloPlannerHandoff.propose(task)) return
+        noteStep = null
+        preserveDraft = draft != null
         onOpen("planner")
     }
     BindShellPageActions(ShellPageOwner("record", statusLabel = uiText(if (session != null) "Recording" else "On this phone")),
@@ -473,20 +512,17 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val recording = session != null
+            val reviewAllowed = !profile && !pause.paused
             if (!profile) HaloInstrumentBar("record", mapOf(
                 "record.record_pause" to HaloInstrumentAction({
                     val current = session
                     if (current != null && startTime != 0L) {
-                        capturePaused = !capturePaused
-                        current.setPaused(capturePaused)
+                        togglePause()
                     } else if (current == null && draft == null) primary()
                 }, actionEnabled && (recording && startTime != 0L || !recording && draft == null),
                     selected = recording && !capturePaused, working = stopping || recording && startTime == 0L),
-                "record.play_scrub" to HaloInstrumentAction({
-                    transportPanel = true
-                    transport.toggle()
-                }, draft != null && !transport.preparing, selected = transport.playing, keyboardAction = { key ->
-                    transportPanel = true
+                "record.play_scrub" to HaloInstrumentAction(transport::toggle,
+                    draft != null && actionEnabled && !transport.preparing, selected = transport.playing, keyboardAction = { key ->
                     when (key.keyCode) {
                         android.view.KeyEvent.KEYCODE_J -> transport.seek(transport.position - 10_000)
                         android.view.KeyEvent.KEYCODE_L -> transport.seek(transport.position + 10_000)
@@ -494,31 +530,25 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         else -> transport.toggle()
                     }
                 }),
-                "record.speed" to HaloInstrumentAction({ speedPanel = true }, draft != null),
-                "record.marker" to HaloInstrumentAction({ markerEditor = true }, (recording || draft != null) && markers.size < 64),
+                "record.speed" to HaloInstrumentAction({ speedPanel = true }, draft != null && actionEnabled),
+                "record.marker" to HaloInstrumentAction(::beginMarker, canAddMarker),
                 "record.chapters" to HaloInstrumentAction({ chaptersOpen = true }, suggestedChapters.isNotEmpty() && actionEnabled),
-                "record.transcript" to HaloInstrumentAction({ showCaptions = !showCaptions }, recording || captions.isNotEmpty(), selected = showCaptions),
-                "record.speakers" to HaloInstrumentAction({ choosingSpeaker = true; showCaptions = true }, activeCaptions.any { it.speaker != null }),
-                "record.find_in_transcript" to HaloInstrumentAction({ searchingCaptions = !searchingCaptions; showCaptions = true }, activeCaptions.isNotEmpty(), selected = searchingCaptions),
-                "record.in_short" to HaloInstrumentAction({ if (activeCaptions.isEmpty()) summaryReady = true else summarize() },
-                    draft != null && busy == null, working = busy == "Preparing a summary on this phone"),
-                "record.send_to_planner" to HaloInstrumentAction(::sendReminder, takeReminder != null && actionEnabled),
-                "record.trim" to HaloInstrumentAction({ trimOpen = true }, exactAudio != null && actionEnabled,
+                "record.transcript" to HaloInstrumentAction({ showCaptions = !showCaptions },
+                    reviewAllowed && (recording || captions.isNotEmpty()), selected = showCaptions),
+                "record.speakers" to HaloInstrumentAction({ choosingSpeaker = true; showCaptions = true },
+                    reviewAllowed && activeCaptions.any { it.speaker != null }),
+                "record.find_in_transcript" to HaloInstrumentAction({
+                    searchingCaptions = !searchingCaptions || !showCaptions
+                    showCaptions = true
+                }, reviewAllowed && activeCaptions.isNotEmpty(), selected = searchingCaptions && showCaptions),
+                "record.in_short" to HaloInstrumentAction(::summarize,
+                    draft != null && actionEnabled, working = busy == "Preparing a summary on this phone"),
+                "record.send_to_planner" to HaloInstrumentAction({ noteStep = RecordNoteStep.TASK },
+                    tasks.isNotEmpty() && !recording && actionEnabled),
+                "record.trim" to HaloInstrumentAction({ transport.pause(); trimOpen = true }, exactAudio != null && actionEnabled,
                     selected = restrictedRange != null),
                 "record.export" to HaloInstrumentAction({ exportOpen = true }, exactAudio != null && actionEnabled),
             ), primary = "record.record_pause")
-            if (transportPanel && draft != null) HaloRecordScrubber(transport, selection, elapsed)
-            val visibleMarkers = markers.filter { packed -> restrictedRange == null ||
-                packed.substringBefore(':').toIntOrNull()?.let { it in restrictedRange.startMs..restrictedRange.endMs } == true }
-            if (visibleMarkers.isNotEmpty()) {
-                Text(uiText("Markers"), style = MaterialTheme.typography.titleMedium)
-                visibleMarkers.forEach { packed ->
-                    val position = packed.substringBefore(':').toIntOrNull() ?: return@forEach
-                    TextButton(onClick = { transportPanel = true; transport.seek(position, play = true) }, enabled = draft != null) {
-                        Text("${recordClock(position / 1000)} · ${packed.substringAfter(':')}")
-                    }
-                }
-            }
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(2.dp, if (recording) recordMint else recordSky)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -530,12 +560,35 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         draft != null -> "Review recording"
                         else -> "Record a conversation"
                     }
-                    Text(uiText(caption), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.titleLarge)
-                    Text(restrictedRange?.let { haloRecordControlClock(it.durationMs) } ?: recordClock(elapsed),
-                        fontFamily = FontFamily.Monospace, fontSize = if (easy) 48.sp else 40.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!recording && draft == null) {
+                            HaloIconBadge(R.drawable.ic_workspace_record)
+                        }
+                        Text(uiText(caption), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.titleLarge)
+                    }
+                    if (draft != null) {
+                        val range = selection ?: HaloRecordWindow(0, elapsed.coerceAtLeast(1) * 1000)
+                        RecordPlayback(transport, range, actionEnabled, onSpeed = { speedPanel = true })
+                    } else if (recording) {
+                        Text(recordClock(elapsed), fontFamily = FontFamily.Monospace,
+                            fontSize = if (easy) 48.sp else 40.sp)
+                    } else {
+                        Text(stringResource(R.string.rec_review_intro, RECORD_MAX_SECONDS / 60),
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (!profile && !pause.paused) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(uiText("Show live words"), Modifier.weight(1f))
+                                Switch(showCaptions || captionTranslation != null, { showCaptions = it },
+                                    enabled = actionEnabled && captionTranslation == null)
+                            }
+                            if (showCaptions || captionTranslation != null) Text(stringResource(R.string.rec_review_speech),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (restrictedRange != null) {
-                        Text(stringResource(R.string.halo_record_trim_active))
+                        Text(stringResource(R.string.halo_record_trim_active) + " · " +
+                            stringResource(R.string.halo_record_trim_duration, recordTime(restrictedRange.durationMs)))
                         TextButton(onClick = {
                             transport.release()
                             trimStartMs = 0; trimEndMs = -1; savedId = null
@@ -544,6 +597,49 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         }
                     }
                     Text(uiText("On this phone"), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (!recording && !profile && !pause.paused) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { transport.pause(); noteStep = RecordNoteStep.WRITE }, enabled = actionEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        com.halo.app.ui.icons.HaloIcon(HaloGlyph.NOTE, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (hasNotes || noteTitle.isNotBlank()) R.string.rec_note_edit else R.string.rec_note_write))
+                    }
+                    if (draft != null && activeCaptions.isNotEmpty() && !hasNotes) {
+                        TextButton(onClick = ::summarize, enabled = actionEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(uiText("Prepare summary"))
+                        }
+                    }
+                }
+            }
+            if (draft != null && !profile && !pause.paused) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (exactAudio != null) {
+                        OutlinedButton(onClick = { transport.pause(); trimOpen = true }, enabled = actionEnabled) {
+                            Text(stringResource(R.string.halo_record_trim_title))
+                        }
+                        OutlinedButton(onClick = { exportOpen = true }, enabled = actionEnabled) {
+                            Text(stringResource(R.string.halo_record_export))
+                        }
+                    }
+                    TextButton(onClick = ::beginMarker, enabled = canAddMarker) {
+                        Text(stringResource(R.string.capture_marker))
+                    }
+                    if (suggestedChapters.isNotEmpty()) TextButton(
+                        onClick = { chaptersOpen = true }, enabled = actionEnabled
+                    ) { Text(stringResource(R.string.halo_record_chapters)) }
+                }
+            }
+            if (recording && startTime != 0L && !profile && !pause.paused) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = ::togglePause, enabled = actionEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(if (capturePaused) R.string.capture_resume else R.string.capture_pause))
+                    }
+                    TextButton(onClick = ::beginMarker, enabled = canAddMarker,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.capture_marker)) }
                 }
             }
             if (recording && (showCaptions || captionTranslation != null) && captionAvailable == false)
@@ -562,78 +658,50 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         uiText("Caption translation") + " · " + uiText(target))
                 }
             }
-            if ((showCaptions || captionTranslation != null) && (recording || activeCaptions.isNotEmpty())) {
-                Text(uiText(if (recording) "Live words" else "Transcript"), style = MaterialTheme.typography.titleMedium)
-                if (speakerAvailable == true) Text(uiText("Letters mark estimated speakers in this recording."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (searchingCaptions) OutlinedTextField(captionQuery, { captionQuery = it.take(150) }, Modifier.fillMaxWidth(),
-                    label = { Text(uiText("Find in transcript")) }, singleLine = true)
-                activeCaptions.filter { (captionQuery.isBlank() || it.text.contains(captionQuery, ignoreCase = true) ||
-                    translatedCaptions[it.startMs]?.contains(captionQuery, ignoreCase = true) == true) &&
-                    (speakerFilter == null || it.speaker?.toString() == speakerFilter) }.takeLast(42).forEach { caption ->
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(Modifier.widthIn(min = 58.dp)) {
-                                TextButton(onClick = { transportPanel = true; transport.seek(caption.startMs, play = true) }, enabled = draft != null) {
-                                    Text(recordClock(caption.elapsedSeconds), style = MaterialTheme.typography.labelMedium)
-                                }
-                                val descriptor = caption.speaker?.let { "$speakerPrefix $it" } ?: uiText("Unclear speaker")
-                                Text(descriptor, style = MaterialTheme.typography.labelSmall)
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val style = if (easy) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
-                                Text(caption.text, style = style)
-                                translatedCaptions[caption.startMs]?.let {
-                                    Text(it, style = style, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
+            val visibleMarkers = markers.filter { packed -> restrictedRange == null ||
+                packed.substringBefore(':').toIntOrNull()?.let { it in restrictedRange.startMs until restrictedRange.endMs } == true }
+                .sortedBy { it.substringBefore(':').toIntOrNull() }
+            if (reviewAllowed && visibleMarkers.isNotEmpty()) {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                FilterChip(selected = expanded, onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp),
+                    leadingIcon = { HaloIcon(R.drawable.ic_halo_action_bookmark, null, Modifier.size(18.dp)) },
+                    label = { Text(stringResource(R.string.capture_markers, visibleMarkers.size)) })
+                if (expanded) visibleMarkers.forEach { packed ->
+                    val position = packed.substringBefore(':').toIntOrNull() ?: return@forEach
+                    TextButton(onClick = { transport.seek(position, play = true) }, modifier = Modifier.heightIn(min = 48.dp),
+                        enabled = draft != null && actionEnabled && !transport.preparing) {
+                        if (draft != null) {
+                            HaloIcon(HaloGlyph.PLAY, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
                         }
+                        Text("${recordTime(position)} · ${packed.substringAfter(':')}")
                     }
                 }
             }
-            if (draft != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = transport::toggle, enabled = busy == null && !transport.preparing) {
-                        Text(uiText(if (transport.playing) "Pause" else "Play recording"))
-                    }
-                    if (savedId == null) TextButton(onClick = { confirmDiscard = true }, enabled = busy == null) { Text(uiText("Discard")) }
-                    else TextButton(onClick = ::reset, enabled = busy == null) { Text(uiText("New recording")) }
-                }
-                if (activeCaptions.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(includeTranscript, { includeTranscript = it }, enabled = busy == null && !pause.paused && !profile)
-                        Text(uiText("Include timestamped transcript"))
+            if (reviewAllowed && (showCaptions || captionTranslation != null) && (recording || activeCaptions.isNotEmpty())) {
+                if (speakerAvailable == true) Text(uiText("Letters mark estimated speakers in this recording."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val currentLine by remember(activeCaptions, transport) {
+                    derivedStateOf {
+                        val at = transport.position
+                        activeCaptions.firstOrNull { at >= it.startMs && at < it.endMs }?.startMs
                     }
                 }
-                if (!summaryReady) {
-                    OutlinedButton(onClick = { if (activeCaptions.isEmpty()) summaryReady = true else summarize() }, enabled = busy == null) {
-                        Text(uiText(if (activeCaptions.isEmpty()) "Add decisions and to-dos" else "Prepare summary"))
-                    }
-                } else {
-                    OutlinedTextField(decided, { decided = it.take(4000) }, Modifier.fillMaxWidth(),
-                        label = { Text(uiText("Decided")) }, minLines = 2)
-                    OutlinedTextField(todo, { todo = it.take(4000) }, Modifier.fillMaxWidth(),
-                        label = { Text(uiText("To do")) }, minLines = 2)
-                    TextButton(enabled = takeReminder != null && busy == null && !pause.paused, onClick = {
-                        sendReminder()
-                    }) { Text(uiText("Prepare reminder")) }
-                }
-                if (summaryReady || includeTranscript) Box {
-                    TextButton(enabled = (decided.isNotBlank() || todo.isNotBlank() ||
-                        includeTranscript && activeCaptions.isNotEmpty()) && actionEnabled,
-                        onClick = { noteDestinationMenu = true }) { Text(uiText("Keep notes")) }
-                    DropdownMenu(expanded = noteDestinationMenu, onDismissRequest = { noteDestinationMenu = false }) {
-                        WorkspaceNoteDestination.entries.forEach { destination ->
-                            DropdownMenuItem(text = { Text(uiText(destination.label)) }, onClick = {
-                                noteDestinationMenu = false
-                                keepMeetingNotes(destination)
-                            })
-                        }
-                    }
-                }
+                RecordTranscript(activeCaptions, translatedCaptions, recording, easy, searchingCaptions, speakerFilter,
+                    canSeek = draft != null && actionEnabled && !transport.preparing,
+                    onSearch = { searchingCaptions = it }, onSpeaker = { choosingSpeaker = true },
+                    clearSpeaker = { speakerFilter = null },
+                    onPlay = { position -> transport.seek(position, play = true) },
+                    currentStartMs = if (draft != null && actionEnabled) currentLine else null,
+                    onPause = if (transport.playing) transport::pause else null)
             }
             (busy ?: status)?.let { Text(uiText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             recordToolNotice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (draft != null) {
+                if (savedId == null) TextButton(onClick = { confirmDiscard = true }, enabled = busy == null) {
+                    Text(uiText("Discard"), color = MaterialTheme.colorScheme.error)
+                } else TextButton(onClick = ::reset, enabled = busy == null) { Text(uiText("New recording")) }
+            }
         }
         Surface(tonalElevation = 2.dp) {
             Button(primary, enabled = actionEnabled,
@@ -641,6 +709,18 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = if (session != null) recordMint else recordSky,
                     contentColor = Color(0xFF173040))) { Text(primaryTitle) }
         }
+    }
+
+    if (session == null && busy == null && !pause.paused && !profile) noteStep?.let { step ->
+        RecordNotesSheet(step, noteTitle, decided, todo, includeTranscript,
+            if (draft != null) activeCaptions else emptyList(), translatedCaptions, speakerPrefix,
+            onTitle = { noteTitle = it }, onDecisions = { decided = it }, onTasks = { todo = it },
+            onInclude = { includeTranscript = it }, onReminder = ::sendReminder, onClose = { noteStep = null },
+            onKeep = ::keepMeetingNotes, onAskOpen = { route ->
+                noteStep = null
+                preserveDraft = draft != null
+                onOpen(route)
+            })
     }
 
     if (translationSettings && !pause.paused && !profile) AlertDialog(
@@ -706,7 +786,6 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 if (window != activeWindow) savedId = null
                 trimStartMs = window.startMs
                 trimEndMs = window.endMs
-                transportPanel = true
                 transport.select(window.startMs, listen)
             }
         })
@@ -714,7 +793,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         allowReview = canRecord() && busy == null, pauseOwner = pauseOwner, onClose = { exportOpen = false },
         onBusy = { busy = it }, onNotice = { recordToolNotice = it })
     if (chaptersOpen) HaloRecordChaptersPanel(suggestedChapters, renamedChapters, onSeek = { position ->
-        chaptersOpen = false; transportPanel = true; transport.seek(position, play = true)
+        chaptersOpen = false; transport.seek(position, play = true)
     }, onRename = { chapter, name ->
         if (canRecord() && chapter in suggestedChapters) renamedChapters = ArrayList(renamedChapters
             .filterNot { it.substringBefore(':').toIntOrNull() == chapter.startMs } + "${chapter.startMs}:$name")
@@ -777,36 +856,35 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         },
         dismissButton = { TextButton(onClick = { setupJob?.cancel(); showSpeakerSetup = false }) { Text(uiText("Cancel")) } },
     )
-    if (markerEditor) AlertDialog(
-        onDismissRequest = { markerEditor = false }, title = { Text(uiText("Marker")) },
-        text = { OutlinedTextField(markerName, { markerName = it.take(80) }, singleLine = true,
+    if (markerEditor && !profile && !pause.paused) AlertDialog(
+        onDismissRequest = { markerEditor = false }, title = { Text(uiText("Marker") + " · " + recordTime(markerPosition)) },
+        text = { OutlinedTextField(markerName, { markerName = it.take(80).trimEnd { char -> char.isHighSurrogate() } }, singleLine = true,
             label = { Text(uiText("Name")) }) },
-        confirmButton = { TextButton(enabled = markerName.isNotBlank() && markers.size < 64, onClick = {
-            val position = if (session != null) elapsed * 1000 else transport.position
-            markers = ArrayList(markers + "$position:${markerName.trim()}")
+        confirmButton = { TextButton(enabled = markerName.isNotBlank() && canAddMarker, onClick = {
+            if (!canRecord() || !canAddMarker) return@TextButton
+            markers = ArrayList(markers + "$markerPosition:${markerName.trim()}")
             markerName = ""; markerEditor = false
         }) { Text(uiText("Add")) } },
         dismissButton = { TextButton(onClick = { markerEditor = false }) { Text(uiText("Cancel")) } },
     )
-    if (speedPanel) AlertDialog(
+    if (speedPanel && !profile && !pause.paused) AlertDialog(
         onDismissRequest = { speedPanel = false }, title = { Text(uiText("Playback speed")) },
-        text = { Column {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
             (2..8).forEach { step ->
                 val value = step / 4f
-                TextButton(onClick = {
+                RecordChoice("$value×", value == transport.speed,
+                    if (value == 1f) stringResource(R.string.record_speed_normal) else null) {
                     transport.changeSpeed(value)
                     speedPanel = false
-                }) { Text("${if (value == transport.speed) "✓  " else ""}$value×") }
+                }
             }
         } }, confirmButton = { TextButton(onClick = { speedPanel = false }) { Text(uiText("Done")) } },
     )
-    if (choosingSpeaker) AlertDialog(
+    if (choosingSpeaker && !profile && !pause.paused) AlertDialog(
         onDismissRequest = { choosingSpeaker = false }, title = { Text(uiText("Speakers")) },
-        text = { Column {
-            TextButton(onClick = { speakerFilter = null; choosingSpeaker = false }) { Text(uiText("All speakers")) }
-            activeCaptions.mapNotNull { it.speaker }.distinct().sorted().forEach { speaker ->
-                TextButton(onClick = { speakerFilter = speaker.toString(); choosingSpeaker = false }) { Text("$speakerPrefix $speaker") }
-            }
+        text = { RecordSpeakerSelection(activeCaptions, speakerFilter) {
+            speakerFilter = it
+            choosingSpeaker = false
         } }, confirmButton = { TextButton(onClick = { choosingSpeaker = false }) { Text(uiText("Done")) } },
     )
     if (showGuide) AlertDialog(
@@ -846,7 +924,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     )
 }
 
-private fun recordClock(seconds: Int) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+internal fun recordClock(seconds: Int) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 
 internal fun recordingNotesText(
     decided: String,
@@ -854,16 +932,17 @@ internal fun recordingNotesText(
     captions: List<HaloRecordCaption>,
     translations: Map<Int, String>,
     speakerPrefix: String,
+    labels: RecordNoteLabels = RecordNoteLabels(),
 ): String = buildString {
-    if (decided.isNotBlank()) appendLine("Decided\n$decided\n")
-    if (todo.isNotBlank()) appendLine("To do\n$todo\n")
-    if (captions.isNotEmpty()) appendLine("Transcript")
+    if (decided.isNotBlank()) appendLine("${labels.decisions}\n$decided\n")
+    if (todo.isNotBlank()) appendLine("${labels.tasks}\n$todo\n")
+    if (captions.isNotEmpty()) appendLine(labels.transcript)
     for (caption in captions) {
         val speaker = caption.speaker?.let { " $speakerPrefix $it" }.orEmpty()
         val original = "${haloRecordControlClock(caption.startMs)}$speaker · ${caption.text}"
         val translation = translations[caption.startMs]?.let { "\n$it" }.orEmpty()
         if (length + original.length + translation.length > 180_000) {
-            appendLine("Transcript shortened.")
+            appendLine(labels.shortened)
             break
         }
         appendLine(original + translation)

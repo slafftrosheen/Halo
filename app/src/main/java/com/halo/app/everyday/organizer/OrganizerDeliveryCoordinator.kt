@@ -59,6 +59,20 @@ class OrganizerDeliveryCoordinator(
     }
     suspend fun reconcile(id: String) = mutex.withLock { reconcileLocked(id) }
 
+    /** A worker may already have drained this outbox row. Read its receipt under the same lock
+     * instead of cancelling and scheduling the alert a second time. Failures stay queued for retry. */
+    suspend fun reconcileCreatedReminder(record: OrganizerRecord): DeliveryReceipt? = mutex.withLock {
+        if (record.kind != OrganizerKind.REMINDER || record.repeat != null ||
+            repository.get(record.id)?.version != record.version) return@withLock null
+        val start = record.time?.instant(zone()) ?: return@withLock null
+        val trigger = start.minusSeconds((record.notifyBeforeMinutes ?: 0) * 60L)
+        suspend fun receipt() = repository.receipts(record.id).singleOrNull {
+            it.recordId == record.id && it.recordVersion == record.version && it.triggerAt == trigger
+        }
+        if (receipt() == null && record.id in repository.pendingScheduleIds()) reconcileLocked(record.id)
+        receipt()?.takeIf { repository.get(record.id)?.version == record.version }
+    }
+
     /** Revoke public delivery before sealing the reviewed record and restore scheduling on rollback. */
     internal suspend fun <T> withPrivateWithdrawal(versions: Map<String, Long>, action: suspend () -> T): T = mutex.withLock {
         for ((id, version) in versions) check(repository.get(id)?.version == version)

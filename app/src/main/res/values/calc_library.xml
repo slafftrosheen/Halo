@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_library_review">Review Library note</string>
+    <string name="calc_library_kept">Saved to Library</string>
+    <string name="calc_library_title">Note title</string>
+    <string name="calc_library_title_invalid">Use 1–%1$d characters on one line.</string>
+    <string name="calc_library_exclude">Exclude this note from AI</string>
+    <string name="calc_library_excluded">This note is excluded from AI.</string>
+    <string name="calc_library_open">Open in Notes</string>
+    <string name="calc_library_open_failed">The note is saved. Open it from Library.</string>
+    <string name="calc_library_ecb">ECB reference · %1$s</string>
+    <string name="calc_library_manual">Manual rate</string>
+    <string name="calc_library_save_notes">Save and open in Notes</string>
+    <string name="calc_library_save_canvas">Save and open on a new canvas</string>
+    <string name="calc_library_save_study">Save and open in Study</string>
+    <string name="calc_rate_too_long">Use up to 32 characters. The previous rate is unchanged.</string>
+</resources>

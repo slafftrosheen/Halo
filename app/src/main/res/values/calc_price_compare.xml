@@ -1,0 +1,15 @@
+<resources>
+    <string name="calc_compare_prices">Compare prices</string>
+    <string name="calc_compare_hint">Use the same currency for both packs. Enter each pack’s total price and quantity.</string>
+    <string name="calc_compare_items">Items</string>
+    <string name="calc_compare_less">%1$s costs %2$s less per unit</string>
+    <string name="calc_compare_equal">Same unit price</string>
+    <string name="calc_compare_item">item</string>
+    <string name="calc_compare_per">Price per %1$s · tap a price to use it in Calc</string>
+    <string name="calc_compare_use">Use %1$s · %2$s</string>
+    <string name="calc_compare_copy">Copy comparison</string>
+    <string name="calc_compare_price">Price %1$s</string>
+    <string name="calc_compare_qty">Quantity %1$s</string>
+    <string name="calc_compare_count_error">Enter a whole number from 1 to 99,999,999.</string>
+    <string name="calc_compare_qty_error">Use a positive quantity with up to 8 digits and 4 decimal places.</string>
+</resources>

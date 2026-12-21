@@ -1,0 +1,10 @@
+<resources>
+    <string name="studio_stack_copy_name">Copy of %1$s</string>
+    <string name="studio_stack_duplicate">Duplicate layer</string>
+    <string name="studio_stack_position">Position layer</string>
+    <string name="studio_stack_show">Show %1$s</string>
+    <string name="studio_stack_hide">Hide %1$s</string>
+    <string name="studio_stack_lock">Lock %1$s</string>
+    <string name="studio_stack_unlock">Unlock %1$s</string>
+    <string name="studio_stack_opacity">%1$d%% opacity</string>
+</resources>

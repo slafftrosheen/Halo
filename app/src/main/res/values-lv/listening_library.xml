@@ -1,0 +1,21 @@
+<resources>
+    <string name="listen_find_language">Meklēt valodu</string>
+    <string name="listen_no_language">Valoda nav atrasta. Izmēģini valodas nosaukumu vai kodu.</string>
+    <string name="listen_try_another">Izvēlies citu modeli vai mēģini vēlreiz.</string>
+    <string name="listen_select_installed">Lai sāktu klausīšanos, izvēlies instalētu modeli.</string>
+    <string name="listen_need_model">Izvēlies modeli runas pārvēršanai tekstā.</string>
+    <string name="listen_test">Mikrofona tests</string>
+    <string name="listen_compare_hint">Pieskaries modelim, lai skatītu informāciju. Lejupielāde sāksies tikai pēc apstiprināšanas.</string>
+    <string name="listen_saved_part">Saglabāts · %1$s</string>
+    <string name="listen_fast">Neliela lejupielāde īsiem pieprasījumiem.</string>
+    <string name="listen_balanced">Ātruma un precizitātes līdzsvars ikdienas runai.</string>
+    <string name="listen_quality">Lielāks modelis garākiem tekstiem. Šajā tālrunī var darboties lēni.</string>
+    <string name="listen_experimental">Eksperimentāls modelis dažādu valodu atpazīšanas salīdzināšanai.</string>
+    <string name="listen_resume">Atsākt lejupielādi</string>
+    <string name="listen_in_use">Pirms šī modeļa noņemšanas izvēlies citu modeli.</string>
+    <string name="listen_remove">Noņemt %1$s?</string>
+    <string name="listen_recovery">Pārbaudi brīvo vietu un savienojumu. Saglabātās lejupielādes var atsākt.</string>
+    <string name="listen_auto_hint">Automātiskajā režīmā tiek izmantots Whisper Base vai Tiny. Pārējos modeļus izvēlies manuāli.</string>
+    <string name="listen_cloud_notice">Mikrofona testā ar OpenRouter audio tiek nosūtīts transkribēšanai, un var tikt izmantoti tavi kredīti. Komandas netiek izpildītas.</string>
+    <string name="listen_provider">OpenRouter iestatījumi</string>
+</resources>

@@ -141,30 +141,40 @@ class AppSearchWorkspaceSearchEngine(
         val limit = query.maxHits.coerceIn(1, 100)
         val cardHits = mutableListOf<WorkspaceSearchHit>()
         var offset = 0
-        do {
-            ensureActive()
-            val page = dao.canvasSearchCandidates(offset = offset)
-            cardHits += WorkspaceLocalContentSearch.cards(page, query)
-            offset += page.size
-        } while (page.size == 64 && cardHits.size < limit)
+        if (query.types.isEmpty() || WorkspaceObjectType.CANVAS in query.types) {
+            do {
+                ensureActive()
+                val page = dao.canvasSearchCandidates(offset = offset, canvasId = query.canvasId)
+                cardHits += WorkspaceLocalContentSearch.cards(page, query)
+                offset += page.size
+            } while (page.size == 64 && cardHits.size < limit)
+        }
         val roomHits = mutableListOf<WorkspaceSearchHit>()
-        if (query.canvasId == null) {
+        val types = when {
+            query.types.isEmpty() -> query.sourceTypes
+            query.sourceTypes.isEmpty() -> query.types
+            else -> query.types.intersect(query.sourceTypes)
+        }.map { it.name }
+        if (query.canvasId == null && (types.isNotEmpty() || query.types.isEmpty() && query.sourceTypes.isEmpty())) {
             offset = 0
             do {
                 ensureActive()
-                val page = dao.localSearchCandidates(offset = offset)
+                val page = dao.localSearchCandidates(offset = offset, types = types)
                 roomHits += page.mapNotNull { row ->
                     val type = runCatching { WorkspaceObjectType.valueOf(row.type) }.getOrNull() ?: return@mapNotNull null
                     if (query.types.isNotEmpty() && type !in query.types) return@mapNotNull null
                     if (query.sourceTypes.isNotEmpty() && type !in query.sourceTypes) return@mapNotNull null
-                    val text = row.title + "\n" + row.snippet.orEmpty()
+                    val content = row.studioDocument?.let(WorkspaceLocalContentSearch::studioText) ?: row.snippet.orEmpty()
+                    val text = row.title + "\n" + content
                     if (!WorkspaceLocalContentSearch.matches(text, rawQuery) || !WorkspaceLocalContentSearch.safe(text)) return@mapNotNull null
                     WorkspaceSearchHit(WorkspaceObjectId(row.id), type, row.title, WorkspaceLocalContentSearch.snippet(text, rawQuery), 0f)
                 }
                 offset += page.size
             } while (page.size == 64 && roomHits.distinctBy { it.objectId }.size < limit)
         }
-        val s = ensureSession()
+        // AppSearch provides ranking only. Empty and single-object results need no session.
+        if (roomHits.isEmpty() && cardHits.isEmpty()) return@withContext WorkspaceSearchResult(rawQuery, emptyList())
+        val s = if (roomHits.size + cardHits.size > 1) ensureSession() else null
         val ranking = if (s != null) {
             try {
                 val spec = SearchSpec.Builder()
@@ -192,13 +202,13 @@ class AppSearchWorkspaceSearchEngine(
         val merged = (cardHits + roomHits).distinctBy { it.objectId.value to it.nodeId }
             .map { it.copy(score = maxOf(it.score, ranking[it.objectId.value] ?: 0f)) }
             .sortedByDescending { it.score }
-        val visible = ArrayList<WorkspaceSearchHit>(limit)
-        for (hit in merged) {
-            if (dao.getWorkspaceObject(hit.objectId.value)?.lifecycle != "ACTIVE") continue
-            if (hit.sourceObjectId != null && dao.getWorkspaceObject(hit.sourceObjectId)?.lifecycle != "ACTIVE") continue
-            visible += hit
-            if (visible.size == limit) break
-        }
+        // One fresh lifecycle snapshot for all returned boards and their referenced objects.
+        ensureActive()
+        val ids = merged.flatMap { listOfNotNull(it.objectId.value, it.sourceObjectId) }.distinct()
+        val active = dao.activeSearchIds(ids).toHashSet()
+        val visible = merged.asSequence().filter { hit ->
+            hit.objectId.value in active && (hit.sourceObjectId == null || hit.sourceObjectId in active)
+        }.take(limit).toList()
         WorkspaceSearchResult(rawQuery, visible)
     }
 }

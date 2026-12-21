@@ -183,6 +183,11 @@ class NotebookViewModel(
     val history = workspace.history
     val useMemories = workspace.useMemories
     fun refreshContextPolicy() = workspace.refreshContextPolicy()
+    // The local-search picker needs active source titles even when a Library keyword
+    // found nothing. This cold metadata flow neither reads note bodies nor grants access.
+    internal fun relatedSourceItems() = workspace.observe(WorkspaceQuery()).map { rows ->
+        rows.map { NotebookWorkspaceItem(it) }
+    }
     val cloudSharing = workspace.cloudSharing
     fun remoteAllowed(item: WorkspaceObject): Boolean = workspace.remoteAllowed(item.type.name)
 
@@ -723,6 +728,10 @@ class NotebookViewModel(
         viewModelScope.launch {
             try {
                 navigationChannel.send(NotebookNavigation.OpenNote(notes.createQuickNote().id))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                postNotice("Could not save to Workspace")
             } finally {
                 creatingNote.set(false)
             }
@@ -736,6 +745,10 @@ class NotebookViewModel(
         viewModelScope.launch {
             try {
                 navigationChannel.send(NotebookNavigation.OpenCanvas(canvases.create()))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                postNotice("Could not save to Workspace")
             } finally {
                 creatingCanvas.set(false)
             }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_audio_disabled">Cloud transcription needs audio sharing. Review Audio in your Power profile or choose an on-device model.</string>
+    <string name="cloud_audio_key">Check your OpenRouter key and access to the selected transcription model.</string>
+    <string name="cloud_audio_model">This model is unavailable. Reload the transcription models and choose another.</string>
+    <string name="cloud_audio_limit">OpenRouter is limiting transcription requests. Wait a moment before trying again.</string>
+    <string name="cloud_audio_blocked">Transcription was blocked. Review your current mode and audio sharing settings.</string>
+</resources>

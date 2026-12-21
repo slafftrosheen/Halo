@@ -88,15 +88,19 @@ class KokoroSpeechProvider(private val context: Context, private val storage: St
     /** Only an installed Kokoro version can serve as the automatic English/Chinese backup. */
     fun canUseForSpeech(language: String?): Boolean = directory() != null && supportsLanguage(language)
     fun multilingualInstalled(): Boolean = directory()?.let { File(it,"lexicon-zh.txt").isFile } == true
+    fun voiceCount(): Int = directory()?.let { voiceCount(it) } ?: 0
+    private fun voiceCount(dir: File): Int = LocalKokoroVoiceSelection.voiceCount(
+        File(dir, "lexicon-zh.txt").isFile, File(dir, "voices.bin").length())
     private val voicePreferenceLock = Any()
     fun selectedVoice(): Int = (storage.getString("kokoro_voice", "3") ?: "3").toIntOrNull() ?: 3
     fun selectVoice(id: Int, expectedVersion: String, expectedVoice: Int? = null) = synchronized(voicePreferenceLock) {
         check(directory()?.name == expectedVersion && state.value.modelVersion == expectedVersion) { "Local voice pack changed or is unavailable" }
         check(expectedVoice == null || selectedVoice() == expectedVoice) { "Local voice selection changed" }
-        LocalKokoroVoiceSelection.select(storage, expectedVersion, if (multilingualInstalled()) 103 else 11, id)
+        LocalKokoroVoiceSelection.select(storage, expectedVersion, voiceCount(), id)
         check(directory()?.name == expectedVersion) { "Local voice pack changed during selection" }
     }
-    fun publisherPackInstalled(): Boolean = directory()!=null && storage.getString(PUBLISHER_HASH)==KokoroModelDownload.MULTI_HASH
+    fun publisherPackInstalled(): Boolean = directory() != null && storage.getString(PUBLISHER_HASH) in
+        setOf(KokoroModelDownload.MULTI_HASH, KokoroModelDownload.PREVIOUS_MULTI_HASH, KokoroModelDownload.MULTI_10_HASH)
     private fun engine(directory: File, threads: Int)=OfflineTts(config=OfflineTtsConfig(model=OfflineTtsModelConfig(
         kokoro=OfflineTtsKokoroModelConfig(model=File(directory,"model.onnx").absolutePath,
             voices=File(directory,"voices.bin").absolutePath,tokens=File(directory,"tokens.txt").absolutePath,
@@ -185,6 +189,8 @@ class KokoroSpeechProvider(private val context: Context, private val storage: St
         }
         check(manifest.getProperty("experimental")!="true") { "Experimental voice requires non-silent PCM and audible qualification" }
         check(contentHash(dir)==fingerprint) { "Voice pack fingerprint changed" }
+        val allowedVoices=voiceCount(dir)
+        check(allowedVoices > 0) { "Unsupported Kokoro speaker table" }
         // A response between sentence chunks retains the previously pinned engine.
         if (streamPacks.isEmpty()) {
             releaseEngine()
@@ -195,10 +201,9 @@ class KokoroSpeechProvider(private val context: Context, private val storage: St
         // global voice preference without making an out-of-range native request.
         val previous=storage.getString(VERSION)
         val currentVoice=storage.getString("kokoro_voice","3") ?: "3"
-        val allowedVoices=if (File(dir,"lexicon-zh.txt").isFile) 103 else 11
         val requestedVoice=storage.getString("kokoro_voice.$fingerprint") ?: currentVoice
         val nextVoice=requestedVoice.toIntOrNull()?.takeIf { it in 0 until allowedVoices }?.toString() ?: "3"
-        val allowedLanguages=if (allowedVoices==103) setOf("en","zh") else setOf("en")
+        val allowedLanguages=if (File(dir,"lexicon-zh.txt").isFile) setOf("en","zh") else setOf("en")
         val priorLanguage=storage.getString("kokoro_language")
         val nextLanguage=priorLanguage?.takeIf {
             it.substringBefore('-').substringBefore('_').lowercase() in allowedLanguages

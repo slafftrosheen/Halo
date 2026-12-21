@@ -1,5 +1,7 @@
 package com.halo.app.ui.toolkit
 
+import com.halo.app.ui.workspace.markToolOrigin
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -32,7 +34,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -122,7 +123,9 @@ fun HaloScanScreen(
     }
     var permissionDeclined by remember { mutableStateOf(false) }
     var importImage by remember { mutableStateOf<android.net.Uri?>(null) }
-    var importPdf by remember { mutableStateOf<android.net.Uri?>(null) }
+    var importPdf by remember { mutableStateOf<ScanPdfImport?>(null) }
+    var pdfChoice by remember { mutableStateOf<ScanPdfChoice?>(null) }
+    var reviewBeforePdf by remember { mutableStateOf(false) }
     var chooseImport by rememberSaveable { mutableStateOf(false) }
     var pdfWasLimited by remember { mutableStateOf(false) }
     var showFoundText by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +133,9 @@ fun HaloScanScreen(
     var paperPages by remember { mutableStateOf(emptyList<Bitmap>()) }
     var currentPaperPage by remember { mutableIntStateOf(0) }
     var paperSource by remember { mutableStateOf<Bitmap?>(null) }
-    var pageTools by rememberSaveable { mutableStateOf(false) }
+    var pageTools by remember { mutableStateOf(false) }
+    var pageEditFailed by remember { mutableStateOf(false) }
+    var discardPages by remember { mutableStateOf(false) }
     var filterTools by rememberSaveable { mutableStateOf(false) }
     var cropTools by rememberSaveable { mutableStateOf(false) }
     var formFields by remember { mutableStateOf<List<ScanFormField>?>(null) }
@@ -153,10 +158,13 @@ fun HaloScanScreen(
     var visionAnswer by remember { mutableStateOf<ScanVisionAnswer?>(null) }
     var visionIssue by remember { mutableStateOf<ScanVisionIssue?>(null) }
     var savedId by remember { mutableStateOf<String?>(null) }
+    // Keep a receipt while browsing or choosing a source. Any change to the document invalidates it.
+    var savedPaperId by remember(paperPages) { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var translationError by remember { mutableStateOf(false) }
     val pdfTitle = stringResource(R.string.toolkit_translated_scan_title)
+    val applyingPages = stringResource(R.string.scan_flow_applying)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val paperHeadings = paperPages.indices.map { uiText("Page %d", it + 1) }
     val unreadablePaperPage = uiText("[No readable text on this page]")
@@ -208,7 +216,20 @@ fun HaloScanScreen(
         if (!kidsMode) importImage = uri
     }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (!kidsMode) importPdf = uri
+        if (!kidsMode) importPdf = uri?.let { ScanPdfImport(it) }
+    }
+    val importAllowed = scanEnabled && !kidsMode && !magnifier &&
+        (mode != HaloScanMode.DOCUMENT || scanHasRoom(paperPages.size))
+    fun pickPhoto() {
+        chooseImport = false
+        if (importAllowed) imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(
+            ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    fun pickPdf() {
+        chooseImport = false
+        if (!importAllowed) return
+        if (scanNeedsPdfReview(mode, paperPages.size)) reviewBeforePdf = true
+        else pdfPicker.launch(arrayOf("application/pdf"))
     }
     DisposableEffect(reader) {
         onDispose { readerToken?.let(reader::stopSession) }
@@ -224,6 +245,10 @@ fun HaloScanScreen(
     }
 
     fun reset() {
+        reviewBeforePdf = false
+        pageTools = false
+        discardPages = false
+        pageEditFailed = false
         showFoundText = false
         paperText = null
         readerToken?.let(reader::stopSession)
@@ -327,12 +352,16 @@ fun HaloScanScreen(
 
     fun capture(fromCloudConfirmation: Boolean = false) {
         if (busy != null) return
-        if (!permission) {
+        if (!permission && (frame == null || kidsMode || magnifier)) {
             if (kidsMode) permissionLauncher.launch(Manifest.permission.CAMERA) else cameraRationale = true
             return
         }
         if (kidsMode && childSource == null) {
             error = "Ask a grown-up to choose an identification source."
+            return
+        }
+        if (mode == HaloScanMode.DOCUMENT && !scanHasRoom(paperPages.size)) {
+            pdfWasLimited = true
             return
         }
         val snapshot = frame ?: preview?.scanBitmap()
@@ -347,7 +376,6 @@ fun HaloScanScreen(
             return
         }
         if (mode == HaloScanMode.DOCUMENT) {
-            if (paperPages.size >= 8) { error = "This scan already has eight pages."; return }
             paperPages = paperPages + snapshot
             currentPaperPage = paperPages.lastIndex
             paperSource = snapshot
@@ -378,7 +406,10 @@ fun HaloScanScreen(
         busy = "Keeping the paper"
         error = null
         scope.launch {
-            try { savedId = keepScanPdf(context, pages) }
+            try {
+                savedId = keepScanPdf(context, pages)
+                if (pages === paperPages) savedPaperId = savedId
+            }
             catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { error = "Could not keep the paper. Try again." }
             finally { busy = null }
@@ -390,28 +421,38 @@ fun HaloScanScreen(
         if (!keepSource) paperSource = bitmap
         frame = bitmap
         if (mode == HaloScanMode.DOCUMENT && currentPaperPage in paperPages.indices) {
+            savedPaperId = null
             paperPages = paperPages.toMutableList().apply { set(currentPaperPage, bitmap) }
         }
         lines = emptyList(); translated = emptyList(); savedId = null; label = null
         visionAnswer = null; visionIssue = null
     }
 
-    fun rotatePaper() {
-        val bitmap = frame ?: return
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height,
-            android.graphics.Matrix().apply { postRotate(90f) }, true)
-        updatePhoto(rotated)
-    }
-
     fun switchPaper(index: Int) {
+        if (!scanEnabled) return
         val bitmap = paperPages.getOrNull(index) ?: return
+        readerToken?.let(reader::stopSession)
+        readerToken = null
+        error = null
         showFoundText = false
-        paperText = null
+        // The whole-document review belongs to the page set, not to the focused page.
+        if (paperText?.first !== paperTextDraft) paperText = null
         currentPaperPage = index
+        savedId = savedPaperId
         frame = bitmap
         paperSource = bitmap
         lines = emptyList(); translated = emptyList()
         visionAnswer = null; visionIssue = null
+    }
+
+    fun selectScanMode(option: HaloScanMode) {
+        if (!scanEnabled) return
+        reset()
+        mode = option
+        easy = false
+        if (option == HaloScanMode.DOCUMENT && !kidsMode && !magnifier && paperPages.isNotEmpty()) {
+            switchPaper(currentPaperPage)
+        }
     }
 
     fun prepareForm() {
@@ -449,15 +490,20 @@ fun HaloScanScreen(
 
     LaunchedEffect(importImage) {
         val uri = importImage ?: return@LaunchedEffect
-        if (kidsMode || !scanEnabled) { importImage = null; return@LaunchedEffect }
-        reset()
+        if (!importAllowed) { importImage = null; return@LaunchedEffect }
         busy = "Opening photo"
+        error = null
         try {
+            val authority = requireAdultToolkit(context)
             val imported = withContext(kotlinx.coroutines.Dispatchers.IO) { requireNotNull(loadAlbumBitmap(context, uri, 2000)) }
+            requireAdultToolkit(context, authority)
+            check(mode != HaloScanMode.DOCUMENT || scanHasRoom(paperPages.size))
+            // Retain the previous review and saved receipt until the replacement is usable.
+            reset()
+            easy = false
             frame = imported
             paperSource = imported
             if (mode == HaloScanMode.DOCUMENT) {
-                check(paperPages.size < 8)
                 paperPages = paperPages + imported
                 currentPaperPage = paperPages.lastIndex
             }
@@ -472,17 +518,34 @@ fun HaloScanScreen(
     }
 
     LaunchedEffect(importPdf) {
-        val uri = importPdf ?: return@LaunchedEffect
+        val request = importPdf ?: return@LaunchedEffect
         if (kidsMode || magnifier || !scanEnabled) { importPdf = null; return@LaunchedEffect }
-        val base = paperPages.takeIf { mode == HaloScanMode.DOCUMENT }.orEmpty()
-        if (base.size >= 8) { pdfWasLimited = true; importPdf = null; return@LaunchedEffect }
+        // A picker result must never replace a document hidden by another scan mode.
+        if (scanNeedsPdfReview(mode, paperPages.size)) {
+            importPdf = null
+            reviewBeforePdf = true
+            return@LaunchedEffect
+        }
+        val base = paperPages
+        if (!scanHasRoom(base.size)) { pdfWasLimited = true; importPdf = null; return@LaunchedEffect }
         busy = "Opening PDF"
         error = null
         var loaded: List<Bitmap> = emptyList()
         var adopted = false
         try {
             val authority = requireAdultToolkit(context)
-            val (pages, more) = loadScanPdf(context, uri, 8 - base.size)
+            val capacity = SCAN_PAGE_LIMIT - base.size
+            val range = request.pages ?: run {
+                val count = scanPdfPageCount(context, request.uri)
+                requireAdultToolkit(context, authority)
+                if (count > 1) {
+                    pdfChoice = ScanPdfChoice(request.uri, count, capacity)
+                    return@LaunchedEffect
+                }
+                1..1
+            }
+            require(range.last - range.first < capacity)
+            val pages = loadScanPdf(context, request.uri, range)
             loaded = pages
             requireAdultToolkit(context, authority)
             reset()
@@ -492,7 +555,6 @@ fun HaloScanScreen(
             currentPaperPage = base.size
             frame = pages.first()
             paperSource = frame
-            pdfWasLimited = more
             adopted = true
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = "Could not open this PDF." }
@@ -567,7 +629,7 @@ fun HaloScanScreen(
         add(ShellPageAction("page.$route.guide", uiText("Show me"), HaloGlyph.QUESTION) { showGuide = true })
         if (!kidsMode) add(ShellPageAction("page.$route.appearance", uiText("Customize"), HaloGlyph.SETTINGS, scanEnabled) { showOptions = true })
     }
-    BindShellPageActions(ShellPageOwner(route, statusLabel = uiText(sourceLabel), guidanceBlocked = !scanEnabled,
+    BindShellPageActions(ShellPageOwner(route, statusLabel = uiText(sourceLabel), guidanceBlocked = !scanEnabled || pageTools || discardPages,
         sourceIdentity = translationReceipt?.sessionToken ?: paperTextDraft?.token,
         canonicalSourceVersion = (translationReceipt?.sourceVersion ?: paperTextDraft?.revision)?.toString(),
         canonicalToolIds = if (!kidsMode && mode == HaloScanMode.TRANSLATE)
@@ -586,8 +648,8 @@ fun HaloScanScreen(
                 com.halo.app.ui.instruments.HaloInstrumentBar("scan", mapOf(
                     "scan.capture" to com.halo.app.ui.instruments.HaloInstrumentAction({
                         if (frame != null) reset() else capture()
-                    }, scanEnabled && (!permission || available || frame != null), working = busy != null),
-                    "scan.import_photo" to com.halo.app.ui.instruments.HaloInstrumentAction({ chooseImport = true }, scanEnabled),
+                    }, importAllowed && (!permission || available || frame != null), working = busy != null),
+                    "scan.import_photo" to com.halo.app.ui.instruments.HaloInstrumentAction({ chooseImport = true }, importAllowed),
                     "scan.edges" to com.halo.app.ui.instruments.HaloInstrumentAction({ cropTools = true }, scanEnabled && frame != null),
                     "scan.rotate_reorder" to com.halo.app.ui.instruments.HaloInstrumentAction({ pageTools = true }, scanEnabled && frame != null),
                     "scan.filter" to com.halo.app.ui.instruments.HaloInstrumentAction({ filterTools = true }, scanEnabled && frame != null),
@@ -607,6 +669,15 @@ fun HaloScanScreen(
                     "scan.save_pdf" to com.halo.app.ui.instruments.HaloInstrumentAction(::keepPaper,
                         frame != null && scanEnabled && savedId == null, working = busy == "Keeping the paper"),
                 ), primary = "scan.capture")
+                if (!easy) {
+                    if (mode == HaloScanMode.DOCUMENT && paperPages.isNotEmpty()) {
+                        ScanPageNavigator(paperPages.size, currentPaperPage.takeIf { frame != null },
+                            enabled = scanEnabled, onSelect = ::switchPaper, onAdd = ::reset, onOrganize = { pageTools = true })
+                    }
+                    if (frame == null && (mode != HaloScanMode.DOCUMENT || scanHasRoom(paperPages.size))) {
+                        ScanImportActions(importAllowed, ::pickPhoto, ::pickPdf)
+                    }
+                }
                 if (frame != null) OutlinedButton(onClick = ::reviewScanInChat, enabled = scanEnabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Ask about this image")) }
                 if (!magnifier && frame != null && busy == null && (lines.isNotEmpty() || mode == HaloScanMode.IDENTIFY)) {
@@ -622,11 +693,11 @@ fun HaloScanScreen(
                                 ScanAction.READ_IT_TO_ME -> R.string.mk13_scan_read to R.drawable.halo_ic_read_mode
                                 ScanAction.TRANSLATE -> R.string.mk13_scan_translate to R.drawable.halo_ic_language
                                 ScanAction.SAVE_NOTE -> R.string.mk13_scan_note to R.drawable.halo_ic_new_note
-                                ScanAction.SAVE_PDF -> R.string.mk13_scan_pdf to R.drawable.halo_ic_backup
-                                ScanAction.SAVE_TO_INBOX -> R.string.mk13_scan_inbox to R.drawable.halo_ic_backup
-                                ScanAction.COPY_TEXT -> R.string.mk13_scan_copy to R.drawable.halo_ic_text_size
-                                ScanAction.FILL_FORM -> R.string.mk13_scan_fill_form to R.drawable.halo_ic_text_size
-                                ScanAction.SIGN -> R.string.mk13_scan_sign to R.drawable.halo_ic_sketch
+                                ScanAction.SAVE_PDF -> R.string.mk13_scan_pdf to R.drawable.ic_halo_type_pdf
+                                ScanAction.SAVE_TO_INBOX -> R.string.mk13_scan_inbox to R.drawable.halo_ic_inbox
+                                ScanAction.COPY_TEXT -> R.string.mk13_scan_copy to R.drawable.ic_halo_action_copy
+                                ScanAction.FILL_FORM -> R.string.mk13_scan_fill_form to R.drawable.halo_ic_form_fill
+                                ScanAction.SIGN -> R.string.mk13_scan_sign to R.drawable.halo_ic_signature
                                 ScanAction.DATE_TO_PLANNER -> R.string.halo_scan_to_planner to R.drawable.halo_ic_calendar
                                 ScanAction.WHAT_IS_THIS -> R.string.mk13_scan_identify to R.drawable.halo_ic_ask_mode
                                 ScanAction.FIX_PAGE -> R.string.mk13_scan_fix to R.drawable.halo_ic_scan_auto
@@ -646,7 +717,7 @@ fun HaloScanScreen(
                                         ScanAction.FIX_PAGE -> cropTools = true
                                     }
                                 }) {
-                                Icon(painterResource(icon), null, Modifier.size(22.dp))
+                                HaloIcon(icon, null, Modifier.size(22.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(text))
                             }
@@ -701,13 +772,21 @@ fun HaloScanScreen(
                 val reviewedFrame = frame
                 val wholePaper = paperText?.takeIf { it.first === paperTextDraft }
                 val reviewText = wholePaper?.second?.text ?: scanText
-                val reviewEdits = remember(reviewedFrame, reviewText, wholePaper?.first?.token) {
+                val reviewEdits = remember(reviewedFrame.takeIf { wholePaper == null }, reviewText, wholePaper?.first?.token) {
                     val suggested = wholePaper?.second?.suggestedTitle?.takeIf { it.isNotBlank() } ?: scanNoteTitle(reviewText)
                     ScanReviewEdits(reviewText, suggested.orEmpty())
                 }
                 if (showFoundText && reviewedFrame != null && reviewText.isNotBlank()) key(reviewedFrame, reviewText, wholePaper?.first?.token) {
                     ScanTextReviewDialog(reviewText, paper = wholePaper?.second, edits = reviewEdits,
                         saving = busy != null, saveError = error == SCAN_NOTE_SAVE_ERROR,
+                        canAsk = !kidsMode && !magnifier,
+                        verifyAsk = { busy == null && frame === reviewedFrame &&
+                            (wholePaper == null || ScanPaperTextSessions.current === wholePaper.first) },
+                        onAskOpen = { route ->
+                            showFoundText = false
+                            paperText = null
+                            onOpen(route)
+                        },
                         onDismiss = { showFoundText = false; error = null }, onSave = { reviewed, title ->
                             if (busy == null) {
                                 busy = "Keeping the paper"
@@ -720,6 +799,7 @@ fun HaloScanScreen(
                                             check(frame === reviewedFrame)
                                             if (wholePaper != null) check(ScanPaperTextSessions.current === wholePaper.first)
                                             Graph.notebookRepository.createNote(reviewed, com.halo.app.data.notebook.WorkspaceSource.DEVICE_CAPTURE, title)
+                                                .markToolOrigin(com.halo.app.ui.workspace.ToolNoteOrigin.SCAN)
                                                 .also {
                                                     requireAdultToolkit(context, authority)
                                                     check(frame === reviewedFrame)
@@ -745,7 +825,7 @@ fun HaloScanScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             choices.forEach { option ->
                                 val filled = option == HaloScanMode.READ
-                                Surface(onClick = { reset(); mode = option; easy = false }, enabled = scanEnabled,
+                                Surface(onClick = { selectScanMode(option) }, enabled = scanEnabled,
                                     shape = RoundedCornerShape(20.dp), color = if (filled) scanYellow else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     contentColor = if (filled) Color(0xFF272114) else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f).heightIn(min = 132.dp)) {
@@ -761,22 +841,13 @@ fun HaloScanScreen(
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         HaloScanMode.entries.forEach { option ->
-                            FilterChip(selected = mode == option, onClick = { if (mode != option) { reset(); mode = option } },
+                            FilterChip(selected = mode == option, onClick = { if (mode != option) selectScanMode(option) },
                                 label = { Text(uiText(option.title)) }, enabled = scanEnabled)
                         }
                     }
                 }
             }
             if (!easy || magnifier || kidsMode) {
-                if (mode == HaloScanMode.DOCUMENT && paperPages.isNotEmpty()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        paperPages.indices.forEach { index ->
-                            FilterChip(frame != null && index == currentPaperPage, onClick = { switchPaper(index) },
-                                label = { Text(uiText("Page %1\$d", index + 1)) })
-                        }
-                        TextButton(onClick = ::reset, enabled = scanEnabled && paperPages.size < 8) { Text(uiText("Add page")) }
-                    }
-                }
                 if (canUseCamera) ScanViewfinder(
                     frame, zoom, highContrast, translated, permission, cameraFailed, kidsMode,
                     onView = { preview = it }, onAvailable = { available = it }, onFailure = { cameraFailed = true },
@@ -802,9 +873,19 @@ fun HaloScanScreen(
                     }
                 }
                 if (mode == HaloScanMode.TRANSLATE) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ScanLanguageMenu(uiText("From"), from, scanEnabled) { from = it; translated = emptyList(); translationError = false; needsModel = false }
-                        ScanLanguageMenu(uiText("To"), to, scanEnabled) { to = it; translated = emptyList(); translationError = false; needsModel = false }
+                    TranslationDirection(from, to, scanEnabled) { source, target ->
+                        if (source != from || target != to) {
+                            readerToken?.let(reader::stopSession)
+                            readerToken = null
+                            from = source
+                            to = target
+                            translated = emptyList()
+                            translationError = false
+                            needsModel = false
+                            visionAnswer = null
+                            visionIssue = null
+                            error = null
+                        }
                     }
                     if (needsModel) {
                         Text(uiText("A language pack needs Wi-Fi. Your photo and text stay on this phone."))
@@ -865,7 +946,13 @@ fun HaloScanScreen(
         if (!easy || magnifier || kidsMode) Surface(tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (frame != null && mode != HaloScanMode.IDENTIFY) TextButton(enabled = scanEnabled, onClick = { reset(); paperPages = emptyList() }) {
+                    if (frame != null && mode != HaloScanMode.IDENTIFY) TextButton(enabled = scanEnabled, onClick = {
+                        if (mode == HaloScanMode.DOCUMENT && savedId == null && paperPages.isNotEmpty()) discardPages = true
+                        else {
+                            reset()
+                            if (mode == HaloScanMode.DOCUMENT) paperPages = emptyList()
+                        }
+                    }) {
                         Text(uiText(if (magnifier) "Unfreeze" else "New scan"))
                     }
                     if (!kidsMode && (magnifier || mode == HaloScanMode.READ)) FilterChip(
@@ -903,14 +990,16 @@ fun HaloScanScreen(
     )
 
     if (!kidsMode) {
+        pdfChoice?.let { choice ->
+            ScanPdfPagesDialog(choice.total, choice.capacity, onDismiss = { pdfChoice = null }) { pages ->
+                pdfChoice = null
+                if (importAllowed) importPdf = ScanPdfImport(choice.uri, pages)
+            }
+        }
         if (chooseImport) AlertDialog(onDismissRequest = { chooseImport = false },
             title = { Text(stringResource(R.string.halo_scan_import)) },
-            confirmButton = { TextButton({ chooseImport = false; pdfPicker.launch(arrayOf("application/pdf")) }) {
-                Text(stringResource(R.string.halo_scan_import_pdf))
-            } }, dismissButton = { TextButton({
-                chooseImport = false
-                imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }) { Text(stringResource(R.string.halo_scan_import_photo)) } })
+            text = { ScanImportActions(importAllowed, ::pickPhoto, ::pickPdf) },
+            confirmButton = { TextButton(onClick = { chooseImport = false }) { Text(stringResource(android.R.string.cancel)) } })
         formFields?.let { fields -> HaloScanFormEditor(fields, onClose = { formFields = null }) { entries ->
             frame?.let { updatePhoto(fillScanForm(it, entries)) }
             formFields = null
@@ -920,15 +1009,67 @@ fun HaloScanScreen(
             signTools = false
         }
     }
-    if (pageTools && !kidsMode) ScanPageOrderDialog(currentPaperPage,
-        if (mode == HaloScanMode.DOCUMENT) paperPages.size else 0,
-        onClose = { pageTools = false }, onRotate = ::rotatePaper, onMove = { index ->
-            val pages = paperPages.toMutableList()
-            pages.add(index, pages.removeAt(currentPaperPage))
-            paperPages = pages
-            currentPaperPage = index
-            savedId = null
-        })
+    if (reviewBeforePdf && !kidsMode && !magnifier && paperPages.isNotEmpty()) {
+        AlertDialog(onDismissRequest = { reviewBeforePdf = false },
+            title = { Text(stringResource(R.string.scan_control_resume)) },
+            text = { Text(stringResource(R.string.scan_control_pending, paperPages.size)) },
+            confirmButton = { TextButton(enabled = scanEnabled, onClick = { selectScanMode(HaloScanMode.DOCUMENT) }) {
+                Text(stringResource(R.string.capture_view_pages, paperPages.size))
+            } },
+            dismissButton = { TextButton(onClick = { reviewBeforePdf = false }) { Text(stringResource(android.R.string.cancel)) } })
+    }
+    if (discardPages && !kidsMode && mode == HaloScanMode.DOCUMENT) {
+        AlertDialog(onDismissRequest = { discardPages = false },
+            title = { Text(stringResource(R.string.scan_flow_discard)) },
+            text = { Text(stringResource(R.string.scan_flow_unsaved, paperPages.size)) },
+            confirmButton = { TextButton(enabled = scanEnabled, onClick = {
+                reset()
+                paperPages = emptyList()
+            }) { Text(stringResource(R.string.scan_flow_clear), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { discardPages = false }) { Text(stringResource(android.R.string.cancel)) } })
+    }
+    val activeFrame = frame
+    if (pageTools && !kidsMode && activeFrame != null) {
+        val document = mode == HaloScanMode.DOCUMENT && paperPages.getOrNull(currentPaperPage) === activeFrame
+        val source = if (document) paperPages else listOf(activeFrame)
+        val selected = if (document) currentPaperPage else 0
+        val editingMode = mode
+        val family = remember(source) { runCatching { requireAdultToolkit(context) }.getOrNull() }
+        ScanPageOrderDialog(source, selected, applying = !scanEnabled, failed = pageEditFailed,
+            onClose = { pageTools = false; pageEditFailed = false }) { draft ->
+            if (busy == null && scanEnabled) {
+                busy = applyingPages
+                pageEditFailed = false
+                scope.launch {
+                    try {
+                        requireAdultToolkit(context, requireNotNull(family))
+                        check(!Graph.isHaloPaused())
+                        val pages = draft.render(source)
+                        requireAdultToolkit(context, family)
+                        check(!Graph.isHaloPaused() && mode == editingMode && frame === activeFrame)
+                        if (document) check(paperPages === source && currentPaperPage == selected)
+                        val changed = pages != source
+                        val kept = savedId
+                        val reviewed = paperText
+                        reset()
+                        if (document) {
+                            paperPages = pages
+                            currentPaperPage = draft.selected
+                        }
+                        frame = pages[draft.selected]
+                        paperSource = frame
+                        if (!changed) {
+                            savedId = kept
+                            paperText = reviewed
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { pageEditFailed = true }
+                    catch (_: OutOfMemoryError) { pageEditFailed = true }
+                    finally { busy = null }
+                }
+            }
+        }
+    }
     if (filterTools && !kidsMode) ScanFilterDialog(onClose = { filterTools = false }) { filter ->
         val source = paperSource ?: frame
         if (source != null) { paperSource = source; updatePhoto(filter.render(source), keepSource = true) }
@@ -1129,21 +1270,5 @@ private fun ScanReadableText(text: String, spoken: IntRange?, highContrast: Bool
                 }
             },
             fontSize = if (highContrast) 23.sp else 19.sp, lineHeight = 30.sp, onTextLayout = { layout = it })
-    }
-}
-
-@Composable
-private fun ScanLanguageMenu(title: String, selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
-            val current = scanLanguages.first { it.code == selected }
-            Text("$title · ${uiText(current.name)}")
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            scanLanguages.forEach { language ->
-                DropdownMenuItem(text = { Text(uiText(language.name)) }, onClick = { expanded = false; onSelect(language.code) })
-            }
-        }
     }
 }

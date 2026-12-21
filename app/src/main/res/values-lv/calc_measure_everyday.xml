@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_bill_split">Dalīt rēķinu</string>
+    <string name="calc_bill_discount">Atlaide</string>
+    <string name="calc_science">Zinātniskais</string>
+    <string name="calc_bill_amount">Rēķins bez dzeramnaudas</string>
+    <string name="calc_bill_original">Sākotnējā cena</string>
+    <string name="calc_bill_amount_error">Ievadiet pozitīvu summu ar līdz 10 cipariem pirms komata un 2 aiz tā.</string>
+    <string name="calc_bill_people">Cilvēku skaits (1–100)</string>
+    <string name="calc_bill_tip" formatted="false">Dzeramnauda, % (neobligāti)</string>
+    <string name="calc_bill_off" formatted="false">Atlaide, %</string>
+    <string name="calc_bill_rate_error">Ievadiet skaitli no 0 līdz 100 ar līdz 2 cipariem aiz komata.</string>
+    <string name="calc_bill_added">Dzeramnauda · %1$s</string>
+    <string name="calc_bill_saved">Ietaupījums · %1$s</string>
+    <string name="calc_bill_total">Kopā · %1$s</string>
+    <string name="calc_bill_use_share">Pieskarieties daļai, lai kalkulatorā izmantotu vienas personas summu.</string>
+    <string name="calc_bill_share">%1$d × %2$s</string>
+    <string name="calc_bill_use_total">Lietot kopsummu</string>
+    <string name="room_edit_walls">Rediģēt sienas (%1$d)</string>
+    <string name="room_wall_number">Siena %1$d no %2$d</string>
+    <string name="room_edit_hint">Pieskarieties sienai vai izvēlieties to ar pogām. Poga «Lietot» apstiprina visas izmaiņas kopā.</string>
+    <string name="room_after_wall">Pagrieziens pēc šīs sienas</string>
+    <string name="room_turn_left">Pa kreisi</string>
+    <string name="room_turn_right">Pa labi</string>
+</resources>

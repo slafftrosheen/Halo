@@ -47,7 +47,7 @@ private fun RoutineSentence(routine: Routine, labels: AutomationLabels) {
     routine.actions.forEach { actions += it.uiLabel() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RoutineSentenceBlock(uiText("When"), routine.trigger.uiLabel(labels), HaloGlyph.WATCH, HaloAccent.SAGE)
-        Box(Modifier.padding(start = 18.dp)) { Text("↓", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(Modifier.padding(start = 18.dp)) { HaloIcon(R.drawable.halo_control_arrow_down, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         RoutineSentenceBlock(uiText("Then halo"), actions.joinToString("\n").ifBlank { uiText("Choose an action") },
             HaloGlyph.ACTION, HaloAccent.MINT)
     }

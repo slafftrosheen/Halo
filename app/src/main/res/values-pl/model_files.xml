@@ -1,0 +1,20 @@
+<resources>
+    <string name="model_browse">Przeglądaj</string>
+    <string name="model_mine">Moje modele</string>
+    <string name="model_public">Bez logowania</string>
+    <string name="model_mine_empty">Tu pojawią się zainstalowane modele i pobierane pliki. Wybierz „Przeglądaj”, aby znaleźć pierwszy model.</string>
+    <string name="model_discard_warning">Porzucić niedokończone pobieranie? Trzeba będzie zacząć od początku.</string>
+    <string name="model_delete_warning">Usunąć model i pliki pobierania z telefonu? Aby użyć go ponownie, trzeba go pobrać lub zaimportować.</string>
+    <string name="model_selected_warning">To model wybrany do rozmów. Aby kontynuować rozmowy lokalnie, wybierz inny model.</string>
+    <string name="model_busy_warning">Poczekaj na zakończenie zadania. Jeśli model jest w pamięci, najpierw go zwolnij.</string>
+    <string name="model_test_hint">Sprawdź przykładową odpowiedź na telefonie, zanim wybierzesz model do rozmów.</string>
+    <string name="model_answer_selected">Model odpowiedział na tym telefonie i jest wybrany do rozmów.</string>
+    <string name="model_choose_hint">Model odpowiedział na tym telefonie. Jeśli wynik Ci odpowiada, wybierz go do rozmów.</string>
+    <string name="model_search_ready">Wybierz ten model w sekcji „Znajdź powiązane notatki”, a następnie wskaż, co przeszukać.</string>
+    <string name="model_search_privacy">Pobranie modelu wyszukiwania nie daje mu dostępu do notatek.</string>
+    <string name="model_access_required">Wymagany dostęp do Hugging Face</string>
+    <string name="cloud_review_provider">Sprawdź ustawienia %1$s</string>
+    <string name="cloud_retry">Spróbuj ponownie</string>
+    <string name="cloud_key_recovery">OpenRouter odrzucił zapisany klucz. Wpisz prawidłowy klucz API OpenRouter, zapisz go bezpiecznie i ponownie sprawdź połączenie.</string>
+    <string name="cloud_key_format">Wklej sam klucz API. Usuń cudzysłowy, spacje i przedrostek Bearer.</string>
+</resources>

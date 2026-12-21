@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_length">Garums</string>
+    <string name="calc_area">Platība</string>
+    <string name="calc_volume">Tilpums</string>
+    <string name="calc_speed">Ātrums</string>
+    <string name="calc_mass">Masa</string>
+    <string name="calc_time">Laiks</string>
+    <string name="calc_temperature">Temperatūra</string>
+    <string name="calc_energy">Enerģija</string>
+    <string name="calc_pressure">Spiediens</string>
+    <string name="calc_storage">Datu apjoms</string>
+    <string name="calc_currency">Valūta</string>
+    <string name="calc_quantity">Pārvērst</string>
+    <string name="calc_amount">Vērtība vai izteiksme</string>
+    <string name="calc_storage_hint">1 GB = 1 000 MB · 1 GiB = 1 024 MiB</string>
+</resources>

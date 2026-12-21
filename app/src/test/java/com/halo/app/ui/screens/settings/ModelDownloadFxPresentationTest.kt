@@ -6,6 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ModelDownloadFxPresentationTest {
+    @Test fun pausedTransferKeepsItsProgress() {
+        assertEquals(0.25f, modelDownloadFraction(DownloadState.Paused(250, 1000))!!, 0.001f)
+    }
     @Test fun fractionUsesObservedBytesWhenTotalKnown() {
         assertEquals(0.5f,
             modelDownloadFraction(DownloadState.Downloading(512, 1024, null))!!, 0.001f)

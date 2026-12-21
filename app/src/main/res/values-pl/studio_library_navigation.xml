@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_browse_projects">Projekty Studio</string>
+    <string name="studio_browse_boards">Płótna</string>
+    <string name="studio_board_hint">Utwórz płótno z notatkami, szkicami i plikami. Połącz karty, aby pokazać związki między pomysłami.</string>
+    <string name="studio_limits_show">Pokaż ograniczenia projektu</string>
+    <string name="studio_limits_hide">Ukryj ograniczenia projektu</string>
+</resources>

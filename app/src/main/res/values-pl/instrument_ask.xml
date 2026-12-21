@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_more_place">Co warto sprawdzić przed wizytą w tym zapisanym miejscu? Jeśli nazwa jest niejednoznaczna, zapytaj o miasto.</string>
+    <string name="ask_more_place_scope">Dołączona zostanie tylko zapisana nazwa. Współrzędne pozostaną na tym urządzeniu.</string>
+    <string name="ask_more_level_hold">Zatrzymaj odczyt</string>
+    <string name="ask_more_level_resume">Wznów pomiary</string>
+    <string name="ask_more_room">Sprawdź obrys pomieszczenia. Czy długości ścian i kierunki skrętów są spójne? Wyjaśnij ewentualną przerwę.</string>
+    <string name="ask_more_ruler">Jak sprawdzić dokładność tego pomiaru linijką? Wyjaśnij, które pomiary warto powtórzyć.</string>
+    <string name="ask_more_level">Co oznaczają te dwa kąty nachylenia i jak sprawdzić, czy powierzchnia jest pozioma?</string>
+    <string name="ask_more_measure_scope">Zapisane zostaną tylko poniższe pomiary w formie tekstu. Zdjęcie nie zostanie dołączone.</string>
+    <string name="ask_more_sheet">Podsumuj załączony arkusz i wskaż brakujące wartości lub nietypowe wzorce. Jeśli to możliwe, podaj adresy komórek.</string>
+    <string name="ask_more_sheet_scope">Dołączony zostanie cały zapisany arkusz, w tym odfiltrowane wiersze i formuły. Sprawdź zapisane dane poniżej.</string>
+    <string name="ask_more_long">Źródło jest długie. Halo może użyć w odpowiedzi tylko wybranych fragmentów.</string>
+    <string name="ask_more_restricted">Źródło jest niedostępne lub wykluczone z użycia przez AI. Sprawdź oryginał w obszarze roboczym.</string>
+</resources>

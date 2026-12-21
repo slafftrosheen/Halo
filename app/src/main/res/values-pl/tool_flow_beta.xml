@@ -1,0 +1,13 @@
+<resources>
+    <string name="timer_until">Koniec o %1$s</string>
+    <string name="timer_if_now">Zacznij teraz, aby skończyć o %1$s</string>
+    <string name="timer_soft">Cichy szum</string>
+    <string name="timer_waves">Fale</string>
+    <string name="timer_rain">Deszcz</string>
+    <string name="finder_ready_only">Dostępne teraz</string>
+    <string name="finder_all_menus">Wszystkie menu</string>
+    <string name="finder_count">Widoczne działania %1$d z %2$d</string>
+    <string name="finder_selected">Wybrano</string>
+    <string name="finder_working">W toku</string>
+    <string name="cloud_retry_seconds">Dostawca prosi o chwilę przerwy. Spróbuj ponownie za %1$d s.</string>
+</resources>

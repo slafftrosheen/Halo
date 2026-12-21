@@ -1,0 +1,13 @@
+<resources>
+    <string name="album_story_edit">Edit story</string>
+    <string name="album_story_order">Arrange photos</string>
+    <string name="album_title_required">Enter a title.</string>
+    <string name="album_playback_time">Photos · %1$d   /   %2$.1f s</string>
+    <string name="album_order_hint">Use the arrows to change playback order. Removing a photo here keeps it in Album.</string>
+    <string name="album_earlier">Move photo %1$d earlier</string>
+    <string name="album_later">Move photo %1$d later</string>
+    <string name="album_remove_shot">Remove photo %1$d from story</string>
+    <string name="album_reset_changes">Reset changes</string>
+    <string name="album_change_photos">Change photos</string>
+    <string name="album_hidden_choices">Selected outside this search · %1$d</string>
+</resources>

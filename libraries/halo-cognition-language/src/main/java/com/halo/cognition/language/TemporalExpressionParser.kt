@@ -11,7 +11,8 @@ class TemporalExpressionParser : TemporalParser {
     )
 
     private val wordMinutes = mapOf(
-        "zero" to 0, "o'clock" to 0, "fifteen" to 15, "thirty" to 30, "forty five" to 45, "forty-five" to 45
+        "zero" to 0, "o'clock" to 0, "ten" to 10, "fifteen" to 15, "twenty" to 20, "thirty" to 30,
+        "forty" to 40, "forty five" to 45, "forty-five" to 45, "fifty" to 50
     )
 
     override fun parse(text: String): TemporalParseResult {

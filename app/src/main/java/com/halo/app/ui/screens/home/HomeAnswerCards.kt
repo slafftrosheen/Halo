@@ -36,8 +36,11 @@ internal fun HomeAnswerCards(
     enabled: Boolean,
     onCheck: (String) -> Unit,
     delayEntry: Boolean = false,
+    turn: com.halo.runtime.cognition.conversation.ConversationTurn? = null,
 ) {
     val turnId = response.turnId ?: return
+    if (turn != null && turn.id == turnId && turn.conversationId == response.conversationId && turn.assistantText == response.text)
+        ScriptReviewAction(turn, enabled)
     val source = stringResource(R.string.dynamic_card_halo_source)
     val cards = remember(turnId, question, response.text, response.structured, source, providerLabel) {
         homeHaloCards(turnId, question, response.text, response.structured, HaloCardSource(source, providerLabel))
@@ -63,10 +66,17 @@ internal fun HomeAnswerCards(
         HaloCardAction(uiText("Kids"), { kidsAnswerSentence(it) != null }) { review = AnswerCardDestination.KIDS to it },
     ) else emptyList()
     val checkLabel = stringResource(R.string.dynamic_card_verify_prompt)
+    val interactions = remember(turn) { turn?.takeIf { it.id == turnId && it.conversationId == response.conversationId && it.assistantText == response.text }
+        ?.let { com.halo.app.ui.cards.chatCardInteractions(it) }.orEmpty() }
+    val controls = com.halo.app.ui.cards.ChatCardControls(interactions, enabled) { card, row, checked ->
+        viewModel.selectAnswerCard(response, card, row, checked)
+    }
+    CompositionLocalProvider(com.halo.app.ui.cards.LocalChatCardControls provides controls) {
     HaloCardDeck(cards, actions,
         onRead = if (enabled) ({ _, speech -> readText = speech; readRequest = System.nanoTime().coerceAtLeast(1) }) else null,
         onCheck = if (enabled) ({ card -> onCheck("$checkLabel\n\n${card.title}\n${card.speak}") }) else null,
         delayEntry = delayEntry)
+    }
     response.structured?.let { presentation ->
         TextButton(onClick = { showAnswerDetails = !showAnswerDetails }) {
             Text(uiText(if (showAnswerDetails) "Hide answer details" else "Show answer details"))

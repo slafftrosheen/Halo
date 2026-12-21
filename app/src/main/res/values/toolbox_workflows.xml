@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox_sleep_task">Set a sleep timer and play calming sounds</string>
+    <string name="toolbox_link_hint">Use a public store link without sign-in or cart details.</string>
+    <string name="toolbox_link_error">Use an HTTPS store link without credentials, ? or #. Limit it to 1,000 characters.</string>
+    <string name="toolbox_currency_error">Use a three-letter currency code, such as EUR.</string>
+    <string name="toolbox_amount_error">Enter a positive amount. Up to 7 digits before the decimal separator and %1$d after.</string>
+    <string name="toolbox_edit_details">Edit details</string>
+    <string name="toolbox_audio_error">Couldn’t play the sound. Try again.</string>
+    <string name="toolbox_custom_time">Custom duration</string>
+    <string name="toolbox_sleep_hint">Sound stops when the timer ends or you leave this screen.</string>
+    <string name="toolbox_speech_setup">Set up voice search</string>
+    <string name="toolbox_guidance">Help &amp; tips</string>
+    <string name="toolbox_swap_hint">Tap + to replace a pinned tool. Apply to save.</string>
+    <string name="toolbox_swap_title">Pin %1$s in place of…</string>
+</resources>

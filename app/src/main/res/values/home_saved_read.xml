@@ -1,0 +1,19 @@
+<resources>
+    <string name="home_read_previous_part">Read the previous page</string>
+    <string name="home_read_next_part">Keep reading</string>
+    <string name="home_read_back_to_results">Back to results</string>
+    <string name="home_read_more_results">Show more results</string>
+    <string name="home_read_draft_action">Add to draft</string>
+    <string name="home_read_draft_hint">Choose an item to read</string>
+    <string name="home_read_item">Read item %1$d</string>
+    <string name="home_read_draft_review">Review the new message below. You can edit it before sending.</string>
+    <string name="home_read_use_draft">Use this message</string>
+    <string name="note_review_destination">Save to Notebook</string>
+    <string name="note_review_effect">Adds one note. You can edit or delete it later.</string>
+    <string name="home_read_from_list">Read a result from the same list</string>
+    <string name="memory_read_title">Read saved memory</string>
+    <string name="memory_read_detail">HALO will read the selected entry for this reply.</string>
+    <string name="memory_read_privacy">The reply may include personal details.</string>
+    <string name="speech_repetition_title">Repeated words detected</string>
+    <string name="speech_repetition_recovery">Nothing was sent. Try a shorter phrase or edit the words below before sending.</string>
+</resources>

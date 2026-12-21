@@ -14,6 +14,7 @@ object SpeechInventoryOperability {
                 "sourceVersion" to mapOf("type" to "string", "pattern" to "^speech-inventory:[a-f0-9]{64}$"),
                 "modelId" to mapOf("type" to "string", "maxLength" to 200), "requestId" to mapOf("type" to "string", "maxLength" to 200),
                 "assets" to mapOf("type" to "array", "maxItems" to 16, "items" to mapOf("type" to "object")),
+                "catalogueLimitReached" to mapOf("type" to "boolean"),
                 "completionConfirmed" to mapOf("type" to "boolean"))),
             sourceVersionArguments = if (definition.name in writes) setOf("sourceVersion", "assetVersion", "artifactVersion") else emptySet(),
             resultIdFields = if (definition.name in writes) setOf("modelId") else emptySet(),

@@ -1,0 +1,23 @@
+<resources>
+    <string name="sheet_actions">Sheet actions</string>
+    <string name="sheet_select_range">Select a range</string>
+    <string name="sheet_pick_start">Tap the first cell</string>
+    <string name="sheet_pick_end">Tap the last cell</string>
+    <string name="sheet_review_range">Summary and fill options</string>
+    <string name="sheet_range_count">Visible numbers · %1$d</string>
+    <string name="sheet_range_sum">Sum · %1$s</string>
+    <string name="sheet_range_chart">Chart column %1$s</string>
+    <string name="sheet_fill">Fill down</string>
+    <string name="sheet_fill_hidden">Hidden rows · %1$d. Clear the filter before filling.</string>
+    <string name="sheet_fill_more">Select two or more rows to copy the top row down.</string>
+    <string name="sheet_fill_limit">This would exceed the sheet size limit. Choose a smaller range.</string>
+    <string name="sheet_fill_invalid">The copied value in %1$s would break its column rule.</string>
+    <string name="sheet_fill_no_change">These cells already match the first row.</string>
+    <string name="sheet_fill_copy">Copy row %1$d down exactly, including blanks and formula references. Cells changing · %2$d</string>
+    <string name="sheet_fill_replace">Existing entries replaced · %1$d. Of those, cleared · %2$d.</string>
+    <string name="sheet_formula_edit">Edit formula</string>
+    <string name="sheet_formula_above">Use cells above · %1$s</string>
+    <string name="sheet_formula_example">Try “sum B2 to B8”</string>
+    <string name="sheet_formula_preview">Preview formula</string>
+    <string name="sheet_formula_help">Ask for a sum, average, count, minimum or maximum. Use two addresses outside the result cell.</string>
+</resources>

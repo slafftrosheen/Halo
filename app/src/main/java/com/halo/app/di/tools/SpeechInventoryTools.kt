@@ -98,8 +98,8 @@ class SpeechInventoryTools(private val control: SpeechInventoryControl, private 
     constructor(inventory: SpeechModelInventoryRepository, voice: VoiceSettingsViewModel,
         canConfigure: () -> Boolean, isCaptureActive: () -> Boolean) : this(VoiceSpeechInventoryControl(inventory, voice, isCaptureActive), canConfigure)
     override fun definitions() = listOf(
-        ToolDefinition("halo_speech_inventory", "halo_speech_inventory", "Read actual local pinned speech model/VAD inventory, exact asset and process source versions, selection and this native Voice owner's download/testing status. Installed files are not recognition/language/device qualification. No remote discovery, arbitrary URL, speech capture or download starts.",
-            mapOf("type" to "object", "properties" to emptyMap<String, Any>(), "additionalProperties" to false)),
+        ToolDefinition("halo_speech_inventory", "halo_speech_inventory", "Read actual local pinned speech model/VAD inventory, exact asset and process source versions, selection and download/testing status. Optional query matches display names before the 16-entry limit. Installed files alone do not prove recognition quality. No remote discovery, arbitrary URL, speech capture or download starts.",
+            mapOf("type" to "object", "properties" to mapOf("query" to inventoryQuerySchema), "additionalProperties" to false)),
         ToolDefinition("halo_speech_model_action", "halo_speech_model_action", "After explicit approval dispatch install/resume/pause/remove/select through the existing native Voice inventory/installer owner, with exact observed modelId/sourceVersion/assetVersion. Downloads use only the pinned catalogue and may use substantial network/storage. Pause applies only to that exact Voice-owned download; removal preserves selected/active models and requires capture/testing stopped. AUTOMATIC is select-only. No custom URL/import, provider consent, engine qualification or automatic selection after install. DISPATCHED is not installed/removed/selected; read inventory afterwards. Never replay uncertain actions.",
             mapOf("type" to "object", "properties" to mapOf(
                 "modelId" to mapOf("type" to "string", "enum" to (SherpaSpeechModelCatalog.recognitionModels.map { it.id } + listOf(SherpaSpeechModelCatalog.SILERO_VAD_ID, "AUTOMATIC"))),
@@ -118,8 +118,12 @@ class SpeechInventoryTools(private val control: SpeechInventoryControl, private 
             if (!canConfigure()) return reject(ToolRejectionKind.PERMISSION_REQUIRED)
             val args = toolCall.arguments
             if (toolCall.functionName == "halo_speech_inventory") {
-                require(args.isEmpty())
-                return ToolExecutionResult.Success(toolCall.id, toolCall.functionName, snapshot(control.current()).toString(), ActionTruth.ACKNOWLEDGED)
+                require(args.keys.all { it == "query" })
+                val query = args.inventoryQuery()
+                val current = control.current()
+                val matches = current.assets.filter { it.name.contains(query, ignoreCase = true) }
+                return ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                    snapshot(current.copy(assets = matches)).toString(), ActionTruth.ACKNOWLEDGED)
             }
             if (toolCall.functionName != "halo_speech_model_action") return reject(ToolRejectionKind.TOOL_UNKNOWN)
             if (context.interactionId.isNullOrBlank()) return reject(ToolRejectionKind.PERMISSION_REQUIRED)
@@ -146,7 +150,8 @@ class SpeechInventoryTools(private val control: SpeechInventoryControl, private 
         .put("downloadingModelId", value.downloadingModelId ?: JSONObject.NULL).put("verifying", value.verifying)
         .put("downloadedBytes", value.downloadedBytes).put("expectedBytes", value.expectedBytes).put("failed", value.failed)
         .put("failedModelId", value.failedModelId ?: JSONObject.NULL).put("automaticAssetVersion", VoiceSpeechInventoryControl.automaticVersion)
-        .put("qualification", "NOT_TESTED").put("assets", JSONArray(value.assets.take(16).map { JSONObject()
+        .put("qualification", "NOT_TESTED").put("catalogueLimitReached", value.assets.size > 16)
+        .put("assets", JSONArray(value.assets.take(16).map { JSONObject()
             .put("modelId", it.modelId).put("name", it.name).put("providerId", it.providerId).put("assetVersion", it.assetVersion)
             .put("artifactVersion", it.artifactVersion ?: JSONObject.NULL).put("installed", it.installed)
             .put("expectedBytes", it.expectedBytes).put("supportsLanguageByCatalog", it.supportsLanguage) }))

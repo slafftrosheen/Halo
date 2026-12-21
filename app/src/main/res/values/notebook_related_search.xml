@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="related_query">Search</string>
+    <string name="related_scope">Selected sources · %1$d</string>
+    <string name="related_found">Matching sources · %1$d</string>
+    <string name="related_settings">Manage</string>
+    <string name="related_back">Back to search without applying changes</string>
+    <string name="related_selected">Selected · %1$d of 64</string>
+    <string name="related_hidden">Deselect sources outside this list (%1$d)</string>
+    <string name="related_study">Study session</string>
+    <string name="related_video_limit">Choose a video up to two minutes long and up to 24 MB.</string>
+    <string name="related_inventory_error">Could not check installed models. Open on-device models to try again.</string>
+    <string name="related_sources_error">Couldn’t load sources.</string>
+    <string name="related_filter_empty">No source titles match this filter.</string>
+    <string name="related_title">Related content</string>
+    <string name="related_setup">Set up local search</string>
+    <string name="related_model_title">Search model</string>
+    <string name="related_sources_title">Search sources</string>
+    <string name="related_intro">Find notes by meaning, even when the words differ.</string>
+    <string name="related_install">Install a search model</string>
+    <string name="related_verified">Choose a verified model</string>
+    <string name="related_private">Search runs on this phone. You choose which sources halo may read.</string>
+    <string name="related_text">Text only in notes, canvases and study sessions.</string>
+    <string name="related_media">On compatible phones, search text, photos, audio and frames from short videos.</string>
+    <string name="related_rebuild">Changing models clears the index. You’ll need to build it again.</string>
+    <string name="related_media_model">Choose EmbeddingGemma 2 740M or deselect media to search text only.</string>
+    <string name="related_remove_media">Deselect media (%1$d)</string>
+    <string name="related_replies">Optional. halo can use matching text in on-device replies. It stays on this phone.</string>
+    <string name="related_video_privacy">halo checks four frames per video and skips the audio.</string>
+    <string name="related_no_sources">No sources here yet. Add a note in the Library, then reopen local search.</string>
+    <string name="related_empty_index">No searchable content found. Choose another source or add text to a note.</string>
+    <string name="related_clear_filter">Clear filter</string>
+    <string name="related_consent">halo will read and index only selected sources on this phone.</string>
+    <string name="related_reset_replies">halo will index only selected sources on this phone. Changing them turns off matches in replies.</string>
+    <string name="related_allow">Allow and build index</string>
+    <string name="related_update">Update index</string>
+    <string name="related_back_sources">Back to sources</string>
+    <string name="related_hint">Describe what you remember, like a ferry trip. Search stays on this phone.</string>
+    <string name="related_no_results">No matches found. Try a different phrase or add sources in Manage.</string>
+</resources>

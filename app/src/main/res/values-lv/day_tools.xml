@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_adjust_corner">Pieskarieties, lai mainītu diapazonu</string>
+    <string name="beta_stop">Pietura</string>
+    <string name="beta_stop_coords">Pieturas koordinātas</string>
+    <string name="beta_add_stop">Pievienot pieturu</string>
+    <string name="beta_remove_stop">Noņemt pieturu</string>
+    <string name="beta_reverse">Mainīt virzienu</string>
+    <string name="beta_map_miles">Attālums taisnā līnijā · %1$s mi</string>
+    <string name="beta_map_legs">Līdz pieturai · %1$s %3$s\nNo pieturas · %2$s %3$s</string>
+    <string name="beta_clear_route">Notīrīt visus punktus</string>
+    <string name="beta_file_size">Visi izmēri</string>
+    <string name="beta_file_limit">Līdz %1$d GB</string>
+    <string name="beta_in_progress">Aktīvi vai apturēti (%1$d)</string>
+    <string name="beta_attention">Jāpārbauda (%1$d)</string>
+    <string name="beta_left_to_get">Atlicis lejupielādēt ap %1$s</string>
+</resources>

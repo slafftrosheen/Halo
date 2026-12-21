@@ -19,4 +19,6 @@ data class ToolExecutionContext(
     val interactionId: String? = null,
     val directUserAuthority: Boolean = false,
     val conversationId: String? = null,
+    /** Positive durable user decision for this tool/argument digest, never an ephemeral grant. */
+    val exactApproval: Boolean = false,
 )

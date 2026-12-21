@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_control_previous">Previous page</string>
+    <string name="scan_control_next">Next page</string>
+    <string name="scan_control_undo">Undo</string>
+    <string name="scan_control_redo">Redo</string>
+    <string name="scan_control_left">Rotate left</string>
+    <string name="scan_control_right">Rotate right</string>
+    <string name="scan_control_view">View page %1$d</string>
+    <string name="scan_control_full">This scan has reached the %1$d-page limit. Remove a page or start a new scan.</string>
+    <string name="scan_control_resume">Return to your scan?</string>
+    <string name="scan_control_pending">Pages in the current scan: %1$d. Review them before importing a PDF. You can add to this scan or start a new one.</string>
+</resources>

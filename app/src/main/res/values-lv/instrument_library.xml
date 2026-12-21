@@ -1,0 +1,11 @@
+<resources>
+    <string name="instrument_tables">Saglabātās tabulas</string>
+    <string name="instrument_files">CSV faili</string>
+    <string name="instrument_new_csv">Importēt CSV</string>
+    <string name="instrument_sheet_find">Meklēt tabulu vai CSV failu</string>
+    <string name="instrument_sheet_none">Nav atbilstošu tabulu vai failu</string>
+    <string name="instrument_tape_find">Meklēt aprēķinu vai rezultātu</string>
+    <string name="instrument_tape_none">Nav atbilstošu aprēķinu</string>
+    <string name="instrument_tape_hint">Pieskaries aprēķinam, lai to rediģētu.</string>
+    <string name="instrument_tape_save">Saglabāt atrastos (%1$d)</string>
+</resources>

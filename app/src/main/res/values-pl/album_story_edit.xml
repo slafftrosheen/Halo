@@ -1,0 +1,13 @@
+<resources>
+    <string name="album_story_edit">Edytuj historię</string>
+    <string name="album_story_order">Ułóż zdjęcia</string>
+    <string name="album_title_required">Wpisz tytuł.</string>
+    <string name="album_playback_time">Zdjęcia · %1$d   /   %2$.1f s</string>
+    <string name="album_order_hint">Zmień kolejność strzałkami. Usunięte z historii zdjęcia pozostaną w albumie.</string>
+    <string name="album_earlier">Przenieś zdjęcie %1$d wcześniej</string>
+    <string name="album_later">Przenieś zdjęcie %1$d później</string>
+    <string name="album_remove_shot">Usuń zdjęcie %1$d z historii</string>
+    <string name="album_reset_changes">Cofnij zmiany</string>
+    <string name="album_change_photos">Zmień zdjęcia</string>
+    <string name="album_hidden_choices">Wybrane poza wynikami · %1$d</string>
+</resources>

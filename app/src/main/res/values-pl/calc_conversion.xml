@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_length">Długość</string>
+    <string name="calc_area">Powierzchnia</string>
+    <string name="calc_volume">Objętość</string>
+    <string name="calc_speed">Prędkość</string>
+    <string name="calc_mass">Masa</string>
+    <string name="calc_time">Czas</string>
+    <string name="calc_temperature">Temperatura</string>
+    <string name="calc_energy">Energia</string>
+    <string name="calc_pressure">Ciśnienie</string>
+    <string name="calc_storage">Rozmiar danych</string>
+    <string name="calc_currency">Waluta</string>
+    <string name="calc_quantity">Przelicz</string>
+    <string name="calc_amount">Wartość lub wyrażenie</string>
+    <string name="calc_storage_hint">1 GB = 1 000 MB · 1 GiB = 1 024 MiB</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="home_calculate_next">Продолжить расчёт</string>
+    <string name="home_step_hint">Используй полный результат последнего расчёта в этом чате. Проверь черновик перед отправкой.</string>
+    <string name="home_step_add">Сложить</string>
+    <string name="home_step_subtract">Вычесть</string>
+    <string name="home_step_multiply">Умножить</string>
+    <string name="home_step_divide">Разделить</string>
+    <string name="home_step_portion">Процент от суммы</string>
+    <string name="home_step_increase">Увеличить на процент</string>
+    <string name="home_step_discount">Уменьшить на процент</string>
+    <string name="home_step_percent">Процент</string>
+    <string name="home_step_number">Число</string>
+    <string name="home_step_zero">Выберите делитель больше нуля.</string>
+    <string name="home_step_invalid">Введите до 12 цифр и до 8 знаков после запятой.</string>
+</resources>

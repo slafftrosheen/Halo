@@ -1,0 +1,5 @@
+<resources>
+    <string name="home_search_clear_topic">Notīrīt tēmu</string>
+    <string name="home_search_needs_topic">Apraksti, ko vēlies atrast.</string>
+    <string name="home_search_browse_hint">Atstāj tukšu, lai pārlūkotu šo sarakstu.</string>
+</resources>

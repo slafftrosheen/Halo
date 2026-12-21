@@ -1,0 +1,11 @@
+<resources>
+    <string name="instrument_tables">Saved tables</string>
+    <string name="instrument_files">CSV files</string>
+    <string name="instrument_new_csv">Import CSV</string>
+    <string name="instrument_sheet_find">Find a table or CSV file</string>
+    <string name="instrument_sheet_none">No matching tables or files</string>
+    <string name="instrument_tape_find">Find a calculation or result</string>
+    <string name="instrument_tape_none">No matching calculations</string>
+    <string name="instrument_tape_hint">Tap a calculation to edit it.</string>
+    <string name="instrument_tape_save">Save matches (%1$d)</string>
+</resources>

@@ -84,9 +84,17 @@ class CanvasMediaCardTest {
             compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Local photo") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(isDialog()).assertIsDisplayed().captureRoboImage()
             assertEquals(2, selections)
+            compose.onNodeWithText("100%").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Zoom out").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Fit preview").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Zoom in").performClick()
+            compose.onNodeWithText("150%").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Zoom out").assertIsEnabled()
             compose.onNodeWithTag("canvas-inspection-viewport").assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Zoom 150%"))
+            repeat(3) { compose.onNodeWithContentDescription("Zoom in").performClick() }
+            compose.onNodeWithText("400%").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Zoom in").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Fit preview").performClick()
             compose.onNodeWithTag("canvas-inspection-viewport").assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Zoom 100%"))
@@ -97,6 +105,13 @@ class CanvasMediaCardTest {
     }
 
     @Test fun tallPhotoUsesMostOfTheCardViewportInDark200() = capture(40, 800, true, 2f)
+
+    @Test fun zoomAroundCenterRetainsPannedDetailAndClampsAtFit() {
+        val initial = CanvasInspectionTransform(2f, 60f, -24f)
+        val enlarged = transformCanvasInspection(initial, 320f, 320f, 1f, 1.5f)
+        assertEquals(CanvasInspectionTransform(3f, 90f, -36f), enlarged)
+        assertEquals(CanvasInspectionTransform(), transformCanvasInspection(enlarged, 320f, 320f, 1f, .25f))
+    }
     @Test fun widePhotoKeepsItsAspectWithoutCropping() = capture(800, 40, false, 1f)
     @Test @Config(qualifiers = "lv-rLV-w412dp-h850dp") fun latvianCard200() = capture(640, 480, true, 2f)
 

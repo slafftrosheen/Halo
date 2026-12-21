@@ -1,0 +1,17 @@
+<resources>
+    <string name="study_deck_all">All · %1$d</string>
+    <string name="study_deck_due">Due · %1$d</string>
+    <string name="study_deck_again">Try again · %1$d</string>
+    <string name="study_deck_drafts">Drafts · %1$d</string>
+    <string name="study_deck_write">Write a card</string>
+    <string name="study_deck_explain">Write your own question and answer offline. Review the draft, then tap Keep card to schedule it.</string>
+    <string name="study_deck_search">Search questions</string>
+    <string name="study_deck_reset_query">Clear search</string>
+    <string name="study_deck_empty">No cards match this view.</string>
+    <string name="study_deck_reset">Show all cards</string>
+    <string name="study_deck_again_hint">Cards you missed or partly remembered last time.</string>
+    <string name="study_deck_more">Show more · %1$d left</string>
+    <string name="study_deck_save">Save draft</string>
+    <string name="study_deck_remaining">Left · %1$d   /   Skipped · %2$d</string>
+    <string name="study_review_totals">In review · %1$d  /  Mastered · %2$d</string>
+</resources>

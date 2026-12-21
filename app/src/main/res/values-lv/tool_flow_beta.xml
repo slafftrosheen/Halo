@@ -1,0 +1,13 @@
+<resources>
+    <string name="timer_until">Beigsies plkst. %1$s</string>
+    <string name="timer_if_now">Sākot tagad, beigas plkst. %1$s</string>
+    <string name="timer_soft">Maigs troksnis</string>
+    <string name="timer_waves">Viļņi</string>
+    <string name="timer_rain">Lietus</string>
+    <string name="finder_ready_only">Pieejams tagad</string>
+    <string name="finder_all_menus">Visas izvēlnes</string>
+    <string name="finder_count">Parādītas %1$d no %2$d darbībām</string>
+    <string name="finder_selected">Atlasīts</string>
+    <string name="finder_working">Notiek izpilde</string>
+    <string name="cloud_retry_seconds">Pakalpojums lūdz uzgaidīt. Mēģiniet vēlreiz pēc %1$d s.</string>
+</resources>

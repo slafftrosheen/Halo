@@ -35,6 +35,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
+import com.halo.app.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -57,18 +61,16 @@ import java.util.Locale
 
 /** Article views only decode assets already admitted by the selected source. */
 @Composable
-internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time: String?, kids: Boolean) {
+internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time: String?, kids: Boolean, copy: ArticleReaderCopy) {
     val picturesVisible by Graph.articlePictureSettings.visible.collectAsStateWithLifecycle()
-    val bodyState by produceState<Pair<String?, ArticleContent?>?>(null, article.contentKey) {
-        value = article.contentKey to withContext(Dispatchers.IO) { Graph.articleContentStore.read(article.contentKey) }
-    }
-    val body = bodyState?.takeIf { it.first == article.contentKey }?.second
-    val text = body?.text ?: article.text
+    val text = copy.reading
     val pictures = article.gallery(picturesVisible, kids)
     val locale = LocalConfiguration.current.locales[0]
-    val minutes = if (text.isBlank()) null else (text.split(Regex("\\s+")).size + 219) / 220
-    val summary = remember(article.text, text, article.title, locale) {
-        articleExcerpt(article.text.ifBlank { text }, article.title, locale)
+    val minutes = remember(text) { if (text.isBlank()) null else (Regex("\\S+").findAll(text).count() + 219) / 220 }
+    val summary = remember(article.text, copy, article.title, locale) {
+        if (article.text.isBlank() || article.text.trim() == copy.original.trim()) ""
+        else articleExcerpt(articleReadingText(article.text, article.title), locale)
+            .takeUnless { it == article.title || text.trimStart().startsWith(it) }.orEmpty()
     }
     var grid by remember(article.id, article.contentKey) { mutableStateOf(false) }
     var viewing by remember(article.id, article.contentKey) { mutableStateOf<Int?>(null) }
@@ -76,6 +78,7 @@ internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time:
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(listOfNotNull(article.publisher, time, minutes?.let { uiText("%s min read", it) }).joinToString(" · "),
             style = MaterialTheme.typography.labelLarge)
+        Text(article.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         pictures.firstOrNull()?.let { lead ->
             Box(Modifier.fillMaxWidth().aspectRatio(1.75f).clip(MaterialTheme.shapes.large).clickable { viewing = 0 }) {
                 ArticleThumbnail(lead, Modifier.fillMaxSize(), large = true)
@@ -85,11 +88,10 @@ internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time:
                 }
             }
         }
-        Text(article.title, style = MaterialTheme.typography.headlineMedium)
         if (summary.isNotBlank()) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(uiText("In short · by halo"), style = MaterialTheme.typography.labelLarge,
+                Text(stringResource(R.string.source_reader_feed_summary), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(summary, style = MaterialTheme.typography.bodyMedium)
             }
@@ -101,11 +103,14 @@ internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time:
             }
             ArticleThumbnailStrip(pictures, onClick = { viewing = it })
         }
-        if ((body?.status ?: article.contentStatus) != "PAGE_CAPTURED") {
+        if (!copy.full) {
             Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.z6_article_partial),
                 style = MaterialTheme.typography.bodySmall)
         }
-        Text(text.ifBlank { uiText("The publisher supplied a title only. Open the publisher to read more.") })
+        if (text.isBlank()) Text(uiText("The publisher supplied a title only. Open the publisher to read more."))
+        else key(state.source.id, state.source.version, state.snapshot?.contentRevision, article.id) {
+            SourceArticleReader(copy.original, text)
+        }
     }
     if (pictures.isNotEmpty()) {
         val opened = viewing?.takeIf { it in pictures.indices }
@@ -412,12 +417,14 @@ private fun pictureCredit(image: ArticleImage, publisher: String): String {
         else uiText("%1\$s: %2\$s · from the article · creator uncredited", kind, publisher)
 }
 
-private fun articleExcerpt(source: String, title: String, locale: Locale): String {
-    val cleaned = source.replace(Regex("\\s+"), " ").trim().removePrefix(title).trim()
+private fun articleExcerpt(source: String, locale: Locale): String {
+    val cleaned = source.replace(Regex("\\s+"), " ").trim()
     if (cleaned.isEmpty()) return ""
     val sentences = BreakIterator.getSentenceInstance(locale).apply { setText(cleaned) }
     val first = sentences.next()
     val second = if (first != BreakIterator.DONE) sentences.next() else BreakIterator.DONE
     val end = listOf(second, first).firstOrNull { it in 1..320 }
-    return if (end != null) cleaned.take(end).trim() else cleaned.take(317).substringBeforeLast(' ', cleaned.take(317)) + "…"
+    if (end != null) return cleaned.take(end).trim()
+    val prefix = cleaned.take(317).dropLastWhile { it.isHighSurrogate() }
+    return prefix.substringBeforeLast(' ', prefix) + "…"
 }

@@ -1,0 +1,11 @@
+<resources>
+    <string name="canvas_reader_title">Card details</string>
+    <string name="canvas_reader_connections">Connections (%1$d)</string>
+    <string name="canvas_reader_show_board">Show on board</string>
+    <string name="canvas_reader_open">Read card %1$s</string>
+    <string name="canvas_view_zoom_level">Zoom %1$s</string>
+    <string name="canvas_view_actual_size">Actual size</string>
+    <string name="canvas_view_locked_selection">Unlock the cards in this selection to move them.</string>
+    <string name="canvas_kind_sticky">Sticky note</string>
+    <string name="canvas_first_card_hint">Tap Add card below to write an idea, draw a sketch or link a note.</string>
+</resources>

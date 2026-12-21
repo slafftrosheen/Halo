@@ -12,7 +12,7 @@ enum class StudioUiRequestKind { OPEN, AI_REVIEW }
 enum class StudioUiRequestPhase { PENDING_UI, UI_ACCEPTED, ATTACHED, REVIEW_READY, PREVIEW_READY, KEPT, DISCARDED, STALE, FAILED, EXPIRED }
 data class StudioUiRequest(val id: String, val projectId: String, val kind: StudioUiRequestKind,
     val revision: Long?, val prompt: String?, val createdNanos: Long,
-    val provenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null)
+    val provenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null, val frame: StudioService.Frame? = null)
 data class StudioUiReceipt(val id: String, val projectId: String, val kind: StudioUiRequestKind,
     val phase: StudioUiRequestPhase, val resultProjectId: String? = null)
 
@@ -25,14 +25,15 @@ class StudioUiRequests(private val scope: CoroutineScope, private val launchUi: 
     private val receipts = linkedMapOf<String, StudioUiReceipt>()
     private var expiry: Job? = null
     fun offer(projectId: String, kind: StudioUiRequestKind, revision: Long? = null, prompt: String? = null,
-        provenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null): StudioUiRequest {
+        provenance: com.halo.sdk.provider.RemoteDispatchProvenance? = null, frame: StudioService.Frame? = null): StudioUiRequest {
+        require(frame == null || (kind == StudioUiRequestKind.OPEN && revision != null))
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         if (kind == StudioUiRequestKind.AI_REVIEW) require(revision != null && revision > 0 && prompt != null && prompt.isNotBlank() && prompt.length <= 4000)
-        else require(prompt == null && revision == null)
+        else require(prompt == null && (revision == null || revision > 0))
         val request = synchronized(lock) {
             expire()
             check(mutable.value == null) { "Complete the existing Studio review first" }
-            StudioUiRequest(UUID.randomUUID().toString(), projectId, kind, revision, prompt, now(), provenance?.copy(categories = provenance.categories.toSet())).also {
+            StudioUiRequest(UUID.randomUUID().toString(), projectId, kind, revision, prompt, now(), provenance?.copy(categories = provenance.categories.toSet()), frame).also {
                 mutable.value = it
                 receipts[it.id] = StudioUiReceipt(it.id, projectId, kind, StudioUiRequestPhase.PENDING_UI)
                 while (receipts.size > 16) receipts.remove(receipts.keys.first())

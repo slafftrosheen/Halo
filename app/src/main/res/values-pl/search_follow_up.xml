@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_search_elsewhere">Szukaj gdzie indziej</string>
+    <string name="home_convert_area">Pole w ft²</string>
+    <string name="home_convert_perimeter">Obwód w ft</string>
+    <string name="home_convert_area_request">Przelicz pole na stopy kwadratowe</string>
+    <string name="home_convert_perimeter_request">Przelicz obwód na stopy</string>
+</resources>

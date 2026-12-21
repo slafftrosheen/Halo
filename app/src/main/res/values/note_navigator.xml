@@ -1,0 +1,16 @@
+<resources>
+    <string name="note_nav_title">In this note</string>
+    <string name="note_nav_sections">Headings</string>
+    <string name="note_nav_tasks">Checklist</string>
+    <string name="note_nav_progress">%1$d of %2$d done</string>
+    <string name="note_nav_close">Close note navigation</string>
+    <string name="note_nav_remaining">Unfinished only</string>
+    <string name="note_nav_complete">All tasks complete</string>
+    <string name="note_nav_no_tasks">Add a checklist to your note to track tasks here.</string>
+    <string name="note_nav_no_sections">Give a paragraph a heading style to jump to it here.</string>
+    <string name="note_nav_untitled_task">Untitled task</string>
+    <string name="note_nav_untitled_section">Untitled section</string>
+    <string name="note_nav_go">Go to this line</string>
+    <string name="note_nav_copy">Copy section “%1$s”</string>
+    <string name="note_nav_copied">Section copied</string>
+</resources>

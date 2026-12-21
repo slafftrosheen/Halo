@@ -100,11 +100,11 @@ object ArticleExtractor {
                     caption = document.selectFirst("meta[property=og:image:alt]")?.attr("content").orEmpty().take(1000),
                     fromArticle = true) }.toList()
         }
-        val text = root.wholeText().replace(Regex("[\\p{Cc}&&[^\\n\\t]]"), "")
-            .replace(Regex("[ \\t]+"), " ").replace(Regex("\\n[ \\t]*\\n(?:[ \\t]*\\n)+"), "\n\n").trim()
+        val text = articlePlainText(root)
         val status = when { restricted -> "RESTRICTED_PAGE"; text.isBlank() -> "EMPTY_PAGE";
             text.length > MAX_TEXT -> "TEXT_LIMIT"; else -> "PAGE_CAPTURED" }
-        return ArticleContent(text.take(MAX_TEXT), images, status, url, retrievedAt, omitted)
+        val end = if (text.length > MAX_TEXT && text[MAX_TEXT].isLowSurrogate()) MAX_TEXT - 1 else MAX_TEXT
+        return ArticleContent(text.take(end), images, status, url, retrievedAt, omitted)
     }
 }
 

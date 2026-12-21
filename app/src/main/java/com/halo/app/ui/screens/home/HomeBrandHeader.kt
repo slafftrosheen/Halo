@@ -22,6 +22,7 @@ import com.halo.app.ui.fx.HaloLight
 import com.halo.app.ui.fx.haloAura
 import com.halo.app.ui.fx.haloStateAura
 import com.halo.app.ui.fx.haloAssistantEdge
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.presence.HaloSignalFace
 import com.halo.app.ui.presence.HaloSignalPresentation
 import com.halo.app.ui.presence.HaloSignalState
@@ -58,8 +59,10 @@ internal fun HomeTranscriptFeed(
     scroll: ScrollState,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    Box(modifier.fillMaxWidth().verticalScroll(scroll)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
 }
 
 internal fun homeTranscriptSignal(
@@ -92,7 +95,7 @@ internal fun HomeBrandHeader(onUpdates: () -> Unit, surfaceSwitcher: (@Composabl
         }
         FilledTonalIconButton(onClick = onUpdates, modifier = Modifier.size(48.dp),
             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = scheme.surfaceContainerHigh)) {
-            Icon(painterResource(R.drawable.halo_ic_notifications), uiText("Updates"), Modifier.size(24.dp))
+            HaloIcon(R.drawable.halo_ic_notifications, uiText("Updates"), Modifier.size(24.dp))
         }
     }
 }

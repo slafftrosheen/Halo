@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_bill_split">Podziel rachunek</string>
+    <string name="calc_bill_discount">Rabat</string>
+    <string name="calc_science">Naukowy</string>
+    <string name="calc_bill_amount">Rachunek bez napiwku</string>
+    <string name="calc_bill_original">Cena przed rabatem</string>
+    <string name="calc_bill_amount_error">Wpisz kwotę większą od zera. Do 10 cyfr przed przecinkiem i 2 po nim.</string>
+    <string name="calc_bill_people">Liczba osób (1–100)</string>
+    <string name="calc_bill_tip" formatted="false">Napiwek, % (opcjonalnie)</string>
+    <string name="calc_bill_off" formatted="false">Rabat, %</string>
+    <string name="calc_bill_rate_error">Wpisz liczbę od 0 do 100 z maksymalnie 2 miejscami po przecinku.</string>
+    <string name="calc_bill_added">Napiwek · %1$s</string>
+    <string name="calc_bill_saved">Oszczędzasz %1$s</string>
+    <string name="calc_bill_total">Razem · %1$s</string>
+    <string name="calc_bill_use_share">Dotknij udziału, aby użyć w kalkulatorze kwoty na osobę.</string>
+    <string name="calc_bill_share">%1$d × %2$s</string>
+    <string name="calc_bill_use_total">Użyj sumy</string>
+    <string name="room_edit_walls">Edytuj ściany (%1$d)</string>
+    <string name="room_wall_number">Ściana %1$d z %2$d</string>
+    <string name="room_edit_hint">Dotknij ściany lub użyj przycisków, aby ją wybrać. Przycisk „Zastosuj” zatwierdza wszystkie zmiany razem.</string>
+    <string name="room_after_wall">Skręt za tą ścianą</string>
+    <string name="room_turn_left">W lewo</string>
+    <string name="room_turn_right">W prawo</string>
+</resources>

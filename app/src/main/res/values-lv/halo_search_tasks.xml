@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_task_studio">Zīmēt vai rediģēt attēlu</string>
+    <string name="search_task_canvases">Sakārtot idejas uz tāfeles</string>
+    <string name="search_task_sheets">Veidot tabulu vai diagrammu</string>
+    <string name="search_task_files">Rakstīt un rediģēt piezīmes</string>
+    <string name="search_task_scan">Kopēt tekstu no fotoattēla</string>
+    <string name="search_task_record">Ierakstīt un pārrakstīt runu tekstā</string>
+    <string name="search_task_album">Kārtot fotoattēlus</string>
+    <string name="search_task_planner">Plānot notikumus un atgādinājumus</string>
+    <string name="search_task_study">Atkārtot kartītes vai sākt nodarbību</string>
+    <string name="search_task_memory">Atrast saglabātos faktus un saiknes</string>
+    <string name="search_task_maps">Atrast vietu vai plānot maršrutu</string>
+    <string name="search_task_coach">Saņemt palīdzību ar nofotografētu uzdevumu</string>
+    <string name="search_task_calc">Aprēķināt procentus vai pārvērst mērvienības</string>
+    <string name="search_task_measure">Mērīt attālumu vai uzzīmēt telpas plānu</string>
+    <string name="search_task_translate">Tulkot tekstu, runu vai tekstu attēlā</string>
+    <string name="search_task_focus">Ieslēgt taimeri, lai koncentrētos</string>
+    <string name="search_task_checkout">Pārskatīt maksājuma pieprasījumu</string>
+    <string name="search_choose_task">Ko vēlaties darīt?</string>
+    <string name="search_browse_tools">Skatīt visus rīkus</string>
+    <string name="search_study_with_coach">Atkārtot kartītes vai saņemt palīdzību ar nofotografētu uzdevumu</string>
+</resources>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="related_query">Поиск</string>
+    <string name="related_scope">Выбрано источников · %1$d</string>
+    <string name="related_found">Найдено источников · %1$d</string>
+    <string name="related_settings">Настроить</string>
+    <string name="related_back">Вернуться к поиску без применения изменений</string>
+    <string name="related_selected">Выбрано · %1$d из 64</string>
+    <string name="related_hidden">Снять выбор с источников вне этого списка (%1$d)</string>
+    <string name="related_study">Учебное занятие</string>
+    <string name="related_video_limit">Выберите видео длительностью до двух минут и размером до 24 МБ.</string>
+    <string name="related_inventory_error">Не удалось проверить установленные модели. Откройте список моделей на устройстве и попробуйте ещё раз.</string>
+    <string name="related_sources_error">Не удалось загрузить источники.</string>
+    <string name="related_filter_empty">Нет источников с подходящим названием.</string>
+    <string name="related_title">Похожие материалы</string>
+    <string name="related_setup">Настройка поиска</string>
+    <string name="related_model_title">Модель поиска</string>
+    <string name="related_sources_title">Источники поиска</string>
+    <string name="related_intro">Находите заметки по смыслу, даже если слова не совпадают.</string>
+    <string name="related_install">Установите модель поиска</string>
+    <string name="related_verified">Выберите проверенную модель</string>
+    <string name="related_private">Поиск работает на телефоне. Вы выбираете, какие источники может читать halo.</string>
+    <string name="related_text">Только текст заметок, холстов и учебных занятий.</string>
+    <string name="related_media">Текст, фото, аудио и кадры коротких видео на совместимых телефонах.</string>
+    <string name="related_rebuild">При смене модели индекс удалится. Его нужно будет создать заново.</string>
+    <string name="related_media_model">Выберите EmbeddingGemma 2 740M или снимите выбор с медиафайлов для поиска только по тексту.</string>
+    <string name="related_remove_media">Снять выбор с медиафайлов (%1$d)</string>
+    <string name="related_replies">По желанию. Найденный текст можно использовать для ответов на устройстве. Он не отправляется в облако.</string>
+    <string name="related_video_privacy">halo проверяет четыре кадра из каждого видео и пропускает звук.</string>
+    <string name="related_no_sources">Здесь пока нет источников. Добавьте заметку в библиотеку и снова откройте локальный поиск.</string>
+    <string name="related_empty_index">Нет содержимого для поиска. Выберите другой источник или добавьте текст в заметку.</string>
+    <string name="related_clear_filter">Сбросить фильтр</string>
+    <string name="related_consent">halo прочитает и проиндексирует на телефоне только выбранные источники.</string>
+    <string name="related_reset_replies">halo добавит в индекс на телефоне только выбранные источники. При изменении выбора совпадения в ответах отключатся.</string>
+    <string name="related_allow">Разрешить и создать индекс</string>
+    <string name="related_update">Обновить индекс</string>
+    <string name="related_back_sources">К источникам</string>
+    <string name="related_hint">Опишите, что помните, например поездку на пароме. Поиск работает на телефоне.</string>
+    <string name="related_no_results">Похожих материалов нет. Попробуйте другую фразу или выберите больше источников в разделе «Настроить».</string>
+</resources>

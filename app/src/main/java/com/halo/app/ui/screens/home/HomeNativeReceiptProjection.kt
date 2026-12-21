@@ -79,9 +79,10 @@ private fun projectNativeRun(turn: ConversationTurn, run: AgentRun): HomeNativeR
     val plans = run.steps.filterIsInstance<AgentStep.PlanCreated>()
     if (plans.size > 1 || plans.any { it.planId != "native-operation:${run.id.value}" ||
             it.steps != listOf(invocation.toolId) }) return null
-    // The widget dispatch already has dedicated copy that explains where the draft was sent and how to save it.
+    // Keep owner-specific receipts, including the requested time and repeat days sent to Clock.
     if (invocation.toolId.startsWith("halo_ui_") ||
-        invocation.toolId in setOf("halo_find_on_screen", "halo_open_settings", NativeTodayWidgetIntent.TOOL)) return null
+        invocation.toolId in setOf("halo_find_on_screen", "halo_open_settings", "halo_set_alarm",
+            "halo_organizer_create", "halo_source_query", "halo_discover_tools", NativeTodayWidgetIntent.TOOL)) return null
     val receipt = run.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().singleOrNull() ?: return null
     if (receipt.invocationId != invocation.invocationId || receipt.toolCallId != invocation.toolCallId ||
         receipt.toolId != invocation.toolId || !receipt.success) return null

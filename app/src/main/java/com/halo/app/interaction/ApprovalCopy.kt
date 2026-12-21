@@ -1,6 +1,8 @@
 package com.halo.app.interaction
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.halo.app.R
 import com.halo.app.language.uiText
 
 /** Exact app-authored metadata only. Never localize arbitrary source/target text.
@@ -31,6 +33,9 @@ private val configurationApprovalTitles = setOf(
 
 @Composable
 internal fun approvalSubjectCopy(subject: String): String = when (subject) {
+    "Save to Notebook" -> stringResource(R.string.note_review_destination)
+    "Save to Memory" -> stringResource(R.string.memory_review_destination)
+    "Read saved memory" -> stringResource(R.string.memory_read_title)
     screenPrivacySubject -> uiText(screenPrivacyAction) + " " + uiText(screenPrivacyConsequence)
     screenPrivacyAction -> uiText(screenPrivacyAction)
     in configurationApprovalTitles -> uiText(subject)
@@ -38,7 +43,18 @@ internal fun approvalSubjectCopy(subject: String): String = when (subject) {
 }
 
 @Composable
+internal fun approvalRiskCopy(summary: String, subject: String): String =
+    if (subject == "Save to Notebook" && summary == "Adds one note. You can edit or delete it later.")
+        stringResource(R.string.note_review_effect)
+    else if (subject == "Save to Memory" && summary == "HALO can use this fact in future chats when Memory is enabled.")
+        stringResource(R.string.memory_review_effect)
+    else if (subject == "Read saved memory" && summary == "Read")
+        stringResource(R.string.memory_read_privacy)
+    else approvalDetailCopy(summary, subject)
+
+@Composable
 internal fun approvalDetailCopy(detail: String, subject: String): String {
+    if (subject == "Read saved memory" && detail == "Read") return stringResource(R.string.memory_read_detail)
     if (subject != screenPrivacySubject && subject != screenPrivacyAction) return detail
     return when (detail) {
         screenPrivacyDetail -> "halo Screen · " + uiText(screenPrivacyAction) + " · " + uiText(screenPrivacyConsequence)

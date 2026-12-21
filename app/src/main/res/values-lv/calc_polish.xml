@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_polish_retry">Mēģināt saglabāt vēlreiz</string>
+    <string name="calc_polish_repeat">Atkārtot %1$s</string>
+    <string name="calc_polish_read">Nolasīt rezultātu</string>
+    <string name="calc_polish_use">Izmantot rezultātu</string>
+    <string name="calc_polish_save">Saglabāt</string>
+    <string name="calc_polish_hint">Pieskarieties aprēķinam, lai to rediģētu. Atlasiet rindas, lai saskaitītu rezultātus.</string>
+    <string name="calc_polish_more">Rādīt nākamās %1$d rindas</string>
+    <string name="calc_polish_selected">Atlasīts (%1$d)</string>
+    <string name="calc_polish_unselect">Atcelt atlasi</string>
+    <string name="calc_polish_no_sum">Summu nevarēja pārbaudīt. Pārbaudiet atlasītos aprēķinus.</string>
+    <string name="calc_polish_sum">Summa = %1$s</string>
+    <string name="calc_polish_use_sum">Izmantot summu</string>
+    <string name="calc_polish_keep_selected">Saglabāt atlasīto</string>
+    <string name="calc_polish_check">Atlasīt aprēķinu Nr. %1$d</string>
+    <string name="calc_polish_edit">Rediģēt aprēķinu</string>
+</resources>

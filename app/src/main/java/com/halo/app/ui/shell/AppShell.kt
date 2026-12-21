@@ -31,19 +31,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Scaffold
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import com.halo.app.ui.theme.rememberReducedMotion
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -358,6 +351,21 @@ fun AppShell(
         if (ManualDependencyGraph.kidsPreferences.enabled.value && !childSurface) { parentRoute = route; parentGate() }
         else performNavigation(route)
     }
+    // Return only to the library which launched this switch, never an editor or an import handoff.
+    fun switchStudioLibrary(entry: androidx.navigation.NavBackStackEntry, route: String) {
+        if (entry != navController.currentBackStackEntry) return
+        val origin = entry.savedStateHandle.get<String>("studioLibraryOrigin")
+        if (origin != null && origin == navController.previousBackStackEntry?.id &&
+            !ManualDependencyGraph.kidsPreferences.enabled.value) {
+            navController.popBackStack()
+            return
+        }
+        navigateSafely(route)
+        val target = navController.currentBackStackEntry
+        if (target != null && target != entry && target.destination.route?.substringBefore('?') == route) {
+            target.savedStateHandle["studioLibraryOrigin"] = entry.id
+        }
+    }
     fun navigateDock(route: String) {
         val mini = com.halo.app.ui.mini.miniHaloActivityOwner(studyContext) is com.halo.app.ui.mini.MiniHaloActivity
         if (mini || ManualDependencyGraph.kidsPreferences.enabled.value || route !in setOf("home", "search", "devices", "settings")) {
@@ -630,7 +638,14 @@ fun AppShell(
     val pageGuidance = remember(backStackEntry?.id, kidsMode) {
         com.halo.app.ui.zone6.HaloPageGuidance(ManualDependencyGraph.storage)
     }
+    fun openNotebookSearch() {
+        navigateSafely(Screen.Notebook.route)
+        navController.currentBackStackEntry?.takeIf { it.destination.route == Screen.Notebook.route }
+            ?.savedStateHandle?.set("openLocalSearch", true)
+    }
     androidx.compose.runtime.CompositionLocalProvider(
+        com.halo.app.ui.screens.settings.LocalOpenDownloadSettings provides
+            if (kidsMode) null else ({ navigateSafely("settings/intelligence/context") }),
         com.halo.app.ui.zone6.LocalZone6SheetHost provides if (shellOrbVisible) zone6Sheets else null,
         com.halo.app.ui.zone6.LocalHaloPageGuidance provides pageGuidance.takeIf { shellOrbVisible && !kidsMode },
         com.halo.app.ui.theme.LocalHaloDecorationPaused provides (!shellGuideIdle || zone5GuideSession.presentationActive ||
@@ -1446,6 +1461,7 @@ fun AppShell(
                     type = NavType.StringType; nullable = true; defaultValue = null
                 })) { entry ->
                     com.halo.app.ui.workspace.WorkspaceFileToolsRoute(entry.arguments?.getString("objectId"), entry.savedStateHandle,
+                        onOpenSheets = { route -> navigateSafely(route) },
                         onBack = { navController.popBackStack() },
                         onOpenNote = { id -> navigateSafely("notebook/note/${android.net.Uri.encode(id)}") },
                         onOpenFile = { id -> navigateSafely("notebook/file/${android.net.Uri.encode(id)}") },
@@ -1457,7 +1473,9 @@ fun AppShell(
                     com.halo.app.ui.workspace.StudioRoute(null, null, null, null, entry.savedStateHandle,
                         onBack = { navController.popBackStack() }, onOpenFile = {},
                         onOpenCanvas = { id, node -> navigateSafely("notebook/canvas/${android.net.Uri.encode(id)}" +
-                            (node?.let { "?nodeId=${android.net.Uri.encode(it)}" } ?: "")) }, canvasLibrary = true)
+                            (node?.let { "?nodeId=${android.net.Uri.encode(it)}" } ?: "")) }, canvasLibrary = true,
+                        onSwitchLibrary = { switchStudioLibrary(entry, "studio") },
+                        onOpenPoster = { id -> navigateSafely("studio?projectId=${android.net.Uri.encode(id)}") })
                 }
                 composable("studio?projectId={projectId}&sourceId={sourceId}&attachmentId={attachmentId}&canvasId={canvasId}&sourceVersion={sourceVersion}&handoffId={handoffId}",
                     arguments = listOf("projectId", "sourceId", "attachmentId", "canvasId", "sourceVersion", "handoffId").map {
@@ -1470,7 +1488,8 @@ fun AppShell(
                         onOpenFile = { navigateSafely("notebook/file/${android.net.Uri.encode(it)}") },
                         onOpenCanvas = { id, node -> navigateSafely("notebook/canvas/${android.net.Uri.encode(id)}" +
                             (node?.let { "?nodeId=${android.net.Uri.encode(it)}" } ?: "")) },
-                        sourceVersion = entry.arguments?.getString("sourceVersion"), handoffId = entry.arguments?.getString("handoffId"))
+                        sourceVersion = entry.arguments?.getString("sourceVersion"), handoffId = entry.arguments?.getString("handoffId"),
+                        onSwitchLibrary = { switchStudioLibrary(entry, "canvases") })
                 }
                 composable("notebook/memory?section={section}&noteId={noteId}", arguments = listOf(
                     navArgument("section") { type = NavType.StringType; defaultValue = "Memories" },
@@ -1814,6 +1833,7 @@ fun AppShell(
                         onBack = { navController.popBackStack() },
                         onBrowseModels = { navigateSafely("settings/intelligence/models") },
                         onProviderSetup = { navigateSafely("settings/intelligence/providers") },
+                        onEditProvider = { navigateSafely("settings/intelligence/providers/${android.net.Uri.encode(it)}") },
                         onRoles = { navigateSafely("settings/intelligence/roles") },
                         onDevice = { navigateSafely("settings/intelligence/on-device") },
                         onContext = { navigateSafely("settings/intelligence/context") },
@@ -1821,10 +1841,7 @@ fun AppShell(
                         onVisionLab = { navigateSafely("vision_lab") },
                         onAudioLab = { navigateSafely("local_audio_lab") },
                         onAdvanced = { navigateSafely("advanced_settings") },
-                        onNotebookSearch = {
-                            navigateSafely(Screen.Notebook.route)
-                            navController.getBackStackEntry(Screen.Notebook.route).savedStateHandle["openLocalSearch"] = true
-                        },
+                        onNotebookSearch = ::openNotebookSearch,
                         onUsage = { navigateSafely("settings/shared-requests") },
                     )
                 }
@@ -1890,12 +1907,13 @@ fun AppShell(
                         onExplore = { ManualDependencyGraph.intelligenceViewModel.exploreLocalCandidates(it); navigateSafely("settings/intelligence/on-device") })
                 }
                 composable("settings/intelligence/on-device") {
-                    com.halo.app.ui.screens.settings.OnDeviceModelsScreen(ManualDependencyGraph.intelligenceViewModel, onBack = { navController.popBackStack() }, onConfigureRoles = { navigateSafely("settings/intelligence/roles") }, onAudioLab = { navigateSafely("local_audio_lab") }, onVisionLab = { navigateSafely("vision_lab") }, onLocalSearch = { navigateSafely(Screen.Notebook.route) })
+                    com.halo.app.ui.screens.settings.OnDeviceModelsScreen(ManualDependencyGraph.intelligenceViewModel, onBack = { navController.popBackStack() }, onConfigureRoles = { navigateSafely("settings/intelligence/roles") }, onAudioLab = { navigateSafely("local_audio_lab") }, onVisionLab = { navigateSafely("vision_lab") }, onLocalSearch = ::openNotebookSearch)
                 }
                 composable("local_model_lab") {
                     com.halo.app.ui.screens.settings.OnDeviceModelsScreen(ManualDependencyGraph.intelligenceViewModel,
                         onBack = { navController.popBackStack() }, onConfigureRoles = { navigateSafely("settings/intelligence/roles") },
-                        onAudioLab = { navigateSafely("local_audio_lab") }, onVisionLab = { navigateSafely("vision_lab") }, technical = true)
+                        onAudioLab = { navigateSafely("local_audio_lab") }, onVisionLab = { navigateSafely("vision_lab") },
+                        onLocalSearch = ::openNotebookSearch, technical = true)
                 }
                 composable("settings/intelligence/context") {
                     com.halo.app.ui.screens.settings.ContextPrivacyScreen(ManualDependencyGraph.contextPrivacyViewModel,
@@ -1905,6 +1923,7 @@ fun AppShell(
                 }
                 composable("settings/voice/input") {
                     com.halo.app.ui.screens.settings.SpeechRecognitionSettingsScreen(ManualDependencyGraph.voiceSettingsViewModel,
+                        onOpenProvider = { navigateSafely("settings/intelligence/providers/openrouter") },
                         onBack = { navController.popBackStack() }, onSpeechLab = { navigateSafely("settings/voice/speech-lab") })
                 }
                 composable("settings/voice/speech-lab") {

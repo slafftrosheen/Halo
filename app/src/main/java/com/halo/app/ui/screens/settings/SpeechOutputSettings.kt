@@ -45,6 +45,9 @@ fun SpeechOutputSettings(viewModel: VoiceSettingsViewModel, onElevenLabs: () -> 
     val selection by registry.selector.ttsSelection.collectAsStateWithLifecycle()
     val elevenLabs = registry.providers.filterIsInstance<ElevenLabsTtsProvider>().firstOrNull()
     val cloudState = elevenLabs?.state?.collectAsStateWithLifecycle()?.value
+    val router = registry.providers.filterIsInstance<com.halo.providers.openrouter.OpenRouterSpeechProvider>().firstOrNull()
+    val routerState = router?.state?.collectAsStateWithLifecycle()?.value
+    val mode by com.halo.app.di.ManualDependencyGraph.privacyModes.mode.collectAsStateWithLifecycle()
     var fallback by remember { mutableStateOf(viewModel.cloudSynthesisFallback()) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -79,7 +82,16 @@ fun SpeechOutputSettings(viewModel: VoiceSettingsViewModel, onElevenLabs: () -> 
         HaloSettingsSection(uiText("halo's voice")) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 (listOf("AUTOMATIC" to "Automatic voice") + registry.providers.map { it.metadata.id to voiceChoiceLabel(it.metadata.id) }).forEach { (id, label) ->
-                    HaloWorkspaceRow(title = uiText(label), selected = selection.id == id, enabled = !saving && !testBusy && (id != com.halo.app.audio.SupertonicSpeechProvider.ID || (supertonicState != null && supertonic?.configured() == true)) && (id != com.halo.app.audio.KokoroSpeechProvider.ID || (kokoroState?.modelVersion != null && !importingPack)) && (id != ElevenLabsTtsProvider.ID || (cloudState?.configured == true && cloudState.voiceId != null && cloudState.modelId != null)), onClick = {
+                    val allowed = when (id) {
+                        com.halo.app.audio.SupertonicSpeechProvider.ID -> supertonicState != null && supertonic?.configured() == true
+                        com.halo.app.audio.KokoroSpeechProvider.ID -> kokoroState?.modelVersion != null && !importingPack
+                        ElevenLabsTtsProvider.ID -> cloudVoiceReady(mode, cloudState?.configured == true,
+                            cloudState?.modelId, cloudState?.voiceId)
+                        com.halo.providers.openrouter.OpenRouterSpeechProvider.ID -> cloudVoiceReady(mode,
+                            routerState?.configured == true, routerState?.modelId, routerState?.voiceId)
+                        else -> true
+                    }
+                    HaloWorkspaceRow(title = uiText(label), selected = selection.id == id, enabled = !saving && !testBusy && allowed, onClick = {
                         saving = true
                         scope.launch {
                             try { withContext(Dispatchers.IO) { registry.selector.selectTts(id) }; saveError = null }
@@ -148,7 +160,7 @@ fun SpeechOutputSettings(viewModel: VoiceSettingsViewModel, onElevenLabs: () -> 
                         Box {
                             OutlinedButton(onClick = { voicePicker = true }, enabled = !testBusy && !importingPack) { Text(uiText("Voice: %1\$s", voice)) }
                             DropdownMenu(expanded = voicePicker, onDismissRequest = { voicePicker = false }) {
-                                (0 until if(kokoro?.multilingualInstalled() == true) 103 else 11).forEach { id ->
+                                (0 until (kokoro?.voiceCount() ?: 0)).forEach { id ->
                                     DropdownMenuItem(text = { Text(uiText("Voice: %1\$s", id.toString())) }, onClick = {
                                         val version=state.modelVersion
                                         try {
@@ -164,7 +176,7 @@ fun SpeechOutputSettings(viewModel: VoiceSettingsViewModel, onElevenLabs: () -> 
                 }
             }
         }
-        registry.providers.filterIsInstance<com.halo.providers.openrouter.OpenRouterSpeechProvider>().firstOrNull()?.let {
+        router?.let {
             OpenRouterSpeechSettings(it)
         }
         HaloSettingsSection(uiText("Test audio output")) {

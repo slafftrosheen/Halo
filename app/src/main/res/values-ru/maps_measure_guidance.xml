@@ -1,0 +1,21 @@
+<resources>
+    <string name="map_place_kept">Место сохранено на телефоне.</string>
+    <string name="map_saved_intro">Сохраните название и координаты места, чтобы использовать его без интернета.</string>
+    <string name="map_add_place">Добавить место</string>
+    <string name="map_more_places">Показать ещё места</string>
+    <string name="map_distance_hint">Выберите начало или конец, затем сохранённое место или точку на схеме. Можно также ввести координаты ниже.</string>
+    <string name="map_pick_saved">Выбрать сохранённое место</string>
+    <string name="map_clear_points">Очистить обе точки</string>
+    <string name="ruler_first">1 из 4 · Нажмите на один конец предмета известной длины.</string>
+    <string name="ruler_second">2 из 4 · Нажмите на другой конец этого предмета.</string>
+    <string name="ruler_third">3 из 4 · Нажмите на начало измеряемого отрезка.</string>
+    <string name="ruler_fourth">4 из 4 · Нажмите на конец измеряемого отрезка.</string>
+    <string name="ruler_complete">Все четыре точки отмечены. Проверьте длину образца ниже.</string>
+    <string name="ruler_undo">Отменить последнюю точку</string>
+    <string name="ruler_again">Использовать тот же образец</string>
+    <string name="ruler_reference_short">Точки образца слишком близко. Очистите их и отметьте более длинный образец.</string>
+    <string name="ruler_object_short">Последние две точки слишком близко. Отмените последнюю и попробуйте снова.</string>
+    <string name="room_length_range">Введите длину от 0,01 до 100 метров.</string>
+    <string name="room_replace">Заменить текущий контур?</string>
+    <string name="room_replace_hint">Прямоугольник заменит все стены на этом эскизе.</string>
+</resources>

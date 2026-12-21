@@ -47,11 +47,34 @@ class OpenRouterRecognitionTest {
             RemoteDispatchRequest(OpenRouterRecognitionProvider.ID, RemoteOperation.HOSTED_SPEECH,
                 setOf(if (request.method == "GET") RemoteDataCategory.ACCOUNT_METADATA else RemoteDataCategory.AUDIO))
         }, server.url("/").toString())
+    @Test fun returningFromSetupPicksUpKeyEditsWithoutSendingOrInvalidatingUnchangedSettings() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        val data = disk().apply { remove(OpenRouterSpeechProvider.KEY) }
+        val provider = provider(data, Policy(), server)
+        try {
+            assertFalse(provider.state.value.configured)
+            data.putString(OpenRouterSpeechProvider.KEY, "fixture-key")
+            provider.refreshCredentialAvailability()
+            assertTrue(provider.state.value.configured)
+            val saved = provider.state.value.sourceVersion
+            provider.refreshCredentialAvailability()
+            assertEquals(saved, provider.state.value.sourceVersion)
+            assertEquals(0, server.requestCount)
+            server.enqueue(MockResponse().setHeader("Content-Type", "Application/JSON; charset=utf-8")
+                .setBody("""{"data":[{"id":"test/asr","architecture":{"output_modalities":["transcription"]}}]}"""))
+            assertEquals("test/asr", provider.refreshModels().single().id)
+            data.remove(OpenRouterSpeechProvider.KEY)
+            provider.refreshCredentialAvailability()
+            assertFalse(provider.health())
+            assertEquals(1, server.requestCount)
+        } finally { provider.close(); server.shutdown() }
+    }
     @Test fun sharedKeyDedicatedCatalogAndMultipartTranscriptionPreservePcm() = runBlocking {
         val server = MockWebServer(); server.start()
         val provider = provider(disk(), Policy(), server)
         try {
-            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"data":[{"id":"vendor/transcription","name":"Transcription","architecture":{"output_modalities":["transcription"]}},{"id":"vendor/chat","architecture":{"output_modalities":["text"]}}]}"""))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"data":[null,{"architecture":{"output_modalities":["speech","transcription"]}},{"id":"vendor/transcription","name":"Transcription","architecture":{"output_modalities":["transcription"]}},{"id":"vendor/chat","architecture":{"output_modalities":["text"]}}]}"""))
             assertEquals(listOf("vendor/transcription"), provider.refreshModels().map { it.id })
             assertEquals("/models?output_modalities=transcription", server.takeRequest().path)
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"text":"Hello Halo"}"""))
@@ -94,6 +117,32 @@ class OpenRouterRecognitionTest {
             try { withTimeout(5000) { job.await() }; fail("Must cancel") } catch (_: CancellationException) {}
         } finally { provider.close(); server.shutdown() }
     }
+    @Test fun disconnectedResponseRejectsEvenACompleteJsonPrefixAndAllowsANewCapture() = runBlocking {
+        val server = MockWebServer().apply { start() }
+        val provider = provider(disk(), Policy(), server)
+        try {
+            // MockWebServer sends half the advertised body. The prefix alone is valid JSON.
+            val prefix = """{"text":"partial transcript"}"""
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
+                .setBody(prefix + " ".repeat(prefix.length))
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            val failure = runCatching {
+                withContext(provider.captureContext().context) { provider.recognize(sample) }
+            }.exceptionOrNull()
+            assertEquals(SpeechErrorCode.NETWORK_ERROR, (failure as? SpeechProviderException)?.code)
+            assertFalse(failure?.message.orEmpty().contains("partial transcript"))
+            assertEquals(1, server.requestCount)
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("""{"text":"Fresh capture"}"""))
+            val fresh = withContext(provider.captureContext().context) {
+                provider.recognize(sample.copy(captureId = "new-fixture"))
+            }
+            assertEquals("Fresh capture", fresh.text)
+            assertEquals(2, server.requestCount)
+        } finally { provider.close(); server.shutdown() }
+    }
+
     @Test fun errorsAreBoundedAndNeverExposeServerText() = runBlocking {
         val server = MockWebServer(); server.start(); val provider = provider(disk(), Policy(), server)
         try {

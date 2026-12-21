@@ -45,6 +45,7 @@ internal class HaloRecordTransport(
     private val playbackSpeed: MutableFloatState,
 ) {
     private var player: MediaPlayer? = null
+    private var appliedSpeed = 1f
     private var queuedPosition: Int? = null
     var playing: Boolean by mutableStateOf(false)
         private set
@@ -55,9 +56,16 @@ internal class HaloRecordTransport(
     val speed: Float get() = playbackSpeed.floatValue
 
     fun changeSpeed(value: Float) {
-        playbackSpeed.floatValue = value
-        if (playing) runCatching { player?.let { it.playbackParams = it.playbackParams.setSpeed(value) } }
-            .onFailure { inputs.value.onFailure("Could not change playback speed.") }
+        if (value !in .5f..2f) return
+        try {
+            if (playing) player?.let {
+                it.playbackParams = it.playbackParams.setSpeed(value)
+                appliedSpeed = value
+            }
+            playbackSpeed.floatValue = value
+        } catch (_: Exception) {
+            inputs.value.onFailure("Could not change playback speed.")
+        }
     }
 
     fun toggle() {
@@ -84,15 +92,16 @@ internal class HaloRecordTransport(
 
     fun seek(requested: Int, play: Boolean = false) {
         val currentInputs: HaloRecordPlaybackInputs = inputs.value
+        if (preparing || !currentInputs.allowed()) return
         val draft: HaloRecordDraft = currentInputs.draft ?: return
         val low: Int = currentInputs.selection?.startMs ?: 0
         val high: Int = currentInputs.selection?.endMs ?: currentInputs.audio?.durationMs ?: draft.elapsedSeconds * 1_000
-        val target: Int = requested.coerceIn(low, high)
+        val target: Int = requested.coerceIn(low, (high - 1).coerceAtLeast(low))
         position = target
         val current: MediaPlayer? = player
-        if (current == null || preparing) {
+        if (current == null) {
             queuedPosition = target
-            if (play && !preparing) toggle()
+            if (play) toggle()
         } else runCatching {
             if (play && !playing) { queuedPosition = target; toggle() }
             else current.seekTo(target)
@@ -107,6 +116,14 @@ internal class HaloRecordTransport(
     }
 
     fun pause() {
+        // A late prepare/seek callback must not begin playback after leaving the screen.
+        if (preparing) {
+            val requested = position
+            release()
+            queuedPosition = requested
+            position = requested
+            return
+        }
         if (playing) runCatching { player?.pause() }
         playing = false
     }
@@ -114,6 +131,7 @@ internal class HaloRecordTransport(
     fun release() {
         player?.release()
         player = null
+        appliedSpeed = 1f
         queuedPosition = null
         playing = false
         preparing = false
@@ -141,9 +159,9 @@ internal class HaloRecordTransport(
     private fun completed(media: MediaPlayer) {
         if (player !== media) return
         playing = false
-        val trim: HaloRecordWindow = inputs.value.trim ?: return
-        runCatching { media.seekTo(trim.startMs) }
-        position = trim.startMs
+        val start = inputs.value.trim?.startMs ?: 0
+        runCatching { media.seekTo(start) }
+        position = start
     }
 
     private fun resume(media: MediaPlayer) {
@@ -160,7 +178,12 @@ internal class HaloRecordTransport(
             if (start == null) play(media)
             else {
                 preparing = true
-                media.setOnSeekCompleteListener { ready -> ready.setOnSeekCompleteListener(null); play(ready) }
+                media.setOnSeekCompleteListener { ready ->
+                    if (player === ready) {
+                        ready.setOnSeekCompleteListener(null)
+                        play(ready)
+                    }
+                }
                 media.seekTo(start)
             }
         } catch (_: Exception) { failPlayback() }
@@ -172,7 +195,12 @@ internal class HaloRecordTransport(
         if (!inputs.value.allowed() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         try {
             media.start()
-            if (speed != 1f) media.playbackParams = media.playbackParams.setSpeed(speed)
+            // A paused player retains the previous non-default speed even when the
+            // user has returned the selector to normal speed.
+            if (speed != appliedSpeed) {
+                media.playbackParams = media.playbackParams.setSpeed(speed)
+                appliedSpeed = speed
+            }
             playing = true
         } catch (_: Exception) { failPlayback() }
     }

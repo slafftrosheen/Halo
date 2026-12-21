@@ -164,6 +164,52 @@ class StudioLocalWorkflowTest {
         service.detachProject(token)
         assertTrue(runCatching { service.edit(undone.id, undone.revision, "select_pixels", mapOf("shape" to "subject")) }.isFailure)
     }
+    @Test fun fixedPosterImageArrangementRecoveryAndPngUseTheReviewedRevision() = runTest {
+        val tools = com.halo.app.di.tools.StudioToolExecutor(service)
+        suspend fun call(name: String, arguments: Map<String, Any>) = tools.execute(com.halo.sdk.provider.ToolCall("fixture", name, arguments))
+        suspend fun receipt(name: String, arguments: Map<String, Any>) = org.json.JSONObject(
+            (call(name, arguments) as com.halo.runtime.cognition.tools.ToolExecutionResult.Success).output)
+        val created = receipt("halo_studio_create", mapOf("title" to "Event", "preset" to "CANVAS_POSTER"))
+        val id = created.getString("projectId"); val rev = created.getLong("revision")
+        projects.create("Ordinary illustration")
+        val board = canvases.create("Ordinary board")
+        assertTrue(canvases.observe(board).first()!!.nodes.isEmpty())
+        val posters = receipt("halo_studio_list", mapOf("postersOnly" to true)).getJSONArray("projects")
+        assertEquals(1, posters.length()); assertEquals(id, posters.getJSONObject(0).getString("projectId"))
+        val image = files.createManagedFile("photo.png", "image/png", png(), id, rev.toString(), "{}")
+        readable(image)
+        suspend fun edit(revision: Long, op: String, fields: Map<String, Any>) = receipt("halo_studio_edit",
+            mapOf("projectId" to id, "revision" to revision, "operation" to op, "fields" to fields))
+        val imported = edit(rev, "import_image", mapOf("objectId" to image.objectId.value, "sourceVersion" to image.version!!))
+        val layer = imported.getString("selectedLayerId")
+        val styled = edit(imported.getLong("revision"), "update_layer", mapOf("layerId" to layer, "changes" to mapOf(
+            "opacity" to 700, "bounds" to mapOf("x" to 100, "y" to 100, "width" to 500, "height" to 400))))
+        val saved = receipt("halo_studio_save", mapOf("projectId" to id, "revision" to styled.getLong("revision"), "action" to "save"))
+        val version = saved.getLong("revision")
+        val moved = edit(version, "position_layer", mapOf("layerId" to layer, "horizontal" to "RIGHT"))
+        val undone = edit(moved.getLong("revision"), "undo", emptyMap())
+        assertEquals(100, projects.get(id)!!.session.current.layers.single { it.id == layer }.bounds.x)
+        val removed = edit(undone.getLong("revision"), "delete_layer", mapOf("layerId" to layer))
+        val target = edit(removed.getLong("revision"), "restore_version", mapOf("version" to version)).getLong("revision")
+        assertEquals(700, projects.get(id)!!.session.current.layers.single { it.id == layer }.opacity)
+        for ((name, args) in listOf("halo_studio_get" to mapOf("previewRevision" to rev),
+            "halo_studio_export" to mapOf("revision" to rev, "format" to "PNG"),
+            "halo_studio_edit" to mapOf("revision" to target, "operation" to "position_layer", "fields" to mapOf("layerId" to layer, "offsetX" to -101)),
+            "halo_studio_edit" to mapOf("revision" to target, "operation" to "resize", "fields" to mapOf("width" to 20, "height" to 20)))) {
+            assertTrue(call(name, args + ("projectId" to id)) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+        }
+        val preview = receipt("halo_studio_get", mapOf("projectId" to id, "previewRevision" to target))
+        assertTrue(preview.getBoolean("renderedLocally")); assertFalse(preview.has("outputId"))
+        val output = receipt("halo_studio_export", mapOf("projectId" to id, "revision" to target, "format" to "PNG"))
+        val key = output.getString("outputId")
+        assertEquals(target, output.getLong("revision")); assertEquals(target.toString(), db.workspaceContextDao().provenanceFor(key)!!.revision)
+        val file = requireNotNull(files.getFile(WorkspaceObjectId(key)))
+        assertEquals(output.getString("fileVersion"), file.version)
+        val dimensions = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(db.workspaceFileDao().getFile(key)!!.ownedCopyPath, dimensions)
+        assertEquals(1080 to 1440, dimensions.outWidth to dimensions.outHeight)
+        assertEquals(image.sha256, files.getFile(image.objectId)?.sha256)
+    }
     @Test fun assistantUsesSameRevisionGuardAndDispatchReceiptsAsLocalEditing() = runTest {
         val tools = com.halo.app.di.tools.StudioToolExecutor(service)
         val definitions = tools.definitions()

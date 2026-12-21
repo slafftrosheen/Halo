@@ -28,7 +28,7 @@ class MemoryHubViewModel(
     val learning: PersonalLearningRepository,
     val memoryUse: StateFlow<Boolean>,
     private val setMemoryUse: (Boolean) -> Unit,
-    private val scopeName: suspend (MemoryScope, String) -> String?,
+    internal val scopeName: suspend (MemoryScope, String) -> String?,
     private val eligibleScopes: suspend () -> List<MemoryScopeChoice>,
 ) : ViewModel() {
     private val refresh = MutableStateFlow(0L)

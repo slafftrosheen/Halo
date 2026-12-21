@@ -32,7 +32,7 @@ internal class ContinuityTestStorage : Storage {
 }
 internal fun WorkspaceFileToolsFixture.contextOwner() = WorkspaceContextStore(database, notes, ContinuityTestStorage())
 internal fun WorkspaceFileToolsFixture.continuity(context: WorkspaceContextStore = contextOwner()) = WorkspaceContinuity(database, context, files, tools, WorkspaceHandoffRequests(scope, {}))
-internal fun WorkspaceFileToolsFixture.studio() = StudioService(context, StudioProjectRepository(database), files, workspace,
+internal fun WorkspaceFileToolsFixture.studio(outputFiles: WorkspaceFileRepository = files) = StudioService(context, StudioProjectRepository(database), outputFiles, workspace,
     StudioRenderer(context, files, workspace), NotebookAssetRepository(context, database), canvases, database.workspaceContextDao(), StudioUiRequests(scope, {}))
 internal fun noPdf() = object : StudyPdfPages {
     override suspend fun pageCount(file: WorkspaceFile): Int = error("No PDF in this fixture")

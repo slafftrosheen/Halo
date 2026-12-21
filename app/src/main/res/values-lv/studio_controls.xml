@@ -1,0 +1,5 @@
+<resources>
+    <string name="studio_controls_more">Citas darbības ar slāni “%1$s”</string>
+    <string name="studio_controls_front">Pārvietot priekšplānā</string>
+    <string name="studio_controls_back">Pārvietot aizmugurē</string>
+</resources>

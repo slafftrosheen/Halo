@@ -1,0 +1,10 @@
+<resources>
+    <string name="notebook_zoom_percent">%1$d%%</string>
+    <string name="notebook_unchecked">Не отмечено</string>
+    <string name="notebook_indent_more">Увеличить отступ</string>
+    <string name="notebook_indent_less">Уменьшить отступ</string>
+    <string name="notebook_empty_replacement">Если оставить поле замены пустым, найденный текст будет удалён.</string>
+    <string name="notebook_remove_matches">Удалить найденный текст во всей заметке? Найдено совпадений — %1$d.</string>
+    <string name="notebook_replace_matches">Заменить найденный текст во всей заметке? Найдено совпадений — %1$d.</string>
+    <string name="notebook_tokens">Примерное число токенов · %1$d</string>
+</resources>

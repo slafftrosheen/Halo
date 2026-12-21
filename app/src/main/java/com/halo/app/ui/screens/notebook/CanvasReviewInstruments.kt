@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.data.notebook.CanvasNode
@@ -18,6 +17,7 @@ import com.halo.app.data.notebook.CanvasNodeType
 import com.halo.app.data.notebook.CanvasReviewPin
 import com.halo.app.data.notebook.NoteCommentReply
 import com.halo.app.language.uiText
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.zone6.Zone6ButtonSheet
 
 @Composable
@@ -54,7 +54,7 @@ internal fun CanvasPickPin(
 @Composable
 internal fun CanvasReviewPinIcon(pin: CanvasReviewPin?, modifier: Modifier = Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.halo_ic_annotate),
+        HaloIcon(R.drawable.halo_ic_annotate,
             contentDescription = uiText(if (pin?.resolved == true) "Resolved comment" else "Open comment"),
             modifier = Modifier.fillMaxSize(.62f),
             tint = if (pin?.resolved == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)

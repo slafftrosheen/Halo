@@ -54,6 +54,7 @@ class EverydayToolExecutor(
     private val knowledge: () -> OfflineKnowledge = { error("Offline knowledge is unavailable") },
     private val keepArticle: (suspend (SavedArticleIdentity) -> com.halo.app.data.workspace.WorkspaceContinuityItem)? = null,
     private val phoneCity: suspend () -> OfflineCity? = { null },
+    private val settleReminder: (suspend (OrganizerRecord) -> DeliveryReceipt?)? = null,
 ) : ToolExecutor, ToolPreflightProvider {
     override fun definitions() = EverydayToolContracts.definitions.filter { it.name != "halo_source_keep_article" || keepArticle != null }
     override suspend fun preflight(toolCall: ToolCall): ToolPreflightResult {
@@ -132,6 +133,10 @@ class EverydayToolExecutor(
                     ToolRejectionKind.RESOURCE_UNAVAILABLE)
                 mutationStarted && toolCall.functionName == "halo_source_image" -> ToolExecutionResult.Failed(toolCall.id,toolCall.functionName,
                     "Image analysis could not be confirmed or disclosed. Do not automatically repeat a potentially billed request.", completionUnknown=true,code="SOURCE_IMAGE_UNCERTAIN")
+                toolCall.functionName == "halo_source_get" && (error is CollectorConflict || error is IllegalArgumentException) ->
+                    ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                        "The saved item or its version is unavailable. Use halo_source_query to check readStatus and get the current id, version and contentRevision. Do not refresh automatically.",
+                        if (error is CollectorConflict) ToolRejectionKind.RESOURCE_UNAVAILABLE else ToolRejectionKind.INVALID_ARGUMENTS)
                 error is OrganizerConflict || error is CollectorConflict -> rejected(ToolRejectionKind.RESOURCE_UNAVAILABLE)
                 error is IllegalArgumentException -> rejected(ToolRejectionKind.INVALID_ARGUMENTS)
                 mutationStarted -> ToolExecutionResult.Failed(toolCall.id,toolCall.functionName,
@@ -192,10 +197,20 @@ class EverydayToolExecutor(
                 val grants=if(child) briefs.settings().childRecordIds else null
                 val calendar=a.optionalString("calendar")?.let(OrganizerCalendar::valueOf)
                 fun visible(row: OrganizerRecord) = (grants == null || row.id in grants) && (calendar == null || row.calendar == calendar)
-                if(a.containsKey("from") || a.containsKey("until")) {
-                    val from=Instant.parse(a.string("from"));val until=Instant.parse(a.string("until"))
+                val zone = ZoneId.systemDefault()
+                val compact = if (a["compact"] == true) EverydayCompactRead(clock.instant(), zone, child, a) else null
+                require(compact != null || "day" !in a && "limit" !in a)
+                val range = compact?.dayRange()
+                require(range == null || "from" !in a && "until" !in a)
+                if(range != null || a.containsKey("from") || a.containsKey("until")) {
+                    val from = range?.first ?: Instant.parse(a.string("from"))
+                    val until = range?.second ?: Instant.parse(a.string("until"))
                     require(until>from && Duration.between(from,until).toDays()<=366)
                     val rows=organizer.agenda(from,until,kinds).filter {visible(it.record)}
+                    if (compact != null) {
+                        val query = a.optionalString("query")?.trim().orEmpty()
+                        return compact.agenda(rows.filter { it.record.title.contains(query, ignoreCase = true) }, from, until)
+                    }
                     JSONObject().put("occurrences",JSONArray(rows.drop(offset).take(50).map { row ->
                         occurrence(if (child) row.copy(examLessons = emptyList()) else row)
                     }))
@@ -203,6 +218,7 @@ class EverydayToolExecutor(
                 } else {
                     val rows=organizer.search(a.optionalString("query").orEmpty()).filter {it.kind in kinds && visible(it)}
                         .map {if(child) it.copy(parentId=it.parentId?.takeIf {id -> id in grants.orEmpty()}) else it}
+                    if (compact != null) return compact.records(rows, organizer.repository, elapsedMs(), bootId())
                     JSONObject().put("records",JSONArray(rows.drop(offset).take(50).map { summary(it) }))
                         .put("nextOffset",if(offset+50<rows.size) offset+50 else JSONObject.NULL)
                 }
@@ -221,6 +237,10 @@ class EverydayToolExecutor(
             "halo_organizer_create" -> {
                 val p=a.map("record");val kind=OrganizerKind.valueOf(p.string("kind"))
                 val start = p.optionalMap("time")?.let(::time)
+                // Approval may arrive after the exact proposed instant. Never roll it to the next day.
+                if (kind == OrganizerKind.REMINDER && "repeat" !in p) {
+                    require(requireNotNull(start).instant(ZoneId.systemDefault()) > clock.instant())
+                }
                 val examDate = p.optionalString("examDate")?.let(LocalDate::parse)
                 val lessonRefs = p.optionalMaps("examLessons").map { it.string("sessionId") to it.long("version") }
                 require(examDate != null || lessonRefs.isEmpty())
@@ -233,7 +253,24 @@ class EverydayToolExecutor(
                     p.optionalLong("timerDurationMs"),(links(p) + plan?.second.orEmpty()).distinct(),p.optionalString("sourceUrl"),p.optionalString("sourceLabel"),
                     p.optionalString("location").orEmpty(),p.optionalLong("leaveBeforeMinutes")?.toInt(),
                     p.optionalString("calendar")?.let(OrganizerCalendar::valueOf) ?: OrganizerCalendar.PERSONAL, studyExam = plan?.first)
-                saved(value)
+                val result = saved(value)
+                if (kind == OrganizerKind.REMINDER) {
+                    result.getJSONObject("record").put("startOffset", value.time?.startOffset?.toString())
+                }
+                if (kind == OrganizerKind.REMINDER && value.repeat == null && settleReminder != null) {
+                    EverydayWriteAuthority.requireCurrent()
+                    val receipt = try {
+                        settleReminder.invoke(value)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null // The record is already durable. The outbox remains responsible for retries.
+                    }
+                    if (receipt != null && receipt.recordId == value.id && receipt.recordVersion == value.version) {
+                        result.put("deliveryState", receipt.state.name)
+                    }
+                }
+                result
             }
             "halo_organizer_edit" -> {
                 val value=organizer.requireCurrent(id(),version());val p=a.map("patch");require(p.isNotEmpty())
@@ -296,6 +333,8 @@ class EverydayToolExecutor(
             }
             "halo_clock_query" -> {
                 val rows=if(child) emptyList() else clocks.all()
+                if (a["compact"] == true) return EverydayCompactRead(clock.instant(), ZoneId.systemDefault(), child, a).clocks(rows)
+                require("offset" !in a && "limit" !in a)
                 JSONObject().put("phoneZoneId",ZoneId.systemDefault().id).put("clocks",JSONArray(rows.map {worldClock(it)}))
                     .put("cities",JSONArray(a.optionalString("query")?.let {cities.search(it,limit=20)}.orEmpty().map {city -> JSONObject().put("cityId",city.id).put("label",city.name).put("countryCode",city.countryCode).put("zoneId",city.zoneId).put("latitude",city.latitude).put("longitude",city.longitude)}))
                     .put("cityAttribution",OfflineCityCatalogue.ATTRIBUTION)
@@ -313,45 +352,7 @@ class EverydayToolExecutor(
                         clocks.reorder(rows.map {it.string("id")},rows.associate {it.string("id") to it.long("version")});JSONObject().put("saved",true)}
                 }
             }
-            "halo_source_query" -> {
-                val query = a.optionalString("query").orEmpty().trim()
-                val offset = a.optionalLong("offset")?.toInt() ?: 0
-                val matches = sources.states().filter { row ->
-                    val source = row.source
-                    (!child || source.childApproved && source.external && source.selected && source.enabled && !source.muted) &&
-                        (a["selectedOnly"] != true || source.selected) &&
-                        (a["category"] == null || source.category.name == a["category"]) &&
-                        (a["language"] == null || source.language == a["language"]) &&
-                        (source.title.contains(query, ignoreCase = true) || source.publisher.contains(query, ignoreCase = true))
-                }.sortedWith(compareBy<CollectorState> { !it.source.selected }.thenBy { it.source.title }.thenBy { it.source.id })
-                val terms = a.optionalString("articleQuery").orEmpty().split(Regex("\\s+")).filter(String::isNotBlank).distinct()
-                if (terms.isNotEmpty()) {
-                    val articles = matches.asSequence().flatMap { row ->
-                        val source = row.source
-                        val snapshot = row.snapshot?.takeIf {
-                            source.selected && source.enabled && !source.muted && it.sourceVersion == source.version
-                        }
-                        (snapshot?.payload as? CollectorPayload.Articles)?.items.orEmpty().asSequence()
-                            .filter { article -> terms.all { term ->
-                                article.title.contains(term, ignoreCase = true) || article.text.contains(term, ignoreCase = true)
-                            } }.map { Triple(source, requireNotNull(snapshot), it) }
-                    }.sortedWith(compareByDescending<Triple<CollectorSource, CollectorSnapshot, ArticleFact>> { hit ->
-                        terms.count { hit.third.title.contains(it, ignoreCase = true) }
-                    }.thenByDescending { it.third.publishedAt ?: Instant.MIN }).toList()
-                    val page = articles.drop(offset).take(14)
-                    JSONObject().put("untrustedContent", true).put("articles", JSONArray(page.map { (source, snapshot, article) ->
-                        JSONObject().put("id", source.id).put("version", source.version)
-                            .put("contentRevision", snapshot.contentRevision).put("articleId", article.id)
-                            .put("title", article.title.take(240)).put("publisher", article.publisher.take(120))
-                            .put("url", article.url).put("publishedAt", article.publishedAt?.toString() ?: JSONObject.NULL)
-                            .put("retrievedAt", snapshot.retrievedAt.toString()).put("stale", clock.instant() >= snapshot.expiresAt)
-                    })).put("nextOffset", (offset + page.size).takeIf { it < articles.size } ?: JSONObject.NULL)
-                } else {
-                    val page = matches.drop(offset).take(50)
-                    JSONObject().put("sources", JSONArray(page.map(::sourceSummary)))
-                        .put("nextOffset", (offset + page.size).takeIf { it < matches.size } ?: JSONObject.NULL)
-                }
-            }
+            "halo_source_query" -> SavedSourceDirectory(clock.instant(), power()).query(sources.states(), a, child)
             "halo_knowledge_catalogue" -> JSONObject().put("packs", JSONArray(knowledge().catalogue().map {
                 val pack = it.pack
                 JSONObject().put("id", pack.id).put("title", pack.title).put("publisher", pack.publisher)
@@ -375,14 +376,27 @@ class EverydayToolExecutor(
                     .put("entryCount", result.entries.size)
             }
             "halo_source_get" -> {
-                val value=source(id(),version(),child,true);val cached=value.snapshot?.takeIf {it.sourceVersion==value.source.version}
-                if ((a.optionalLong("offset") ?: 0) > 0 || (a.optionalLong("textOffset") ?: 0) > 0) require(a["contentRevision"] != null)
-                require(a["contentRevision"]==null || cached?.contentRevision==a["contentRevision"])
+                val value = source(id(), version(), child, true)
+                val cached = value.currentSourceSnapshot()
+                val detail = a["articleId"] != null || a["itemId"] != null
+                if (detail || (a.optionalLong("offset") ?: 0) > 0) require(a["contentRevision"] != null)
+                if (a["contentRevision"] != null && cached?.contentRevision != a["contentRevision"]) {
+                    throw CollectorConflict("Saved source content changed")
+                }
+                require(a["articleId"] == null || cached?.payload is CollectorPayload.Articles)
+                require(!detail || (a.optionalLong("offset") ?: 0) == 0L)
+                require(a["articleId"] == null || a["itemId"] == null)
+                require(detail || (a.optionalLong("textOffset") ?: 0) == 0L)
+                require(a["articleId"] != null || (a.optionalLong("imageOffset") ?: 0) == 0L)
                 val payload = (cached?.payload as? CollectorPayload.Local)?.takeIf { a["itemId"] != null }?.let { local ->
                     val item = requireNotNull(local.items.find { it.id == a["itemId"] })
                     CollectorPayload.Local(local.items.map { if (it.id == item.id) it.copy(summary = localFactContent(it) ?: it.summary) else it })
                 } ?: cached?.payload
-                sourceSummary(value).put("content", SavedSourcePages.read(payload, a, articleContent))
+                val compact = a["compact"] == true
+                if (compact) require(a["articleId"] != null && (a.optionalLong("imageOffset") ?: 0) == 0L)
+                val content = SavedSourcePages.read(payload, a, articleContent)
+                if (compact) compactArticleReceipt(sourceSummary(value), content)
+                else sourceSummary(value).put("content", content)
             }
             "halo_source_keep_article" -> {
                 val saved = requireNotNull(keepArticle).invoke(SavedArticleIdentity(id(), version(),
@@ -405,7 +419,7 @@ class EverydayToolExecutor(
             }
             "halo_source_image" -> {
                 val current = source(id(), version(), child, true)
-                val snapshot = requireNotNull(current.snapshot)
+                val snapshot = current.currentSourceSnapshot() ?: throw CollectorConflict("Saved source image changed")
                 require(snapshot.contentRevision == a.string("contentRevision"))
                 val article = requireNotNull((snapshot.payload as? CollectorPayload.Articles)?.items?.find { it.id == a.string("articleId") })
                 val images = articleContent(article.contentKey)?.images ?: article.images
@@ -513,14 +527,7 @@ class EverydayToolExecutor(
         .put("examLessonIds", JSONArray(o.examLessons.map { it.sessionId }))
     private fun receipt(r: DeliveryReceipt)=JSONObject().put("occurrenceKey",r.occurrenceKey).put("recordVersion",r.recordVersion).put("triggerAt",r.triggerAt.toString()).put("state",r.state.name).put("updatedAt",r.updatedAt.toString()).put("snoozedUntil",r.snoozedUntil?.toString())
     private fun worldClock(r: WorldClockRecord)=JSONObject().put("id",r.id).put("version",r.version).put("label",r.label).put("zoneId",r.zoneId).put("position",r.position).put("deleted",r.deletedAt!=null)
-    private fun sourceSummary(s: CollectorState)=JSONObject().put("id",s.source.id).put("version",s.source.version).put("title",s.source.title).put("publisher",s.source.publisher)
-        .put("kind",s.source.kind.name).put("category",s.source.category.name).put("language",s.source.language).put("selected",s.source.selected).put("enabled",s.source.enabled)
-        .put("muted",s.source.muted).put("childApproved",s.source.childApproved).put("refreshMinutes",s.source.refreshMinutes).put("contentRevision",s.snapshot?.contentRevision)
-        .put("retrievedAt",s.snapshot?.retrievedAt?.toString()).put("expiresAt",s.snapshot?.expiresAt?.toString()).put("attempt",s.attempt.state.name)
-        .put("attemptedAt",s.attempt.at?.toString()).put("nextAllowedAt",s.attempt.nextAllowedAt?.toString()).put("stale",s.snapshot?.stale(clock.instant(),s.source.external,power()) ?: true)
-        .put("mode",if(power()) "Power" else "Local").put("cached",s.snapshot!=null)
-        .put("city", s.source.place?.name).put("followPhoneLocation", s.source.followPhoneLocation)
-        .put("publisherUrl", s.source.attributionUrl)
+    private fun sourceSummary(s: CollectorState) = SavedSourceDirectory(clock.instant(), power()).summary(s)
     private fun briefSummary(b: EverydayBrief)=JSONObject().put("id",b.id).put("period",b.period.name).put("audience",b.audience.name).put("date",b.date.toString()).put("zoneId",b.zoneId).put("generatedAt",b.generatedAt.toString())
     private fun brief(b: EverydayBrief)=briefSummary(b).put("facts",JSONArray(b.facts.take(30).map {f -> JSONObject().put("id",f.id).put("kind",f.kind.name).put("title",f.title.take(200)).put("detail",f.detail.take(400)).put("sourceId",f.sourceId).put("revision",f.revision).put("at",f.at?.toString()).put("url",f.externalUrl)}))
         .put("sources",JSONArray(b.sources.map {s -> JSONObject().put("id",s.id).put("version",s.version).put("publisher",s.publisher).put("retrievedAt",s.retrievedAt?.toString()).put("expiresAt",s.expiresAt?.toString()).put("attempt",s.attempt.name)}))

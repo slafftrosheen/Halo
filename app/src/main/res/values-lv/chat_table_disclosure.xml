@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_show_table">Rādīt tabulu</string>
+    <string name="chat_hide_table">Paslēpt tabulu</string>
+    <string name="chat_show_chart_data">Rādīt diagrammas datus</string>
+    <string name="chat_hide_chart_data">Paslēpt diagrammas datus</string>
+    <string name="chat_table_expanded">Izvērsts</string>
+    <string name="chat_table_collapsed">Sakļauts</string>
+    <string name="chat_table_count">Rindu skaits: %1$d</string>
+    <string name="chat_table_preview_count">Rindu skaits: %1$d · Priekšskatījumā: pirmās %2$d</string>
+</resources>

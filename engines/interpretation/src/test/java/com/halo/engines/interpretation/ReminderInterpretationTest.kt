@@ -35,10 +35,26 @@ class ReminderInterpretationTest {
         assertNotEquals("true", result.metadata["clarificationOnly"])
     }
     @Test fun invalidMissingAndAmbiguousTimesStayInClarification() = runBlocking {
-        for (text in listOf("remind me to call John", "remind me to call John at seven", "remind me to call John at banana", "remind me to call John at 32:91")) {
+        for (text in listOf("remind me to call John", "remind me to call John at seven", "remind me to call John at banana",
+            "remind me to call John at 32:91", "remind me to call Mother ,tomorrow at 32:91...")) {
             val interpretation = engine().interpret(observation(text)).interpretation
             assertEquals(text, ReminderIntent, interpretation.intent)
             assertEquals(text, "true", interpretation.metadata["clarificationOnly"])
+        }
+    }
+    @Test fun punctuationKeepsDateAndTitleForVoiceAndKeyboard() = runBlocking {
+        for (text in listOf("remind me to call Mother ,tomorrow at 10 am...",
+            "Remind me to call Mother, tomorrow at 10 a.m.", "Remind me to call Mother at ten am tomorrow",
+            "Reminder tomorrow at 10:00: call Mother")) {
+            val spoken = observation(text)
+            for (input in listOf(spoken, spoken.copy(modality = Modality.TEXT, source = Source.USER))) {
+                val result = engine().interpret(input).interpretation
+                assertEquals(text, ReminderIntent, result.intent)
+                assertNotEquals(text, "true", result.metadata["clarificationOnly"])
+                val reminder = result.entities.filterIsInstance<ReminderEntity>().single()
+                assertEquals(text, "call Mother", reminder.message)
+                assertEquals(text, "tomorrow at 10:00", reminder.temporalExpression)
+            }
         }
     }
     @Test fun validRemindersAndEveningFollowupExecuteOnlyOnce() = runBlocking {

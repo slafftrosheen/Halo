@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.notebook
 
+import com.halo.app.ui.icons.HaloIconBadge
 import com.halo.app.ui.zone6.Choose
 import com.halo.app.ui.zone6.WORKSPACE_DOCK_DEFAULT
 import com.halo.app.ui.zone6.WORKSPACE_DOCK_KEY
@@ -50,26 +51,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DashboardCustomize
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAlt
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -77,8 +58,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,11 +72,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -122,6 +101,7 @@ import kotlinx.coroutines.flow.first
 private val primaryFilters = listOf(
     NotebookFilter.ALL,
     NotebookFilter.NOTES,
+    NotebookFilter.FAVORITES,
     NotebookFilter.PHOTOS,
     NotebookFilter.FILES,
     NotebookFilter.SCANS,
@@ -133,15 +113,6 @@ private val primaryFilters = listOf(
 )
 private val secondaryFilters = NotebookFilter.entries.filterNot {
     it in primaryFilters || it == NotebookFilter.GLASSES_PHOTOS
-}
-
-@Composable
-private fun LibraryDestination(label: String, glyph: HaloGlyph, route: String, enabled: Boolean, open: (String) -> Unit) {
-    FilledTonalButton(onClick = { open(route) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-        HaloIcon(glyph, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
 }
 
 @Composable
@@ -238,6 +209,12 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
     var showInboxCapture by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var importFile by rememberSaveable { mutableStateOf(false) }
     var showLocalSearch by rememberSaveable { mutableStateOf(false) }
+    var returnToLibrarySearch by remember { mutableStateOf(false) }
+    val librarySearchFocus = remember { FocusRequester() }
+    fun openRelatedSearch() {
+        focusManager.clearFocus()
+        showLocalSearch = true
+    }
     var toolkitRequest by remember { mutableStateOf<com.halo.app.ui.toolkit.ToolkitShelfRequest?>(null) }
     BindNotebookLibrary(librarySession, viewModel, libraryVisible = showLibrary && !sortMenu && !batchMenu &&
         !confirmTrash && !showWorkingSet && !showNewCollection && !showDeleteCollection && !showInboxCapture && !showLocalSearch &&
@@ -262,15 +239,19 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
         )
         else -> listOf(
             ShellPageAction("page.notebook.new-note", "New note", HaloGlyph.NOTE, !mutating) { viewModel.createNote() },
+            ShellPageAction("page.notebook.new-canvas", stringResource(R.string.studio_new_board),
+                HaloGlyph.NOTE, !mutating) { viewModel.createCanvas() },
             ShellPageAction("page.notebook.import", "Import", HaloGlyph.TOOL, !mutating) { importFile = true; showInboxCapture = true },
             ShellPageAction("page.notebook.organize", stringResource(R.string.zone5_organize), HaloGlyph.TOOL,
                 canUseSelection) { selecting = true },
             ShellPageAction("page.notebook.capture", "Quick capture", HaloGlyph.NOTE, !mutating) { showInboxCapture = true },
-            ShellPageAction("page.notebook.related", "Find related notes", HaloGlyph.SEARCH) { showLocalSearch = true },
+            ShellPageAction("page.notebook.related", "Find related notes", HaloGlyph.SEARCH) { openRelatedSearch() },
             ShellPageAction("page.notebook.context", "In chat", HaloGlyph.NOTE) { showWorkingSet = true },
             ShellPageAction("page.notebook.chats", "Saved chats", HaloGlyph.NOTE) { viewModel.setFilter(NotebookFilter.CHATS) },
             ShellPageAction("page.notebook.inbox", "Inbox", HaloGlyph.NOTE) { viewModel.setFilter(NotebookFilter.INBOX) },
         ) + listOfNotNull(
+            onOpenCanvasLibrary?.let { ShellPageAction("page.notebook.canvases", uiText("Canvases"), HaloGlyph.NOTE, !mutating, it) },
+            onOpenStudio?.let { ShellPageAction("page.notebook.studio", stringResource(R.string.directory_studio), HaloGlyph.TOOL, !mutating, it) },
             if (onOpenEveryday != null) ShellPageAction("page.notebook.private-papers",
                 stringResource(R.string.halo11_private_library_items), HaloGlyph.SECURITY) { onOpenEveryday("vault") } else null,
             state.duePractice.firstOrNull()?.let { due -> ShellPageAction("page.notebook.review", "Review cards", HaloGlyph.QUESTION) { viewModel.openStudy(due.sessionId, review = true) } },
@@ -333,9 +314,20 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
     }
     if (showInboxCapture) InboxCaptureDialog(initialImport = importFile) { showInboxCapture = false; importFile = false }
     if (showLocalSearch) NotebookLocalSearchSheet(
-        viewModel = viewModel, items = state.items, studySessions = state.studySessions,
+        viewModel = viewModel, initialQuery = queryText, studySessions = state.studySessions,
+        onLibrarySearch = { terms ->
+            showLocalSearch = false
+            if (terms != null && terms != queryText) viewModel.setQuery(terms)
+            returnToLibrarySearch = true
+        },
         onOpenModels = onOpenModels, onDismiss = { showLocalSearch = false },
     )
+    LaunchedEffect(returnToLibrarySearch) {
+        if (returnToLibrarySearch) {
+            val beforeSearch = (if (zoneTabs) 0 else 1) + (if (shellHosted) 0 else 1)
+            libraryList.scrollToItem(beforeSearch)
+        }
+    }
     if (batchMenu) com.halo.app.ui.presence.LocalizedMaterialBottomSheet(
         onDismissRequest = { batchMenu = false },
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -443,6 +435,12 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
         }
         if (showLibrary) item(key = "library-controls") {
             val colors = MaterialTheme.colorScheme
+            // Only request focus once the lazy item has attached its input.
+            if (returnToLibrarySearch) LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                librarySearchFocus.requestFocus()
+                returnToLibrarySearch = false
+            }
             Column(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -450,9 +448,9 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
                 HaloTextField(
                     value = queryText,
                     onValueChange = viewModel::setQuery,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(librarySearchFocus),
                     singleLine = true,
-                    leadingIcon = { Icon(painterResource(R.drawable.halo_ic_search), contentDescription = null) },
+                    leadingIcon = { HaloIcon(R.drawable.halo_ic_search, contentDescription = null) },
                     placeholder = { Text(stringResource(R.string.halo11_library_find), maxLines = 1,
                         overflow = TextOverflow.Ellipsis) },
                     inputContentDescription = uiText("Search your workspace"),
@@ -463,6 +461,14 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
                         unfocusedBorderColor = colors.outlineVariant,
                     ),
                     shape = RoundedCornerShape(18.dp), kind = VoiceFieldKind.SEARCH)
+                if (shellHosted && !selecting && queryText.isNotBlank()) {
+                    TextButton(onClick = ::openRelatedSearch, enabled = !mutating,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        HaloIcon(R.drawable.halo_ic_search, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(uiText("Find related notes"))
+                    }
+                }
                 if (parseLibrarySearchPrompt(queryText).monthSaved != null) {
                     Text(stringResource(R.string.halo11_search_previous_month_saved), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
@@ -480,11 +486,9 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
             }
         }
 
-        if (showLibrary && onOpenEveryday != null && libraryOverview && state.isLoaded) item("library-destinations") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibraryDestination(stringResource(R.string.halo11_library_private_papers), HaloGlyph.SECURITY,
-                    "vault", !mutating, onOpenEveryday)
-            }
+        if (showLibrary && libraryOverview && state.isLoaded) item("library-destinations") {
+            LibraryDestinations(!mutating, onOpenCanvasLibrary, onOpenStudio,
+                onOpenEveryday?.let { open -> { open("vault") } }, onNote = viewModel::createNote)
         }
         if (libraryOverview && state.isLoaded) {
             state.collectionSuggestion?.let { suggestion -> item("library-collection-suggestion") {
@@ -492,7 +496,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
                     onAdd = { viewModel.addLibrarySuggestion(suggestion) },
                     onDismiss = { viewModel.dismissLibrarySuggestion(suggestion) })
             } }
-            item("library-collections-header") {
+            if (state.collections.isNotEmpty()) item("library-collections-header") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.halo11_library_collections), Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -540,19 +544,31 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
         if (showLibrary) item(key = "organize") {
             if (libraryOverview) {
                 val title = if (state.sort == NotebookSort.UPDATED) R.string.halo11_library_recent else R.string.halo11_home_library
-                Text(stringResource(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    if (state.collections.isEmpty() && state.isLoaded) {
+                        TextButton(onClick = { showNewCollection = true }, enabled = !mutating) {
+                            HaloIcon(R.drawable.ic_halo_library_collection_add, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(uiText("New collection"))
+                        }
+                    }
+                }
             }
             // NB01: the sort/select row must wrap when labels grow (200% font).
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box {
+                    val sortLabel = if (state.sort == NotebookSort.TOOL) stringResource(R.string.page_library_by_tool) else uiText(state.sort.label)
                     TextButton(onClick = { sortMenu = true },
                         modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (state.sort == NotebookSort.TOOL) stringResource(R.string.page_library_by_tool) else uiText(state.sort.label))
+                        Text(stringResource(R.string.note_library_sort_by, sortLabel))
                     }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
                         NotebookSort.entries.forEach { sort -> DropdownMenuItem(
                             text = { Text(if (sort == NotebookSort.TOOL) stringResource(R.string.page_library_by_tool) else uiText(sort.label)) },
+                            trailingIcon = { if (state.sort == sort) HaloIcon(R.drawable.halo_ic_check, uiText("Selected")) },
                             onClick = { viewModel.setSort(sort); sortMenu = false }) }
                     }
                 }
@@ -667,9 +683,9 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
                     )
                 } else {
                 NotebookEmptyGuidance(state.query, state.filter, state.selectedCollectionId != null, !mutating,
-                    viewModel::createNote, viewModel::createCanvas) {
-                    viewModel.setQuery(""); viewModel.setFilter(NotebookFilter.ALL); viewModel.selectCollection(null)
-                }
+                    viewModel::createNote, viewModel::createCanvas,
+                    onShowLibrary = { viewModel.setQuery(""); viewModel.setFilter(NotebookFilter.ALL); viewModel.selectCollection(null) },
+                    onClearSearch = { viewModel.setQuery("") })
                 if (notebookEmptyAction(state.query, state.filter, state.selectedCollectionId != null) == NotebookEmptyAction.CREATE_NOTE) {
                     TextButton(onClick = { importFile = true; showInboxCapture = true }, enabled = !mutating,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -781,7 +797,7 @@ private fun SectionTitle(title: String, trailing: String) {
 private fun WorkspaceToolCard(
     title: String,
     subtitle: String,
-    icon: ImageVector,
+    @androidx.annotation.DrawableRes icon: Int,
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     onClick: () -> Unit,
@@ -805,7 +821,7 @@ private fun WorkspaceToolCard(
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
+                    HaloIcon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
                 }
             }
             Column {
@@ -823,7 +839,8 @@ private fun WorkspaceToolCard(
 }
 
 @Composable
-private fun FilterBar(selected: NotebookFilter, onSelect: (NotebookFilter) -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+internal fun FilterBar(selected: NotebookFilter, onSelect: (NotebookFilter) -> Unit) {
     var moreExpanded by remember { mutableStateOf(false) }
     val palette = MaterialTheme.colorScheme
     val chipColors = FilterChipDefaults.filterChipColors(
@@ -831,27 +848,24 @@ private fun FilterBar(selected: NotebookFilter, onSelect: (NotebookFilter) -> Un
         selectedContainerColor = palette.primary.copy(alpha = .10f),
         selectedLabelColor = palette.primary,
     )
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        primaryFilters.forEach { filter ->
-            val photoFamily = filter == NotebookFilter.PHOTOS && selected == NotebookFilter.GLASSES_PHOTOS
-            FilterChip(selected == filter || photoFamily, { onSelect(filter) },
-                label = { Text(libraryFilterLabel(filter)) }, shape = RoundedCornerShape(12.dp), colors = chipColors)
+    val active = if (selected == NotebookFilter.GLASSES_PHOTOS) NotebookFilter.PHOTOS else selected
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Keep the active filter and reset visible. The menu holds the complete list.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf(NotebookFilter.ALL, active) + primaryFilters).distinct().take(3).forEach { filter ->
+                FilterChip(active == filter, { onSelect(filter) },
+                    label = { Text(libraryFilterLabel(filter)) }, shape = RoundedCornerShape(12.dp), colors = chipColors)
+            }
         }
         Box {
-            FilterChip(
-                selected = selected in secondaryFilters,
-                onClick = { moreExpanded = true },
-                label = { Text(if (selected in secondaryFilters) libraryFilterLabel(selected) else uiText("More")) },
-                shape = RoundedCornerShape(12.dp), colors = chipColors,
-            )
+            IconButton(onClick = { moreExpanded = true }, modifier = Modifier.size(48.dp)) {
+                HaloIcon(R.drawable.halo_ic_filter, stringResource(R.string.learnhub_mem_filters))
+            }
             DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                secondaryFilters.forEach { filter ->
+                (primaryFilters + secondaryFilters).forEach { filter ->
                     DropdownMenuItem(
                         text = { Text(libraryFilterLabel(filter)) },
+                        trailingIcon = if (filter == active) ({ HaloIcon(R.drawable.halo_ic_check, null) }) else null,
                         onClick = { moreExpanded = false; onSelect(filter) },
                     )
                 }
@@ -907,7 +921,7 @@ private fun LibraryCollectionRow(collection: NotebookCollection, onOpen: () -> U
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = MaterialTheme.shapes.small, color = tile, contentColor = ink, modifier = Modifier.size(34.dp)) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.halo_ic_collections), null, Modifier.size(18.dp))
+                    HaloIcon(R.drawable.halo_ic_collections, null, Modifier.size(18.dp))
                 }
             }
             Text(collection.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -934,14 +948,14 @@ private fun CollectionBar(
         FilterChip(
             selected = state.selectedCollectionId == null,
             onClick = { onSelect(null) },
-            leadingIcon = { Icon(painterResource(R.drawable.halo_ic_inbox), null, Modifier.size(18.dp)) },
+            leadingIcon = { HaloIcon(R.drawable.halo_ic_inbox, null, Modifier.size(18.dp)) },
             label = { Text(uiText("Library")) },
         )
         state.collections.forEach { collection ->
             FilterChip(
                 selected = state.selectedCollectionId == collection.id,
                 onClick = { onSelect(collection.id) },
-                leadingIcon = { Icon(painterResource(R.drawable.halo_ic_collections), null, Modifier.size(18.dp)) },
+                leadingIcon = { HaloIcon(R.drawable.halo_ic_collections, null, Modifier.size(18.dp)) },
                 label = { Text(collection.name) },
             )
         }
@@ -954,7 +968,7 @@ private fun CollectionBar(
                     com.halo.app.ui.zone5.Zone5Icon("action_private", HaloGlyph.SECURITY, Modifier.size(24.dp), contentDescription = label)
                 }
             }
-            IconButton(onClick = onDelete) { Icon(painterResource(R.drawable.halo_ic_trash), uiText("Delete selected collection")) }
+            IconButton(onClick = onDelete) { HaloIcon(R.drawable.halo_ic_trash, uiText("Delete selected collection")) }
         }
     }
 }
@@ -973,10 +987,11 @@ private fun canProtectLibraryItem(item: NotebookWorkspaceItem): Boolean {
     }
 }
 
-internal enum class NotebookEmptyAction { CREATE_NOTE, CREATE_CANVAS, SHOW_LIBRARY }
+internal enum class NotebookEmptyAction { CREATE_NOTE, CREATE_CANVAS, SHOW_LIBRARY, CLEAR_SEARCH }
 
 internal fun notebookEmptyAction(query: String, filter: NotebookFilter, inCollection: Boolean): NotebookEmptyAction = when {
-    query.isNotBlank() || inCollection -> NotebookEmptyAction.SHOW_LIBRARY
+    query.isNotBlank() -> NotebookEmptyAction.CLEAR_SEARCH
+    inCollection -> NotebookEmptyAction.SHOW_LIBRARY
     filter == NotebookFilter.CANVASES -> NotebookEmptyAction.CREATE_CANVAS
     filter in listOf(NotebookFilter.ALL, NotebookFilter.NOTES) -> NotebookEmptyAction.CREATE_NOTE
     else -> NotebookEmptyAction.SHOW_LIBRARY
@@ -984,7 +999,8 @@ internal fun notebookEmptyAction(query: String, filter: NotebookFilter, inCollec
 
 @Composable
 internal fun NotebookEmptyGuidance(query: String, filter: NotebookFilter, inCollection: Boolean,
-    enabled: Boolean, onCreateNote: () -> Unit, onCreateCanvas: () -> Unit, onShowLibrary: () -> Unit) {
+    enabled: Boolean, onCreateNote: () -> Unit, onCreateCanvas: () -> Unit, onShowLibrary: () -> Unit,
+    onClearSearch: () -> Unit) {
     val action = notebookEmptyAction(query, filter, inCollection)
     val title = when {
         query.isNotBlank() -> "No matches"
@@ -995,21 +1011,24 @@ internal fun NotebookEmptyGuidance(query: String, filter: NotebookFilter, inColl
         else -> "Nothing in this view"
     }
     val message = when (action) {
-        NotebookEmptyAction.CREATE_NOTE -> "Create a note, import a file, or capture something for later. Find it here when you return."
-        NotebookEmptyAction.CREATE_CANVAS -> "Create a board, then add text, media or links to your existing notes."
-        NotebookEmptyAction.SHOW_LIBRARY -> "Choose the whole library to see your items. Filters do not delete anything."
+        NotebookEmptyAction.CLEAR_SEARCH -> stringResource(R.string.note_find_clear_hint)
+        NotebookEmptyAction.CREATE_NOTE -> uiText("Create a note, import a file, or capture something for later. Find it here when you return.")
+        NotebookEmptyAction.CREATE_CANVAS -> uiText("Create a board, then add text, media or links to your existing notes.")
+        NotebookEmptyAction.SHOW_LIBRARY -> uiText("Choose the whole library to see your items. Filters do not delete anything.")
     }
     val label = when (action) {
+        NotebookEmptyAction.CLEAR_SEARCH -> "Clear search"
         NotebookEmptyAction.CREATE_NOTE -> "Create note"
         NotebookEmptyAction.CREATE_CANVAS -> "New canvas"
         NotebookEmptyAction.SHOW_LIBRARY -> "Show whole library"
     }
     val onClick = when (action) {
+        NotebookEmptyAction.CLEAR_SEARCH -> onClearSearch
         NotebookEmptyAction.CREATE_NOTE -> onCreateNote
         NotebookEmptyAction.CREATE_CANVAS -> onCreateCanvas
         NotebookEmptyAction.SHOW_LIBRARY -> onShowLibrary
     }
-    HaloEmptyState(uiText(title), uiText(message), HaloGlyph.NOTE,
+    HaloEmptyState(uiText(title), message, HaloGlyph.NOTE,
         action = HaloHeaderAction(uiText(label), onClick), enabled = enabled)
 }
 
@@ -1058,21 +1077,23 @@ internal fun WorkspaceObjectRow(
             Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(shape = com.halo.app.ui.design.HaloShapes.control, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(icon), null, Modifier.size(23.dp),
-                        com.halo.app.ui.zone5.zone5FileInk(MaterialTheme.colorScheme))
-                }
+            val mark = when {
+                row.type == WorkspaceObjectType.CANVAS -> R.drawable.ic_workspace_canvases
+                row.type == WorkspaceObjectType.ARTIFACT && row.contentRef.startsWith("studio:") -> R.drawable.ic_workspace_studio
+                item.libraryKind == HaloLibraryKind.NOTE -> R.drawable.ic_workspace_file_tools
+                else -> icon
             }
+            HaloIconBadge(mark, 38.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val typeLabel = if (item.libraryKind == HaloLibraryKind.FILE || item.libraryKind == null) uiText(workspaceTypeLabel(row))
                     else stringResource(item.libraryKind.label)
                 Text(workspaceDisplayTitle(row.title, item.snippet, typeLabel), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val dateLabel = java.text.DateFormat.getDateTimeInstance(
-                    java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT,
-                    androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-                ).format(java.util.Date(row.updatedAt))
+                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                val dateLabel = (if (DateUtils.isToday(row.updatedAt))
+                    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale)
+                else java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale))
+                    .format(java.util.Date(row.updatedAt))
                 val collectionLabel = selectedCollectionName?.takeIf { inSelectedCollection }
                     ?: if (row.inInbox) uiText("Inbox") else null
                 val glassesLabel = if (item.fromGlasses) stringResource(R.string.halo11_library_from_glasses) else null
@@ -1094,8 +1115,8 @@ internal fun WorkspaceObjectRow(
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
                 val isDark = MaterialTheme.colorScheme.background.luminance() < .5f
-                Icon(
-                    if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                HaloIcon(
+                    if (favorite) R.drawable.halo_control_favorite_on else R.drawable.halo_control_favorite,
                     contentDescription = uiText(if (favorite) "Remove favorite" else "Add favorite"),
                     tint = if (favorite) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1103,7 +1124,7 @@ internal fun WorkspaceObjectRow(
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.halo_ic_more),
+                    HaloIcon(R.drawable.halo_ic_more,
                         uiText("Organize %1\$s", row.title.ifBlank { uiText("item") }))
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -1123,14 +1144,14 @@ internal fun WorkspaceObjectRow(
                     }
                     notebookStudySourceAction(row.type, row.lifecycle)?.let { label ->
                         DropdownMenuItem(
-                            leadingIcon = { Icon(painterResource(R.drawable.halo_ic_study), null) },
+                            leadingIcon = { HaloIcon(R.drawable.halo_ic_study, null) },
                             text = { Text(uiText(label)) },
                             onClick = { menuExpanded = false; onStudy() },
                         )
                     }
 
                     if (row.lifecycle == com.halo.app.data.notebook.WorkspaceObjectLifecycle.ACTIVE) DropdownMenuItem(
-                        leadingIcon = { Icon(painterResource(R.drawable.halo_ic_memory), null) },
+                        leadingIcon = { HaloIcon(R.drawable.halo_ic_memory, null) },
                         text = { Text(uiText(if (selected) "Remove from Halo context" else "Add to Halo context")) },
                         onClick = { menuExpanded = false; onToggleContext() },
                     )
@@ -1142,7 +1163,7 @@ internal fun WorkspaceObjectRow(
                     }
                     collections.forEach { (id, name) ->
                         DropdownMenuItem(
-                            leadingIcon = { Icon(painterResource(R.drawable.halo_ic_collections), null) },
+                            leadingIcon = { HaloIcon(R.drawable.halo_ic_collections, null) },
                             text = { Text(uiText("Add to %1\$s", name)) },
                             onClick = { menuExpanded = false; onAddToCollection(id) },
                         )
@@ -1184,7 +1205,7 @@ private fun LibraryPicture(row: WorkspaceObject, icon: Int, isCapture: Boolean) 
             captureUri != null -> coil.compose.AsyncImage(model = captureUri, contentDescription = null,
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else -> Box(contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), contentDescription = null,
+                HaloIcon(icon, contentDescription = null,
                     modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
@@ -1238,7 +1259,7 @@ internal fun NotebookPendingMemoryReview(count: Int, onReview: () -> Unit) {
                     .background(scheme.primaryContainer.copy(alpha = .3f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.halo_ic_memory), contentDescription = null,
+                HaloIcon(R.drawable.halo_ic_memory, contentDescription = null,
                     modifier = Modifier.size(24.dp), tint = scheme.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1291,7 +1312,7 @@ private fun WorkspaceTool(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(icon), contentDescription = null,
+                HaloIcon(icon, contentDescription = null,
                     modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(uiText(title), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             }
@@ -1328,7 +1349,7 @@ internal fun NotebookCreateAction(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(icon), contentDescription = null,
+            HaloIcon(icon, contentDescription = null,
                 modifier = Modifier.size(24.dp), tint = scheme.primary)
             Text(uiText(label), style = MaterialTheme.typography.labelLarge,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)

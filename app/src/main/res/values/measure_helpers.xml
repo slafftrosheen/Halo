@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_go_right">right</string>
+    <string name="measure_go_left">left</string>
+    <string name="measure_go_down">down</string>
+    <string name="measure_go_up">up</string>
+    <string name="measure_wall_next">Wall %1$d goes %2$s</string>
+    <string name="measure_fill_closing">Fill %1$s m to close</string>
+    <string name="measure_plot">Room outline · wall count %1$d</string>
+    <string name="measure_wall_list">Wall list</string>
+    <string name="measure_hide_list">Hide list</string>
+    <string name="measure_wall_row">Wall %1$d · %2$s m · %3$s</string>
+    <string name="measure_reset_wall">Reset this wall</string>
+    <string name="measure_save_current">Keep current sketch in Library</string>
+</resources>

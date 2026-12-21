@@ -18,7 +18,9 @@ data class SpeechModelInventoryState(
     val languageMode: String = "en",
     val models: Map<String, Boolean> = emptyMap(),
     val sileroInstalled: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** Bytes already present for unfinished, current-revision downloads. Does not indicate readiness. */
+    val savedDownloadBytes: Map<String, Long> = emptyMap(),
 )
 
 interface SpeechModelInventoryRepository {
@@ -77,6 +79,16 @@ class DefaultSpeechModelInventoryRepository(
                 val selected = selectedProviderId()
                 val spec = SherpaSpeechModelCatalog.resolve(selected) { models[it.id] == true }
                 val language = languageMode ?: _state.value.languageMode
+                val vad = SherpaSpeechModelCatalog.sileroVad
+                val vadInstalled = SherpaSpeechModelCatalog.isInstalled(speechRoot(), vad)
+                val savedBytes = buildMap {
+                    for (entry in SherpaSpeechModelCatalog.recognitionModels + vad) {
+                        if (if (entry == vad) vadInstalled else models[entry.id] == true) continue
+                        val dir = if (entry == vad) speechRoot() else File(speechRoot(), entry.directoryName)
+                        val saved = entry.expectedBytes - SpeechModelInstaller.remainingBytes(entry, dir)
+                        if (saved > 0) put(entry.id, saved)
+                    }
+                }
                 SpeechModelInventoryState(
                     loading = false,
                     installed = spec != null && spec.supportsLanguage(language),
@@ -89,7 +101,8 @@ class DefaultSpeechModelInventoryRepository(
                         requested?.let { SherpaSpeechModelCatalog.missingFiles(File(speechRoot(), it.directoryName), it) } ?: emptyList()
                     },
                     models = models,
-                    sileroInstalled = SherpaSpeechModelCatalog.isInstalled(speechRoot(), SherpaSpeechModelCatalog.sileroVad),
+                    sileroInstalled = vadInstalled,
+                    savedDownloadBytes = savedBytes,
                     languageMode = languageMode ?: _state.value.languageMode
                 )
             }

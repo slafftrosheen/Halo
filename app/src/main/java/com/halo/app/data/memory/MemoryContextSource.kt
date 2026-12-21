@@ -63,8 +63,15 @@ class BoundedMemoryContextSource(
             com.halo.runtime.cognition.memory.MemorySensitivityClassifier.classify(record.content) !=
                 com.halo.runtime.cognition.memory.MemorySensitivity.SECRET && permitsRecord(record, local)
 
+    /** Resolve the exact row seen by the user, applying the same source exclusions as recall. */
+    internal suspend fun readCurrent(id: String, local: Boolean, expectedVersion: String? = null): MemoryRecord? {
+        val record = memoryRepository.getMemory(id) ?: return null
+        if (!eligible(record, local) || record.kind == MemoryKind.EPISODE) return null
+        return record.takeIf { expectedVersion == null || version(it) == expectedVersion }
+    }
+
     private fun version(record: MemoryRecord): String = java.security.MessageDigest.getInstance("SHA-256")
-        .digest("${record.id}|${record.updatedAt}|${record.content}|${record.scope}|${record.scopeId}|${record.status}|${record.validUntil}".toByteArray(Charsets.UTF_8))
+        .digest("${record.id}|${record.updatedAt}|${record.kind}|${record.sourceObjectId?.value}|${record.sourceRevision}|${record.content}|${record.scope}|${record.scopeId}|${record.status}|${record.validUntil}".toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
 
     override suspend fun dereference(item: MemoryContextItem, query: MemoryRecallQuery): MemoryContextItem? {

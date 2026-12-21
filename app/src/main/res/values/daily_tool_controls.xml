@@ -1,0 +1,36 @@
+<resources>
+    <string name="dailytool_find">Find an action</string>
+    <string name="dailytool_no_match">No matching actions. Try a shorter search.</string>
+    <string name="dailytool_available">Ready to use</string>
+    <string name="dailytool_unavailable">Unavailable right now</string>
+    <string name="dailytool_show">Show in toolbar</string>
+    <string name="dailytool_watch">See how it works</string>
+    <string name="dailytool_minutes">%1$d min</string>
+    <string name="dailytool_times">Set durations</string>
+    <string name="dailytool_work">Focus minutes</string>
+    <string name="dailytool_rest">Break minutes</string>
+    <string name="dailytool_range">Enter 1 to 120 minutes.</string>
+    <string name="dailytool_apply">Apply</string>
+    <string name="dailytool_timer_failed">Could not update the timer. Try again.</string>
+    <string name="dailytool_note_end">Finish with a note</string>
+    <string name="dailytool_select">Select photos</string>
+    <string name="dailytool_chosen">Selected %1$d of 5</string>
+    <string name="dailytool_leave">Cancel selection</string>
+    <string name="dailytool_story_order">Tap up to five photos in playback order.</string>
+    <string name="dailytool_story_full">Deselect a photo to add another.</string>
+    <string name="dailytool_story_auto">A story uses up to five photos from the first matching day. Select photos to choose your own.</string>
+    <string name="dailytool_story_order_index">Photo %1$d in story</string>
+    <string name="dailytool_story_preview">Preview story (%1$d)</string>
+    <string name="dailytool_from">From</string>
+    <string name="dailytool_to">To</string>
+    <string name="dailytool_swap">Swap languages</string>
+    <string name="dailytool_copy">Copy translation</string>
+    <string name="dailytool_copied">Translation copied</string>
+    <string name="dailytool_same">Choose two different languages.</string>
+    <string name="dailytool_plan_search">Search your plan</string>
+    <string name="dailytool_plan_apply">Show results</string>
+    <string name="dailytool_plan_filter">Filtering by “%1$s”</string>
+    <string name="dailytool_add_event">New event</string>
+    <string name="dailytool_add_task">New task</string>
+    <string name="dailytool_add_reminder">New reminder</string>
+</resources>

@@ -1,0 +1,13 @@
+<resources>
+    <string name="rec_note_write">Rakstīt piezīmes</string>
+    <string name="rec_note_edit">Rediģēt piezīmes</string>
+    <string name="rec_note_title">Piezīmes nosaukums</string>
+    <string name="rec_note_default">Ieraksta piezīmes</string>
+    <string name="rec_note_hint">Rakstiet pirms vai pēc ierakstīšanas. Saglabājot piezīmes, darbvietā tiks izveidota kopija.</string>
+    <string name="rec_note_per_line">Lai izvēlētos atgādinājumu, katru uzdevumu rakstiet savā rindā.</string>
+    <string name="rec_note_choose">Izvēlieties uzdevumu</string>
+    <string name="rec_note_planner">Izvēlieties nosaukumu, ko pārskatīt plānotājā. Tur iestatiet laiku un saglabājiet.</string>
+    <string name="rec_note_preview">Priekšskatīt piezīmes</string>
+    <string name="rec_note_text_only">Tiks saglabāts tikai zemāk redzamais teksts. Audio paliks atsevišķi.</string>
+    <string name="rec_note_shortened">Transkripts saīsināts.</string>
+</resources>

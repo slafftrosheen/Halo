@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_helper_formula">Formula error</string>
+    <string name="sheet_helper_original">Original value</string>
+    <string name="sheet_helper_clearing">Saving will clear this cell</string>
+    <string name="sheet_helper_restore">Restore original value</string>
+    <string name="sheet_helper_summary">Visible numbers %1$d · Sum %2$s</string>
+    <string name="sheet_helper_select">Select %1$s</string>
+    <string name="sheet_helper_unhide">Clear filter and select %1$s</string>
+    <string name="sheet_helper_issues">Find formula and entry errors</string>
+    <string name="sheet_helper_search">Back to search</string>
+    <string name="sheet_helper_hint">Enter a cell like B3, a range like B2:D8, or search for a value or formula. You can also hold a cell and tap another to select a range.</string>
+    <string name="sheet_helper_clean">No formula or entry errors found.</string>
+    <string name="sheet_helper_visible_clean">No formula or entry errors in visible rows.</string>
+    <string name="sheet_helper_start_range">Start a range at %1$s</string>
+    <string name="sheet_helper_numbers">Enter a number from %1$s to %2$s.</string>
+    <string name="sheet_helper_dates">Enter a date from %1$s to %2$s.</string>
+    <string name="sheet_helper_too_long">Shorten this entry to %1$d characters or fewer.</string>
+    <string name="sheet_helper_limit">This entry cannot fit in the sheet. Check its length and remove unsupported characters.</string>
+    <string name="sheet_helper_next">Edit %1$s after saving</string>
+    <string name="sheet_helper_clear">Clear cell draft</string>
+</resources>

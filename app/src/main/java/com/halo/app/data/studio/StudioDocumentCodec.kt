@@ -12,6 +12,7 @@ object StudioDocumentCodec {
         document.requireValid()
         val recipe = document.recipe
         return JSONObject().put("schema", 1).put("width", document.width).put("height", document.height)
+            .apply { if (document.fixedPoster) put("fixedPoster", true) }
             .apply { if (document.dpi != 96) put("dpi", document.dpi) }
             .put("background", document.background).put("selected", document.selectedLayerId ?: JSONObject.NULL)
             .put("recipe", JSONObject().put("turns", recipe.quarterTurns).put("mirror", recipe.mirrorHorizontal)
@@ -25,7 +26,7 @@ object StudioDocumentCodec {
         require(encoded.length in 2..StudioDocument.MAX_ENCODED_CHARS)
         val root = JSONObject(encoded)
         root.fields(*(listOf("schema", "width", "height", "background", "selected", "recipe", "layers") +
-            listOf("dpi").filter(root::has)).toTypedArray())
+            listOf("dpi", "fixedPoster").filter(root::has)).toTypedArray())
         require(root.integer("schema") == 1)
         val recipe = root.getJSONObject("recipe").fields("turns", "mirror", "square", "edge", "format", "crop")
         val layers = root.getJSONArray("layers")
@@ -35,7 +36,8 @@ object StudioDocumentCodec {
                 recipe.integer("edge"), CanvasImageFormat.valueOf(recipe.string("format")),
                 if (recipe.isNull("crop")) null else readRect(recipe.getJSONObject("crop")).let { CanvasImageCrop(it.x, it.y, it.width, it.height) }),
             (0 until layers.length()).map { readLayer(layers.getJSONObject(it)) }, root.nullableString("selected"),
-            if (root.has("dpi")) root.integer("dpi") else 96)
+            if (root.has("dpi")) root.integer("dpi") else 96,
+            root.has("fixedPoster") && root.boolean("fixedPoster"))
             .also(StudioDocument::requireValid)
     }
 

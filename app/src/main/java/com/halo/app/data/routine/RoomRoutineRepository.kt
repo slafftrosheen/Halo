@@ -50,9 +50,12 @@ class RoomRoutineRepository(val dao: RoutineDao) : RoutineRepository {
     }
     override suspend fun setEnabled(id: RoutineId, enabled: Boolean) { dao.setEnabled(id.value, enabled); managementRevision.incrementAndGet() }
     override suspend fun delete(id: RoutineId) { dao.delete(id.value); managementRevision.incrementAndGet(); migrationErrors.value = migrationErrors.value - id.value }
-    suspend fun managementList(): List<ManagedRoutineSnapshot> = managementMutex.withLock {
-        dao.all().sortedBy { it.id }.map { snapshot(it) }
-    }
+    suspend fun managementList(query: String = "", offset: Int = 0, limit: Int = Int.MAX_VALUE): List<ManagedRoutineSnapshot> =
+        managementMutex.withLock {
+            // Only decode and hash rows in the requested window, including any lookahead.
+            dao.all().asSequence().filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+                .sortedBy { it.id }.drop(offset).take(limit).toList().map { snapshot(it) }
+        }
     suspend fun managementGet(id: RoutineId): ManagedRoutineSnapshot? = managementMutex.withLock { dao.get(id.value)?.let { snapshot(it) } }
     suspend fun managementSave(id: RoutineId, sourceVersion: String, replacement: Routine,
         commit: (suspend (suspend () -> Unit) -> Unit)? = null): Boolean = managementMutex.withLock {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="timer_work_break">Skupienie i przerwa (min)</string>
+    <string name="timer_pair">%1$d / %2$d</string>
+    <string name="timer_finish_options">Zakończ z notatką lub przerwą</string>
+    <string name="timer_sleep_level">Głośność dźwięków do snu</string>
+    <string name="timer_percent">%1$d%%</string>
+</resources>

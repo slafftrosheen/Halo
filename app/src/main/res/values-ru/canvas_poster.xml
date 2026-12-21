@@ -1,0 +1,20 @@
+<resources>
+    <string name="canvas_poster">Плакат Canvas</string>
+    <string name="canvas_new_poster">Новый плакат · 1080 × 1440</string>
+    <string name="canvas_saved_posters">Редактируемые плакаты</string>
+    <string name="poster_frame_title">Рамка макета плаката</string>
+    <string name="poster_frame_kind">Рамка макета плаката · 1080 × 1440</string>
+    <string name="poster_frame_add">Связать рамку с макетом плаката</string>
+    <string name="poster_frame_review">Просмотреть рамку плаката: %1$s</string>
+    <string name="poster_frame_choice">%1$s · ID %2$s · версия %3$d</string>
+    <string name="poster_frame_link">Связать плакат: %1$s</string>
+    <string name="poster_frame_open">Открыть в Studio</string>
+    <string name="poster_frame_export">Сохранить рамку как PNG в рабочей области</string>
+    <string name="poster_frame_empty">Сначала создайте плакат в библиотеке Canvas.</string>
+    <string name="poster_frame_unavailable">Связанный плакат или рамка недоступны.</string>
+    <string name="poster_frame_failed">Не удалось подтвердить действие. Перед повторной попыткой проверьте доску и рабочую область.</string>
+    <string name="poster_frame_linked">Рамка связана с этим плакатом.</string>
+    <string name="poster_frame_requested">Отправлен запрос на открытие в Studio.</string>
+    <string name="poster_frame_saved">Рамка сохранена как PNG в рабочей области: %1$s</string>
+    <string name="poster_frame_loading">Загрузка сведений о плакате…</string>
+</resources>

@@ -1,0 +1,21 @@
+<resources>
+    <string name="map_place_kept">Vieta saglabāta šajā tālrunī.</string>
+    <string name="map_saved_intro">Saglabā vietas nosaukumu un koordinātas, lai to izmantotu bezsaistē.</string>
+    <string name="map_add_place">Pievienot vietu</string>
+    <string name="map_more_places">Rādīt vairāk vietu</string>
+    <string name="map_distance_hint">Izvēlies sākuma vai beigu punktu un tad saglabātu vietu vai punktu attēlā. Koordinātas vari ievadīt arī zemāk.</string>
+    <string name="map_pick_saved">Izvēlēties saglabātu vietu</string>
+    <string name="map_clear_points">Notīrīt abus punktus</string>
+    <string name="ruler_first">1 no 4 · Pieskaries vienam zināmā objekta galam.</string>
+    <string name="ruler_second">2 no 4 · Pieskaries otram zināmā objekta galam.</string>
+    <string name="ruler_third">3 no 4 · Pieskaries mērījuma sākumpunktam.</string>
+    <string name="ruler_fourth">4 no 4 · Pieskaries mērījuma beigu punktam.</string>
+    <string name="ruler_complete">Visi četri punkti ir atzīmēti. Pārbaudi zināmo garumu zemāk.</string>
+    <string name="ruler_undo">Atcelt pēdējo punktu</string>
+    <string name="ruler_again">Izmantot to pašu atskaiti</string>
+    <string name="ruler_reference_short">Atskaites punkti ir pārāk tuvu. Notīri tos un atzīmē garāku atskaites posmu.</string>
+    <string name="ruler_object_short">Pēdējie divi punkti ir pārāk tuvu. Atcel pēdējo punktu un mēģini vēlreiz.</string>
+    <string name="room_length_range">Ievadi garumu no 0,01 līdz 100 metriem.</string>
+    <string name="room_replace">Aizstāt pašreizējo kontūru?</string>
+    <string name="room_replace_hint">Taisnstūris aizstās visas šīs skices sienas.</string>
+</resources>

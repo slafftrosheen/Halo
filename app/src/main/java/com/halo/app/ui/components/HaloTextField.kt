@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,6 +13,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
@@ -58,6 +57,7 @@ fun HaloTextField(
     holdToTalk: Boolean = false,
     recognitionLanguage: String? = null,
     clearable: Boolean = false,
+    compactSpeechSetup: Boolean = kind == VoiceFieldKind.SEARCH,
 ) {
     val secret = kind == VoiceFieldKind.SECRET || visualTransformation is PasswordVisualTransformation ||
         keyboardOptions.keyboardType in setOf(androidx.compose.ui.text.input.KeyboardType.Password,
@@ -76,7 +76,7 @@ fun HaloTextField(
                         trailingIcon?.invoke()
                         if (clearable && !secret && enabled && !readOnly && value.isNotEmpty()) {
                             IconButton(onClick = { onValueChange("") }) {
-                                Icon(Icons.Default.Close, uiText("Clear search"))
+                                HaloIcon(R.drawable.halo_ic_close, uiText("Clear search"))
                             }
                         }
                     }
@@ -95,6 +95,8 @@ fun HaloTextField(
                 enabled = voiceEnabled, maxChars = maxChars, language = language, recognitionLanguage = recognitionLanguage,
                 allowDictation = !readOnly && kind != VoiceFieldKind.URL_ID,
                 allowLongDictation = kind == VoiceFieldKind.TEXT && !holdToTalk,
+                compactSpeechSetup = compactSpeechSetup,
+                speechSetupLabel = if (kind == VoiceFieldKind.SEARCH) null else uiText("Set up voice"),
                 holdToTalk = holdToTalk,
                 guideDictation = guideDictation,
                 onCommand = onFinalSpeech,

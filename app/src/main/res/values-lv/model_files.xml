@@ -1,0 +1,20 @@
+<resources>
+    <string name="model_browse">Pārlūkot</string>
+    <string name="model_mine">Mani modeļi</string>
+    <string name="model_public">Bez pieteikšanās</string>
+    <string name="model_mine_empty">Šeit būs instalētie modeļi un lejupielādes. Lai atrastu pirmo modeli, izvēlies “Pārlūkot”.</string>
+    <string name="model_discard_warning">Vai atmest nepabeigto lejupielādi? Tā būs jāsāk no jauna.</string>
+    <string name="model_delete_warning">Vai noņemt modeli un tā lejupielādes failus no šī tālruņa? Lai to izmantotu, modelis būs jālejupielādē vai jāimportē vēlreiz.</string>
+    <string name="model_selected_warning">Šis modelis ir izvēlēts sarunām. Lai turpinātu sarunas lokāli, izvēlies citu modeli.</string>
+    <string name="model_busy_warning">Pagaidi, līdz uzdevums beidzas. Ja modelis ir ielādēts atmiņā, vispirms izkrauj to.</string>
+    <string name="model_test_hint">Pirms izvēlies modeli sarunām, pārbaudi tā atbildi šajā tālrunī.</string>
+    <string name="model_answer_selected">Modelis atbildēja šajā tālrunī un ir izvēlēts sarunām.</string>
+    <string name="model_choose_hint">Modelis atbildēja šajā tālrunī. Ja rezultāts patīk, izvēlies to sarunām.</string>
+    <string name="model_search_ready">Sadaļā “Atrast saistītās piezīmes” izvēlies šo modeli un norādi, kur meklēt.</string>
+    <string name="model_search_privacy">Meklēšanas modeļa lejupielāde nedod tam piekļuvi tavām piezīmēm.</string>
+    <string name="model_access_required">Nepieciešama Hugging Face piekļuve</string>
+    <string name="cloud_review_provider">Pārskatīt %1$s iestatījumus</string>
+    <string name="cloud_retry">Mēģināt vēlreiz</string>
+    <string name="cloud_key_recovery">OpenRouter noraidīja saglabāto atslēgu. Ievadi derīgu OpenRouter API atslēgu, saglabā to droši un vēlreiz pārbaudi savienojumu.</string>
+    <string name="cloud_key_format">Ielīmē tikai API atslēgu. Noņem pēdiņas, atstarpes un prefiksu Bearer.</string>
+</resources>

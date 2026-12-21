@@ -1,0 +1,13 @@
+<resources>
+    <string name="rec_note_write">Napisz notatki</string>
+    <string name="rec_note_edit">Edytuj notatki</string>
+    <string name="rec_note_title">Tytuł notatki</string>
+    <string name="rec_note_default">Notatki z nagrania</string>
+    <string name="rec_note_hint">Pisz przed nagraniem lub po nim. Zapisanie notatek tworzy kopię w obszarze roboczym.</string>
+    <string name="rec_note_per_line">Wpisz każde zadanie w osobnym wierszu, aby wybrać przypomnienie.</string>
+    <string name="rec_note_choose">Wybierz zadanie</string>
+    <string name="rec_note_planner">Wybierz tytuł do sprawdzenia w planerze. Ustaw tam godzinę i zapisz przypomnienie.</string>
+    <string name="rec_note_preview">Podgląd notatek</string>
+    <string name="rec_note_text_only">Zapisany zostanie tylko poniższy tekst. Nagranie pozostanie oddzielnie.</string>
+    <string name="rec_note_shortened">Transkrypcja została skrócona.</string>
+</resources>

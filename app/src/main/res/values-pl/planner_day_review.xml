@@ -1,0 +1,11 @@
+<resources>
+    <string name="planner_review_all">Wszystko · %1$d</string>
+    <string name="planner_review_tasks">Otwarte zadania · %1$d</string>
+    <string name="planner_review_overlaps">Kolizje · %1$d</string>
+    <string name="planner_review_events">Wydarzenia · %1$d</string>
+    <string name="planner_review_now">Teraz</string>
+    <string name="planner_review_next">Następnie</string>
+    <string name="planner_review_conflicts">Nakładające się wydarzenia · %1$d</string>
+    <string name="planner_review_open">Przejrzyj dzień · %1$d</string>
+    <string name="planner_review_empty">Brak pasujących pozycji na ten dzień.</string>
+</resources>

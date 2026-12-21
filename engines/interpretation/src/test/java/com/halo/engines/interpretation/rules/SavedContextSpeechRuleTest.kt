@@ -2,6 +2,8 @@ package com.halo.engines.interpretation.rules
 
 import com.halo.cognition.language.ToolActionIntent
 import com.halo.cognition.language.ToolActionReason
+import com.halo.cognition.language.SavedSearchArea
+import com.halo.cognition.language.sameTopicDraft
 import com.halo.engines.interpretation.api.InterpretationContext
 import com.halo.engines.speech.SpeechRecognizedPayload
 import com.halo.runtime.cognition.workingmemory.WorkingMemorySnapshot
@@ -12,6 +14,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SavedContextSpeechRuleTest {
+    @Test fun topicAndUnitFollowUpsRouteByOwnerOnBothInputChannels() = runBlocking {
+        val rule = SpeechRule { error("Contextual actions must not need a classifier") }
+        for (source in listOf(Source.MICROPHONE, Source.USER)) {
+            for (area in SavedSearchArea.entries) for (language in listOf("en", "lv", "ru", "pl")) {
+                val request = area.sameTopicDraft(language)
+                assertEquals(request, ToolActionIntent(area.request.reason), rule.match(context(request, source))?.intent)
+            }
+            for (request in listOf("Convert the area to square feet", "Convert that to metres",
+                "Show the perimeter in feet", "Find that in my notes too"))
+                assertEquals(request, ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP), rule.match(context(request, source))?.intent)
+        }
+    }
+
+    @Test fun everydayRequestsKeepTheirOwnersEvenWhenTheClassifierWouldAnswerFromMemory() = runBlocking {
+        val rule = SpeechRule { error("The optional classifier should not handle this") }
+        for (source in listOf(Source.MICROPHONE, Source.USER)) {
+            for (phrase in listOf("read the headlines from sources...", "What sources do we use in the app?",
+                "Show my headlines from BBC about technology")) {
+                assertEquals(ToolActionIntent(ToolActionReason.SOURCE_LOOKUP), rule.match(context(phrase, source))?.intent)
+            }
+            for (phrase in listOf("Show more results", "Back to results", "Read the previous page"))
+                assertEquals(phrase, com.halo.cognition.language.ConversationIntent, rule.match(context(phrase, source))?.intent)
+            assertEquals(ToolActionIntent(ToolActionReason.ACTION_INTENT),
+                rule.match(context("Create a note titled Supplies with text Blue paper", source))?.intent)
+            assertEquals(ToolActionIntent(ToolActionReason.ACTION_INTENT),
+                rule.match(context("Remember that my sample lantern is blue", source))?.intent)
+            for (phrase in listOf("Remember this result", "Save this result to Notebook"))
+                assertEquals(phrase, ToolActionIntent(ToolActionReason.ACTION_INTENT), rule.match(context(phrase, source))?.intent)
+            for (phrase in listOf("Find related notes about kittens", "Search my notes by meaning for travel"))
+                assertEquals(phrase, ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP), rule.match(context(phrase, source))?.intent)
+            val alarm = rule.match(context("set an alarm for 6;40 am,daily...", source))!!
+            assertEquals(com.halo.cognition.language.SetAlarmIntent, alarm.intent)
+            val value = (alarm.entities.single() as com.halo.cognition.language.TimeEntity).value
+                as com.halo.cognition.language.TemporalValue.TimeOfDay
+            assertEquals(java.time.LocalTime.of(6, 40), value.time)
+            for (phrase in listOf("What skills do you have?", "What's in my notebook?", "What did I save in Sheets?",
+                "Use the calculator skill to calculate 6 * 7", "Show my Studio projects", "Convert 2 miles to km",
+                "Measure a room 5 by 4 metres", "Show my routines", "List my voices", "Show my speech models",
+                "What do you remember about lanterns?", "Find lanterns across all tools", "What did I save about lanterns?")) {
+                assertEquals(phrase, ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP), rule.match(context(phrase, source))?.intent)
+            }
+        }
+    }
+
     private fun context(text: String, source: Source) = InterpretationContext(
         observation = Observation(id = ObservationId("saved-context-qa"), source = source,
             modality = if (source == Source.USER) Modality.TEXT else Modality.AUDIO,

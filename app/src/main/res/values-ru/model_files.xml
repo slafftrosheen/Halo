@@ -1,0 +1,20 @@
+<resources>
+    <string name="model_browse">Обзор</string>
+    <string name="model_mine">Мои модели</string>
+    <string name="model_public">Без входа</string>
+    <string name="model_mine_empty">Здесь появятся установленные модели и загрузки. Чтобы найти первую модель, откройте «Обзор».</string>
+    <string name="model_discard_warning">Удалить незавершённую загрузку? Её придётся начать заново.</string>
+    <string name="model_delete_warning">Удалить модель и файлы её загрузки с телефона? Для использования модель придётся снова скачать или импортировать.</string>
+    <string name="model_selected_warning">Эта модель выбрана для чата. Чтобы продолжить локальный чат, выберите другую модель.</string>
+    <string name="model_busy_warning">Дождитесь завершения задачи. Если модель загружена в память, сначала выгрузите её.</string>
+    <string name="model_test_hint">Проверьте ответ модели на этом телефоне, прежде чем выбрать её для чата.</string>
+    <string name="model_answer_selected">Модель ответила на этом телефоне и выбрана для чата.</string>
+    <string name="model_choose_hint">Модель ответила на этом телефоне. Если результат вас устраивает, выберите её для чата.</string>
+    <string name="model_search_ready">В разделе «Найти связанные заметки» выберите эту модель и укажите, где искать.</string>
+    <string name="model_search_privacy">Скачивание модели для поиска не даёт ей доступа к заметкам.</string>
+    <string name="model_access_required">Нужен доступ к Hugging Face</string>
+    <string name="cloud_review_provider">Проверить настройки %1$s</string>
+    <string name="cloud_retry">Повторить</string>
+    <string name="cloud_key_recovery">OpenRouter отклонил сохранённый ключ. Введите действующий API-ключ OpenRouter, сохраните его и снова проверьте соединение.</string>
+    <string name="cloud_key_format">Вставьте только API-ключ. Уберите кавычки, пробелы и префикс Bearer.</string>
+</resources>

@@ -9,7 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Typed editing extension of FileToolExecutor. All effects stay with existing local owners. */
-class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolExecutor {
+class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
+    private val reviewAllowed: suspend (ToolCall) -> Boolean = { false },
+    private val permitsSheet: suspend (String, Boolean) -> Boolean = { _, _ -> false }) : ToolExecutor {
     private val id = mapOf("type" to "string", "pattern" to WorkspaceActionIds.PATTERN)
     private val version = mapOf("type" to "string", "minLength" to 1, "maxLength" to 200)
     private val revision = mapOf("type" to "integer", "minimum" to 1, "maximum" to Int.MAX_VALUE)
@@ -42,7 +44,10 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolE
         definition("halo_text_import", "Create an editable copy from an exact imported UTF-8 TXT/Markdown/CSV version. Pin the source; preserve original bytes and permissions. Unsupported encodings are rejected.", mapOf("objectId" to id, "version" to version)),
         definition("halo_text_get", "Read a bounded chunk of a local literal file document, its exact revision/format and total length. Chunk offsets are UTF-16 code units; truncated output is not the whole document.",
             mapOf("noteId" to id, "offset" to integer(0, 200000), "length" to integer(1, 4000)), listOf("noteId")),
-        definition("halo_sheets_analyze", "Calculate a total, highest or lowest literal value in one CSV column at its exact source revision. Optional rowText selects matching rows; returned matched indices are zero-based. No provider computation or edits.",
+        definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.labels + SheetReportContract.turn, SheetReportContract.source.keys.toList()),
+        definition("halo_sheets_report_status", "Read the existing Notebook report ID/current revision for an original sheet selection and chart kind. Use after an uncertain save even if the sheet has changed. NO_RECEIPT is not permission to retry. Never creates a report.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
+        definition("halo_sheets_save_report", "Save the exact chart selection as a paged Notebook chart and CSV table. Requires a verified committed chart review turn; never guess reviewTurnId. Read the sheet revision and preview the selected rows first; ask which rows/column if unclear. Supply BAR or LINE. The owner recomputes values locally. Returns the saved report ID and revision, not an exported chart image or file. Never repeat an uncertain write.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
+        definition("halo_sheets_analyze", "Calculate the total, average, highest or lowest of literal numbers in one CSV column at its exact source revision. Skip blanks, text and formulas. Optional rowText filters rows. Only highest and lowest return matching zero-based indices. No edits.",
             mapOf("noteId" to id, "revision" to revision, "column" to integer(0, 63), "header" to mapOf("type" to "boolean"),
                 "calculation" to enumeration(SheetCalculation.entries.map { it.name }), "rowText" to text(120)),
             listOf("noteId", "revision", "column", "header", "calculation")),
@@ -50,8 +55,9 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolE
             mapOf("noteId" to id, "revision" to revision, "axis" to enumeration(listOf("ROW", "COLUMN")), "index" to integer(0, 999))),
         definition("halo_text_edit", "Edit the exact observed local document revision. replace_range also requires matching expectedText; CSV row/column/cell edits use zero-based indices. Undo/redo refer only to bounded live-session history and also require the exact revision. Stale writes never refresh or replay.",
             mapOf("noteId" to id, "revision" to revision, "operation" to enumeration(listOf("replace", "replace_range", "set_cell", "insert_row", "add_row", "sort_rows", "insert_column", "undo", "redo")), "fields" to editFields)),
-        definition("halo_text_export", "Export an exact local document/note revision as a new managed UTF-8 file with durable source links. Ordinary rich notes allow explicit TXT/Markdown projection, not guessed CSV conversion.",
-            mapOf("noteId" to id, "revision" to revision, "format" to format)),
+        definition("halo_text_export", "Export an exact saved revision to a new managed file. PDF uses the saved note page layout, optional page range and explicit includeComments. CSV from a report exports only its identified CSV table; no guessed prose conversion. No external share.",
+            mapOf("noteId" to id, "revision" to revision, "format" to enumeration(WorkspaceTextFormat.entries.map { it.name } + "PDF"),
+                "includeComments" to mapOf("type" to "boolean"), "firstPage" to integer(1,300), "lastPage" to integer(1,300)), listOf("noteId", "revision", "format")),
         definition("halo_image_transform", "Transform/convert an exact image into a new local PNG/JPEG. Original is retained. Crop coordinates use thousandths and cannot combine with squareCrop.",
             mapOf("objectId" to id, "version" to version, "recipe" to recipe)),
         definition("halo_image_batch", "Serially transform 1–6 exact images. Creates a durable Notebook receipt before processing; each output and receipt item commit together. Partial/cancelled work is never automatically replayed.",
@@ -88,6 +94,12 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolE
         fun source() = WorkspaceFileVersion(id("objectId"), string("version"))
         fun success(value: JSONObject) = ToolExecutionResult.Success(toolCall.id, toolCall.functionName, value.toString())
         try {
+            val local = kotlinx.coroutines.currentCoroutineContext()[RunToolScope]?.targetIsLocal != false &&
+                com.halo.sdk.provider.RemoteDispatchContext.provenance.get() == null
+            if (toolCall.functionName == "halo_text_import" && !permitsSheet(id("objectId"), local))
+                return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
+            if (toolCall.functionName in setOf("halo_text_get", "halo_sheets_analyze", "halo_text_export") && !permitsSheet(id("noteId"), local))
+                return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
             return when (toolCall.functionName) {
                 "halo_file_tool_capabilities" -> { exact(emptySet()); success(JSONObject().put("capabilities", JSONArray().apply {
                     WorkspaceFileToolCatalog.capabilities.forEach { put(JSONObject().put("id", it.id).put("state", it.state.name).put("limits", it.limits)) }
@@ -104,6 +116,25 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolE
                     val offset = number("offset", 0, current.text.length, 0); val length = number("length", 1, 4000, 3500)
                     val end = minOf(current.text.length, offset + length)
                     success(document(current).put("offset", offset).put("text", current.text.substring(offset, end)).put("totalChars", current.text.length).put("hasMore", end < current.text.length))
+                }
+                "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status" -> {
+                    val save = toolCall.functionName == "halo_sheets_save_report"
+                    val status = toolCall.functionName == "halo_sheets_report_status"
+                    exact(SheetReportContract.source.keys + (if (save || status) setOf("chartKind", "reviewTurnId") else emptySet()), SheetReportContract.labels.keys + "reviewTurnId")
+                    val labels = SheetReportLabels(args["chartTitle"]?.let { string("chartTitle") }, args["seriesName"]?.let { string("seriesName") })
+                    if ("reviewTurnId" in args && (!WorkspaceActionIds.isValid(string("reviewTurnId")) || !reviewAllowed(toolCall)))
+                        return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Reopen the original chart review.", ToolRejectionKind.PERMISSION_REQUIRED)
+                    val rows = args["rows"] as? List<*> ?: error("Expected row indices")
+                    require(rows.size in 1..SheetChartSelection.MAX_ROWS)
+                    fun index(value: Any?): Int = (value as? Number)?.toString()?.toBigDecimalOrNull()?.intValueExact() ?: error("Expected integer")
+                    val selection = SheetChartSelection(id("noteId"), index(args["revision"]).toLong(), index(args["column"]), rows.map(::index))
+                    if (!permitsSheet(selection.noteId, local)) return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                        "This sheet is unavailable under the current access policy.", ToolRejectionKind.PERMISSION_REQUIRED)
+                    if (save) ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        tools.text.sheetReports.save(selection, SheetChartKind.valueOf(string("chartKind")), labels).toString(),
+                        com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
+                    else if (status) success(tools.text.sheetReports.lookup(selection, SheetChartKind.valueOf(string("chartKind")), labels))
+                    else success(tools.text.sheetReports.preview(selection).json())
                 }
                 "halo_sheets_analyze" -> {
                     exact(setOf("noteId", "revision", "column", "header", "calculation"), setOf("rowText"))
@@ -150,7 +181,15 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools) : ToolE
                         }
                     }; success(document(changed))
                 }
-                "halo_text_export" -> { exact(setOf("noteId", "revision", "format")); success(file(tools.text.exportNote(id("noteId"), number("revision").toLong(), WorkspaceTextFormat.valueOf(string("format"))))) }
+                "halo_text_export" -> {
+                    val required = setOf("noteId", "revision", "format")
+                    val exported = if (string("format") == "PDF") {
+                        exact(required + "includeComments", setOf("firstPage", "lastPage"))
+                        tools.text.exportPaginatedNote(id("noteId"), number("revision").toLong(), args["includeComments"] as Boolean,
+                            args["firstPage"]?.let { number("firstPage", 1, 300) }, args["lastPage"]?.let { number("lastPage", 1, 300) })
+                    } else { exact(required); tools.text.exportNote(id("noteId"), number("revision").toLong(), WorkspaceTextFormat.valueOf(string("format"))) }
+                    ToolExecutionResult.Success(toolCall.id, toolCall.functionName, file(exported).toString(), com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
+                }
                 "halo_image_transform" -> { exact(setOf("objectId", "version", "recipe")); success(file(tools.media.transform(source(), imageRecipe(objectFields(args["recipe"]))))) }
                 "halo_image_batch" -> { exact(setOf("title", "sources", "recipe")); success(receipt(tools.media.batch(string("title"), sources(args["sources"]), imageRecipe(objectFields(args["recipe"]))))) }
                 "halo_image_collage" -> { exact(setOf("sources", "recipe")); success(file(tools.media.collage(sources(args["sources"]), stitchRecipe(objectFields(args["recipe"]))))) }

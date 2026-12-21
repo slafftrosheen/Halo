@@ -1,0 +1,31 @@
+<resources>
+    <string name="personal_memory_search">Meklēt vai #birka</string>
+    <string name="personal_memory_tags">Izvēlies birku</string>
+    <string name="personal_memory_tag_hint">Ievadi #, lai redzētu pieejamās birkas, vai pārbaudi filtrus.</string>
+    <string name="personal_memory_filter_hint">Noņem filtru, lai redzētu vairāk rezultātu.</string>
+    <string name="personal_memory_query_hint">Izmanto mazāk vārdu vai ievadi #, lai atrastu birku.</string>
+    <string name="personal_memory_remove_filter">Noņemt filtru</string>
+    <string name="personal_memory_pending">Pārskatīt ieteikumus (%1$d)</string>
+    <string name="personal_memory_no_suggestions">Vari pievienot ierakstu atmiņā vai izvēlēties, kad Halo to ieteiks.</string>
+    <string name="personal_memory_browse">Atvērt atmiņu</string>
+    <string name="personal_memory_inbox">Pārskatīt mācīšanās ieteikumus</string>
+    <string name="personal_memory_updated">Atjaunināts · %1$s</string>
+    <string name="personal_memory_usage">Lietošanas reizes · %1$d</string>
+    <string name="personal_memory_last">Pēdējā lietošana · %1$s</string>
+    <string name="personal_memory_scope_missing">Sākotnējā darbības joma nav pieejama</string>
+    <string name="personal_memory_invalid">Ievadi faktu bez parolēm un slepenām atslēgām.</string>
+    <string name="personal_memory_evidence">Avoti · %1$d</string>
+    <string name="personal_memory_strong">Pārliecinoši pierādījumi</string>
+    <string name="personal_memory_tentative">Jāpārbauda</string>
+    <string name="personal_memory_check_failed">Halo neizdevās pārbaudīt, vai atmiņā nav pretrunīgu ierakstu.</string>
+    <string name="personal_memory_multiple">Vairāki ieraksti ir pretrunīgi. Rediģē ieteikumu vai vispirms pārskati saglabātos ierakstus.</string>
+    <string name="personal_memory_procedure">Procedūra</string>
+    <string name="personal_memory_automation">Automatizācija</string>
+    <string name="personal_memory_capability">Iespējas iestatīšana</string>
+    <string name="personal_memory_occurrences">Nesenie gadījumi · %1$d</string>
+    <string name="personal_memory_default_name">Atkārtota darbību secība</string>
+    <string name="personal_memory_default_description">Manis pārskatīta un apstiprināta darbību secība</string>
+    <string name="personal_memory_save_procedure">Saglabāt pārskatīto procedūru</string>
+    <string name="personal_memory_review_procedure">Pārskatīt procedūru</string>
+    <string name="personal_memory_suppress">Halo vairs neieteiks šo vienumu. Citi ieteikumi joprojām var parādīties.</string>
+</resources>

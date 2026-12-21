@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
@@ -20,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -49,6 +47,10 @@ import com.halo.app.ui.theme.brandAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal class ChatCardControls(val cards: List<ChatCardInteraction>, val enabled: Boolean,
+    val select: (ChatCardInteraction, Int, Boolean?) -> Unit)
+internal val LocalChatCardControls = staticCompositionLocalOf<ChatCardControls?> { null }
 
 internal data class HaloCardAction(val label: String, val available: (HaloCardData) -> Boolean = { true },
     val run: (HaloCardData) -> Unit)
@@ -189,12 +191,14 @@ private fun CardBody(card: HaloCardData, still: Boolean, expanded: Boolean, flip
             if (!pics || expanded) body.note?.let { Text(it, style = style, maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis) }
         }
         is HaloCardBody.Items -> CardItems(card.id, card.type, body.rows, limit, style, still)
-        is HaloCardBody.Compare -> body.rows.take(limit).forEach { row ->
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    body.columns.zip(row).forEach { (heading, value) ->
-                        Text(heading, style = MaterialTheme.typography.labelSmall)
-                        Text(value, style = style)
+        is HaloCardBody.Compare -> ChatTableDisclosure(card.id, body.totalRows, minOf(limit, body.rows.size)) {
+            body.rows.take(limit).forEach { row ->
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        body.columns.zip(row).forEach { (heading, value) ->
+                            Text(heading, style = MaterialTheme.typography.labelSmall)
+                            Text(value, style = style)
+                        }
                     }
                 }
             }
@@ -220,7 +224,14 @@ private fun CardBody(card: HaloCardData, still: Boolean, expanded: Boolean, flip
                 }) { side(rotation.value >= 90f) }
             }
         }
-        is HaloCardBody.Chart -> CardChart(body.points)
+        is HaloCardBody.Chart -> {
+            val table = body.sourceTable
+            Text(table.columns.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+            TablePlot(body.points)
+            ChatTableDisclosure(card.id, table.totalRows, table.rows.size, chart = true) {
+                table.rows.forEach { row -> Text(row.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
+            }
+        }
         is HaloCardBody.Quiz -> HaloQuickCheck(card.id, body.options, still)
         is HaloCardBody.Labels -> {
             CardPicture(body.picture)
@@ -240,16 +251,18 @@ private fun CardItems(id: String, type: HaloCardType, rows: List<HaloCardRow>, l
     val tickable = type in setOf(HaloCardType.STEPS, HaloCardType.CHECKLIST, HaloCardType.PLAN)
     var revealed by rememberSaveable(id) { mutableIntStateOf(1) }
     var toggled by rememberSaveable(id) { mutableIntStateOf(0) }
+    val controls = LocalChatCardControls.current.takeIf { type == HaloCardType.CHECKLIST }
+    val bound = controls?.cards?.singleOrNull { it.card.id == id }
     val count = if (worked) revealed else limit
     rows.take(count).forEachIndexed { index, row ->
         val bit = 1 shl index
-        val checked = row.checked != (toggled and bit != 0)
+        val checked = bound?.checked(index) ?: (row.checked != (toggled and bit != 0))
         val fill by animateColorAsState(if (checked) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             animationSpec = tween(if (still) 0 else 240), label = "step completion")
-        val change = { toggled = toggled xor bit }
+        val change = { if (controls == null) toggled = toggled xor bit else if (bound != null) controls.select(bound, index, !checked) }
         Surface(shape = RoundedCornerShape(12.dp), color = fill) {
             Row(Modifier.fillMaxWidth().then(if (tickable) Modifier.heightIn(min = 48.dp)
-                .toggleable(value = checked, role = Role.Checkbox, onValueChange = { change() }) else Modifier).padding(horizontal = 4.dp),
+                .toggleable(value = checked, enabled = controls == null || (bound != null && controls.enabled), role = Role.Checkbox, onValueChange = { change() }) else Modifier).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tickable) Checkbox(checked, onCheckedChange = null, modifier = Modifier.size(40.dp))
                 else Text(row.label ?: "${index + 1}", color = MaterialTheme.colorScheme.primary,
@@ -265,7 +278,10 @@ private fun CardItems(id: String, type: HaloCardType, rows: List<HaloCardRow>, l
 
 @Composable
 internal fun HaloQuickCheck(id: String, options: List<HaloCardChoice>, still: Boolean) {
-    var answer by rememberSaveable(id) { mutableIntStateOf(-1) }
+    var localAnswer by rememberSaveable(id) { mutableIntStateOf(-1) }
+    val controls = LocalChatCardControls.current
+    val bound = controls?.cards?.singleOrNull { it.card.id == id }
+    val answer = bound?.state ?: localAnswer
     val dark = MaterialTheme.colorScheme.surface.luminance() < .4f
     val mint = brandAccent(dark, HaloAccent.MINT)
     val lilac = brandAccent(dark, HaloAccent.LILAC)
@@ -274,7 +290,8 @@ internal fun HaloQuickCheck(id: String, options: List<HaloCardChoice>, still: Bo
         val right = selected && option.correct
         val fill by animateColorAsState(if (right) mint.fill else MaterialTheme.colorScheme.surfaceContainerHigh,
             animationSpec = tween(if (still) 0 else 240), label = "answer feedback")
-        OutlinedButton(onClick = { answer = index }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        OutlinedButton(onClick = { if (controls == null) localAnswer = index else if (bound != null) controls.select(bound, index, null) },
+            enabled = controls == null || (bound != null && controls.enabled), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             colors = ButtonDefaults.outlinedButtonColors(containerColor = fill, contentColor = if (right) mint.onFill else MaterialTheme.colorScheme.onSurface),
             border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected && !right) lilac.fill else MaterialTheme.colorScheme.outlineVariant)) {
             Text(option.text)
@@ -300,25 +317,6 @@ private fun FactNumber(id: String, value: String, still: Boolean) {
     val visible = if (initial != null && goal != null && !played && !still)
         value.replaceRange(0, initial.length, counter.value.toInt().toString()) else value
     Text(visible, style = MaterialTheme.typography.headlineMedium)
-}
-
-@Composable
-private fun CardChart(points: List<Pair<String, Double>>) {
-    val tint = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.outlineVariant
-    val max = points.maxOf { it.second }.coerceAtLeast(0.0)
-    val min = points.minOf { it.second }.coerceAtMost(0.0)
-    val range = (max - min).coerceAtLeast(1.0)
-    Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-        val width = size.width / points.size
-        val baseline = (max / range).toFloat() * size.height
-        drawLine(track, Offset(0f, baseline), Offset(size.width, baseline), 1.dp.toPx())
-        points.forEachIndexed { index, (_, value) ->
-            val center = width * (index + .5f)
-            drawLine(tint, Offset(center, baseline), Offset(center, ((max - value) / range).toFloat() * size.height), width * .56f)
-        }
-    }
-    points.forEach { (label, value) -> Text("$label · $value", style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable

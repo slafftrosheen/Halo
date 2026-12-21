@@ -201,6 +201,15 @@ class ProviderControlSafetyTest {
             withContext(Dispatchers.Default) { control.checkGeneration(provider.id, true).join() }
             assertEquals(1, provider.generations)
             assertEquals(ProviderTestOutcome.MODEL_REQUIRED, control.lastDiagnostic(provider.id)?.outcome)
+            control.router.selectModel("text")
+            val restored = withContext(Dispatchers.Default) { withTimeout(5000) {
+                control.rows.first { it.single().lastSelectedModelId == "text" }.single()
+            } }
+            assertEquals(GenerationProof.NOT_TESTED, restored.generation)
+            assertNull(restored.generationEvidence)
+            assertNull(restored.diagnostic)
+            assertNull(restored.lastError)
+            assertEquals(1, provider.generations)
         }
     }
 

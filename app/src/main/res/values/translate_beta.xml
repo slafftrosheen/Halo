@@ -1,0 +1,126 @@
+<resources>
+    <string name="translate_quick_ready">This phrase works offline.</string>
+    <string name="translate_quick_phrases">Quick phrases</string>
+    <string name="translate_quick_hint">Tap a phrase to copy, hear or save it. No language packs needed.</string>
+    <string name="translate_close_phrases">Close phrases</string>
+    <string name="translate_quick_pair">%1$s → %2$s</string>
+    <string name="translate_quick_search">Search both languages</string>
+    <string name="translate_quick_clear">Clear search</string>
+    <string name="translate_quick_empty">No matches. Try a word in either language.</string>
+    <string name="translate_quick_hide">Expanded</string>
+    <string name="translate_quick_show">Collapsed</string>
+
+    <!-- Fixed parallel phrase lists. Keep indices aligned across languages. -->
+    <string-array name="quick_phrases_en" translatable="false">
+        <item>Hello!</item>
+        <item>Thank you!</item>
+        <item>Excuse me.</item>
+        <item>I don’t understand.</item>
+        <item>Please speak more slowly.</item>
+        <item>Could you repeat that?</item>
+        <item>Where is the train station?</item>
+        <item>Where is the restroom?</item>
+        <item>How much does this cost?</item>
+        <item>Can I pay by card?</item>
+        <item>Can you help me?</item>
+        <item>Goodbye!</item>
+    </string-array>
+    <string-array name="quick_phrases_lv" translatable="false">
+        <item>Labdien!</item>
+        <item>Paldies!</item>
+        <item>Atvainojiet.</item>
+        <item>Es nesaprotu.</item>
+        <item>Lūdzu, runājiet lēnāk.</item>
+        <item>Vai jūs varētu atkārtot?</item>
+        <item>Kur ir dzelzceļa stacija?</item>
+        <item>Kur ir tualete?</item>
+        <item>Cik tas maksā?</item>
+        <item>Vai varu maksāt ar karti?</item>
+        <item>Vai jūs varat man palīdzēt?</item>
+        <item>Uz redzēšanos!</item>
+    </string-array>
+    <string-array name="quick_phrases_pl" translatable="false">
+        <item>Dzień dobry!</item>
+        <item>Dziękuję!</item>
+        <item>Przepraszam.</item>
+        <item>Nie rozumiem.</item>
+        <item>Proszę mówić wolniej.</item>
+        <item>Czy można to powtórzyć?</item>
+        <item>Gdzie jest dworzec kolejowy?</item>
+        <item>Gdzie jest toaleta?</item>
+        <item>Ile to kosztuje?</item>
+        <item>Czy mogę zapłacić kartą?</item>
+        <item>Czy mogę prosić o pomoc?</item>
+        <item>Do widzenia!</item>
+    </string-array>
+    <string-array name="quick_phrases_ru" translatable="false">
+        <item>Здравствуйте!</item>
+        <item>Спасибо!</item>
+        <item>Извините.</item>
+        <item>Я не понимаю.</item>
+        <item>Говорите, пожалуйста, медленнее.</item>
+        <item>Не могли бы вы повторить?</item>
+        <item>Где железнодорожный вокзал?</item>
+        <item>Где туалет?</item>
+        <item>Сколько это стоит?</item>
+        <item>Можно оплатить картой?</item>
+        <item>Вы можете мне помочь?</item>
+        <item>До свидания!</item>
+    </string-array>
+    <string-array name="quick_phrases_de" translatable="false">
+        <item>Guten Tag!</item>
+        <item>Danke!</item>
+        <item>Entschuldigung.</item>
+        <item>Ich verstehe nicht.</item>
+        <item>Bitte sprechen Sie langsamer.</item>
+        <item>Könnten Sie das wiederholen?</item>
+        <item>Wo ist der Bahnhof?</item>
+        <item>Wo ist die Toilette?</item>
+        <item>Wie viel kostet das?</item>
+        <item>Kann ich mit Karte bezahlen?</item>
+        <item>Können Sie mir helfen?</item>
+        <item>Auf Wiedersehen!</item>
+    </string-array>
+    <string-array name="quick_phrases_es" translatable="false">
+        <item>¡Hola!</item>
+        <item>¡Gracias!</item>
+        <item>Disculpe.</item>
+        <item>No entiendo.</item>
+        <item>Hable más despacio, por favor.</item>
+        <item>¿Podría repetirlo?</item>
+        <item>¿Dónde está la estación de tren?</item>
+        <item>¿Dónde está el baño?</item>
+        <item>¿Cuánto cuesta esto?</item>
+        <item>¿Puedo pagar con tarjeta?</item>
+        <item>¿Puede ayudarme?</item>
+        <item>¡Adiós!</item>
+    </string-array>
+    <string-array name="quick_phrases_fr" translatable="false">
+        <item>Bonjour !</item>
+        <item>Merci !</item>
+        <item>Excusez-moi.</item>
+        <item>Je ne comprends pas.</item>
+        <item>Parlez plus lentement, s’il vous plaît.</item>
+        <item>Pourriez-vous répéter ?</item>
+        <item>Où est la gare ?</item>
+        <item>Où sont les toilettes ?</item>
+        <item>Combien ça coûte ?</item>
+        <item>Puis-je payer par carte ?</item>
+        <item>Pouvez-vous m’aider ?</item>
+        <item>Au revoir !</item>
+    </string-array>
+    <string-array name="quick_phrases_uk" translatable="false">
+        <item>Добрий день!</item>
+        <item>Дякую!</item>
+        <item>Вибачте.</item>
+        <item>Я не розумію.</item>
+        <item>Говоріть повільніше, будь ласка.</item>
+        <item>Чи не могли б ви повторити?</item>
+        <item>Де залізничний вокзал?</item>
+        <item>Де вбиральня?</item>
+        <item>Скільки це коштує?</item>
+        <item>Можна заплатити карткою?</item>
+        <item>Ви можете мені допомогти?</item>
+        <item>До побачення!</item>
+    </string-array>
+</resources>

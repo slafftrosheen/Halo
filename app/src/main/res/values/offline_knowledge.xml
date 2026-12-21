@@ -3,7 +3,7 @@
     <string name="knowledge_title">Offline knowledge</string>
     <string name="knowledge_query">Search downloaded knowledge</string>
     <string name="knowledge_power">Download packs or open publisher websites in Power.</string>
-    <string name="knowledge_count">%1$d entries · retrieved %2$s</string>
+    <string name="knowledge_count">Entries · %1$d / retrieved %2$s</string>
     <string name="knowledge_available">Downloadable pack</string>
     <string name="knowledge_external">Publisher archive · use a compatible reader</string>
     <string name="knowledge_download">Download</string>

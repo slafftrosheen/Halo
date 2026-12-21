@@ -1,5 +1,6 @@
 package com.halo.app.screen
 
+import com.halo.app.ui.icons.HaloIcon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -11,7 +12,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.language.uiText
 import com.halo.app.ui.design.HaloShapes
@@ -30,8 +30,8 @@ fun HomeSurfaceSwitch(screen: Boolean, onSelect: (Boolean) -> Unit, modifier: Mo
                         shape = HaloShapes.pill,
                         color = if (screen == value) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .18f) else Color.Transparent) {
                         Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            if (compact) Icon(painterResource(if (value) com.halo.app.R.drawable.halo_ic_canvas
-                                else com.halo.app.R.drawable.halo_ic_conversations), null, Modifier.size(24.dp))
+                            if (compact) HaloIcon(if (value) com.halo.app.R.drawable.halo_ic_canvas
+                                else com.halo.app.R.drawable.halo_ic_conversations, null, Modifier.size(24.dp))
                             else Text(description, style = MaterialTheme.typography.labelLarge)
                         }
                     }

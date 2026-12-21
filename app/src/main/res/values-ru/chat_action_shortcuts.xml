@@ -1,0 +1,36 @@
+<resources>
+    <string name="chat_shortcut_actions">Действия</string>
+    <string name="chat_shortcut_search">Поиск</string>
+    <string name="chat_shortcut_back">Назад к действиям на устройстве</string>
+    <string name="chat_shortcut_filter">Поиск действий</string>
+    <string name="chat_shortcut_notes">Заметки и записи</string>
+    <string name="chat_shortcut_notes_detail">Ищите по теме в сохранённых заметках, сканах и заметках к записям.</string>
+    <string name="chat_shortcut_work">Холсты, проекты и таблицы</string>
+    <string name="chat_shortcut_work_detail">Найдите сохранённый холст, проект Студии или таблицу.</string>
+    <string name="chat_shortcut_results">Сохранённые результаты</string>
+    <string name="chat_shortcut_results_detail">Найдите в библиотеке вычисления, измерения, переводы или заметки на карте.</string>
+    <string name="chat_shortcut_find_notes">Найди «список вещей» в разделе Заметки</string>
+    <string name="chat_shortcut_find_scans">Найди «чек» в разделе Сканы</string>
+    <string name="chat_shortcut_find_record">Найди «встреча» в разделе Записи</string>
+    <string name="chat_shortcut_find_canvas">Найди «идеи» в разделе Холст</string>
+    <string name="chat_shortcut_find_studio">Найди «афиша» в разделе Студия</string>
+    <string name="chat_shortcut_find_sheets">Найди «бюджет» в разделе Таблицы</string>
+    <string name="chat_shortcut_find_calculator">Найди «скидка» в разделе Вычисления</string>
+    <string name="chat_shortcut_find_measure">Найди «кухня» в разделе Измерения</string>
+    <string name="chat_shortcut_find_translate">Найди «вокзал» в разделе Переводы</string>
+    <string name="chat_shortcut_find_maps">Найди «музей» в разделе Заметки на карте</string>
+    <string name="chat_shortcut_planner">Планировщик</string>
+    <string name="chat_shortcut_planner_detail">Посмотрите свои планы, напоминания или задачи.</string>
+    <string name="chat_shortcut_agenda">Покажи планы на сегодня</string>
+    <string name="chat_shortcut_reminders">Покажи напоминания на завтра</string>
+    <string name="chat_shortcut_tasks">Покажи мои задачи</string>
+    <string name="chat_shortcut_clock">Мировое время</string>
+    <string name="chat_shortcut_clock_detail">Узнайте время в сохранённых городах.</string>
+    <string name="chat_shortcut_clocks">Покажи мировое время</string>
+    <string name="chat_shortcut_focus">Таймер фокусировки</string>
+    <string name="chat_shortcut_focus_detail">Проверьте состояние сеанса фокусировки.</string>
+    <string name="chat_shortcut_focus_status">Проверь таймер фокусировки</string>
+    <string name="chat_shortcut_record">Статус записи</string>
+    <string name="chat_shortcut_record_detail">Проверьте, записывает ли Halo звук.</string>
+    <string name="chat_shortcut_record_status">Идёт запись?</string>
+</resources>

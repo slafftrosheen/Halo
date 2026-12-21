@@ -1,11 +1,14 @@
 package com.halo.app.ui.toolkit
 
+import com.halo.app.ui.icons.HaloIcon
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,7 +21,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,6 +38,7 @@ import com.halo.app.data.toolkit.HaloMapCoordinate
 import com.halo.app.data.toolkit.HaloMapDeparture
 import com.halo.app.data.toolkit.HaloMapsStore
 import com.halo.app.data.toolkit.HaloSavedPlace
+import com.halo.app.ui.workspace.WorkspaceAskHaloButton
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
@@ -46,7 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
-private enum class MapsPane(@StringRes val label: Int) {
+internal enum class MapsPane(@StringRes val label: Int) {
     SEARCH(R.string.halo11_tool_map_saved), KEEP(R.string.halo11_tool_map_place), ROUTE(R.string.halo11_tool_map_route),
     DEPART(R.string.halo11_tool_map_leave), DISTANCE(R.string.halo11_tool_map_distance), PHOTOS(R.string.halo11_tool_map_photos),
     ARRIVED(R.string.halo11_tool_map_arrived), OFFLINE(R.string.halo11_tool_map_offline_area),
@@ -98,7 +105,9 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
         onDispose { lifecycle.removeObserver(observer) }
     }
     val privateToolsAllowed = adult && foreground && !pause.paused
-    LaunchedEffect(privateToolsAllowed) { if (!privateToolsAllowed) reviewHome = null }
+    LaunchedEffect(privateToolsAllowed) {
+        if (!privateToolsAllowed) { reviewHome = null; choosingStart = false }
+    }
     val organicMapsInstalled = remember(context, foreground) { HaloOrganicMaps.isInstalled(context) }
     val photoToolsAllowed = privateToolsAllowed && locatePhotos && mode in setOf(MapsPane.PHOTOS, MapsPane.ARRIVED)
     val keepPhotosAuthorized by rememberUpdatedState(photoToolsAllowed)
@@ -196,8 +205,11 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
         scope.launch {
             try {
                 selectedId = HaloMapsStore.keep(name, allowed).id
+                query = ""
+                name = ""
+                coordinatesText = ""
                 mode = MapsPane.SEARCH
-                notice = R.string.halo11_tool_measure_kept
+                notice = R.string.map_place_kept
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failed = R.string.halo11_tool_map_place_failed }
             finally { busy = false }
@@ -247,7 +259,10 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Halo11ToolHeader(R.string.halo11_tool_maps_title, onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+        if (adult) MapsPaneChooser(mode, !busy, ::show)
+        val scroll = rememberScrollState()
+        LaunchedEffect(mode) { scroll.scrollTo(0) }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (adult) {
                 TextButton({ onOffline(null, false, null) }, enabled = privateToolsAllowed) {
@@ -261,8 +276,8 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 HaloOfflineMapCredits()
                 when (mode) {
                     MapsPane.SEARCH -> {
-                        HaloTextField(query, { query = it.take(120) }, modifier = Modifier.fillMaxWidth(),
-                            kind = VoiceFieldKind.SEARCH, singleLine = true,
+                        HaloTextField(query, { query = it.take(120); selectedId = null }, modifier = Modifier.fillMaxWidth(),
+                            kind = VoiceFieldKind.SEARCH, singleLine = true, clearable = true,
                             label = { Text(stringResource(R.string.halo11_tool_map_search)) })
                         if (query.isNotBlank()) {
                             TextButton({ onOffline(null, false, query.trim()) }, enabled = privateToolsAllowed) {
@@ -274,39 +289,25 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                                 openProvider { HaloOrganicMaps.open(context, HaloOrganicMaps.search(query.trim(), locale.language)) }
                             }, enabled = privateToolsAllowed) { Text(stringResource(R.string.halo11_tool_map_provider_search)) }
                         }
-                        val matches = visible.filter { place ->
-                            query.trim().split(Regex("""\s+""")).all { it.isBlank() || place.title.contains(it, ignoreCase = true) }
+                        val matches = remember(visible, query) { matchingSavedPlaces(visible, query) }
+                        if (matches.isNotEmpty()) {
+                            FilterChip(showPlot, { showPlot = !showPlot },
+                                label = { Text(stringResource(R.string.halo11_tool_map_local_plot)) })
+                            if (showPlot) PlacePlot(matches, selectedId) { selectedId = it.id }
                         }
-                        if (showPlot && matches.isNotEmpty()) PlacePlot(matches, selectedId, { selectedId = it.id })
-                        if (matches.isEmpty()) Text(stringResource(R.string.halo11_tool_map_search_empty))
-                        matches.take(100).forEach { place ->
-                            Card({ selectedId = place.id }, modifier = Modifier.fillMaxWidth()) {
-                                ListItem(headlineContent = { Text(place.title) },
-                                    supportingContent = { Text(place.coordinate.toString()) },
-                                    colors = ListItemDefaults.colors(containerColor = if (selectedId == place.id)
-                                        MaterialTheme.colorScheme.secondaryContainer else Color.Transparent))
-                            }
-                        }
-                        if (selected != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ onOffline(selected.id, false, null) }, enabled = privateToolsAllowed) {
-                                Text(stringResource(R.string.halo11_tool_map_route))
-                            }
-                            OutlinedButton({ markArrival(selected) }, enabled = privateToolsAllowed) {
-                                Text(stringResource(R.string.halo11_tool_map_mark_arrived))
-                            }
-                        }
-                        if (selected != null && selected.id != homePlace?.id) TextButton({ reviewHome = selected },
-                            enabled = privateToolsAllowed && !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.halo11_map_set_home))
-                        }
-                        TextButton({ showPlot = !showPlot }) { Text(stringResource(R.string.halo11_tool_map_local_plot)) }
+                        SavedPlaceResults(matches, query, selectedId, homePlace?.id, privateToolsAllowed && !busy,
+                            onSelect = { selectedId = it }, onNewPlace = { show(MapsPane.KEEP) },
+                            onClear = { query = ""; selectedId = null },
+                            onRoute = { onOffline(it.id, false, null) }, onArrival = ::markArrival,
+                            onReviewHome = { reviewHome = it },
+                            onMeasure = { selectedId = it.id; show(MapsPane.DISTANCE) })
                     }
                     MapsPane.KEEP -> {
                         OutlinedTextField(name, { name = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
                             label = { Text(stringResource(R.string.halo11_tool_map_label)) }, enabled = !busy)
                         CoordinateField(coordinatesText, { coordinatesText = it; selectedId = null }, R.string.halo11_tool_map_coordinates)
                         if (coordinatesText.isNotBlank() && coordinates == null) Text(stringResource(R.string.halo11_tool_map_invalid))
-                        Button(::keep, enabled = coordinates != null && name.isNotBlank() && !pause.paused && !busy) {
+                        Button(::keep, enabled = coordinates != null && name.isNotBlank() && privateToolsAllowed && !busy) {
                             Text(stringResource(R.string.halo11_tool_map_place))
                         }
                     }
@@ -322,23 +323,20 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                         }
                         Box {
                             if (visible.any { it.id != selected?.id }) {
-                                TextButton({ choosingStart = true }, enabled = !busy) {
+                                TextButton({ choosingStart = true }, enabled = !busy && privateToolsAllowed) {
                                     Text(stringResource(R.string.halo11_tool_map_pick_origin))
                                 }
-                                DropdownMenu(choosingStart, onDismissRequest = { choosingStart = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.halo11_tool_map_start_in_provider)) }, onClick = {
+                                if (choosingStart && privateToolsAllowed && !busy) SavedPointPicker(
+                                    visible.filterNot { it.id == selected?.id }, { choosingStart = false },
+                                    onPick = { source ->
+                                        routeStartId = source.id
+                                        routeStartText = ""
+                                        choosingStart = false
+                                    }, onProvider = {
                                         routeStartId = null
                                         routeStartText = ""
                                         choosingStart = false
                                     })
-                                    visible.filterNot { it.id == selected?.id }.take(100).forEach { source ->
-                                        DropdownMenuItem(text = { Text(source.title) }, onClick = {
-                                            routeStartId = source.id
-                                            routeStartText = ""
-                                            choosingStart = false
-                                        })
-                                    }
-                                }
                             }
                         }
                         if (routeStart != null) {
@@ -410,7 +408,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                             }
                         }
                     }
-                    MapsPane.DISTANCE -> MapDistance(visible)
+                    MapsPane.DISTANCE -> MapDistance(visible, selected, privateToolsAllowed && !busy)
                     MapsPane.OFFLINE -> {
                         Text(stringResource(R.string.halo11_tool_map_offline_area), style = MaterialTheme.typography.titleLarge)
                         Button({ onOffline(null, true, null) }, enabled = privateToolsAllowed) {
@@ -456,11 +454,6 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
             if (failed != 0) Text(stringResource(failed), color = MaterialTheme.colorScheme.error)
         }
         if (adult) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapsPane.entries.filterNot { it == MapsPane.ARRIVED }.forEach { pane ->
-                    FilterChip(mode == pane, { show(pane) }, enabled = !busy, label = { Text(stringResource(pane.label)) })
-                }
-            }
             Box {
                 DropdownMenu(layerChoices, onDismissRequest = { layerChoices = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.halo11_tool_map_saved)) }, onClick = {
@@ -512,35 +505,125 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
 }
 
 @Composable
+internal fun MapsPaneChooser(mode: MapsPane, enabled: Boolean, change: (MapsPane) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = enabled) {
+            Text(stringResource(mode.label), Modifier.weight(1f))
+            HaloIcon(R.drawable.halo_ic_chevron_down, null)
+        }
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            MapsPane.entries.filterNot { it == MapsPane.ARRIVED }.forEach { pane ->
+                DropdownMenuItem(text = { Text(stringResource(pane.label)) },
+                    modifier = Modifier.semantics { selected = mode == pane },
+                    onClick = { expanded = false; if (mode != pane) change(pane) })
+            }
+        }
+    }
+}
+
+internal fun matchingSavedPlaces(places: List<HaloSavedPlace>, query: String): List<HaloSavedPlace> {
+    if (query.isBlank()) return places
+    val words = normalizeToolQuery(query)
+    if (words.isEmpty()) return places.filter { it.title.contains(query.trim()) }
+    val tokens = words.split(' ')
+    return places.filter { place ->
+        val name = normalizeToolQuery(place.title)
+        tokens.all { name.contains(it) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SavedPlaceResults(places: List<HaloSavedPlace>, query: String, selectedId: String?, homeId: String?,
+    enabled: Boolean, onSelect: (String?) -> Unit, onNewPlace: () -> Unit, onClear: () -> Unit,
+    onRoute: (HaloSavedPlace) -> Unit, onArrival: (HaloSavedPlace) -> Unit, onReviewHome: (HaloSavedPlace) -> Unit,
+    onMeasure: ((HaloSavedPlace) -> Unit)? = null) {
+    if (places.isEmpty()) {
+        Text(stringResource(if (query.isBlank()) R.string.map_saved_intro else R.string.halo11_tool_map_search_empty))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (query.isNotBlank()) TextButton(onClick = onClear) { Text(stringResource(R.string.find_clear)) }
+            OutlinedButton(onClick = onNewPlace, enabled = enabled) { Text(stringResource(R.string.map_add_place)) }
+        }
+        return
+    }
+    var limit by remember(query) { mutableIntStateOf(40) }
+    val selectedPlace = places.firstOrNull { it.id == selectedId }
+    val displayed = places.take(limit).let { rows ->
+        if (selectedPlace != null && selectedPlace !in rows) listOf(selectedPlace) + rows else rows
+    }
+    displayed.forEach { place ->
+        val active = place.id == selectedId
+        Card(onClick = { onSelect(if (active) null else place.id) }, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().semantics { selected = active }) {
+            ListItem(headlineContent = { Text(place.title) }, supportingContent = { Text(place.coordinate.toString()) },
+                trailingContent = { HaloIcon(R.drawable.halo_ic_chevron_down, null) },
+                colors = ListItemDefaults.colors(containerColor = if (active)
+                    MaterialTheme.colorScheme.secondaryContainer else Color.Transparent))
+        }
+        if (active) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onRoute(place) }, enabled = enabled) { Text(stringResource(R.string.halo11_tool_map_route)) }
+            // Maps stores coordinates in local provenance only. Reuse its exact name-only note.
+            WorkspaceAskHaloButton(title = stringResource(R.string.halo11_tool_map_place), body = place.title,
+                question = stringResource(R.string.ask_more_place), enabled = enabled, existingId = place.id,
+                notice = stringResource(R.string.ask_more_place_scope),
+                checkSaved = { HaloMapsStore.readPlace(place.id) == place })
+            if (onMeasure != null) OutlinedButton(onClick = { onMeasure(place) }, enabled = enabled) {
+                Text(stringResource(R.string.halo11_tool_map_distance))
+            }
+            OutlinedButton(onClick = { onArrival(place) }, enabled = enabled) {
+                Text(stringResource(R.string.halo11_tool_map_mark_arrived))
+            }
+            if (place.id != homeId) TextButton(onClick = { onReviewHome(place) }, enabled = enabled) {
+                Text(stringResource(R.string.halo11_map_set_home))
+            }
+        }
+    }
+    if (displayed.size < places.size) TextButton(onClick = { limit += 40 }) { Text(stringResource(R.string.map_more_places)) }
+}
+
+@Composable
 private fun CoordinateField(value: String, onValue: (String) -> Unit, @StringRes label: Int) {
     OutlinedTextField(value, { onValue(it.take(48)) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(stringResource(label)) })
 }
 
-private fun parsedCoordinate(value: String): HaloMapCoordinate? = runCatching { HaloMapsStore.coordinate(value) }.getOrNull()
+internal fun parsedCoordinate(value: String): HaloMapCoordinate? = runCatching { HaloMapsStore.coordinate(value) }.getOrNull()
 
 @Composable
-private fun MapDistance(places: List<HaloSavedPlace>) {
-    val locale = LocalConfiguration.current.locales[0]
-    var from by rememberSaveable { mutableStateOf("") }
-    var to by rememberSaveable { mutableStateOf("") }
-    var nextTarget by rememberSaveable { mutableStateOf(false) }
-    val fromPoint = parsedCoordinate(from)
-    val toPoint = parsedCoordinate(to)
-    if (places.isNotEmpty()) PlacePlot(places, null) { point ->
-        if (nextTarget) to = point.coordinate.toString() else from = point.coordinate.toString()
-        nextTarget = !nextTarget
+internal fun SavedPointPicker(places: List<HaloSavedPlace>, dismiss: () -> Unit,
+    onPick: (HaloSavedPlace) -> Unit, onProvider: (() -> Unit)? = null) {
+    var query by remember { mutableStateOf("") }
+    val matches = remember(places, query) { matchingSavedPlaces(places, query) }
+    Dialog(onDismissRequest = dismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HaloTextField(query, { query = it.take(120) }, VoiceFieldKind.SEARCH, Modifier.fillMaxWidth(),
+                    clearable = true, singleLine = true, label = { Text(stringResource(R.string.halo11_tool_map_search)) })
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    if (onProvider != null && query.isBlank()) item {
+                        TextButton(onClick = onProvider) { Text(stringResource(R.string.halo11_tool_map_start_in_provider)) }
+                    }
+                    if (matches.isEmpty()) item { Text(stringResource(R.string.halo11_tool_map_search_empty)) }
+                    items(matches, key = { it.id }) { place ->
+                        Surface(onClick = { onPick(place) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Column(Modifier.padding(8.dp)) {
+                                Text(place.title, style = MaterialTheme.typography.titleSmall)
+                                Text(place.coordinate.toString(), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+            }
+        }
     }
-    CoordinateField(from, { from = it }, R.string.halo11_tool_map_distance_from)
-    CoordinateField(to, { to = it }, R.string.halo11_tool_map_distance_to)
-    if (fromPoint != null && toPoint != null) {
-        val km = String.format(locale, "%.3f", HaloMapsStore.straightLineKm(fromPoint, toPoint))
-        Text(stringResource(R.string.halo11_tool_map_distance_result, km), style = MaterialTheme.typography.titleLarge)
-    } else if (from.isNotBlank() && to.isNotBlank()) Text(stringResource(R.string.halo11_tool_map_invalid))
 }
 
 @Composable
-private fun PlacePlot(places: List<HaloSavedPlace>, selectedId: String?, choose: (HaloSavedPlace) -> Unit) {
+internal fun PlacePlot(places: List<HaloSavedPlace>, selectedId: String?, choose: (HaloSavedPlace) -> Unit) {
     val byId = remember(places) { places.associateBy { it.id } }
     val dots = remember(places) { places.map { MapPlotDot(it.id, it.coordinate) } }
     MapCoordinatePlot(dots, selectedId, stringResource(R.string.halo11_tool_map_local_plot)) { id ->

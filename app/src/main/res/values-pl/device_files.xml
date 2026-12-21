@@ -1,4 +1,33 @@
 <resources>
     <string name="device_files_empty">Nie ma nowych plików do skopiowania. Wcześniej zaimportowane pliki są w Bibliotece.</string>
     <string name="device_files_local_only">Kopie pozostają na telefonie, dopóki nie zdecydujesz się ich udostępnić. Działania w Bibliotece dotyczą tylko kopii. Po transferze okulary mogą przestać udostępniać pliki, dlatego zachowaj potrzebne kopie.</string>
+    <string name="device_files_title">Pliki w okularach</string>
+    <string name="device_files_help">Przeglądaj i wybieraj zdjęcia, filmy, nagrania lub oryginalne pliki, aby skopiować je do Biblioteki.</string>
+    <string name="device_files_browse">Przeglądaj pliki urządzenia</string>
+    <string name="device_files_library">Otwórz Bibliotekę</string>
+    <string name="device_files_connecting">Oczekiwanie na połączenie Wi-Fi z okularami…</string>
+    <string name="device_files_listing">Odczytywanie listy plików…</string>
+    <string name="device_files_saving">Zapisywanie zweryfikowanego pliku w Bibliotece…</string>
+    <string name="device_files_cancelling">Zatrzymywanie transferu i przywracanie połączenia…</string>
+    <string name="device_files_downloading">Odbieranie pliku…</string>
+    <string name="device_files_progress">Plik %1$d z %2$d · odebrano %3$s</string>
+    <string name="device_files_cancel">Zatrzymaj transfer</string>
+    <string name="device_files_failed">Nie udało się odczytać lub skopiować plików. Sprawdź wybrane okulary, zgodę na połączenie Wi-Fi i wolne miejsce. Następnie odśwież listę. Zaimportowane pliki pozostają w Bibliotece.</string>
+    <string name="device_files_cancelled">Transfer zatrzymany. Zaimportowane pliki pozostają w Bibliotece.</string>
+    <string name="device_files_partial">Nieudane importy · %1$d. Odśwież listę i ponownie wybierz pliki.</string>
+    <string name="device_files_complete">Przetworzone pliki · %1$d. Zapisane kopie znajdziesz poniżej.</string>
+    <string name="device_files_all">Wszystkie</string>
+    <string name="device_files_photos">Zdjęcia</string>
+    <string name="device_files_videos">Filmy</string>
+    <string name="device_files_audio">Nagrania</string>
+    <string name="device_files_other">Inne pliki</string>
+    <string name="device_files_unknown_size">Nieznany rozmiar</string>
+    <string name="device_files_too_large">Przekracza limit importu 256 MiB</string>
+    <string name="device_files_previous">Poprzednie</string>
+    <string name="device_files_next">Następne</string>
+    <string name="device_files_import">Kopiuj wybrane pliki (%1$d) do Biblioteki</string>
+    <string name="device_files_limits">Wybierz do 16 plików na jeden transfer, maksymalnie 256 MiB każdy.</string>
+    <string name="device_files_saved">Odebrane pliki · kontynuuj w Halo</string>
+    <string name="device_files_in_trash">Ta kopia jest już w Koszu. W razie potrzeby przywróć ją z Biblioteki.</string>
+    <string name="device_files_original">Dane zachowano w oryginalnej postaci. Odtwarzanie nie zostało sprawdzone. Ten format może wymagać innej aplikacji.</string>
 </resources>

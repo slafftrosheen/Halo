@@ -10,7 +10,14 @@ import com.halo.sdk.runtime.AudioDeviceKind
 import com.halo.sdk.runtime.ObservationOrigin
 import com.halo.sdk.runtime.SpeechOutputTarget
 import com.halo.sdk.runtime.SpeechOutputFallback
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -26,7 +33,44 @@ import java.util.UUID
  */
 class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
     private val dao get() = db.agentRunDao()
-    override fun observeRuns() = dao.observeRuns().map { rows -> rows.map { it.toDomain() } }
+    // Chat, Activity and the approval host observe the same tables. Share reads only when the
+    // transaction starts AFTER the requesting invalidation. A new first() cannot replay old state.
+    private val requests = AtomicLong()
+    private val observersLock = Any()
+    private val readLock = Mutex()
+    private var observers = 0
+    private var snapshot: RunSnapshot? = null
+    private data class RunSnapshot(val through: Long, val runs: List<AgentRun>,
+        val decoded: Map<String, Pair<AgentRunWithSteps, AgentRun>>)
+
+    override fun observeRuns(): Flow<List<AgentRun>> = flow {
+        synchronized(observersLock) { observers++ }
+        try {
+            db.invalidationTracker.createFlow("agent_runs", "agent_steps").collect {
+                val ticket = requests.incrementAndGet()
+                emit(withContext(Dispatchers.Default) { observedHistory(ticket) })
+            }
+        } finally {
+            synchronized(observersLock) { if (--observers == 0) snapshot = null }
+        }
+    }
+
+    private suspend fun observedHistory(ticket: Long): List<AgentRun> = readLock.withLock {
+        val previous = synchronized(observersLock) { snapshot }
+        if (previous != null && previous.through >= ticket) return@withLock previous.runs
+        val through = requests.get()
+        val rows = dao.runHistory()
+        val decoded = HashMap<String, Pair<AgentRunWithSteps, AgentRun>>()
+        val runs = rows.mapIndexed { index, row ->
+            // Compare every persisted field, including step payloads. Timestamps alone are not unique.
+            val known = previous?.decoded?.get(row.run.id)
+            val value = if (known != null && known.first == row) known.second else row.toDomain()
+            if (index < 256) decoded[row.run.id] = row to value
+            value
+        }
+        synchronized(observersLock) { snapshot = RunSnapshot(through, runs, decoded) }
+        runs
+    }
     override suspend fun get(runId: AgentRunId) = dao.get(runId.value)?.toDomain()
     internal suspend fun phonePhotoRuns(conversationId: String): List<AgentRun> =
         dao.phonePhotoRuns("\"conversationId\":${JSONObject.quote(conversationId)}").map { it.toDomain() }

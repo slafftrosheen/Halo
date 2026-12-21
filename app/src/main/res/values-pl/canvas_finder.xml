@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_find_title">Znajdź na tablicy</string>
+    <string name="canvas_find_fit">Pokaż wszystkie karty</string>
+    <string name="canvas_find_undo">Cofnij</string>
+    <string name="canvas_find_query">Szukaj w treści, tytułach lub tagach</string>
+    <string name="canvas_find_all">Wszystkie</string>
+    <string name="canvas_find_notes">Notatki</string>
+    <string name="canvas_find_files">Pliki</string>
+    <string name="canvas_find_close">Zamknij</string>
+    <string name="canvas_find_failed">Nie udało się przeszukać tablicy.</string>
+    <string name="canvas_find_retry">Spróbuj ponownie</string>
+    <string name="canvas_find_empty">Dodaj kartę, aby zacząć korzystać z tablicy.</string>
+    <string name="canvas_find_none">Nie znaleziono kart. Zmień słowo lub filtr.</string>
+    <string name="canvas_find_reset">Przeglądaj wszystkie karty</string>
+    <string name="canvas_find_jump">Dotknij karty, aby do niej przejść  ·  %1$d</string>
+</resources>

@@ -1743,6 +1743,18 @@ class StudyViewModel(
 
     private val cardSaveLock = kotlinx.coroutines.sync.Mutex()
 
+    internal suspend fun writePracticeDraft(lesson: StudySessionRecord, question: String, answer: String): StudyPracticeItem {
+        check(cardSaveLock.tryLock())
+        try {
+            val state = mutableUiState.value
+            check(lesson.id == sessionId && lesson == state.session && state.unavailable == null &&
+                !state.loading && !state.isSubmitting && !state.isGenerating)
+            return study.writePracticeDraft(lesson, question, answer, courseAuthority())
+        } finally {
+            cardSaveLock.unlock()
+        }
+    }
+
     internal fun saveTutorCard(turnId: String, question: String, answer: String) {
         if (question.isBlank() || answer.isBlank()) return
         viewModelScope.launch {

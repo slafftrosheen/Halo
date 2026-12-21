@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_quick_menu">Īsceļi</string>
+    <string name="calc_erase">Dzēst pa kreisi</string>
+    <string name="calc_group">Pievienot iekavas</string>
+    <string name="calc_close_group">Aizvērt iekavas</string>
+    <string name="calc_preview_hint">Spied =, lai saglabātu vēsturē</string>
+    <string name="calc_preview_value">Priekšskatījums</string>
+    <string name="calc_final_value">Rezultāts</string>
+    <string name="calc_too_long">Ievadi līdz 180 rakstzīmēm. Iepriekšējā izteiksme nav mainīta.</string>
+    <string name="calc_function_hint">Leņķi ir radiānos. Lai lietotu funkciju izteiksmes daļai, vispirms to atlasi.</string>
+    <string name="calc_try_example">Izmēģini piemēru</string>
+    <string name="calc_part_example" formatted="false">15% no 84</string>
+    <string name="calc_split_example">Sadali 62 ar 3</string>
+    <string name="calc_sum_example">Cik ir (8 + 4) × 3?</string>
+</resources>

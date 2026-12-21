@@ -123,6 +123,17 @@ class NativeArtifactLifetimeTest {
         }
     }
 
+    @Test fun removalRechecksTheConfirmedFileBeforeDeleting() = runTest {
+        val f = Fixture(ApplicationProvider.getApplicationContext(), backgroundScope)
+        try {
+            f.prepare()
+            val file = requireNotNull(f.manager.resolveModel(f.model.id))
+            assertFalse(f.manager.deleteModel(file.id, expectedFile = file.copy(modifiedAt = file.modifiedAt - 1)))
+            assertTrue(java.io.File(file.path).isFile)
+            assertTrue(f.manager.deleteModel(file.id, expectedFile = file))
+        } finally { f.cleanup() }
+    }
+
     @Test fun embeddingPinsExactFileThroughInspectionInitializationComputationAndClose() = runTest {
         val f = Fixture(ApplicationProvider.getApplicationContext(), backgroundScope)
         try {

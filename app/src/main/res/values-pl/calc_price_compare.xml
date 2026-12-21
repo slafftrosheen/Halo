@@ -1,0 +1,15 @@
+<resources>
+    <string name="calc_compare_prices">Porównaj ceny</string>
+    <string name="calc_compare_hint">Podaj cenę i ilość dla każdego opakowania. Użyj tej samej waluty.</string>
+    <string name="calc_compare_items">Sztuki</string>
+    <string name="calc_compare_less">Cena jednostkowa %1$s jest niższa o %2$s</string>
+    <string name="calc_compare_equal">Taka sama cena jednostkowa</string>
+    <string name="calc_compare_item">szt.</string>
+    <string name="calc_compare_per">Cena za %1$s · dotknij ceny, aby użyć jej w kalkulatorze</string>
+    <string name="calc_compare_use">Użyj %1$s · %2$s</string>
+    <string name="calc_compare_copy">Kopiuj porównanie</string>
+    <string name="calc_compare_price">Cena %1$s</string>
+    <string name="calc_compare_qty">Ilość %1$s</string>
+    <string name="calc_compare_count_error">Wpisz liczbę całkowitą od 1 do 99 999 999.</string>
+    <string name="calc_compare_qty_error">Podaj dodatnią ilość z maksymalnie 8 cyframi przed przecinkiem i 4 po nim.</string>
+</resources>

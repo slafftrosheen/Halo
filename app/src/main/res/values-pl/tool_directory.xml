@@ -1,0 +1,31 @@
+<resources>
+    <string name="directory_pinned">Przypięte narzędzia</string>
+    <string name="directory_edit">Edytuj przypięcia</string>
+    <string name="directory_groups">Obszary pracy</string>
+    <string name="directory_all">Wszystkie narzędzia</string>
+    <string name="directory_progress">Przypięto %1$d z 4</string>
+    <string name="directory_capture">Przechwytywanie</string>
+    <string name="directory_create">Tworzenie</string>
+    <string name="directory_documents">Dokumenty</string>
+    <string name="directory_plan">Planowanie</string>
+    <string name="directory_learn">Nauka</string>
+    <string name="directory_memory">Pamięć</string>
+    <string name="directory_studio">Studio</string>
+    <string name="directory_canvases">Tablica</string>
+    <string name="directory_file_tools">Notatki</string>
+    <string name="directory_study">Nauka</string>
+    <string name="directory_sheets">Arkusze</string>
+    <string name="directory_scan">Skaner</string>
+    <string name="directory_record">Dyktafon</string>
+    <string name="directory_album">Album</string>
+    <string name="directory_planner">Planer</string>
+    <string name="directory_maps">Mapy</string>
+    <string name="directory_coach">Pomoc ze zdjęcia</string>
+    <string name="directory_calc">Kalkulator</string>
+    <string name="directory_measure">Pomiary</string>
+    <string name="directory_translate">Tłumacz</string>
+    <string name="directory_focus">Skupienie</string>
+    <string name="directory_checkout">Płatność</string>
+    <string name="directory_up">Przesuń %1$s w górę</string>
+    <string name="directory_down">Przesuń %1$s w dół</string>
+</resources>

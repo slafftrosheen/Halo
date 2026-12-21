@@ -27,6 +27,15 @@ import com.halo.sdk.provider.ToolDefinition
  */
 class ClipboardTools(private val context: Context) : ToolExecutor {
 
+    /** The caller owns foreground consent and validates the complete bounded source; never truncate it. */
+    internal fun copySensitiveSource(text: String) {
+        require(text.isNotEmpty() && text.toByteArray(Charsets.UTF_8).size <= 32768)
+        val manager = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        manager.setPrimaryClip(ClipData.newPlainText("Halo script", text).apply {
+            description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        })
+    }
+
     override fun definitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
             id = "halo_clipboard_read",

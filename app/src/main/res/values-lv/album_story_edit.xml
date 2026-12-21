@@ -1,0 +1,13 @@
+<resources>
+    <string name="album_story_edit">Rediģēt stāstu</string>
+    <string name="album_story_order">Sakārtot fotoattēlus</string>
+    <string name="album_title_required">Ievadiet nosaukumu.</string>
+    <string name="album_playback_time">Fotoattēli · %1$d   /   %2$.1f s</string>
+    <string name="album_order_hint">Mainiet secību ar bultiņām. No stāsta izņemtais fotoattēls paliks albumā.</string>
+    <string name="album_earlier">Pārvietot fotoattēlu Nr. %1$d agrāk</string>
+    <string name="album_later">Pārvietot fotoattēlu Nr. %1$d vēlāk</string>
+    <string name="album_remove_shot">Izņemt fotoattēlu Nr. %1$d no stāsta</string>
+    <string name="album_reset_changes">Atiestatīt izmaiņas</string>
+    <string name="album_change_photos">Mainīt fotoattēlus</string>
+    <string name="album_hidden_choices">Atlasīti ārpus meklēšanas rezultātiem · %1$d</string>
+</resources>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_adjust_corner">Dotknij, aby zmienić zakres</string>
+    <string name="beta_stop">Przystanek</string>
+    <string name="beta_stop_coords">Współrzędne przystanku</string>
+    <string name="beta_add_stop">Dodaj przystanek</string>
+    <string name="beta_remove_stop">Usuń przystanek</string>
+    <string name="beta_reverse">Odwróć</string>
+    <string name="beta_map_miles">Odległość w linii prostej · %1$s mi</string>
+    <string name="beta_map_legs">Do przystanku · %1$s %3$s\nZ przystanku · %2$s %3$s</string>
+    <string name="beta_clear_route">Wyczyść wszystkie punkty</string>
+    <string name="beta_file_size">Dowolny rozmiar</string>
+    <string name="beta_file_limit">Do %1$d GB</string>
+    <string name="beta_in_progress">Aktywne lub wstrzymane (%1$d)</string>
+    <string name="beta_attention">Do sprawdzenia (%1$d)</string>
+    <string name="beta_left_to_get">Pozostało do pobrania około %1$s</string>
+</resources>

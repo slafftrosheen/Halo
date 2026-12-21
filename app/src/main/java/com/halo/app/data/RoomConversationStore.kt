@@ -405,6 +405,37 @@ class RoomConversationStore(private val db: AppDatabase, scope: CoroutineScope) 
         return savedChatSnapshotLocked(id, lifecycle, null, 0, 0).version
     }
 
+    internal suspend fun activeScriptTurn(chat: String, turn: String): ConversationTurn {
+        awaitReady()
+        return mutex.withLock { db.withTransaction {
+            check(chat == conversationId && dao.active()?.id == chat && isConversationAvailable(chat))
+            requireNotNull(dao.turnById(turn)).also { require(it.conversationId == chat) }.domain()
+        } }
+    }
+
+    /** Update only a user-owned annotation. The answer, commit identity and journal remain immutable. */
+    internal suspend fun answerCards(chat: String, turnId: String, index: Int? = null, version: String? = null,
+        row: Int? = null, checked: Boolean? = null, admit: () -> Unit): List<com.halo.app.ui.cards.ChatCardInteraction> {
+        awaitReady()
+        return mutex.withLock {
+            val result = db.withTransaction {
+                admit()
+                require(isConversationAvailable(chat))
+                val source = requireNotNull(dao.turnById(turnId)).also { require(it.conversationId == chat) }
+                val cards = com.halo.app.ui.cards.chatCardInteractions(source.domain())
+                if (index == null) return@withTransaction cards.also { admit() }
+                val card = cards.singleOrNull { it.index == index && it.version == version } ?: throw SavedChatAdmissionException()
+                val next = card.change(requireNotNull(row), checked)
+                val updated = if (next == card.state) source else source.copy(metadata = JSONObject(source.metadata)
+                    .put(card.key, "${UUID.randomUUID()}:$next").toString()).also { dao.insert(it) }
+                admit()
+                com.halo.app.ui.cards.chatCardInteractions(updated.domain()).filter { it.index == index }
+            }
+            if (index != null && chat == conversationId) reload()
+            result
+        }
+    }
+
     /** Bounded explicit saved-history reads. No active-chat change and no turn metadata exposure. */
     suspend fun listSavedChats(lifecycle: String, query: String, offset: Int, limit: Int, admit: () -> Unit = {}): SavedChatPage {
         require(lifecycle in setOf("ACTIVE", "TRASHED") && query.length <= 120 && offset in 0..10000 && limit in 1..20)

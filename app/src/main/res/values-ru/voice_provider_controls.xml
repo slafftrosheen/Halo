@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mic_cloud_setup">Перед проверкой микрофона настройте расшифровку речи в OpenRouter.</string>
+    <string name="mic_speak_now">Слушаю… Скажите короткую фразу и завершите запись.</string>
+    <string name="mic_heard">Что услышал Halo</string>
+    <string name="mic_unclear">Плохо слышно. Скажите короткую фразу ближе к микрофону.</string>
+    <string name="mic_local_failure">Не удалось завершить проверку. Проверьте доступ к микрофону и модель распознавания речи.</string>
+    <string name="mic_cloud_failure">Не удалось завершить проверку. Проверьте доступ к микрофону, соединение и настройки OpenRouter.</string>
+    <string name="mic_clear">Очистить результат</string>
+    <string name="provider_discard">Отменить изменения</string>
+    <string name="provider_fetching">Обновление списка моделей…</string>
+    <string name="provider_paste_problem">Скопируйте ключ как обычный текст и повторите попытку.</string>
+</resources>

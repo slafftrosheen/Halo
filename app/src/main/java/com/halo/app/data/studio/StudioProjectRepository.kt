@@ -28,6 +28,11 @@ interface StudioProjectDao {
     fun observe(id: String): Flow<StudioProjectEntity?>
     @Query("SELECT w.* FROM workspace_objects w INNER JOIN studio_projects s ON s.objectId=w.id WHERE w.lifecycle='ACTIVE' ORDER BY w.updatedAt DESC LIMIT 100")
     fun observeProjects(): Flow<List<WorkspaceObjectEntity>>
+    // The codec emits this boolean field only on the root; quotes inside user text are escaped.
+    @Query("""SELECT w.* FROM workspace_objects w JOIN studio_projects s ON s.objectId=w.id
+        WHERE w.lifecycle='ACTIVE' AND instr(s.committed, '"fixedPoster":true') > 0
+        ORDER BY w.updatedAt DESC LIMIT 100""")
+    fun observePosters(): Flow<List<WorkspaceObjectEntity>>
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(project: StudioProjectEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -110,6 +115,7 @@ class StudioProjectRepository(private val database: AppDatabase,
     private val now: () -> Long = System::currentTimeMillis, private val newId: () -> String = { UUID.randomUUID().toString() }) {
     private val dao get() = database.studioProjectDao()
     fun observeProjects(): Flow<List<WorkspaceObjectEntity>> = dao.observeProjects()
+    fun observePosters(): Flow<List<WorkspaceObjectEntity>> = dao.observePosters()
     fun observe(id: String): Flow<StudioProject?> = combine(dao.observe(id), database.notebookCanvasDao().observeWorkspaceObject(id)) { row, header ->
         if (row == null || header?.lifecycle != "ACTIVE" || header.type != "ARTIFACT" || header.contentRef != "studio:$id") null else decode(row, header.title)
     }
@@ -165,8 +171,11 @@ class StudioProjectRepository(private val database: AppDatabase,
                 .put("handoffId", handoffId ?: JSONObject.NULL).toString()))
         requireNotNull(current(id))
     }
-    suspend fun apply(id: String, expectedRevision: Long, command: StudioCommand): StudioProject =
+    suspend fun apply(id: String, expectedRevision: Long, command: StudioCommand,
+        validateSource: suspend () -> Unit = {}): StudioProject = database.withTransaction {
+        validateSource()
         edit(id, expectedRevision) { it.copy(session = it.session.apply(command)) }
+    }
     suspend fun undo(id: String, expectedRevision: Long): StudioProject = edit(id, expectedRevision) { it.copy(session = it.session.undo()) }
     suspend fun redo(id: String, expectedRevision: Long): StudioProject = edit(id, expectedRevision) { it.copy(session = it.session.redo()) }
     suspend fun save(id: String, expectedRevision: Long): StudioProject = database.withTransaction {
@@ -178,9 +187,11 @@ class StudioProjectRepository(private val database: AppDatabase,
     suspend fun versions(id: String): List<StudioProjectVersion> = database.withTransaction {
         requireNotNull(current(id)); dao.versions(id)
     }
-    suspend fun restoreVersion(id: String, expectedRevision: Long, version: Long): StudioProject = database.withTransaction {
+    suspend fun restoreVersion(id: String, expectedRevision: Long, version: Long,
+        validateSources: suspend (StudioDocument) -> Unit = {}): StudioProject = database.withTransaction {
         val saved = requireNotNull(dao.version(id, version))
         val document = StudioDocumentCodec.decode(saved.document)
+        validateSources(document)
         edit(id, expectedRevision) { project -> project.copy(session = StudioSession(document, (project.session.undo + project.session.current).takeLast(StudioDocument.MAX_HISTORY))) }
     }
     suspend fun discardDraft(id: String, expectedRevision: Long): StudioProject = edit(id, expectedRevision) { it.copy(session = StudioSession(it.committed)) }

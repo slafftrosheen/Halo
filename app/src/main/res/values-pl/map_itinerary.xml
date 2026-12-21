@@ -1,0 +1,9 @@
+<resources>
+    <string name="map_trip_stop">Przystanek %1$d</string>
+    <string name="map_trip_pick">Wybierz punkt, a następnie zapisane miejsce lub kropkę na wykresie.</string>
+    <string name="map_trip_hint">Podaj szerokość i długość geograficzną każdego punktu, np. 56.95, 24.11. Odległości mierzymy w linii prostej.</string>
+    <string name="map_trip_earlier">Przenieś przystanek %1$d wyżej</string>
+    <string name="map_trip_later">Przenieś przystanek %1$d niżej</string>
+    <string name="map_trip_remove">Usuń przystanek %1$d</string>
+    <string name="map_trip_direct">Bez przystanków · %1$s %2$s</string>
+</resources>

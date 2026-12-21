@@ -187,8 +187,8 @@ class NotebookLibrarySearchOrderTest {
         enterSearch()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Tools"))
         compose.onNodeWithText("Tools").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("HaloStudy"))
-        compose.onNodeWithText("HaloStudy").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Study"))
+        compose.onNodeWithText("Study").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, studyOpens)
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Memory"))
         compose.onNodeWithText("Memory").assertIsDisplayed().performClick()
@@ -225,8 +225,8 @@ class NotebookLibrarySearchOrderTest {
             )
             assertFalse("halo_library_set_view" in actions.value!!.owner.canonicalToolIds)
         }
-        compose.onNodeWithText("HaloNotes", ignoreCase = true).performClick()
-        compose.onNodeWithText("HaloStudio", ignoreCase = true).performClick()
+        compose.onNodeWithText("Notes").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Studio").assertIsDisplayed().performClick()
         assertEquals(1, officeOpens); assertEquals(1, studioOpens)
         compose.onNodeWithText("Library").performClick()
         compose.runOnIdle {

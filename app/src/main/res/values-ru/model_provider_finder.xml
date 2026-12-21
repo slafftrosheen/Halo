@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_find">Найти провайдера</string>
+    <string name="provider_everywhere">Все</string>
+    <string name="provider_configured_filter">Настроенные</string>
+    <string name="provider_no_results">Нет провайдеров с такими параметрами.</string>
+    <string name="model_quick_list">Сравнить файлы</string>
+    <string name="model_quick_hint">Нажмите на файл для подробностей. Оценка учитывает свободную оперативную память и место на устройстве.</string>
+    <string name="model_browse_order">Как в списке</string>
+    <string name="model_smallest_first">Сначала маленькие</string>
+    <string name="model_quick_failed">Проверить загрузку</string>
+</resources>

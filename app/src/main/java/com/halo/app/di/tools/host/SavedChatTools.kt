@@ -36,6 +36,11 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         definition(GET, "Read one exact saved chat and its content-derived version, with up to eight bounded turns (1000 characters per speaker). Metadata is never returned. Later pages require the observed version; truncated fields are explicit. Chats over 2048 turns or 2 MB of hashed source require the Saved chats UI.",
             mapOf("conversationId" to idField, "lifecycle" to scopeField, "version" to versionField, "offset" to integer(2048),
                 "limit" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 8)), listOf("conversationId", "lifecycle")),
+        definition(CARDS, "Read checklist rows and quiz options for one exact committed answer. Return displayed labels, zero-based card/row positions and current cardVersion. No grade or Planner task.",
+            mapOf("conversationId" to idField, "turnId" to idField), listOf("conversationId", "turnId")),
+        definition(SELECT, "Set one observed checklist row to checked or unchecked, or choose a quiz answer (omit checked). Ask which card/row if ambiguous; read current progress after uncertainty.",
+            mapOf("conversationId" to idField, "turnId" to idField, "card" to integer(2), "row" to integer(11), "checked" to mapOf("type" to "boolean"),
+                "cardVersion" to mapOf("type" to "string", "pattern" to "^[a-f0-9]{64}$")), listOf("conversationId", "turnId", "card", "row", "cardVersion")),
         definition(RENAME, "After explicit approval, set the title of one exact ACTIVE saved chat. Use the current version from halo_saved_chat_get and the user's requested title. Returns the saved title and its new version.",
             mapOf("conversationId" to idField, "version" to versionField,
                 "title" to mapOf("type" to "string", "minLength" to 1, "maxLength" to MAX_SAVED_CHAT_TITLE)),
@@ -56,8 +61,8 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         val scope = currentCoroutineContext()[RunToolScope] ?: return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
         val disclosure = if (scope.targetIsLocal) ({ true }) else remoteAuthority()
         if (disclosure?.invoke() != true || !canAccess()) return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
-        val mutation = toolCall.functionName in setOf(RENAME, TRASH, RESTORE)
-        if (mutation && !context.directUserAuthority) return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
+        val mutation = toolCall.functionName in setOf(RENAME, TRASH, RESTORE, SELECT)
+        if (mutation && !(if (toolCall.functionName == SELECT) context.exactApproval else context.directUserAuthority)) return refuse(ToolRejectionKind.PERMISSION_REQUIRED)
         val mutationLease = if (mutation) mutationAuthority() ?: return refuse(ToolRejectionKind.PERMISSION_REQUIRED) else null
         fun admit() {
             check(disclosure?.invoke() == true && canAccess() && mutationLease?.invoke() != false) { "Saved chat access denied" }
@@ -96,6 +101,27 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
                 GET -> {
                     val saved = store.savedChat(id(), lifecycle(), version(), number("offset", 0, 0..2048), number("limit", 5, 1..8), ::admit)
                     snapshot(output, saved, true).put("state", "READ")
+                }
+                CARDS, SELECT -> {
+                    val turn = requireNotNull((args["turnId"] as? String)?.takeIf(WorkspaceActionIds::isValid))
+                    val write = toolCall.functionName == SELECT
+                    val v = if (write) requireNotNull((args["cardVersion"] as? String)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }) else null
+                    val index = if (write) number("card", -1, 0..2) else null
+                    val row = if (write) number("row", -1, 0..11) else null
+                    val checked = if ("checked" in args) requireNotNull(args["checked"] as? Boolean) else null
+                    effectStarted = write
+                    val cards = store.answerCards(id(), turn, index, v, row, checked, ::admit)
+                    output.put("conversationId", id()).put("turnId", turn).put("state", if (write) "SAVED" else "READ")
+                        .put("cards", JSONArray().apply { cards.forEach { c ->
+                            val rows = JSONArray()
+                            when (val body = c.card.body) {
+                                is com.halo.app.ui.cards.HaloCardBody.Items -> body.rows.forEachIndexed { n,r -> rows.put(JSONObject().put("text", r.text.take(200)).put("checked", c.checked(n))) }
+                                is com.halo.app.ui.cards.HaloCardBody.Quiz -> body.options.forEachIndexed { n,r -> rows.put(JSONObject().put("text", r.text.take(200)).put("selected", n == c.state).also { if (n == c.state) it.put("correct", r.correct) }) }
+                                else -> error("Unsupported answer card")
+                            }
+                            put(JSONObject().put("card", c.index).put("title", c.card.title).put("kind", c.card.type.name).put("cardVersion", c.version).put("rows", rows))
+                        } })
+                    if (write) { output.put("sourceVersion", v); truth = ActionTruth.CONFIRMED }
                 }
                 RENAME -> {
                     val id = id()
@@ -164,14 +190,26 @@ class SavedChatTools(private val store: RoomConversationStore, private val canAc
         const val TRASH = "halo_saved_chat_trash"
         const val RESTORE = "halo_saved_chat_restore"
         const val OPEN = "halo_saved_chat_open"
-        val names = setOf(LIST, SEARCH, GET, RENAME, TRASH, RESTORE, OPEN)
+        const val CARDS = "halo_chat_answer_cards"
+        const val SELECT = "halo_chat_answer_select"
+        val names = setOf(LIST, SEARCH, GET, RENAME, TRASH, RESTORE, OPEN, CARDS, SELECT)
+        private fun answerCardSchema(write: Boolean): Map<String, Any> {
+            fun obj(fields: Map<String, Any>, required: List<String> = fields.keys.toList()) = mapOf("type" to "object", "properties" to fields, "required" to required, "additionalProperties" to false)
+            fun text(max: Int) = mapOf("type" to "string", "maxLength" to max)
+            val version = mapOf("type" to "string", "pattern" to "^[a-f0-9]{64}$")
+            val bool = mapOf("type" to "boolean")
+            val row = obj(mapOf("text" to text(200), "checked" to bool, "correct" to bool, "selected" to bool), listOf("text"))
+            val card = obj(mapOf("card" to mapOf("type" to "integer", "minimum" to 0, "maximum" to 2), "title" to text(80), "kind" to mapOf("enum" to listOf("CHECKLIST", "QUICK_CHECK")), "cardVersion" to version,
+                "rows" to mapOf("type" to "array", "maxItems" to 12, "items" to row)))
+            return obj(mapOf("schemaVersion" to mapOf("enum" to listOf(1)), "trust" to mapOf("enum" to listOf("REFERENCE_DATA")), "state" to mapOf("enum" to listOf(if (write) "SAVED" else "READ")), "conversationId" to text(100), "turnId" to text(100), "cards" to mapOf("type" to "array", "maxItems" to 3, "items" to card)) + if (write) mapOf("sourceVersion" to version) else emptyMap())
+        }
         fun operability(name: String) = ToolOperability(version = 1, capabilityId = CapabilityId("host.saved_chats"),
             owner = "RoomConversationStore/Workspace lifecycle; HomeViewModel navigation", operation = when (name) {
-                RENAME, TRASH, RESTORE -> ToolOperation.EDIT; OPEN -> ToolOperation.PRESENT; else -> ToolOperation.QUERY },
+                SELECT -> ToolOperation.SELECT; RENAME, TRASH, RESTORE -> ToolOperation.EDIT; OPEN -> ToolOperation.PRESENT; else -> ToolOperation.QUERY },
             resultEncoding = ToolResultEncoding.JSON,
-            sourceVersionArguments = if (name in setOf(GET, RENAME, TRASH, RESTORE, OPEN)) setOf("version") else emptySet(),
-            resultIdFields = if (name in setOf(LIST, SEARCH)) emptySet() else setOf("conversationId", "version"),
-            resultSchema = mapOf("type" to "object", "properties" to mapOf(
+            sourceVersionArguments = if (name == SELECT) setOf("cardVersion") else if (name in setOf(GET, RENAME, TRASH, RESTORE, OPEN)) setOf("version") else emptySet(),
+            resultIdFields = if (name == CARDS || name == SELECT) setOf("conversationId", "turnId") else if (name in setOf(LIST, SEARCH)) emptySet() else setOf("conversationId", "version"),
+            resultSchema = if (name == CARDS || name == SELECT) answerCardSchema(name == SELECT) else mapOf("type" to "object", "properties" to mapOf(
                 "schemaVersion" to mapOf("type" to "integer", "enum" to listOf(1)),
                 "conversationId" to mapOf("type" to "string", "maxLength" to 100),
                 "version" to mapOf("type" to "string", "pattern" to "^chat:[a-f0-9]{64}$"),

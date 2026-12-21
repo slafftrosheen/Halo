@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record_page_choose">Wybierz stronę transkrypcji</string>
+    <string name="record_page_of">Strona %1$d z %2$d</string>
+    <string name="record_page_see">Pokaż stronę</string>
+    <string name="record_page_first">Pierwsza strona</string>
+    <string name="record_page_last">Ostatnia strona</string>
+    <string name="record_page_stays">Zmiana strony nie zmienia miejsca odtwarzania.</string>
+    <string name="record_page_auto">Śledź odtwarzanie</string>
+    <string name="record_page_previous">Poprzednia strona transkrypcji</string>
+    <string name="record_page_next">Następna strona transkrypcji</string>
+    <string name="record_context_show">Pokaż sąsiednie wiersze</string>
+    <string name="record_context_hide">Ukryj sąsiednie wiersze</string>
+    <string name="record_line_count">Wiersze · %1$d</string>
+    <string name="record_speed_normal">Normalna prędkość</string>
+</resources>

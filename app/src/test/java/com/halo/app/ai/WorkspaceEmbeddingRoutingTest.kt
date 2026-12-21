@@ -27,6 +27,67 @@ import org.robolectric.annotation.SQLiteMode
 @Config(sdk = [34], manifest = Config.NONE, application = Application::class)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class WorkspaceEmbeddingRoutingTest {
+    @Test fun localSearchCannotTurnIndexConsentIntoAssistantAccessOrReplayExcludedText() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val storage = MemoryStorage()
+        val sha = "b".repeat(64)
+        try {
+            var revoke = false
+            val service = WorkspaceSemanticService(context, db, storage, LiteRtModelManager(context),
+                NativeResourceCoordinator(scope = scope), scope, embeddingFactory = {
+                    object : EmbeddingProvider {
+                        override val id = "test.related"
+                        override suspend fun embed(request: EmbeddingRequest): EmbeddingBatch {
+                            if (revoke) storage.putBoolean("semantic_assistant_context_enabled", false)
+                            return EmbeddingBatch(EmbeddingSpace(request.modelSha256, 2, true,
+                                "litertlm/0.18.0", request.preprocessingIdentity), request.texts.map { listOf(1f, 0f) }, 1L)
+                        }
+                    }
+                })
+            val notes = com.halo.app.data.notebook.RoomNotebookRepository(db.notebookDao())
+            val note = notes.createNote("A puppy needs a bowl of water.", title = "Pet care")
+            val tools = com.halo.app.di.tools.WorkspaceToolExecutor(notes,
+                com.halo.app.data.workspace.RoomWorkspaceRepository(db.notebookDao()),
+                com.halo.app.data.WorkspaceContextStore(db, notes, storage), relatedSearch = { service })
+            val call = ToolCall("find", "halo_search_notebook",
+                mapOf("query" to "my dog", "compact" to true, "related" to true))
+            suspend fun search(local: Boolean, request: ToolCall = call) =
+                withContext(com.halo.runtime.cognition.tools.RunToolScope(
+                    com.halo.runtime.cognition.agent.AgentRunId("related-read"), local)) { tools.execute(request) }
+            assertTrue(tools.execute(call) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            assertEquals(RelatedState.MODEL, service.relatedForAssistant("dog").state)
+            WorkloadPreferences(storage).selectEmbedding("test", sha, 2)
+            assertEquals(RelatedState.SOURCES, service.relatedForAssistant("dog").state)
+            service.configure(true, setOf("note:${note.id}"))
+            service.synchronize("test", sha, 2)
+            assertEquals(RelatedState.CONSENT, service.relatedForAssistant("dog").state)
+            service.configureAssistantContext(true)
+            assertTrue(search(false) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            for (bad in listOf("origin" to "NOTE", "offset" to 0, "related" to "true", "query" to "")) {
+                assertTrue(search(true, call.copy(arguments = call.arguments + bad))
+                    is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            }
+            val visible = search(true) as com.halo.runtime.cognition.tools.ToolExecutionResult.Success
+            assertTrue(visible.output.contains("Pet care"))
+            assertTrue(visible.output.contains("puppy"))
+            assertFalse(visible.output.contains(note.id))
+            revoke = true
+            assertEquals(RelatedState.CHANGED, service.relatedForAssistant("dog").state)
+            revoke = false
+            service.configureAssistantContext(true)
+            val policy = com.halo.app.data.workspace.WorkspaceMediaAiPolicy(db, storage)
+            policy.setAccess(note.id, com.halo.app.data.workspace.WorkspaceAiAccess.EXCLUDE_FROM_AI)
+            assertTrue(service.selectedContextExcerpts("dog").isEmpty())
+            assertEquals(0, service.readyIndexSize())
+            policy.setAccess(note.id, com.halo.app.data.workspace.WorkspaceAiAccess.LOCAL_ONLY)
+            db.workspaceContextDao().add(com.halo.app.data.WorkingSetEntry(note.id, 0, "NOTE_SELECTION:passage"))
+            assertTrue(service.relatedForAssistant("dog").matches.isEmpty())
+            service.configure(false, emptySet())
+        } finally { scope.cancel(); scope.coroutineContext[Job]?.join(); db.close() }
+    }
+
     @Test fun selectedEmbeddingExecutesIndexAndQueryWithOneOwnerAndExplicitSourceConsent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()

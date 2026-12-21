@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_reader_large_text">Larger text</string>
+    <string name="source_reader_original">Original text</string>
+    <string name="source_reader_page">Page %1$d of %2$d</string>
+    <string name="source_reader_prev_page">Previous page</string>
+    <string name="source_reader_next_page">Next page</string>
+    <string name="source_reader_feed_summary">From the feed</string>
+</resources>

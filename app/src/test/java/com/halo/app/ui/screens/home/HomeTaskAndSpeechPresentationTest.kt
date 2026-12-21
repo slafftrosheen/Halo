@@ -33,6 +33,17 @@ class HomeTaskAndSpeechPresentationTest {
         assertEquals("Needs your approval", hero.status); assertTrue(hero.needsReview)
         assertEquals(0, homeConversationTaskSummary(listOf(current), "").waitingCount)
     }
+    @Test fun repeatedRecognitionHasRecoveryWithoutChangingOrSubmittingTheWords() {
+        val words = "Show my saved places. ".repeat(20)
+        val notice = SpeechRejectionNotice("repetitive recognition", transcript = words)
+        assertTrue(notice.repeatedTranscript())
+        assertEquals(words, notice.transcript)
+        assertFalse(notice.copy(transcript = " ").repeatedTranscript())
+        assertFalse(notice.copy(outputFailure = true).repeatedTranscript())
+        assertFalse(notice.copy(transcriptReview = true).repeatedTranscript())
+        assertFalse(notice.copy(reasonText = "no speech detected").repeatedTranscript())
+    }
+
     @Test fun resourceFailureHasActionableCopyWithoutChangingCanonicalReason() {
         val reason = "RESOURCE_ACQUIRE: Local speech recognition deferred: another heavyweight native model is busy"
         val notice = SpeechRejectionNotice(reason)

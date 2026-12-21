@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record_page_choose">Выберите страницу расшифровки</string>
+    <string name="record_page_of">Страница %1$d из %2$d</string>
+    <string name="record_page_see">Показать страницу</string>
+    <string name="record_page_first">В начало</string>
+    <string name="record_page_last">В конец</string>
+    <string name="record_page_stays">Смена страницы не влияет на позицию воспроизведения.</string>
+    <string name="record_page_auto">Следить за воспроизведением</string>
+    <string name="record_page_previous">Предыдущая страница расшифровки</string>
+    <string name="record_page_next">Следующая страница расшифровки</string>
+    <string name="record_context_show">Показать соседние строки</string>
+    <string name="record_context_hide">Скрыть соседние строки</string>
+    <string name="record_line_count">Строки · %1$d</string>
+    <string name="record_speed_normal">Обычная скорость</string>
+</resources>

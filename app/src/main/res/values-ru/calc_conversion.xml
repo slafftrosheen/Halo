@@ -1,0 +1,16 @@
+<resources>
+    <string name="calc_length">Длина</string>
+    <string name="calc_area">Площадь</string>
+    <string name="calc_volume">Объём</string>
+    <string name="calc_speed">Скорость</string>
+    <string name="calc_mass">Масса</string>
+    <string name="calc_time">Время</string>
+    <string name="calc_temperature">Температура</string>
+    <string name="calc_energy">Энергия</string>
+    <string name="calc_pressure">Давление</string>
+    <string name="calc_storage">Объём данных</string>
+    <string name="calc_currency">Валюта</string>
+    <string name="calc_quantity">Перевести</string>
+    <string name="calc_amount">Значение или выражение</string>
+    <string name="calc_storage_hint">1 GB = 1 000 MB · 1 GiB = 1 024 MiB</string>
+</resources>

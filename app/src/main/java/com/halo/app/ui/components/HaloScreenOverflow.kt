@@ -4,15 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.language.uiText
+import com.halo.app.ui.icons.HaloIcon
 
 /** Labels are localized by the screen. Callbacks keep their existing domain/policy owners. */
 data class HaloOverflowAction(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
@@ -31,7 +30,7 @@ fun HaloScreenOverflow(actions: List<HaloOverflowAction>, enabled: Boolean,
     Box {
         IconButton(onClick = { onExpandedChange(true) }, enabled = enabled && actions.isNotEmpty(),
             modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.halo_ic_more), uiText("More options"), Modifier.size(24.dp))
+            HaloIcon(R.drawable.halo_ic_more, uiText("More options"), Modifier.size(24.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
             actions.forEach { action ->

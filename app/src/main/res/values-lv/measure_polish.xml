@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_polish_ref_start">1 · Etalona sākums</string>
+    <string name="measure_polish_ref_end">2 · Etalona beigas</string>
+    <string name="measure_polish_start">3 · Objekta sākums</string>
+    <string name="measure_polish_end">4 · Objekta beigas</string>
+    <string name="measure_polish_adjust">Lai pārvietotu punktu, atlasiet to zemāk un pieskarieties jaunajai vietai.</string>
+    <string name="measure_polish_move">Pieskarieties fotoattēlam, lai pārvietotu %1$d. punktu.</string>
+    <string name="measure_polish_invalid">Ievadiet garumu virs 0 līdz 100 000 cm. Decimāldaļai lietojiet punktu vai komatu.</string>
+    <string name="measure_polish_need_length">Lai redzētu aplēsi, ievadiet zināmo garumu.</string>
+    <string name="measure_polish_clear">Notīrīt garumu</string>
+    <string name="measure_polish_ref_short">1. un 2. punkts ir pārāk tuvu. Pārvietojiet vienu uz etalona otru galu.</string>
+    <string name="measure_polish_object_short">3. un 4. punkts ir pārāk tuvu. Pārvietojiet vienu uz objekta otru galu.</string>
+    <string name="measure_polish_review">Pārskatīt mērījumu</string>
+    <string name="measure_review_action">Pārskatīt</string>
+    <string name="measure_review_guide">Pirms saglabāšanas bibliotēkā pārskatiet mērījumu. Ja izmantojat lineālu, varat pievienot fotoattēlu ar atzīmēm.</string>
+    <string name="measure_polish_filename">Faila nosaukums</string>
+    <string name="measure_polish_bad_name">Izmantojiet 1–100 rakstzīmes bez slīpsvītrām vai īpašajām failu nosaukumu rakstzīmēm.</string>
+    <string name="measure_polish_include_photo">Iekļaut fotoattēlu ar atzīmēm</string>
+    <string name="measure_polish_photo_in">Attēlā būs iekļauts viss fotoattēls. Mērījums bibliotēkā tiks saglabāts arī teksta veidā.</string>
+    <string name="measure_polish_photo_out">Fotoattēls netiks iekļauts. Mērījums bibliotēkā tiks saglabāts arī teksta veidā.</string>
+    <string name="measure_polish_snapshot">Bibliotēkā tiks saglabāts šis attēls un mērījums teksta veidā.</string>
+    <string name="halo11_tool_close">Aizvērt</string>
+    <string name="halo11_tool_ruler">Lineāls</string>
+    <string name="halo11_tool_level">Līmeņrādis</string>
+    <string name="halo11_tool_room">Telpas kontūra</string>
+    <string name="halo11_tool_keep">Saglabāt bibliotēkā</string>
+    <string name="halo11_tool_measure_estimate">Aptuvenais garums · %1$s cm</string>
+    <string name="halo11_tool_measure_level_axes">Uz sāniem %1$s° · Uz priekšu %2$s°</string>
+    <string name="halo11_tool_measure_room_open">Kontūra nav noslēgta · līdz sākumpunktam %1$s m.</string>
+    <string name="halo11_tool_measure_kept">Saglabāts bibliotēkā.</string>
+    <string name="halo11_tool_measure_keep_failed">Neizdevās saglabāt mērījumu.</string>
+    <string name="measure_polish_open">Atvērt %1$s rīkā Studio</string>
+    <string name="measure_polish_open_failed">Kopiju neizdevās atvērt. Meklējiet to bibliotēkā.</string>
+</resources>

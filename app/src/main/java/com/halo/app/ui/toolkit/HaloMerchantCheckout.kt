@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.first
 
 internal data class MerchantQuote(val destination: URI, val amount: BigDecimal, val currency: Currency) {
     companion object {
-        fun parse(url: String, total: String, currency: String): MerchantQuote {
+        fun storefront(url: String): URI {
             require(url.length in 1..1000 && url.none(Char::isISOControl))
             val destination = URI(url.trim())
             val host = destination.host?.trimEnd('.').orEmpty()
@@ -45,12 +45,27 @@ internal data class MerchantQuote(val destination: URI, val amount: BigDecimal, 
                 !host.endsWith(".localhost", true) &&
                 destination.rawUserInfo == null && destination.rawQuery == null && destination.rawFragment == null &&
                 destination.port in setOf(-1, 443)) { "Use a public HTTPS storefront link without sign-in or cart tokens." }
+            return destination
+        }
+
+        fun currencyUnit(currency: String): Currency {
+            require(currency.length == 3)
             val unit = Currency.getInstance(currency.trim().uppercase(Locale.ROOT))
             require(unit.defaultFractionDigits in 0..4)
+            return unit
+        }
+
+        fun quotedAmount(total: String, unit: Currency): BigDecimal {
+            require(total.length in 1..16)
             require(total.trim().matches(Regex("""\d{1,7}(?:[.,]\d{1,4})?""")))
             val amount = total.trim().replace(',', '.').toBigDecimal()
             require(amount.scale() <= unit.defaultFractionDigits && amount.signum() > 0)
-            return MerchantQuote(destination, amount, unit)
+            return amount
+        }
+
+        fun parse(url: String, total: String, currency: String): MerchantQuote {
+            val unit = currencyUnit(currency)
+            return MerchantQuote(storefront(url), quotedAmount(total, unit), unit)
         }
     }
 }
@@ -87,16 +102,16 @@ internal fun HaloMerchantCheckoutScreen(requestId: String?, onBack: () -> Unit) 
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val family = Graph.kidsPreferences
-    var url by rememberSaveable { mutableStateOf("") }
-    var total by rememberSaveable { mutableStateOf("") }
-    var currency by rememberSaveable { mutableStateOf("EUR") }
+    var url by rememberSaveable(requestId) { mutableStateOf("") }
+    var total by rememberSaveable(requestId) { mutableStateOf("") }
+    var currency by rememberSaveable(requestId) { mutableStateOf("EUR") }
     var requestRead by rememberSaveable(requestId) { mutableStateOf(false) }
     var review by remember { mutableStateOf<MerchantQuote?>(null) }
     var pending by remember { mutableStateOf<Pair<MerchantQuote, Long>?>(null) }
     var approved by remember { mutableStateOf<Pair<MerchantQuote, Long>?>(null) }
     var signal by remember { mutableStateOf<CancellationSignal?>(null) }
     var error by remember { mutableIntStateOf(0) }
-    var dispatched by rememberSaveable { mutableStateOf(false) }
+    var dispatched by rememberSaveable(requestId) { mutableStateOf(false) }
     val heading = stringResource(R.string.halo11_checkout_title)
     val detail = stringResource(R.string.halo11_checkout_confirm)
 
@@ -178,22 +193,17 @@ internal fun HaloMerchantCheckoutScreen(requestId: String?, onBack: () -> Unit) 
         com.halo.app.ui.screens.notebook.ToolZoneHeader(heading, onBack) {}
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.halo11_checkout_how))
-            OutlinedTextField(url, { url = it.take(1000); dispatched = false }, Modifier.fillMaxWidth(),
-                enabled = pending == null && approved == null, singleLine = true,
-                label = { Text(stringResource(R.string.halo11_checkout_link)) })
-            OutlinedTextField(total, { total = it.take(16); dispatched = false }, Modifier.fillMaxWidth(),
-                enabled = pending == null && approved == null, singleLine = true,
-                label = { Text(stringResource(R.string.halo11_checkout_total)) })
-            OutlinedTextField(currency, { currency = it.take(3); dispatched = false }, Modifier.fillMaxWidth(),
-                enabled = pending == null && approved == null, singleLine = true,
-                label = { Text(stringResource(R.string.halo11_checkout_currency)) })
-            Button(onClick = {
-                error = 0
-                review = runCatching { MerchantQuote.parse(url, total, currency) }.getOrNull()
-                if (review == null) error = R.string.halo11_checkout_invalid
-            }, enabled = pending == null && approved == null && url.isNotBlank() && total.isNotBlank(),
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.halo11_checkout_review)) }
+            MerchantFields(url, total, currency, pending == null && approved == null,
+                onChange = { address, price, code ->
+                    url = address
+                    total = price
+                    currency = code
+                    error = 0
+                    dispatched = false
+                }, onReview = {
+                    error = 0
+                    review = it
+                })
             if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
             if (dispatched) Text(stringResource(R.string.halo11_checkout_opened))
         }
@@ -201,13 +211,13 @@ internal fun HaloMerchantCheckoutScreen(requestId: String?, onBack: () -> Unit) 
     review?.let { quote ->
         AlertDialog(onDismissRequest = { review = null }, title = { Text(stringResource(R.string.halo11_checkout_review)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(quote.destination.host, style = MaterialTheme.typography.titleMedium)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MerchantDestination(quote.destination)
                     Text(stringResource(R.string.halo11_checkout_quote, quote.amount.toPlainString(), quote.currency.currencyCode))
                     Text(stringResource(R.string.halo11_checkout_how))
                 }
             },
             confirmButton = { TextButton(onClick = { review = null; authenticate(quote) }) { Text(detail) } },
-            dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(android.R.string.cancel)) } })
+            dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.toolbox_edit_details)) } })
     }
 }

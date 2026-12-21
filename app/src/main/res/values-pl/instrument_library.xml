@@ -1,0 +1,11 @@
+<resources>
+    <string name="instrument_tables">Zapisane tabele</string>
+    <string name="instrument_files">Pliki CSV</string>
+    <string name="instrument_new_csv">Importuj CSV</string>
+    <string name="instrument_sheet_find">Znajdź tabelę lub plik CSV</string>
+    <string name="instrument_sheet_none">Brak pasujących tabel i plików</string>
+    <string name="instrument_tape_find">Znajdź obliczenie lub wynik</string>
+    <string name="instrument_tape_none">Brak pasujących obliczeń</string>
+    <string name="instrument_tape_hint">Dotknij obliczenia, aby je edytować.</string>
+    <string name="instrument_tape_save">Zapisz wyniki (%1$d)</string>
+</resources>

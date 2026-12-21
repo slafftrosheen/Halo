@@ -45,12 +45,19 @@ class OpenRouterSpeechToolsTest {
             assertTrue(tools.execute(call(OpenRouterSpeechTools.REFRESH)) is ToolExecutionResult.Failed)
             assertEquals(0, server.requestCount)
             modes.acknowledgeSharing(); modes.set(PrivacyMode.CLOUD)
-            server.enqueue(MockResponse().setBody("""{"data":[{"id":"vendor/speech","name":"Speech","supported_voices":["supported-voice"],"architecture":{"output_modalities":["speech"]}}]}"""))
+            val voices = org.json.JSONArray(listOf("supported-voice") + List(501) { "voice-$it" })
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"vendor/speech","name":"Speech","supported_voices":$voices,"architecture":{"output_modalities":["speech"]}}]}"""))
             assertTrue(tools.execute(call(OpenRouterSpeechTools.REFRESH)) is ToolExecutionResult.Success)
             val read = tools.execute(call(OpenRouterSpeechTools.READ, mapOf("offset" to 0))) as ToolExecutionResult.Success
             assertFalse(read.output.contains("fixture-key"))
             val state = JSONObject(read.output)
             assertEquals("supported-voice", state.getJSONArray("models").getJSONObject(0).getJSONArray("voices").getString(0))
+            val pageTwo = tools.execute(call(OpenRouterSpeechTools.READ, mapOf("offset" to state.getInt("nextOffset")))) as ToolExecutionResult.Success
+            val last = JSONObject(pageTwo.output)
+            assertTrue(last.isNull("nextOffset"))
+            assertEquals(state.getString("sourceVersion"), last.getString("sourceVersion"))
+            assertEquals("voice-500", last.getJSONArray("models").getJSONObject(1).getJSONArray("voices").getString(1))
+            assertEquals(1, server.requestCount)
             val args = mapOf("modelId" to "vendor/speech", "voiceId" to "supported-voice",
                 "revision" to state.getLong("revision"), "sourceVersion" to state.getString("sourceVersion"))
             assertTrue(tools.execute(call(OpenRouterSpeechTools.SAVE, args + ("voiceId" to "invented"))) is ToolExecutionResult.Rejected)

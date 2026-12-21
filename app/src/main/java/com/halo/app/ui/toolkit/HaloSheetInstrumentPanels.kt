@@ -16,6 +16,7 @@ import com.halo.app.data.workspace.HaloSheetCell
 import com.halo.app.data.workspace.HaloSheetEntryKind
 import com.halo.app.data.workspace.HaloSheetEntryRule
 import com.halo.app.data.workspace.HaloSheetFormulas
+import com.halo.app.data.workspace.WorkspaceCsv
 import com.halo.app.data.workspace.sheetColumnName
 import com.halo.app.data.workspace.sheetNumber
 import com.halo.app.language.uiText
@@ -195,60 +196,91 @@ internal fun HaloSheetNumberFormatSheet(saved: HaloSheetNumberFormat, savedDecim
 }
 
 @Composable
-internal fun HaloSheetChartSheet(title: String, data: List<Pair<String, Double>>, onDismiss: () -> Unit) {
+internal fun HaloSheetChartSheet(title: String, data: List<Pair<String, Double>>, rows: List<Int>, busy: Boolean,
+    savedId: String?, failed: Boolean, onSave: (Boolean, com.halo.app.data.workspace.SheetReportLabels) -> Unit, onDismiss: () -> Unit) {
     var lineChart by remember { mutableStateOf(false) }
+    var chartTitle by remember { mutableStateOf("") }
+    var series by remember { mutableStateOf("") }
+    var attempted by remember { mutableStateOf(false) }
     Zone6ButtonSheet(uiText("Chart"), onDismiss) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (data.isEmpty()) Text(uiText("The selected range contains no numbers."))
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (rows.size > com.halo.app.data.workspace.SheetChartSelection.MAX_ROWS) Text(uiText("Select at most 40 rows for a chart."))
+            else if (data.isEmpty()) Text(uiText("The selected range contains no numbers."))
             else {
-                val foreground = MaterialTheme.colorScheme.primary
-                val axis = MaterialTheme.colorScheme.outlineVariant
                 if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium)
+                val editable = !busy && savedId == null && !attempted
+                OutlinedTextField(chartTitle, { if (it.length <= 80 && it.none(Char::isISOControl)) chartTitle = it }, singleLine = true, enabled = editable, label = { Text(uiText("Chart title")) })
+                OutlinedTextField(series, { if (it.length <= 80 && it.none(Char::isISOControl)) series = it }, singleLine = true, enabled = editable, label = { Text(uiText("Series name")) })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!lineChart, { lineChart = false }, label = { Text(uiText("Bar")) })
-                    FilterChip(lineChart, { lineChart = true }, label = { Text(uiText("Line")) })
+                    FilterChip(!lineChart, { lineChart = false }, enabled = !busy && savedId == null, label = { Text(uiText("Bar")) })
+                    FilterChip(lineChart, { lineChart = true }, enabled = !busy && savedId == null, label = { Text(uiText("Line")) })
                 }
-                val minimum = minOf(data.minOf { it.second }, 0.0)
-                val maximum = maxOf(data.maxOf { it.second }, 0.0)
-                val range = (maximum - minimum).coerceAtLeast(1e-12)
-                Canvas(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp)) {
-                    fun y(value: Double) = size.height * (1 - ((value - minimum) / range).toFloat())
-                    val zero = y(0.0)
-                    drawLine(axis, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
-                    val cellWidth = size.width / data.size
-                    if (lineChart) {
-                        val path = Path()
-                        data.forEachIndexed { index, (_, number) ->
-                            val point = Offset(cellWidth * (index + .5f), y(number))
-                            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-                            drawCircle(foreground, 3.dp.toPx(), point)
-                        }
-                        drawPath(path, foreground, style = Stroke(2.dp.toPx()))
-                    } else data.forEachIndexed { index, (_, number) ->
-                        val end = y(number)
-                        drawRect(foreground, Offset(cellWidth * (index + .12f), minOf(zero, end)),
-                            Size(cellWidth * .76f, kotlin.math.abs(end - zero)))
-                    }
-                }
+                SheetChartPlot(data.map { it.second }, lineChart)
                 Text(uiText("Rows %1\$s–%2\$s · %3\$d numbers", data.first().first, data.last().first, data.size))
+                Text(uiText("Selected rows: %1\$s", rows.joinToString { (it + 1).toString() }))
+                TextButton(enabled = editable, onClick = {
+                    attempted = true
+                    onSave(lineChart, com.halo.app.data.workspace.SheetReportLabels(chartTitle.trim().ifEmpty { null }, series.trim().ifEmpty { null }))
+                }) {
+                    Text(uiText("Save report to Notebook"))
+                }
+                if (savedId != null) Text(uiText("Notebook report: %1\$s", savedId))
+                if (failed) Text(uiText("Check the source revision and your Notebook before trying again."))
             }
         }
     }
 }
 
-internal fun sheetFormulaFromWords(phrase: String, target: HaloSheetCell, column: Int, header: Boolean, rows: Int): String? {
-    val words = phrase.lowercase(Locale.ROOT)
-    val function = when {
-        words.contains("average") || words.contains("mean") -> "AVERAGE"
-        words.contains("highest") || words.contains("maximum") || words.contains("largest") -> "MAX"
-        words.contains("lowest") || words.contains("minimum") || words.contains("smallest") -> "MIN"
-        words.contains("count") || words.contains("how many") -> "COUNT"
-        words.contains("add") || words.contains("total") || words.contains("sum") -> "SUM"
-        else -> return null
+@Composable
+internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean) {
+    if (data.isEmpty()) return
+    val foreground = MaterialTheme.colorScheme.primary
+    val axis = MaterialTheme.colorScheme.outlineVariant
+    val minimum = minOf(data.min(), 0.0)
+    val range = (maxOf(data.max(), 0.0) - minimum).coerceAtLeast(1e-12)
+    Canvas(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp)) {
+        fun y(value: Double) = size.height * (1 - ((value - minimum) / range).toFloat())
+        val zero = y(0.0)
+        drawLine(axis, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
+        val width = size.width / data.size
+        val path = Path()
+        data.forEachIndexed { index, number ->
+            val end = y(number)
+            if (lineChart) {
+                val point = Offset(width * (index + .5f), end)
+                if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                drawCircle(foreground, 3.dp.toPx(), point)
+            } else drawRect(foreground, Offset(width * (index + .12f), minOf(zero, end)),
+                Size(width * .76f, kotlin.math.abs(end - zero)))
+        }
+        if (lineChart) drawPath(path, foreground, style = Stroke(2.dp.toPx()))
     }
-    val range = Regex("\\b[A-Z]{1,2}[1-9][0-9]{0,3}\\b").findAll(phrase.uppercase(Locale.ROOT))
-        .mapNotNull { HaloSheetFormulas.parseCell(it.value) }.take(2).toList()
-    if (range.size == 2) return "=$function(${range[0].address}:${range[1].address})"
+}
+
+private val sheetFunctions = mapOf(
+    "AVERAGE" to Regex("""\b(average|mean|średni[aąe]|vidēj\p{L}*|средн\p{L}*)\b"""),
+    "MAX" to Regex("""\b(max|highest|maximum|largest|maksimums?|największ\p{L}*|augstāk\p{L}*|lielāk\p{L}*|максимум|наибольш\p{L}*)\b"""),
+    "MIN" to Regex("""\b(min|lowest|minimums?|smallest|najmniejsz\p{L}*|zemāk\p{L}*|mazāk\p{L}*|минимум|наименьш\p{L}*)\b"""),
+    "COUNT" to Regex("""\b(count|how many|ile|policz|liczba|skaits|cik|количество|сколько)\b"""),
+    "SUM" to Regex("""\b(add|total|sum|sum[aę]|dodaj|zsumuj|summa|summu|saskaiti|saskaitīt|сложи(ть)?|сумм[ау]|просуммируй)\b"""),
+)
+
+internal fun sheetFormulaFromWords(phrase: String, target: HaloSheetCell, column: Int, header: Boolean, rows: Int,
+    columns: Int = WorkspaceCsv.MAX_COLUMNS): String? {
+    val words = phrase.lowercase(Locale.ROOT)
+    val function = sheetFunctions.entries.firstOrNull { it.value.containsMatchIn(words) }?.key ?: return null
+    // A partial or invalid address must not silently switch the user's request to a whole column.
+    if (words.any(Char::isDigit)) {
+        val addresses = Regex("""\b[A-Z]+[0-9]+\b""").findAll(phrase.uppercase(Locale.ROOT)).toList()
+        if (addresses.size != 2 || Regex("""\d+""").findAll(words).count() != 2) return null
+        val (a, b) = addresses.map { match ->
+            HaloSheetFormulas.parseCell(match.value)?.takeIf { it.row < rows && it.column < columns } ?: return null
+        }
+        val start = HaloSheetCell(minOf(a.row, b.row), minOf(a.column, b.column))
+        val end = HaloSheetCell(maxOf(a.row, b.row), maxOf(a.column, b.column))
+        if (target.row in start.row..end.row && target.column in start.column..end.column) return null
+        return "=$function(${start.address}:${end.address})"
+    }
     val label = sheetColumnName(column)
     val start = if (header) 2 else 1
     val end = if (target.column == column) target.row else rows

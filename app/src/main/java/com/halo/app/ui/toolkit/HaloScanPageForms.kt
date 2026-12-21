@@ -25,17 +25,6 @@ import kotlinx.coroutines.launch
 internal data class ScanFormField(val label: String, val bounds: Rect)
 
 @Composable
-internal fun ScanPageOrderDialog(current: Int, pageCount: Int, onClose: () -> Unit, onRotate: () -> Unit, onMove: (Int) -> Unit) {
-    AlertDialog(onDismissRequest = onClose, title = { Text(uiText("Rotate and reorder pages")) }, text = {
-        Column {
-            TextButton(onClick = onRotate) { Text(uiText("Rotate 90°")) }
-            TextButton(enabled = current > 0 && current < pageCount, onClick = { onMove(current - 1) }) { Text(uiText("Move earlier")) }
-            TextButton(enabled = current + 1 < pageCount, onClick = { onMove(current + 1) }) { Text(uiText("Move later")) }
-        }
-    }, confirmButton = { TextButton(onClick = onClose) { Text(uiText("Done")) } })
-}
-
-@Composable
 internal fun ScanFilterDialog(onClose: () -> Unit, onFilter: (ScanPaperFilter) -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text(uiText("Paper filter")) }, text = {
         Column {

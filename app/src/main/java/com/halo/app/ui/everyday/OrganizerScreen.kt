@@ -97,6 +97,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     var instrumentCalendarFiles by rememberSaveable { mutableStateOf(false) }
     var instrumentDate by rememberSaveable { mutableStateOf(false) }
     var instrumentSearch by rememberSaveable { mutableStateOf(false) }
+    var reviewDay by rememberSaveable { mutableStateOf(false) }
     var instrumentCalendars by rememberSaveable { mutableStateOf(false) }
     var instrumentDrag by rememberSaveable { mutableStateOf(false) }
     val layout = rememberZone6PageSetting("planner.view")
@@ -123,11 +124,22 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         state.agendaDate == agendaDay -> state.agenda
         else -> state.calendarDays[agendaDay].orEmpty()
     }
-    val calendarCounts = state.weekCounts.takeIf { currentRange }.orEmpty()
-    val calendarTints = remember(state.calendarDays, state.plannerCalendars, currentRange, kids) {
+    val onlyEvents = !easy && kind == "EVENT"
+    val dayReview = remember(activeAgenda, onlyEvents, state.conflicts, now) {
+        plannerDayReview(filterPlannerRows(activeAgenda, onlyEvents), state.conflicts, now)
+    }
+    val calendarCounts = remember(state.weekCounts, state.calendarDays, currentRange, onlyEvents) {
+        when {
+            !currentRange -> emptyMap()
+            onlyEvents -> state.calendarDays.mapValues { (_, rows) -> rows.count { it.record.kind == OrganizerKind.EVENT && !it.completed } }
+            else -> state.weekCounts
+        }
+    }
+    val calendarTints = remember(state.calendarDays, state.plannerCalendars, currentRange, kids, onlyEvents) {
         if (!currentRange || kids) emptyMap()
         else state.calendarDays.mapValues { (_, rows) ->
-            rows.asSequence().filter { !it.completed && it.record.kind in setOf(OrganizerKind.EVENT, OrganizerKind.TASK) }
+            rows.asSequence().filter { !it.completed && (it.record.kind == OrganizerKind.EVENT ||
+                (!onlyEvents && it.record.kind == OrganizerKind.TASK)) }
                 .map { it.record.calendar }.distinct().map {
                     androidx.compose.ui.graphics.Color(state.plannerCalendars.appearance(it).color.argb)
                 }.toList()
@@ -149,6 +161,9 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     var purging by remember { mutableStateOf<OrganizerRecord?>(null) }
     var occurrence by remember { mutableStateOf<OrganizerOccurrence?>(null) }
     val canShow = familyReady && familyEnabled == state.kids
+    LaunchedEffect(state.error, state.selected?.id, state.draft != null) {
+        if (state.error != null || state.selected != null || state.draft != null) reviewDay = false
+    }
     val current = state.selected.takeIf { canShow }
     val selectedSlot = state.selectedOccurrence?.takeIf { it.record.id == current?.id }
     val leaveByEvent = current?.takeIf { event ->
@@ -167,6 +182,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             layoutDraft = null; reviewingDateFromEasy = false
             deleting = null; purging = null; occurrence = null
             instrumentCalendars = false; instrumentDrag = false
+            instrumentSearch = false; reviewDay = false
         }
     }
     LaunchedEffect(effectiveLayout, today, reviewingDateFromEasy) {
@@ -193,7 +209,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         sourceIdentity = "${current?.id}:${current?.version}:$kind:$day:${state.busy}:${state.draft != null}:$kids:${calendarView.key}",
         helpDescription = uiText("Choose a day to see its plan. Add by talking, then check the time and repeats before you save."),
         guidanceBlocked = state.loading || state.busy || state.draft != null || state.leaveBy != null || speaking || adding || findingTime ||
-            layoutDraft != null || instrumentCalendars,
+            layoutDraft != null || instrumentCalendars || reviewDay || instrumentSearch,
         disabledActionReasons = mapOf("page.organizer.leave" to uiText(if (leaveByEvent == null) "Open an upcoming timed event." else "Wait for the current action to finish.")),
         defaultDisabledActionReason = uiText(if (kids) "A parent manages the saved plan." else "Wait for the current action to finish."))
     BindShellPageActions(owner, listOf(
@@ -215,12 +231,13 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             exportVersions = arrayListOf(); exportReview = true
         },
     ))
-    if (LocalShellHaloOrb.current) BindShellUtilityBand(owner) {
+    val shell = LocalShellHaloOrb.current
+    if (shell) BindShellUtilityBand(owner) {
         ToolZoneHeader(uiText("Planner"), { if (current != null || state.missing) model.open(null) else onBack() })
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
+        if (kids || easy || !shell || current != null) item {
             Zone5PageHeading(uiText(if (easy && current == null) "Today" else "Planner"),
                 uiText(if (kids) "The plan shared with you." else "Your plans, on this phone."))
             if (!LocalShellHaloOrb.current) TextButton({ if (current != null || state.missing) model.open(null) else onBack() }, Modifier.heightIn(min = 56.dp)) { Text(uiText("Back")) }
@@ -389,8 +406,27 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             }
         } else if (!state.missing && canShow) {
             val dateMode = easy || kind in setOf("AGENDA", "EVENT") || layoutDraft != null
-            item {
-                if (!easy && !kids) {
+            if (!easy && !kids && layoutDraft == null) item("browse-plan") {
+                PlannerBrowseBar(kind, !state.busy && state.draft == null, model::kind,
+                    search = { instrumentSearch = true }, view = { layoutDraft = effectiveLayout })
+            }
+            if (query.isNotBlank()) item("active-search") {
+                PlannerSearchStatus(query) { model.query("") }
+            }
+            if (!kids && !easy && dateMode && layoutDraft == null && currentRange && !state.loading && state.error == null) {
+                item("day-preview") {
+                    PlannerDayPreview(dayReview, agendaDay, now, zone, locale, enabled = !state.busy && state.draft == null) {
+                        reviewDay = true
+                    }
+                }
+            }
+            if (!kids && kind != "TRASH" && layoutDraft == null) item("quick-create") {
+                PlannerQuickCreate(!state.busy && state.draft == null) { type ->
+                    model.new(type, selectedDate = agendaDay)
+                }
+            }
+            if (dateMode || kids) item {
+                if (!easy && !kids && dateMode) {
                     PlannerDateBar(calendarView, agendaDay, today, locale, !state.busy, ::selectView, ::selectDate) { instrumentDate = true }
                     if (calendarView in setOf(PlannerView.WEEK, PlannerView.MONTH, PlannerView.AGENDA)) {
                         EverydayToggle(uiText("Show weekends"), showWeekends, !state.busy) { enabled ->
@@ -398,7 +434,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                         }
                     }
                 }
-                if (!easy && (calendarView == PlannerView.WEEK || calendarView == PlannerView.MONTH)) AnimatedContent(selectedDay, transitionSpec = {
+                if (!easy && (dateMode || kids) && (calendarView == PlannerView.WEEK || calendarView == PlannerView.MONTH)) AnimatedContent(selectedDay, transitionSpec = {
                     (if (targetState >= initialState) dateForward else dateBackward) togetherWith
                         fadeOut(HaloInstrumentMotion.spec(HaloInstrumentMotion.QUICK, motion))
                 }, label = "Planner dates") { displayedDay ->
@@ -410,24 +446,24 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                         onDay = { if (kids) model.day(it) else selectDate(it) }, calendarColors = calendarTints)
                 }
                 if (dateMode) {
-                    val readRows = activeAgenda.filter { easy || kind == "AGENDA" || it.record.kind == OrganizerKind.EVENT }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!kids) FilledTonalButton({ speaking = true }, enabled = !state.busy,
                             modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Add by talking")) }
-                        PlannerReadDay(agendaDay, readRows, locale, zone, !state.loading && currentRange)
+                        PlannerReadDay(agendaDay, dayReview.rows, locale, zone, !state.loading && currentRange)
                     }
                 }
-                if (!kids) TextButton({ layoutDraft = effectiveLayout }, enabled = !state.busy,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText(if (easy) "Easy view settings" else "Planner view")) }
+                if (!kids && easy) TextButton({ layoutDraft = effectiveLayout }, enabled = !state.busy,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Easy view settings")) }
             }
-            if (!easy) item {
-                OutlinedTextField(query, model::query, label = { Text(uiText("Search your plan")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            if (!easy && kids) item {
+                OutlinedTextField(query, model::query, label = { Text(stringResource(R.string.dailytool_plan_search)) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (listOf("AGENDA" to "Agenda") + OrganizerKind.entries.map { it.name to organizerKindLabel(it) } + if (kids) emptyList() else listOf("TRASH" to "Trash")).forEach { (key, label) ->
-                        FilterChip(kind == key, { model.kind(key) }, modifier = Modifier.heightIn(min = if (kids) 56.dp else 48.dp), label = { Text(uiText(label)) })
+                    (listOf("AGENDA" to "Agenda") + OrganizerKind.entries.map { it.name to organizerKindLabel(it) }).forEach { (key, label) ->
+                        FilterChip(kind == key, { model.kind(key) }, modifier = Modifier.heightIn(min = 56.dp), label = { Text(uiText(label)) })
                     }
                 }
-                if (kids && kind in setOf("AGENDA", "EVENT")) {
+                if (kind in setOf("AGENDA", "EVENT")) {
                     EverydayDateField(uiText("Agenda date"), dayInput, child = kids) { dayInput = it; runCatching { LocalDate.parse(it) }.getOrNull()?.let(model::day) }
                     FlowRow {
                         TextButton({ model.day(LocalDate.parse(day).minusDays(1)) }, Modifier.heightIn(min = 56.dp)) { Text(uiText("Previous day")) }
@@ -437,8 +473,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                 }
             }
             if (dateMode) {
-                val onlyEvents = !easy && kind == "EVENT"
-                val rows = filterPlannerRows(activeAgenda, onlyEvents)
+                val rows = dayReview.rows
                 plannerCalendarRows(
                     state, calendarView, agendaDay, today, now, zone, locale, kids, easy,
                     currentRange, showWeekends, onlyEvents, rows,
@@ -497,6 +532,17 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             }
         }
     }
+    if (reviewDay && !kids && canShow && current == null && state.draft == null && state.error == null) {
+        PlannerDaySheet(dayReview, agendaDay, locale, zone, !currentRange || state.loading,
+            state.busy, query, onlyEvents, ::selectDate,
+            open = { row ->
+                reviewDay = false
+                model.open(row.record.id, row.originalStart.takeIf { row.record.repeat != null })
+            },
+            complete = { row -> model.complete(row.record, row.takeIf { row.record.repeat != null }) },
+            onOccurrence = { row -> reviewDay = false; occurrence = row },
+            add = { reviewDay = false; adding = true }, onDismiss = { reviewDay = false })
+    }
     if (instrumentCalendars && !kids) PlannerCalendarsSheet(state.plannerCalendars, state.busy,
         onDismiss = { instrumentCalendars = false }, onUpdate = model::updateCalendar)
     if (instrumentCalendarFiles && !kids) AlertDialog(onDismissRequest = { instrumentCalendarFiles = false },
@@ -513,10 +559,11 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         selectDate(it)
         instrumentDate = false
     }
-    if (instrumentSearch && !kids) AlertDialog(onDismissRequest = { instrumentSearch = false },
-        title = { Text(uiText("Search your plan")) },
-        text = { OutlinedTextField(query, model::query, label = { Text(uiText("Search")) }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { model.open(null); instrumentSearch = false }) { Text(uiText("Done")) } })
+    if (instrumentSearch && !kids) PlannerSearchDialog(query, { instrumentSearch = false }) { text ->
+        model.query(text)
+        model.open(null)
+        instrumentSearch = false
+    }
     layoutDraft?.takeIf { !kids }?.let { preview ->
         layout.Choose(defaultLayout, uiText("Planner view"), PlannerView.entries.map { it.key to uiText(it.label) },
             preview, { layoutDraft = it }, { layoutDraft = null })

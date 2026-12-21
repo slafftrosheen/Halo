@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
-import com.halo.app.ui.design.HaloProgressPresentation
 import com.halo.app.ui.fx.HaloProgressRing
 import com.halo.app.ui.fx.HaloFxAnimation
 import com.halo.app.ui.fx.HaloFxMoment
@@ -26,6 +25,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +53,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -81,6 +84,7 @@ import com.halo.providers.litert.runtime.LocalModelDevelopmentRunner
 import com.halo.providers.litert.runtime.LocalModelSmokeTestResult
 import com.halo.sdk.provider.LocalComputeBackend
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, onConfigureRoles: () -> Unit = {}, onAudioLab: () -> Unit = {}, onVisionLab: () -> Unit = {}, onLocalSearch: () -> Unit = {}, technical: Boolean = false) {
     SettingsChildZone(if (technical) "Local model lab" else "On-device models", onBack, listOf(settingsChildLink("onConfigureRoles", "Model roles", onConfigureRoles), settingsChildLink("onLocalSearch", "Find related notes", onLocalSearch)))
@@ -122,8 +126,12 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
     var query by rememberSaveable { mutableStateOf("") }
     var modelUse by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LocalModelUse.ALL) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(query, modelUse) { listState.scrollToItem(0) }
-    var licensedModel by remember { mutableStateOf<LiteRtCatalogModel?>(null) }
+    var scope by rememberSaveable { mutableStateOf(DownloadScope.ALL) }
+    var removal by remember { mutableStateOf<ModelRemoval?>(null) }
+    val focusManager = LocalFocusManager.current
+    val browseScope = rememberCoroutineScope()
+    var licensedModelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showVoiceSetup by rememberSaveable { mutableStateOf(false) }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
 
     val importMessage by viewModel.modelOperationNotice.collectAsStateWithLifecycle()
@@ -132,7 +140,11 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
     val inventory by (viewModel.localInventoryState ?: remember { kotlinx.coroutines.flow.MutableStateFlow<com.halo.providers.litert.models.LocalModelInventoryState>(com.halo.providers.litert.models.LocalModelInventoryState.Loading) }).collectAsStateWithLifecycle()
     val inventoryReady = inventory is com.halo.providers.litert.models.LocalModelInventoryState.Ready
     var filesFilter by rememberSaveable { mutableStateOf(LocalInventoryFilter.ALL) }
-    val effectiveFilesFilter = if (developerToolsEnabled) filesFilter else LocalInventoryFilter.ALL
+    var sizeLimit by rememberSaveable { mutableStateOf(ModelSizeLimit.ANY) }
+    var comparingFiles by rememberSaveable { mutableStateOf(false) }
+    val effectiveSize = if (developerToolsEnabled) ModelSizeLimit.ANY else sizeLimit
+    val effectiveFilesFilter = if (developerToolsEnabled || filesFilter == LocalInventoryFilter.TRANSFERRING ||
+        filesFilter == LocalInventoryFilter.ATTENTION) filesFilter else LocalInventoryFilter.ALL
     var accessOpen by rememberSaveable { mutableStateOf(false) }
     var accessToken by remember { mutableStateOf("") }
     val importLauncher = rememberLauncherForActivityResult(
@@ -146,7 +158,7 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
     }
 
     val purpose by viewModel.candidatePurpose.collectAsStateWithLifecycle()
-    val effectiveUse = if (developerToolsEnabled || modelUse in listOf(LocalModelUse.ALL, LocalModelUse.TEXT, LocalModelUse.EMBEDDINGS))
+    val effectiveUse = if (developerToolsEnabled || modelUse != LocalModelUse.TOOLS)
         modelUse else LocalModelUse.ALL
     val retainedIds = buildSet {
         addAll(ui.localModels.map { it.id })
@@ -155,12 +167,19 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
     }
     val visibleCatalog = if (developerToolsEnabled) ui.catalogModels
         else CuratedLocalCatalog.visible(ui.catalogModels, retainedIds)
+    val installedIds = ui.localModels.mapTo(hashSetOf()) { it.id }
+    val transfers = transferCounts(ui.downloadStates, ui.localModels, visibleCatalog.mapTo(hashSetOf()) { it.id } + installedIds)
+    val downloadScope = if (developerToolsEnabled) DownloadScope.ALL else scope
     val catalogModels = browseLocalModels(visibleCatalog, query, effectiveUse).filter { model ->
-        (!developerToolsEnabled || purpose == null || purpose in model.evaluationPurposes) &&
+        effectiveSize.matches(model.expectedBytes) &&
+            downloadScope.matches(model, model.id in installedIds, ui.downloadStates[model.id]) &&
+            (!developerToolsEnabled || purpose == null || purpose in model.evaluationPurposes) &&
             effectiveFilesFilter.matches(ui.localModels.firstOrNull { it.id == model.id }, ui.downloadStates[model.id] ?: DownloadState.NotInstalled) &&
             (inventoryReady || effectiveFilesFilter == LocalInventoryFilter.ALL)
     }
-    .sortedWith(compareBy<com.halo.providers.litert.models.LiteRtCatalogModel> {
+    .sortedWith(compareBy<LiteRtCatalogModel> {
+        if (downloadScope == DownloadScope.MINE) transferPriority(ui.downloadStates[it.id]) else 0
+    }.thenBy {
         when {
             localGenerationIsCurrent(ui.localModels.firstOrNull { local -> local.id == it.id }, it.id in ui.generationProvenIds) -> -2
             ui.localModels.any { local -> local.id==it.id && local.valid } -> -1
@@ -171,45 +190,59 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
     LaunchedEffect(Unit) { viewModel.roleEvidence?.invalidate() }
     val catalogIds = ui.catalogModels.mapTo(hashSetOf()) { it.id }
     val importedModels = ui.localModels.filter { local -> local.id !in catalogIds &&
+        effectiveSize.matches(local.bytes) && downloadScope.matches(null, true, null) &&
         (effectiveUse != LocalModelUse.TEXT || local.supportsText) &&
         effectiveUse.matches(local.supportsVision, local.supportsAudio, local.supportsTools || local.supportsText) &&
         effectiveFilesFilter.matches(local, ui.downloadStates[local.id] ?: DownloadState.NotInstalled) &&
         (query.isBlank() || local.displayName.contains(query.trim(), true) || local.id.contains(query.trim(), true)) }
 
-    licensedModel?.takeIf { developerToolsEnabled }?.let { model ->
-        var token by remember(model.id) { mutableStateOf("") }
-        var accepted by remember(model.id) { mutableStateOf(false) }
-        androidx.compose.material3.AlertDialog(onDismissRequest={licensedModel=null},
-            title={Text(uiText("Download a licensed model"))},
-            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text(uiText("Accept the publisher's license on Hugging Face, then use a read token with access. Halo cannot approve the license for you."))
-                TextButton(onClick={deviceContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://huggingface.co/${model.repoId}")))}) {Text(uiText("Open publisher license"))}
-                TextButton(onClick={deviceContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://huggingface.co/settings/tokens")))}) {Text(uiText("Get a Hugging Face read token"))}
-                HaloTextField(token,{token=it.take(512)},label={Text(uiText("Hugging Face token"))},
-                    visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),singleLine=true, kind = VoiceFieldKind.SECRET, maxChars = 512)
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(accepted,{accepted=it})
-                    Text(uiText("I accepted the publisher's license"))
-                }
-                Text(uiText(if (tokenApplied) "Leave the field empty to use the token applied for this app session."
-                    else "The token is used for this download only and is not saved."))
-            }},
-            confirmButton={TextButton(onClick={viewModel.downloadLicensedHubModel(model,token);token="";licensedModel=null},
-                enabled=downloadsAllowed && accepted && (com.halo.providers.litert.models.isHuggingFaceReadToken(token) || (token.isBlank() && tokenApplied))) {Text(uiText("Download"))}},
-            dismissButton={TextButton(onClick={licensedModel=null}) {Text(uiText("Cancel"))}})
+    if (comparingFiles && !developerToolsEnabled && catalogModels.isNotEmpty()) {
+        ModelQuickList(catalogModels, ui.downloadStates, ui.localModels.filter { it.valid }.mapTo(hashSetOf()) { it.id },
+            memory, close = { comparingFiles = false }) { id ->
+            comparingFiles = false
+            catalogScrollIndex(catalogModels, id)?.let { index ->
+                browseScope.launch { listState.scrollToItem(index) }
+            }
+        }
+    }
+    removal?.let { request ->
+        val current = ui.localModels.singleOrNull { it.id == request.id }
+        val state = ui.downloadStates[request.id]
+        if (!request.stillApplies(current, state)) {
+            LaunchedEffect(request) { removal = null }
+        } else {
+            ModelRemovalDialog(request, selected = request.id == ui.activeModelId,
+                blocked = !inventoryReady || request.id == ui.busyModelId || request.id == ui.verifyingModelId ||
+                    (!request.partial && request.id == ui.residentModelId),
+                onDismiss = { removal = null },
+                onConfirm = {
+                    removal = null
+                    if (request.partial) viewModel.discardPartialDownload(request.id)
+                    else request.file?.let(viewModel::deleteModel)
+                })
+        }
+    }
+    visibleCatalog.singleOrNull { it.id == licensedModelId && canRequestHubAccess(it, developerToolsEnabled) }?.let { model ->
+        GatedModelDialog(model, tokenApplied, downloadsAllowed,
+            onDownload = { token ->
+                viewModel.downloadLicensedHubModel(model, token)
+                licensedModelId = null
+            },
+            onDismiss = { licensedModelId = null })
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(HaloSpacing.screen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "browse_controls") { Column {
-        ModelDownloadPolicyNotice(downloadsAllowed)
         if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) HaloScreenHeader(uiText(if (developerToolsEnabled) "Local model lab" else "On-device models"),
             uiText(if (developerToolsEnabled) "Inspect model files and measured results" else "Download models for answers on this phone."), navigation = onBack)
-
-
         if (!developerToolsEnabled) {
-            Text(stringResource(R.string.curated_models_intro), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.curated_models_development), style = MaterialTheme.typography.bodySmall)
+            ModelShelfHeading(R.drawable.halo_ic_on_device, uiText("On-device models"),
+                if (inventoryReady && freeStorage >= 0) stringResource(R.string.model_access_storage, ui.localModels.count { it.valid },
+                    android.text.format.Formatter.formatShortFileSize(deviceContext, freeStorage))
+                else stringResource(R.string.hub_download_intro))
+            Spacer(Modifier.height(10.dp))
+        }
+        ModelDownloadPolicyNotice(downloadsAllowed)
+        if (!developerToolsEnabled) {
             TextButton(onClick = { capacityRevision++; viewModel.refreshLocalInventory() }, enabled = importProgress == null) {
                 Text(uiText("Refresh on-device files"))
             }
@@ -245,6 +278,8 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                 style = MaterialTheme.typography.bodySmall)
             Text(uiText(hubStatus), style = MaterialTheme.typography.bodySmall)
             HaloTextField(accessToken, { accessToken = it.take(512) }, kind = VoiceFieldKind.SECRET,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                 label = { Text(uiText("Hugging Face read token")) }, singleLine = true, maxChars = 512)
             Text(uiText(if (tokenApplied) "A token is applied for this app session. It is not saved to disk."
                 else "No token applied. Public models can still be downloaded."), style = MaterialTheme.typography.bodySmall)
@@ -276,6 +311,19 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
             Text(uiText("Candidates for %1\$s testing", purpose?.name?.lowercase()?.replace('_', ' ') ?: "—"))
             TextButton(onClick = { viewModel.candidatePurpose.value = null }) { Text(uiText("Show all")) }
         }
+        val activeSetup = starterPackState.busy || starterPackState.recoveryRequired ||
+            starterPackState.canResume || starterPackState.canRollback || starterPackState.canKeepFiles
+        if (!developerToolsEnabled && !activeSetup) {
+            Surface(onClick = { showVoiceSetup = !showVoiceSetup }, shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Box(Modifier.padding(10.dp)) {
+                    ModelShelfHeading(R.drawable.halo_ic_voice,
+                        stringResource(if (showVoiceSetup) R.string.hub_hide_voice else R.string.hub_show_voice))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (developerToolsEnabled || showVoiceSetup || activeSetup) {
         Spacer(Modifier.height(HaloSpacing.sm))
         Surface(shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -399,7 +447,8 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
             }
         }
 
-        Text(uiText("Sorted for this phone. Memory estimates are guidance; test a model before relying on it."), style = MaterialTheme.typography.bodySmall)
+        }
+        if (developerToolsEnabled) Text(uiText("Sorted for this phone. Memory estimates are guidance; test a model before relying on it."), style = MaterialTheme.typography.bodySmall)
         if (developerToolsEnabled) TextButton(onClick = { advanced = !advanced }) {
             Text(uiText(if (advanced) "Hide developer diagnostics" else "Developer diagnostics"))
         }
@@ -477,11 +526,36 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
 
         HaloTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = { query = it.take(200) },
+            clearable = true,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text(if (developerToolsEnabled) uiText("Search catalog models") else stringResource(R.string.curated_models_search_label)) }, kind = VoiceFieldKind.SEARCH)
 
+        if (!developerToolsEnabled) {
+            DownloadScopeControls(scope) { scope = it; filesFilter = LocalInventoryFilter.ALL }
+            if (inventoryReady) TransferShortcuts(transfers, effectiveFilesFilter) { selected ->
+                filesFilter = selected
+                if (selected != LocalInventoryFilter.ALL) {
+                    query = ""
+                    scope = DownloadScope.MINE
+                    modelUse = LocalModelUse.ALL
+                    sizeLimit = ModelSizeLimit.ANY
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Gemma 4", "Gemma 3", "Qwen").filter { family ->
+                browseLocalModels(visibleCatalog, family, LocalModelUse.ALL).isNotEmpty()
+            }.forEach { family ->
+                FilterChip(query.equals(family, ignoreCase = true), onClick = {
+                    query = if (query.equals(family, ignoreCase = true)) "" else family
+                    modelUse = LocalModelUse.ALL
+                    filesFilter = LocalInventoryFilter.ALL
+                    if (developerToolsEnabled) viewModel.candidatePurpose.value = null
+                }, label = { Text(family) })
+            }
+        }
         if (developerToolsEnabled) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("LFM2.5", "Granite", "Bonsai", "embeddinggemma").forEach { family ->
@@ -495,16 +569,41 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
         }
         Spacer(Modifier.height(HaloSpacing.md))
 
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val uses = if (developerToolsEnabled) LocalModelUse.entries.toList()
-                else listOf(LocalModelUse.ALL, LocalModelUse.TEXT, LocalModelUse.EMBEDDINGS)
-            uses.forEach { use -> FilterChip(effectiveUse == use, onClick = { modelUse = use }, label = { Text(uiText(use.label)) }) }
+        if (developerToolsEnabled) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LocalModelUse.entries.forEach { use -> FilterChip(effectiveUse == use, onClick = { modelUse = use }, label = { Text(uiText(use.label)) }) }
+        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModelCapabilityFilter(effectiveUse) { modelUse = it }
+            ModelSizePicker(effectiveSize) { sizeLimit = it }
+            if (catalogModels.size > 1) TextButton(onClick = {
+                focusManager.clearFocus()
+                comparingFiles = true
+            }) { Text(stringResource(R.string.model_quick_list)) }
         }
         if (effectiveUse == LocalModelUse.TOOLS) Text(uiText("Candidates include Halo prompt tool loops. Native tool calling is separate and requires artifact-specific evidence."), style = MaterialTheme.typography.bodySmall)
+        ModelResultsActions(
+            count = catalogModels.size + importedModels.size,
+            filtered = effectiveSize != ModelSizeLimit.ANY || query.isNotEmpty() || effectiveUse != LocalModelUse.ALL || downloadScope != DownloadScope.ALL ||
+                effectiveFilesFilter != LocalInventoryFilter.ALL || (developerToolsEnabled && purpose != null),
+            showResults = {
+                focusManager.clearFocus()
+                // All setup and search controls occupy a single item above the results.
+                browseScope.launch { listState.scrollToItem(1) }
+            },
+            clearFilters = {
+                sizeLimit = ModelSizeLimit.ANY
+                scope = DownloadScope.ALL
+                query = ""
+                modelUse = LocalModelUse.ALL
+                filesFilter = LocalInventoryFilter.ALL
+                if (developerToolsEnabled) viewModel.candidatePurpose.value = null
+            }
+        )
         } }
             if (catalogModels.isEmpty() && importedModels.isEmpty()) item {
-                Text(uiText("No local models match these filters. Try another capability or clear the search."), Modifier.padding(vertical = 12.dp))
-                TextButton(onClick = { query = ""; modelUse = LocalModelUse.ALL; viewModel.candidatePurpose.value = null }) { Text(uiText("Clear filters")) }
+                Text(if (downloadScope == DownloadScope.MINE && query.isBlank() && effectiveUse == LocalModelUse.ALL &&
+                    effectiveSize == ModelSizeLimit.ANY && effectiveFilesFilter == LocalInventoryFilter.ALL && inventoryReady)
+                    stringResource(R.string.model_mine_empty)
+                    else uiText("No local models match these filters. Try another capability or clear the search."), Modifier.padding(vertical = 12.dp))
             }
             items(catalogModels, key = { it.id }) { model ->
                 val descriptor = ui.localModels.firstOrNull { it.id == model.id }
@@ -515,13 +614,6 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                 val selected = ui.activeModelId == model.id
 
                 val measured = evidence.current.firstOrNull { it.artifactId == model.id }
-                Text(uiText(when {
-                    descriptor?.verified == true -> "On this phone · file verified"
-                    descriptor?.valid == true -> "On this phone · runtime not checked"
-                    descriptor != null -> "On this phone · needs attention"
-                    !inventoryReady -> "Checking on-device files"
-                    else -> "Not downloaded"
-                }), style = MaterialTheme.typography.labelMedium)
                 if (developerToolsEnabled) com.halo.app.ai.MobileModelAdvice.forModel(model.id, memory.totalMem, android.os.Build.MODEL, model.sha256)?.let { advice ->
                     Text("${advice.role} · ${advice.explanation}",
                         style = MaterialTheme.typography.bodySmall)
@@ -530,7 +622,8 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                     model = model,
                     consumerCatalog = !developerToolsEnabled,
                     allowImport = developerToolsEnabled,
-                    deviceFit = LocalModelDeviceFit.assess(model.expectedBytes, freeStorage, memory.availMem, memory.totalMem, model.minDeviceRamGb),
+                    deviceFit = LocalModelDeviceFit.assess(model.expectedBytes, freeStorage, memory.availMem,
+                        memory.totalMem, model.minDeviceRamGb, installed = descriptor?.valid == true),
                     inventoryKnown = inventoryReady,
                     measuredRoles = measured,
                     needsRetest = evidence.history.any { it.artifactId == model.id } && measured == null,
@@ -549,7 +642,7 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                     nativeThinkingSupported = viewModel.nativeThinkingSupported(model.id),
                     onTuning = { viewModel.setModelTuning(model.id, it) },
                     failureRecord = ui.modelFailureRecords[model.id],
-                    smokeTest = ui.smokeTests[model.id],
+                    smokeTest = currentSampleAnswer(descriptor, ui.smokeTests[model.id]),
                     benchmark = ui.benchmarkResults[model.id],
                     measuredProfile = ui.measuredProfiles[model.id],
                     memoryPressure = ui.memoryPressure,
@@ -570,6 +663,7 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                             }
                         },
                     busy = ui.busyModelId != null || ui.runningMatrix || ui.runningRoleMatrix,
+                    checkingThisModel = ui.busyModelId == model.id,
                     detailsExpanded = developerToolsEnabled && detailsFor == model.id,
                     developerControls = advanced && developerToolsEnabled,
                     diagnosticsLine = listOfNotNull(
@@ -586,7 +680,7 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                     downloadsAllowed = downloadsAllowed,
                     onResume = { viewModel.resumeCatalogDownload(model) },
                     onCancel = { viewModel.cancelDownload(model.id) },
-                    onDiscardPartial = { viewModel.discardPartialDownload(model.id) },
+                    onDiscardPartial = { removal = ModelRemoval(model.id, model.displayName, descriptor, downloadState, partial = true) },
                     onSelect = { viewModel.selectLocalModel(model.id) },
                     onSetUpEmbedding = onLocalSearch,
                     onVerify = { viewModel.verifyModel(model.id) },
@@ -599,11 +693,11 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                     onControlProbe = { viewModel.runControlProbe(model.id) },
                     onGpuProbe = { viewModel.runGpuStabilityProbe(model.id) },
                     onUnload = { viewModel.unloadLocalModel() },
-                    onDelete = { viewModel.deleteModel(model.id) },
-                    onImport = { if (developerToolsEnabled) {
-                        if (model.access == LiteRtCatalogAccess.GATED_IMPORT_ONLY) licensedModel = model
-                        else importLauncher.launch(arrayOf("*/*"))
-                    } },
+                    onDelete = { removal = ModelRemoval(model.id, model.displayName, descriptor, downloadState) },
+                    onImport = {
+                        if (canRequestHubAccess(model, developerToolsEnabled)) licensedModelId = model.id
+                        else if (developerToolsEnabled) importLauncher.launch(arrayOf("*/*"))
+                    },
                     onBackend = { backend -> viewModel.setDeveloperBackend(model.id, backend) },
                     onContext = { tokens -> viewModel.setDeveloperContext(model.id, tokens) },
                     onToggleDetails = { detailsFor = if (detailsFor == model.id) null else model.id },
@@ -638,7 +732,7 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
                         onBenchmark = { viewModel.benchmarkModel(descriptor.id) },
                         onRoleSuite = { viewModel.runRoleSuite(descriptor.id) },
                         onSelect = { viewModel.selectLocalModel(descriptor.id) },
-                        onDelete = { viewModel.deleteModel(descriptor.id) },
+                    onDelete = { removal = ModelRemoval(descriptor.id, descriptor.displayName, descriptor, ui.downloadStates[descriptor.id]) },
                     )
                     HorizontalDivider()
                 }
@@ -649,11 +743,18 @@ fun OnDeviceModelsScreen(viewModel: IntelligenceViewModel, onBack: () -> Unit, o
 /** A known byte total is necessary for a determinate ring. Unknown totals
  * keep the native indeterminate indicator; bytes downloaded are never fake 0%.
  */
+/** A sample answer is evidence for this card only. It never authorizes tools or enables a role. */
+internal fun currentSampleAnswer(file: LocalModelDescriptor?, sample: LocalModelSmokeTestResult?): LocalModelSmokeTestResult? =
+    sample?.takeIf { file?.verified == true && !file.sha256.isNullOrBlank() &&
+        file.id == it.modelId && file.sha256 == it.artifactSha256 }
+
 internal fun modelDownloadFraction(download: DownloadState): Float? {
     val (downloaded, total, fraction) = when (download) {
         is DownloadState.Downloading ->
             Triple(download.downloadedBytes, download.totalBytes, download.progress)
         is DownloadState.Verifying ->
+            Triple(download.downloadedBytes, download.totalBytes, null)
+        is DownloadState.Paused ->
             Triple(download.downloadedBytes, download.totalBytes, null)
         else -> return null
     }
@@ -663,6 +764,7 @@ internal fun modelDownloadFraction(download: DownloadState): Float? {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelCard(
     model: LiteRtCatalogModel,
@@ -689,6 +791,7 @@ private fun ModelCard(
     toolQualification: LiteRtToolQualification,
     executionState: String?,
     busy: Boolean,
+    checkingThisModel: Boolean,
     detailsExpanded: Boolean,
     diagnosticsLine: String?,
     storagePreflightLine: String?,
@@ -733,6 +836,7 @@ private fun ModelCard(
         downloadState is DownloadState.Downloading ||
         downloadState is DownloadState.Verifying
     val paused = downloadState is DownloadState.Paused
+    val hasPartial = downloadState.hasSavedPartial()
     val importOnly = model.access != LiteRtCatalogAccess.OPEN_DIRECT
     var sawLiveDownload by remember(model.id) { mutableStateOf(false) }
     var installationBloom by remember(model.id) { mutableStateOf(false) }
@@ -759,9 +863,10 @@ private fun ModelCard(
         }
     }
 
+    val answered = smokeTest?.let { it.success && !it.firstStep?.responseText.isNullOrBlank() } ?: generationProven
     val statusText = if (!developerControls) when {
         !inventoryKnown && descriptor == null -> "File status unavailable"
-        busy || verifying -> "Checking…"
+        checkingThisModel || verifying -> "Checking…"
         verification is ModelVerificationResult.Failed -> "Could not open this model"
         downloadState is DownloadState.Queued -> "Queued"
         downloadState is DownloadState.Preparing -> "Preparing…"
@@ -769,14 +874,14 @@ private fun ModelCard(
         downloadState is DownloadState.Verifying -> "Checking download…"
         downloadState is DownloadState.Paused -> "Download paused"
         damaged -> "Download again to repair this model"
-        resident && generationProven -> "Answered on this phone"
+        answered -> "Answered on this phone"
         installedAndVerified && selected -> "Selected"
         installedAndVerified -> "Downloaded"
         descriptor != null -> "Needs checking"
         else -> "Not downloaded"
     } else when {
         !inventoryKnown && descriptor == null -> "File status unavailable"
-        busy || verifying -> "Busy on device…"
+        checkingThisModel || verifying -> "Busy on device…"
         resident && generationProven -> "Resident on ${backendLabel(effectiveBackend ?: requestedBackend)} · generation proven"
         resident -> "Resident on ${backendLabel(effectiveBackend ?: requestedBackend)} · generation not yet proven"
         verification is ModelVerificationResult.Failed -> "Load failed (${verification.stage})"
@@ -784,7 +889,7 @@ private fun ModelCard(
         downloadState is DownloadState.Preparing -> "Preparing…"
         downloadState is DownloadState.Downloading -> "Downloading ${percent(downloadState)}"
         downloadState is DownloadState.Verifying -> "Verifying…"
-        downloadState is DownloadState.Paused -> "Partial ${size(downloadState.downloadedBytes)} — resumable"
+        downloadState is DownloadState.Paused -> "Partial ${modelFileSize(downloadState.downloadedBytes)} — resumable"
         damaged -> "Corrupt/stale — re-download"
         installedAndVerified && selected -> "Selected · cold (will load on request)"
         installedAndVerified -> "Installed · verified · cold"
@@ -800,7 +905,7 @@ private fun ModelCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(model.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (consumerCatalog) CuratedLocalModelGuidance(model, deviceFit)
+            if (consumerCatalog) CuratedLocalModelGuidance(model, deviceFit, installedAndVerified)
             Text(uiText(when(model.task) {
                 com.halo.providers.litert.models.LiteRtArtifactTask.GENERATION -> "Answers and conversation"
                 com.halo.providers.litert.models.LiteRtArtifactTask.EMBEDDING -> "Find related notes"
@@ -810,14 +915,13 @@ private fun ModelCard(
                 Text(uiText("This model does not answer chats. Its other features need compatible support."),
                     style = MaterialTheme.typography.bodySmall)
             }
-            Text(size(model.expectedBytes), style = MaterialTheme.typography.bodyMedium)
+            Text(modelFileSize(model.expectedBytes), style = MaterialTheme.typography.bodyMedium)
             if (developerControls && detailsExpanded)
                 Text(model.repoId, style = MaterialTheme.typography.bodySmall)
             if (model.task == com.halo.providers.litert.models.LiteRtArtifactTask.EMBEDDING) {
                 val status = com.halo.providers.litert.models.LocalEmbeddingModalityPolicy.forCatalog(model)
                 Text(uiText(status.userDescription), style = MaterialTheme.typography.bodyMedium)
-                Text(if (installedAndVerified) "Installed · choose Local search in model roles to enable retrieval from selected sources."
-                    else "Download for local semantic search; model installation never grants access to your notes.",
+                Text(stringResource(if (installedAndVerified) R.string.model_search_ready else R.string.model_search_privacy),
                     style = MaterialTheme.typography.bodySmall)
                 if (installedAndVerified) TextButton(onClick = onSetUpEmbedding) {
                     Text(uiText("Find related notes"))
@@ -846,7 +950,7 @@ private fun ModelCard(
             if (model.evaluationPurposes.isNotEmpty()) Text(uiText("Candidate for: %1\$s testing",
                 model.evaluationPurposes.joinToString { it.name.lowercase().replace('_', ' ') }), style = MaterialTheme.typography.labelSmall)
             Text(
-                "${model.family} · ${model.quantizationLabel} · ${size(model.expectedBytes)} · " +
+                "${model.family} · ${model.quantizationLabel} · ${modelFileSize(model.expectedBytes)} · " +
                     "${model.contextWindowTokens} ctx · ${model.tier.name.lowercase()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -951,13 +1055,15 @@ private fun ModelCard(
             }
 
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = uiText(statusText),
+                    text = if (downloadFailed) stringResource(
+                        if (hasPartial) R.string.model_transfer_saved else R.string.model_transfer_failed
+                    ) else uiText(statusText),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (damaged || downloadFailed || verification is ModelVerificationResult.Failed) {
@@ -971,7 +1077,6 @@ private fun ModelCard(
                     Surface(
                         shape = com.halo.app.ui.design.HaloShapes.control,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 8.dp)
                     ) {
                         Text(
                             uiText(if (resident) "In use" else "Selected"),
@@ -983,7 +1088,7 @@ private fun ModelCard(
                 }
             }
 
-            if (inFlight) {
+            if (downloadState is DownloadState.Downloading || downloadState is DownloadState.Verifying || paused) {
                 Row(Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -993,12 +1098,21 @@ private fun ModelCard(
                             HaloProgressRing(progress = progress,
                                 accent = MaterialTheme.colorScheme.primary,
                                 ringSize = 60.dp)
-                        else CircularProgressIndicator(modifier = Modifier.size(48.dp))
+                        else if (!paused) CircularProgressIndicator(modifier = Modifier.size(48.dp))
                     }
-                    Text(uiText(if (downloadState is DownloadState.Verifying)
-                        "Verifying…" else statusText),
+                    val received = when (downloadState) {
+                        is DownloadState.Downloading -> downloadState.downloadedBytes
+                        is DownloadState.Paused -> downloadState.downloadedBytes
+                        is DownloadState.Verifying -> downloadState.downloadedBytes
+                        else -> 0L
+                    }
+                    Text("${modelFileSize(received)} / ${modelFileSize(model.expectedBytes)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (downloadState is DownloadState.Paused && downloadState.downloadedBytes in 1L until model.expectedBytes) {
+                    Text(stringResource(R.string.beta_left_to_get, modelFileSize(model.expectedBytes - downloadState.downloadedBytes)),
+                        style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (installationBloom) {
@@ -1007,32 +1121,57 @@ private fun ModelCard(
             }
             Spacer(Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            val canTest = installedAndVerified && generationEligible && !inFlight && !paused && !downloadFailed
+            if (canTest && !developerControls) {
+                Text(stringResource(when {
+                    !answered -> R.string.model_test_hint
+                    selected -> R.string.model_answer_selected
+                    else -> R.string.model_choose_hint
+                }), style = MaterialTheme.typography.bodyMedium)
+                if (!answered) Button(onClick = onSmokeTest, enabled = !busy && !verifying) {
+                    Text(uiText("Test an answer"))
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when {
                     inFlight -> OutlinedButton(onClick = onCancel) { Text(uiText("Cancel")) }
                     !inventoryKnown && descriptor == null -> Text(uiText("Refresh on-device files before downloading."))
-                    importOnly && !installedAndVerified -> {
-                        if (allowImport) Button(onClick = onImport) { Text(uiText(if(model.access == LiteRtCatalogAccess.GATED_IMPORT_ONLY) "Download with Hugging Face" else "Import")) }
-                        else Text(stringResource(R.string.curated_models_import_development))
-                        if (paused || downloadFailed) OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
+                    !installedAndVerified && !downloadsAllowed && (!importOnly || canRequestHubAccess(model, allowImport)) -> {
+                        ModelDownloadPolicyNotice(allowed = false, inline = true)
+                        if (hasPartial) OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
                         if (descriptor != null) OutlinedButton(onClick = onDelete) { Text(uiText("Delete")) }
                     }
-                    paused -> {
+                    !installedAndVerified && canRequestHubAccess(model, allowImport) -> {
+                        Button(onClick = onImport, enabled = downloadsAllowed) { Text(stringResource(R.string.hub_open_access)) }
+                        if (hasPartial)
+                            OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
+                        if (descriptor != null) OutlinedButton(onClick = onDelete) { Text(uiText("Delete")) }
+                    }
+                    importOnly && !installedAndVerified -> {
+                        if (allowImport) Button(onClick = onImport) { Text(uiText("Import")) }
+                        else Text(stringResource(R.string.curated_models_import_development))
+                        if (hasPartial)
+                            OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
+                        if (descriptor != null) OutlinedButton(onClick = onDelete) { Text(uiText("Delete")) }
+                    }
+                    hasPartial -> {
                         Button(onClick = onResume, enabled = downloadsAllowed) { Text(uiText("Resume")) }
                         OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
                     }
                     damaged || downloadFailed -> {
                         Button(onClick = onDownload, enabled = downloadsAllowed) { Text(uiText("Re-download")) }
-                        if (downloadState is DownloadState.Failed && downloadState.resumable) {
-                            OutlinedButton(onClick = onResume, enabled = downloadsAllowed) { Text(uiText("Resume")) }
-                            OutlinedButton(onClick = onDiscardPartial) { Text(uiText("Discard partial")) }
-                        }
                     }
                     installedAndVerified -> {
-                        if (!selected && generationEligible) Button(onClick = onSelect) { Text(uiText("Use for conversation")) }
+                        if (!selected && generationEligible) {
+                            if (answered || developerControls) Button(onClick = onSelect, enabled = !busy && !verifying) {
+                                Text(uiText("Use for conversation"))
+                            } else OutlinedButton(onClick = onSelect, enabled = !busy && !verifying) {
+                                Text(uiText("Use for conversation"))
+                            }
+                        }
                         if (resident) OutlinedButton(onClick = onUnload) { Text(uiText("Unload")) }
                         OutlinedButton(onClick = onDelete) { Text(uiText("Delete")) }
                     }
@@ -1040,12 +1179,14 @@ private fun ModelCard(
                 }
             }
 
-            if (installedAndVerified && generationEligible) {
+            if (canTest) {
                 if (developerControls) {
                     OutlinedButton(onClick = onGpuProbe, enabled = !busy && !resident) { Text(uiText("Test GPU for Automatic")) }
                     Text(uiText(if (resident) "Unload the model before testing GPU." else "Automatic uses CPU until this model passes the GPU test."), style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(onClick = onSmokeTest, enabled = !busy) { Text(uiText("Test an answer")) }
+                if (developerControls || answered) OutlinedButton(onClick = onSmokeTest, enabled = !busy && !verifying) {
+                    Text(uiText("Test an answer"))
+                }
                 var developerTests by remember(model.id) { mutableStateOf(false) }
                 if (developerControls) TextButton(onClick = { developerTests = !developerTests }) { Text(if (developerTests) "Developer tests ▴" else "Developer tests ▾") }
                 if (developerControls && developerTests) {
@@ -1069,7 +1210,7 @@ private fun ModelCard(
                 }
             }
 
-            if (importOnly && allowImport) {
+            if (importOnly && allowImport && !model.requiresLicenseAcceptance) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     model.importGuidance ?: "Import a licensed artifact from this device.",
@@ -1079,29 +1220,11 @@ private fun ModelCard(
             }
 
             when (downloadState) {
-                is DownloadState.Downloading -> {
-                    Spacer(Modifier.height(8.dp))
-                    HaloProgressPresentation(uiText("Downloading"), completed = downloadState.downloadedBytes, total = downloadState.totalBytes)
-                    Text(
-                        buildString {
-                            if (downloadState.resumedFrom > 0L) {
-                                append("resumed at ${size(downloadState.resumedFrom)} · ")
-                            }
-                            append("${size(downloadState.downloadedBytes)} of ")
-                            append(downloadState.totalBytes?.let(::size) ?: "…")
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                is DownloadState.Verifying -> {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
                 is DownloadState.Failed -> {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        downloadState.userMessage,
+                        if (model.requiresLicenseAcceptance && downloadState.kind == com.halo.providers.litert.models.ModelDownloadFailure.AUTH_REQUIRED)
+                            stringResource(R.string.hub_access_error) else downloadState.userMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -1166,7 +1289,7 @@ private fun ModelCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            if (!developerControls) smokeTest?.let { result ->
+            if (!developerControls && !checkingThisModel) smokeTest?.let { result ->
                 Text(uiText("Answer from this phone"), style = MaterialTheme.typography.titleSmall)
                 Text(result.firstStep?.responseText?.takeIf { it.isNotBlank() }
                     ?: uiText("No answer was received. Try again or choose another model."),
@@ -1328,7 +1451,7 @@ private fun backendLabel(backend: LocalComputeBackend): String = when (backend) 
     LocalComputeBackend.AUTO -> "AUTO"
 }
 
-private fun size(bytes: Long): String =
+internal fun modelFileSize(bytes: Long): String =
     if (bytes >= 1_000_000_000L) "%.2f GB".format(bytes / 1_000_000_000.0)
     else "%d MB".format((bytes + 999_999L) / 1_000_000L)
 

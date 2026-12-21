@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_go_right">w prawo</string>
+    <string name="measure_go_left">w lewo</string>
+    <string name="measure_go_down">w dół</string>
+    <string name="measure_go_up">w górę</string>
+    <string name="measure_wall_next">Ściana %1$d biegnie %2$s</string>
+    <string name="measure_fill_closing">Wpisz %1$s m, aby zamknąć obrys</string>
+    <string name="measure_plot">Obrys pokoju · liczba ścian %1$d</string>
+    <string name="measure_wall_list">Lista ścian</string>
+    <string name="measure_hide_list">Ukryj listę</string>
+    <string name="measure_wall_row">Ściana %1$d · %2$s m · %3$s</string>
+    <string name="measure_reset_wall">Przywróć tę ścianę</string>
+    <string name="measure_save_current">Zapisz bieżący szkic w bibliotece</string>
+</resources>

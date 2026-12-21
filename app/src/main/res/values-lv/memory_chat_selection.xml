@@ -1,0 +1,22 @@
+<resources>
+    <string name="mem_chat_add">Pievienot sarunas kontekstam</string>
+    <string name="mem_chat_remove">Izņemt no sarunas konteksta</string>
+    <string name="mem_chat_failed">Neizdevās mainīt sarunas kontekstu. Pārbaudi atmiņu, tās avotu un privātuma iestatījumus un mēģini vēlreiz.</string>
+    <string name="mem_chat_selected_off">Atlasīts sarunām. Atmiņas izmantošana ir izslēgta.</string>
+    <string name="mem_chat_selected">Atlasīts sarunām. Ja atļauts, Halo ņem vērā līdz 20 pēdējiem atlasītajiem vienumiem.</string>
+    <string name="mem_chat_off">Lai pievienotu šo faktu, sadaļā Atmiņa ieslēdz atmiņas izmantošanu sarunās.</string>
+    <string name="mem_chat_review_first">Pirms pievienošanas apstiprini vai izlabo šo atmiņu.</string>
+    <string name="mem_chat_add_title">Pievienot šo atmiņu sarunas kontekstam?</string>
+    <string name="mem_chat_remove_title">Izņemt šo atmiņu no sarunas konteksta?</string>
+    <string name="mem_chat_changed">Atmiņa vai tās atļaujas ir mainījušās. Pārskati to vēlreiz.</string>
+    <string name="mem_chat_effect">Halo saglabās saiti nākamajām sarunām un ņems vērā atmiņas labojumus. Pievienojot nekas netiek nosūtīts.</string>
+    <string name="mem_chat_remove_effect">Atmiņa paliks saglabāta. Ja atļauts, Halo joprojām varēs to automātiski atsaukt atmiņā.</string>
+    <string name="mem_chat_cloud">Iestatījumi ļauj Halo nosūtīt šo atmiņu mākoņa MI pakalpojuma sniedzējam kā kontekstu sarunās, kurās tas atļauts.</string>
+    <string name="mem_chat_local">Pašreizējie iestatījumi neļauj nosūtīt šo atlasīto vienumu mākoņa MI pakalpojuma sniedzējam kā sarunas kontekstu.</string>
+    <string name="mem_chat_organize">Birkas un saites</string>
+    <string name="mem_chat_tag_tool">Rediģēt birkas</string>
+    <string name="mem_chat_link_tool">Rediģēt saites</string>
+    <string name="mem_chat_map_tool">Izpētīt saistītos ierakstus</string>
+    <string name="mem_chat_page_changed">Atmiņa ir mainījusies. Lai turpinātu, aizver un atver to vēlreiz.</string>
+    <string name="mem_chat_reuse">Izvēlies esošu birku</string>
+</resources>

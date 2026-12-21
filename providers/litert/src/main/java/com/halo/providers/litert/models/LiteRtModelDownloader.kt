@@ -46,6 +46,7 @@ fun isHuggingFaceReadToken(value: String?): Boolean = value != null && Regex("hf
 val ModelDownloadFailure.isResumable: Boolean
     get() = when (this) {
         ModelDownloadFailure.NETWORK,
+        ModelDownloadFailure.AUTH_REQUIRED,
         ModelDownloadFailure.DISK_FULL,
         ModelDownloadFailure.CANCELLED,
         ModelDownloadFailure.MODE_BLOCKED,
@@ -54,7 +55,6 @@ val ModelDownloadFailure.isResumable: Boolean
         ModelDownloadFailure.SIZE_MISMATCH,
         ModelDownloadFailure.HASH_MISMATCH,
         ModelDownloadFailure.HTTP_NOT_FOUND,
-        ModelDownloadFailure.AUTH_REQUIRED,
         -> false
     }
 
@@ -171,6 +171,14 @@ class OkHttpLiteRtModelDownloader(
         destinationPart: File,
         onProgress: (DownloadProgress) -> Unit,
         resumeFrom: Long,
+    ): DownloadResult = transfer(artifact, destinationPart, onProgress, resumeFrom, refreshLink = false)
+
+    private suspend fun transfer(
+        artifact: LiteRtCatalogModel,
+        destinationPart: File,
+        onProgress: (DownloadProgress) -> Unit,
+        resumeFrom: Long,
+        refreshLink: Boolean,
     ): DownloadResult = withContext(Dispatchers.IO) {
         if(resumeFrom == artifact.expectedBytes && destinationPart.length() == artifact.expectedBytes) {
             val digest=MessageDigest.getInstance("SHA-256")
@@ -190,16 +198,15 @@ class OkHttpLiteRtModelDownloader(
             .header("Accept", "application/octet-stream")
             .header("Accept-Encoding", "identity")
             .header("User-Agent", userAgent)
-        if (url.toHttpUrlOrNull()?.let { it.scheme == "https" && it.host == "huggingface.co" } == true)
+        val source = url.toHttpUrlOrNull()
+        if (artifact.requiresLicenseAcceptance && source?.scheme == "https" &&
+            source.host == "huggingface.co" && source.port == 443) {
             authToken?.invoke()?.trim()?.takeIf(::isHuggingFaceReadToken)
                 ?.let { builder.header("Authorization", "Bearer $it") }
-        if (requestedResume) builder.header("Range", "bytes=$resumeFrom-")
-        val request = builder.build()
-
-        val call = client.newCall(request)
-        val cancellationWatcher = CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).launch(start=CoroutineStart.UNDISPATCHED) {
-            try { awaitCancellation() } finally { call.cancel() }
         }
+        if (requestedResume) builder.header("Range", "bytes=$resumeFrom-")
+        if (refreshLink) builder.header("Cache-Control", "no-cache")
+        val request = builder.build()
 
         if (requestedResume) {
             Log.i(
@@ -219,13 +226,41 @@ class OkHttpLiteRtModelDownloader(
             )
         }
 
+        val call = client.newCall(request)
+        val cancellationWatcher = CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).launch(start=CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
         try {
             call.execute().use { response ->
+                // A signed CDN URL can expire independently of the user's Hub token.
+                // An HTML login page is never a model, even if the server returned 200.
+                val redirected = response.request.url.host != request.url.host
+                val html = response.body?.contentType()?.subtype.equals("html", ignoreCase = true)
+                // Re-resolve the original Hub URL once, never replay a signed URL or attach
+                // the Hub token to a CDN request. The new call rechecks the dispatch policy.
+                if (!refreshLink && redirected && response.code in setOf(401, 403) &&
+                    request.url.isHttps && request.url.host == "huggingface.co" && request.url.port == 443) {
+                    response.close()
+                    return@withContext transfer(artifact, destinationPart, onProgress, resumeFrom, refreshLink = true)
+                }
+                if (requestedResume && response.code == 416) {
+                    response.close()
+                    return@withContext transfer(artifact, destinationPart, onProgress, 0L, refreshLink)
+                }
+                if ((redirected && response.code in setOf(401, 403)) || (response.isSuccessful && html)) {
+                    val needsAccess = !redirected && artifact.requiresLicenseAcceptance
+                    return@withContext failure(
+                        if (needsAccess) ModelDownloadFailure.AUTH_REQUIRED else ModelDownloadFailure.NETWORK,
+                        if (needsAccess) HUB_ACCESS_MESSAGE else "The download link is unavailable. Try again to request a new link.",
+                        "HTTP ${response.code} from ${response.request.url.host} (unexpected model response)",
+                        partialBytes = destinationPart.length(),
+                    )
+                }
                 if (!response.isSuccessful) {
                     return@withContext failure(
                         httpFailureKind(response.code),
                         httpFailureMessage(response.code),
-                        "HTTP ${response.code} ${response.message} from ${request.url.host}",
+                        "HTTP ${response.code} from ${response.request.url.host}",
                         partialBytes = destinationPart.takeIf { it.exists() }?.length() ?: 0L,
                     )
                 }
@@ -247,7 +282,8 @@ class OkHttpLiteRtModelDownloader(
                 if (response.code == 206 && !append) {
                     Log.w(TAG, "$EVENT_RESUME_ABANDONED id=${artifact.id} from=$resumeFrom reason=unexpected_206")
                     if (requestedResume) {
-                        return@withContext download(artifact, destinationPart, onProgress, resumeFrom = 0L)
+                        response.close()
+                        return@withContext transfer(artifact, destinationPart, onProgress, 0L, refreshLink)
                     }
                     return@withContext failure(
                         ModelDownloadFailure.NETWORK,
@@ -415,7 +451,7 @@ class OkHttpLiteRtModelDownloader(
     }
 
     private fun httpFailureMessage(code: Int): String = when (code) {
-        401, 403 -> "This model repository requires authentication."
+        401, 403 -> HUB_ACCESS_MESSAGE
         404 -> "This model artifact is no longer available at the pinned revision."
         else -> "The download server rejected the request (HTTP $code)."
     }
@@ -450,6 +486,8 @@ class OkHttpLiteRtModelDownloader(
         const val EVENT_RESUME_ABANDONED = "HALO_LITERT_RESUME_ABANDONED"
 
         const val INTEGRITY_USER_MESSAGE = "Downloaded model failed integrity verification."
+        private const val HUB_ACCESS_MESSAGE =
+            "Check your Hugging Face read token and confirm that the same account has access on the model page."
 
         const val DEFAULT_USER_AGENT = "Halo-Android/1.0 (LiteRT model downloader)"
 

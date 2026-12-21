@@ -75,6 +75,13 @@ class StudioDocumentTest {
         StudioPreset.entries.forEach { preset ->
             val document = StudioTemplates.document(preset, "My project")
             assertEquals(document, StudioDocumentCodec.decode(StudioDocumentCodec.encode(document)))
+            if (preset == StudioPreset.BLANK) {
+                assertEquals(StudioDocument(), document)
+            } else {
+                assertEquals(StudioLayerKind.TEXT, document.layers.single { it.id == document.selectedLayerId }.kind)
+                assertTrue(document.layers.any { it.kind == StudioLayerKind.ELLIPSE })
+                assertEquals(document.layers.size, document.layers.distinctBy { it.name }.size)
+            }
             document.layers.filter { it.kind == StudioLayerKind.TEXT }.forEach { layer ->
                 assertEquals("Edited", document.apply(StudioCommand.Replace(layer.copy(text = "Edited"))).layers.first { it.id == layer.id }.text)
             }

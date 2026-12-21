@@ -75,6 +75,9 @@ internal enum class PlannerView(val key: String, val label: String) {
 
 internal fun LocalDate.isPlannerWeekend() = dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY
 
+internal fun plannerWeekDates(selected: LocalDate, weekends: Boolean): List<LocalDate> =
+    PlannerView.WEEK.dates(selected).filter { weekends || it == selected || !it.isPlannerWeekend() }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlannerDateBar(view: PlannerView, date: LocalDate, today: LocalDate, locale: Locale, enabled: Boolean,
@@ -137,14 +140,20 @@ internal fun PlannerWeek(
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val minTile = if (LocalDensity.current.fontScale > 1.25f) 62.dp else 48.dp
-            val dayCount = if (showWeekends) 7 else 5
+            val days = plannerWeekDates(selectedDay, showWeekends)
+            val dayCount = days.size
             val scroll = maxWidth < minTile * dayCount + 4.dp * (dayCount - 1)
+            val position = rememberScrollState()
+            val step = with(LocalDensity.current) { (minTile + 4.dp).roundToPx() }
+            val viewport = constraints.maxWidth
+            LaunchedEffect(selectedDay, scroll, viewport, step, showWeekends) {
+                if (scroll) position.scrollTo((days.indexOf(selectedDay) * step - (viewport - step) / 2).coerceAtLeast(0))
+            }
             Row(
-                Modifier.fillMaxWidth().then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                Modifier.fillMaxWidth().then(if (scroll) Modifier.horizontalScroll(position) else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                repeat(dayCount) { offset ->
-                    val date = first.plusDays(offset.toLong())
+                days.forEach { date ->
                     val count = counts[date]
                     val isToday = date == today
                     val isSelected = date == selectedDay

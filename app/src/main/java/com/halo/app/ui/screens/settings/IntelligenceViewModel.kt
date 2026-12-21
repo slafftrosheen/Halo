@@ -846,12 +846,20 @@ class IntelligenceViewModel(
         }
     }
 
-    fun deleteModel(modelId: String) {
+    fun deleteModel(file: LocalModelDescriptor) {
         viewModelScope.launch {
-            modelManager?.deleteModel(modelId)
-            _verifications.value = _verifications.value - modelId
+            val removed = try { modelManager?.deleteModel(file.id, expectedFile = file) == true }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { false }
+            if (!removed) {
+                modelOperationNotice.value = "Could not remove this model. Unload it, refresh on-device files and try again."
+                refreshLocalInventory()
+                return@launch
+            }
+            modelOperationNotice.value = null
+            _verifications.value = _verifications.value - file.id
             roleEvidence?.invalidate()
-        _refreshTrigger.update { it + 1 }
+            _refreshTrigger.update { it + 1 }
         }
     }
 

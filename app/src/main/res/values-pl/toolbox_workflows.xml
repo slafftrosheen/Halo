@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox_sleep_task">Ustaw wyłącznik czasowy i włącz kojące dźwięki</string>
+    <string name="toolbox_link_hint">Użyj publicznego linku do sklepu bez danych logowania ani koszyka.</string>
+    <string name="toolbox_link_error">Użyj linku HTTPS do sklepu bez danych logowania, ? lub #. Maksymalnie 1000 znaków.</string>
+    <string name="toolbox_currency_error">Wpisz trzyliterowy kod waluty, np. EUR.</string>
+    <string name="toolbox_amount_error">Podaj dodatnią kwotę. Maksymalnie 7 cyfr przed przecinkiem i %1$d po nim.</string>
+    <string name="toolbox_edit_details">Edytuj dane</string>
+    <string name="toolbox_audio_error">Nie udało się odtworzyć dźwięku. Spróbuj ponownie.</string>
+    <string name="toolbox_custom_time">Własny czas</string>
+    <string name="toolbox_sleep_hint">Dźwięk wyłączy się po upływie czasu lub po wyjściu z tego ekranu.</string>
+    <string name="toolbox_speech_setup">Skonfiguruj wyszukiwanie głosowe</string>
+    <string name="toolbox_guidance">Pomoc i porady</string>
+    <string name="toolbox_swap_hint">Dotknij +, aby zastąpić przypięte narzędzie. Zapisz przyciskiem Zastosuj.</string>
+    <string name="toolbox_swap_title">Przypnij %1$s zamiast…</string>
+</resources>

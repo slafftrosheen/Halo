@@ -112,9 +112,12 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         if (ensureAbsent && project.session.current.layers.any { it.source == StudioSource(objectId, version) }) return project
         val layer = StudioLayer(name = file.displayName.take(120).ifBlank { "Image" }, kind = StudioLayerKind.IMAGE,
             source = StudioSource(objectId, version))
-        val command = if (project.session.current.layers.isEmpty()) StudioCommand.Batch(listOf(
+        val command = if (project.session.current.layers.isEmpty() && !project.session.current.fixedPoster) StudioCommand.Batch(listOf(
             StudioCommand.Resize(size.first, size.second), StudioCommand.Add(layer))) else StudioCommand.Add(layer)
-        return projects.apply(projectId, expectedRevision, command)
+        return projects.apply(projectId, expectedRevision, command) {
+            check(workspace.get(WorkspaceObjectId(objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE &&
+                files.getFile(WorkspaceObjectId(objectId))?.version == version) { "Image source changed" }
+        }
     }
     private suspend fun pinnedImage(objectId: String, expectedSourceVersion: String?): Pair<WorkspaceFile, Pair<Int, Int>> {
         require(workspace.get(WorkspaceObjectId(objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE) { "Image source unavailable" }
@@ -187,7 +190,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             is StudioEditRequest.Command -> projects.apply(id, expectedRevision, request.value)
             StudioEditRequest.Undo -> projects.undo(id, expectedRevision)
             StudioEditRequest.Redo -> projects.redo(id, expectedRevision)
-            is StudioEditRequest.Restore -> projects.restoreVersion(id, expectedRevision, request.revision)
+            is StudioEditRequest.Restore -> projects.restoreVersion(id, expectedRevision, request.revision, ::checkImageSources)
             is StudioEditRequest.Import -> importImage(id, expectedRevision, request.objectId, expectedSourceVersion = request.sourceVersion)
         }
     }
@@ -324,7 +327,27 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         return projects.apply(id, revision, StudioCommand.Add(StudioLayer(name = name.take(120), kind = StudioLayerKind.IMAGE,
             source = StudioSource(file.objectId.value, requireNotNull(file.sha256)))))
     }
-    suspend fun preview(id: String, expectedRevision: Long): Bitmap = renderer.render(current(id, expectedRevision).session.current, true)
+    suspend fun preview(id: String, expectedRevision: Long): Bitmap {
+        val document = current(id, expectedRevision).session.current
+        val bitmap = renderer.render(document, true)
+        try {
+            checkImageSources(document)
+            current(id, expectedRevision)
+            return bitmap
+        } catch (failure: Throwable) {
+            bitmap.recycle()
+            throw failure
+        }
+    }
+
+    private suspend fun checkImageSources(document: StudioDocument) {
+        for (source in document.layers.mapNotNull { it.source }.distinct()) {
+            val file = files.getFile(WorkspaceObjectId(source.objectId))
+            require(workspace.get(WorkspaceObjectId(source.objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE &&
+                file != null && file.version == source.version && file.ownership == ContentOwnership.HALO_OWNED &&
+                file.availability in setOf(WorkspaceFileAvailability.OWNED_LOCAL, WorkspaceFileAvailability.AVAILABLE)) { "Image source unavailable or changed" }
+        }
+    }
     suspend fun aiReference(project: StudioProject): ByteArray {
         current(project.id, project.revision)
         val bitmap = renderer.render(project.session.current, true)
@@ -366,20 +389,48 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         val x = board.nodes.maxOfOrNull { it.x.toDouble() + it.width }?.plus(24.0)?.coerceIn(-100_000.0, 100_000.0)?.toFloat() ?: 0f
         return canvases.addReference(canvasId, outputId, x, 0f, image = true, expectedCanvasVersion = expectedCanvasVersion)
     }
-    suspend fun export(id: String, expectedRevision: Long, format: CanvasImageFormat): WorkspaceFile {
+    suspend fun boardVersion(canvasId: String) = requireNotNull(canvases.currentVersion(canvasId))
+
+    suspend fun linkFrame(canvasId: String, canvasVersion: String, projectId: String, revision: Long): String =
+        canvases.withExpectedVersion(canvasId, canvasVersion) {
+            val poster = current(projectId, revision)
+            require(poster.session.current.fixedPoster)
+            canvases.linkPoster(canvasId, projectId, poster.title)
+        }
+
+    data class Frame(val canvasId: String, val canvasVersion: String, val nodeId: String)
+
+    internal suspend fun validateFrame(frame: Frame, id: String, revision: Long) =
+        canvases.withExpectedVersion(frame.canvasId, frame.canvasVersion) {
+            canvases.requirePosterFrame(frame.canvasId, frame.nodeId, id)
+            require(current(id, revision).session.current.fixedPoster)
+        }
+
+    suspend fun openFrame(frame: Frame, id: String, revision: Long): StudioUiRequest {
+        validateFrame(frame, id, revision)
+        return uiRequests.offer(id, StudioUiRequestKind.OPEN, revision, frame = frame)
+    }
+
+    suspend fun export(id: String, expectedRevision: Long, format: CanvasImageFormat, frame: Frame? = null): WorkspaceFile {
+        if (frame != null) {
+            require(format == CanvasImageFormat.PNG)
+            validateFrame(frame, id, expectedRevision)
+        }
         val project = current(id, expectedRevision)
         val document = project.session.current.copy(recipe = project.session.current.recipe.copy(format = format))
         val bitmap = renderer.render(document, false)
-        val bytes = try { CanvasImageTools.encodeBitmap(bitmap, format) } finally { bitmap.recycle() }
-        val metadata = JSONObject().put("operation", "studio-export").put("projectId", id)
+        val bytes = try {
+            if (frame != null) check(bitmap.width == document.width && bitmap.height == document.height)
+            CanvasImageTools.encodeBitmap(bitmap, format)
+        } finally { bitmap.recycle() }
+        val metadata = JSONObject().apply { if (frame != null) {
+            put("canvasId", frame.canvasId); put("canvasVersion", frame.canvasVersion); put("nodeId", frame.nodeId)
+        } }.put("operation", "studio-export").put("projectId", id)
             .put("projectRevision", expectedRevision).put("document", JSONObject(StudioDocumentCodec.encode(document))).toString()
         return files.createManagedFile(project.title.take(100) + "." + format.extension, format.mimeType, bytes,
             id, expectedRevision.toString(), metadata) {
-                current(id, expectedRevision)
-                for (source in document.layers.mapNotNull { it.source }.distinct()) {
-                    require(workspace.get(WorkspaceObjectId(source.objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE &&
-                        files.getFile(WorkspaceObjectId(source.objectId))?.version == source.version) { "Image source changed before export" }
-                }
+                if (frame != null) validateFrame(frame, id, expectedRevision) else current(id, expectedRevision)
+                checkImageSources(document)
             }
     }
     suspend fun exportProject(id: String, expectedRevision: Long, format: StudioProjectFormat): WorkspaceFile {

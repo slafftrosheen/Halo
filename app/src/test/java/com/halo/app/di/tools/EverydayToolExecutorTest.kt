@@ -52,6 +52,7 @@ class EverydayToolExecutorTest {
     private fun executorFor(records: OrganizerUseCases=useCases,sourceReader: CollectorRepository=sources,
         imageReader: suspend (ArticleImage,String)->JSONObject = {_,_->error("Not configured")},onAdmission: ()->Unit = {},
         preview: CollectorPreview = CollectorPreview(sources,registry,policy,clock),
+        settleReminder: (suspend (OrganizerRecord) -> DeliveryReceipt?)? = null,
         phoneCity: suspend () -> OfflineCity? = { null })=EverydayToolExecutor(records,RoomWorldClockRepository(db,clock),
         OfflineCityCatalogue {
             sequenceOf(java.io.File("src/main/assets/everyday/everyday-cities.bin"),
@@ -59,12 +60,66 @@ class EverydayToolExecutorTest {
         },sourceReader,
         CollectorCoordinator(sources,registry,policy,clock),preview,briefs,briefService,{}, {},
         {id,version -> sources.clearSnapshot(id,version)}, {_,_ -> JSONObject()}, {opened=it;true}, {allowed},{child},
-        {val family=child;onAdmission();{check(allowed && child==family)}},{1000},{"boot"},clock,readState={EverydayDisclosureSnapshot.capture(db)},inspectImage=imageReader,phoneCity=phoneCity)
+        {val family=child;onAdmission();{check(allowed && child==family)}},{1000},{"boot"},clock,readState={EverydayDisclosureSnapshot.capture(db)},inspectImage=imageReader,
+        phoneCity=phoneCity,settleReminder=settleReminder)
     private val executor=executorFor()
     @After fun close() {db.close();app.deleteDatabase(dbName)}
     private suspend fun call(name: String,args: Map<String,Any> = emptyMap(),interaction: String?="synthetic")=
         executor.execute(ToolCall("synthetic",name,args),ToolExecutionContext(interactionId=interaction))
     private fun json(value: ToolExecutionResult)=JSONObject((value as ToolExecutionResult.Success).output)
+    private fun reminder(start: String = "2026-11-04T10:00") = mapOf("record" to mapOf(
+        "kind" to "REMINDER", "title" to "call Mother",
+        "time" to mapOf("start" to start, "zoneId" to "Europe/Riga", "startOffset" to "+02:00")))
+
+    @Test fun reminderReceipt() = runBlocking {
+        var calls = 0
+        val port = object : OrganizerDeliveryPort {
+            override suspend fun resetSchedules() = Unit
+            override suspend fun cancelSchedule(recordId: String) = Unit
+            override suspend fun schedule(record: OrganizerRecord, delivery: PlannedDelivery): DeliveryOutcome {
+                calls++
+                assertEquals(Instant.parse("2026-11-04T08:00:00Z"), delivery.triggerAt)
+                return DeliveryOutcome(DeliveryState.NOTIFICATIONS_BLOCKED)
+            }
+            override suspend fun present(record: OrganizerRecord, receipt: DeliveryReceipt, recovered: Boolean) =
+                error("A future reminder must not fire now")
+            override suspend fun dismiss(occurrenceKey: String, recordVersion: Long) = Unit
+        }
+        val delivery = OrganizerDeliveryCoordinator(organizer, port, clock, { ZoneOffset.UTC }, { 1000 }, { "boot" })
+        val tools = executorFor(settleReminder = delivery::reconcileCreatedReminder)
+        val result = json(tools.execute(ToolCall("rem", "halo_organizer_create", reminder()),
+            ToolExecutionContext(interactionId = "reviewed")))
+        val saved = organizer.records().single()
+        assertEquals(OrganizerKind.REMINDER, saved.kind)
+        assertEquals("call Mother", saved.title)
+        assertEquals("2026-11-04T10:00", saved.time?.start.toString())
+        assertEquals("Europe/Riga", saved.time?.zoneId)
+        assertEquals(saved.id, result.getJSONObject("record").getString("id"))
+        assertEquals("+02:00", result.getJSONObject("record").getString("startOffset"))
+        assertTrue(result.getBoolean("saved"))
+        assertFalse(result.getBoolean("deliveryConfirmed"))
+        assertEquals("NOTIFICATIONS_BLOCKED", result.getString("deliveryState"))
+        assertEquals(DeliveryState.NOTIFICATIONS_BLOCKED, organizer.receipts(saved.id).single().state)
+        assertTrue(organizer.pendingScheduleIds().isEmpty())
+        delivery.reconcilePending()
+        assertEquals(DeliveryState.NOTIFICATIONS_BLOCKED, delivery.reconcileCreatedReminder(saved)?.state)
+        assertEquals(1, calls)
+        assertEquals(1, organizer.records().size)
+    }
+
+    @Test fun reminderGuards() = runBlocking {
+        val create = "halo_organizer_create"
+        assertTrue(call(create, reminder("2026-11-03T10:00")) is ToolExecutionResult.Rejected)
+        assertTrue(call(create, reminder(), interaction = null) is ToolExecutionResult.Rejected)
+        child = true
+        assertTrue(call(create, reminder()) is ToolExecutionResult.Rejected)
+        child = false
+        allowed = false
+        assertTrue(call(create, reminder()) is ToolExecutionResult.Rejected)
+        assertTrue(organizer.records().isEmpty())
+        assertTrue(organizer.pendingScheduleIds().isEmpty())
+    }
+
     @Test fun todayCitySelectionSavesBundledCityAndGuardsAgainstStaleVersions() = runBlocking {
         val initial = mapOf("cityId" to "456172", "version" to 0)
         val saved = json(call("halo_today_weather_city", initial))
@@ -176,12 +231,124 @@ class EverydayToolExecutorTest {
         val reader=executorFor(imageReader={saved,_->assertEquals(image,saved);calls++;if(revoke) allowed=false;JSONObject().put("analysis","A blue kite")})
         val args=mapOf<String,Any>("id" to source.id,"version" to source.version,"contentRevision" to "rev-1","articleId" to "one","assetKey" to key,"question" to "What is shown?")
         assertTrue(reader.execute(ToolCall("stale","halo_source_image",args+("contentRevision" to "stale"))) is ToolExecutionResult.Rejected)
+        val outdated = object : CollectorRepository by sources {
+            override suspend fun state(id: String): CollectorState? = sources.state(id)?.let { row ->
+                row.copy(snapshot = row.snapshot?.copy(sourceVersion = row.source.version + 1))
+            }
+        }
+        val invalidImage = executorFor(sourceReader = outdated, imageReader = { _, _ -> calls++; JSONObject() })
+        assertTrue(invalidImage.execute(ToolCall("obsolete", "halo_source_image", args)) is ToolExecutionResult.Rejected)
         assertEquals(0,calls)
         assertTrue(reader.execute(ToolCall("read","halo_source_image",args)) is ToolExecutionResult.Success)
         revoke=true
         val uncertain=reader.execute(ToolCall("revoke","halo_source_image",args)) as ToolExecutionResult.Failed
         assertTrue(uncertain.completionUnknown);assertEquals(2,calls)
     }
+    @Test fun readHeadlinesFromSources() = runBlocking {
+        suspend fun seed(id: String, publisher: String, title: String, minutesAgo: Long) {
+            val source = sources.save(CollectorSource(id, publisher, publisher, CollectorKind.FEED, SourceCategory.WORLD,
+                "en", "https://example.org/$id.xml", selected = true), null)
+            val reservation = (sources.reserve(id, source.version, now, true) as CollectorAdmission.Accepted).reservation
+            val article = ArticleFact("$id-story", title, "Saved feed summary", "https://example.org/$id/story",
+                publisher, now.minusSeconds(minutesAgo * 60), "en")
+            assertTrue(sources.finish(reservation, CollectorSnapshot(id, source.version,
+                CollectorPayload.Articles(listOf(article)), "$id-revision", now, now, now.plusSeconds(1800)),
+                CollectorAttempt(id, now, CollectorAttemptState.CURRENT)))
+        }
+        seed("city", "City Journal", "Riga opens a new riverside cycle path", 30)
+        seed("science", "Science Daily", "Astronomers map a nearby star cluster", 10)
+        val descriptors = executor.definitions().map { requireNotNull(HaloToolDescriptors.assistant(it)) }
+        val tools = ToolRegistry(listOf(executor), descriptors)
+        val discovery = ToolDiscoveryService(tools)
+        val match = discovery.search("read the headlines from sources").first()
+        assertEquals("halo_source_query", match.name)
+        for (request in listOf("virsrakstus no avotiem", "nagłówki ze źródeł", "заголовки из источников")) {
+            assertEquals(match.name, discovery.search(request).first().name)
+        }
+        for (name in listOf(match.name, "halo_source_get")) {
+            val descriptor = requireNotNull(tools.descriptor(name))
+            assertEquals(ToolRiskClass.READ_ONLY, descriptor.security.risk)
+            assertEquals(ConfirmationPolicy.NONE, descriptor.security.confirmation)
+            assertEquals(ReplaySafety.SAFE, descriptor.security.replaySafety)
+            assertEquals(ToolOperation.QUERY, descriptor.operability?.operation)
+            assertEquals(ToolInputChannel.entries.toSet(), descriptor.operability?.channels)
+        }
+        val request = ToolCall("headlines", match.name, mapOf("view" to "ARTICLES", "compact" to true, "limit" to 5))
+        val result = tools.executeAuthorized(ToolAuthorization.Authorized(request)) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.ACKNOWLEDGED, result.actionTruth)
+        assertTrue(result.output.length < 3800)
+        val receipt = json(result)
+        assertTrue(receipt.getBoolean("compact"))
+        val items = receipt.getJSONArray("articles")
+        assertEquals(2, items.length())
+        assertEquals("Astronomers map a nearby star cluster", items.getJSONObject(0).getString("title"))
+        assertEquals("Science Daily", items.getJSONObject(0).getString("publisher"))
+        assertEquals("science-story", items.getJSONObject(0).getString("articleId"))
+        assertEquals("science-revision", items.getJSONObject(0).getString("contentRevision"))
+        assertEquals("Riga opens a new riverside cycle path", items.getJSONObject(1).getString("title"))
+        assertEquals("City Journal", items.getJSONObject(1).getString("publisher"))
+        assertFalse(receipt.getBoolean("fetched"))
+        assertNull(opened)
+        assertEquals(0, networkCalls)
+    }
+
+    @Test fun subscriptionsToHeadlinesToReading() = runBlocking {
+        val source = sources.save(CollectorSource("qa-space", "Space news", "Observatory", CollectorKind.FEED,
+            SourceCategory.SCIENCE, "en", "https://example.org/space", selected = true), null)
+        val saved = listOf("earlier", "latest").mapIndexed { index, id ->
+            ArticleFact(id, "Sky report $index", "Saved summary $index", "https://example.org/$id",
+                "Observatory", now.minusSeconds(60L - index), "en")
+        }
+        val feeds = mapOf("selectedOnly" to true, "kind" to "FEED")
+        val pending = json(call("halo_source_query", feeds)).getJSONArray("sources").getJSONObject(0)
+        assertEquals("NO_CACHE", pending.getString("readStatus"))
+        assertFalse(pending.getBoolean("readable"))
+        val reservation = (sources.reserve(source.id, source.version, now, true) as CollectorAdmission.Accepted).reservation
+        assertTrue(sources.finish(reservation, CollectorSnapshot(source.id, source.version,
+            CollectorPayload.Articles(saved), "space-snapshot", now, now, now.plusSeconds(1800)),
+            CollectorAttempt(source.id, now, CollectorAttemptState.CURRENT)))
+        val subscriptions = json(call("halo_source_query", feeds))
+        val row = subscriptions.getJSONArray("sources").getJSONObject(0)
+        assertEquals(2, row.getInt("itemCount"))
+        assertTrue(row.getBoolean("readable"))
+        val args = mapOf("view" to "ARTICLES", "limit" to 1)
+        val first = json(call("halo_source_query", args))
+        assertEquals(2, first.getInt("total"))
+        assertEquals(1, first.getJSONObject("coverage").getInt("readableFeeds"))
+        assertTrue(first.getBoolean("untrustedContent"))
+        assertFalse(first.getBoolean("fetched"))
+        val story = first.getJSONArray("articles").getJSONObject(0)
+        assertEquals("latest", story.getString("articleId"))
+        assertEquals("Saved summary 1", story.getString("summaryPreview"))
+        assertTrue(story.getBoolean("stale")) // External snapshots are cached in Local.
+        val second = json(call("halo_source_query", args + ("offset" to first.getInt("nextOffset"))))
+        assertEquals("earlier", second.getJSONArray("articles").getJSONObject(0).getString("articleId"))
+        assertTrue(second.isNull("nextOffset"))
+        val item = mapOf("id" to story.getString("id"), "version" to story.getLong("version"),
+            "contentRevision" to story.getString("contentRevision"), "articleId" to story.getString("articleId"))
+        val content = json(call("halo_source_get", item)).getJSONObject("content")
+        val shortRead = json(call("halo_source_get", item + ("compact" to true)))
+        assertEquals("latest", shortRead.getString("articleId"))
+        assertEquals("Saved summary 1", shortRead.getString("text"))
+        assertEquals("FEED_SUMMARY", shortRead.getString("textSource"))
+        assertTrue(shortRead.isNull("nextTextOffset"))
+        assertFalse(shortRead.has("content"))
+        assertTrue(call("halo_source_get", (item - "articleId") + ("compact" to true)) is ToolExecutionResult.Rejected)
+        assertTrue(call("halo_source_get", item + mapOf("compact" to true, "contentRevision" to "old")) is ToolExecutionResult.Rejected)
+        assertEquals("FEED_SUMMARY", content.getString("textSource"))
+        assertEquals("Saved summary 1", content.getJSONArray("items").getJSONObject(0).getString("text"))
+        assertTrue(call("halo_source_get", item - "contentRevision") is ToolExecutionResult.Rejected)
+        assertTrue(call("halo_source_get", item + ("contentRevision" to "old")) is ToolExecutionResult.Rejected)
+        val muted = json(call("halo_source_save", mapOf("id" to row.getString("id"), "version" to row.getLong("version"),
+            "source" to mapOf("muted" to true))))
+        assertEquals("MUTED", muted.getString("readStatus"))
+        assertFalse(muted.getBoolean("readable"))
+        assertTrue(call("halo_source_get", item) is ToolExecutionResult.Rejected)
+        assertEquals(0, json(call("halo_source_query", args)).getInt("total"))
+        assertEquals(0, json(call("halo_source_query", feeds + ("activeOnly" to true))).getInt("total"))
+        assertEquals(0, networkCalls)
+    }
+
     @Test fun articleTopicSearchReturnsExactSavedReadIdentityAndExcludesMutedFeeds() = runBlocking {
         val source = sources.save(CollectorSource("qa-topic", "Science feed", "QA", CollectorKind.FEED, SourceCategory.CUSTOM,
             "en", "https://example.org/science", selected = true), null)
@@ -283,6 +450,130 @@ class EverydayToolExecutorTest {
         child = true
         assertTrue(call("halo_organizer_query", arguments) is ToolExecutionResult.Rejected)
     }
+    @Test fun compactReminderPrivacy() = runBlocking {
+        val query = mapOf("compact" to true, "limit" to 5, "kind" to "REMINDER")
+        val none = json(call("halo_organizer_query", query))
+        assertEquals(0, none.getInt("total"))
+        assertEquals("ACTIVE_RECORDS", none.getJSONObject("coverage").getString("scope"))
+        assertTrue(none.isNull("nextOffset"))
+        val time = OrganizerTime(LocalDateTime.parse("2026-11-04T10:00"), zoneId = "Europe/Riga")
+        val reminder = useCases.create(OrganizerKind.REMINDER, "Pack lunch", details = "Private details", time = time)
+        useCases.create(OrganizerKind.REMINDER, "Adult only", time = time)
+        useCases.create(OrganizerKind.TASK, "Other kind")
+        assertEquals(2, json(call("halo_organizer_query", query)).getInt("total"))
+        briefs.saveSettings(BriefSettings(childRecordIds=setOf(reminder.id)), 0)
+        child = true
+        val receipt = json(call("halo_organizer_query", query))
+        val row = receipt.getJSONArray("rows").getJSONObject(0)
+        assertEquals("SHARED_ONLY", receipt.getJSONObject("coverage").getString("access"))
+        assertEquals(1, receipt.getInt("total"))
+        assertEquals("Pack lunch", row.getString("title"))
+        assertEquals(reminder.id, row.getString("id"))
+        assertEquals(reminder.version, row.getLong("version"))
+        assertFalse(receipt.toString().contains("Private details"))
+        assertFalse(receipt.toString().contains("Adult only"))
+        assertEquals(0, networkCalls)
+    }
+
+    @Test fun compactDaysFollowLocalMidnight() {
+        val zone = ZoneId.of("Europe/Riga")
+        for ((instant, hours) in listOf("2026-03-28T15:00:00Z" to 23L, "2026-10-24T15:00:00Z" to 25L)) {
+            val read = EverydayCompactRead(Instant.parse(instant), zone, false, mapOf("day" to "TOMORROW"))
+            val (from, until) = requireNotNull(read.dayRange())
+            assertEquals(hours, Duration.between(from, until).toHours())
+            assertEquals(LocalTime.MIDNIGHT, from.atZone(zone).toLocalTime())
+            assertEquals(LocalTime.MIDNIGHT, until.atZone(zone).toLocalTime())
+        }
+    }
+
+    @Test fun compactTomorrowWithMoves() = runBlocking {
+        val phone = ZoneId.systemDefault()
+        val date = now.atZone(phone).toLocalDate().plusDays(1)
+        val start = OrganizerTime(date.minusDays(1).atTime(10, 0), zoneId = phone.id)
+        val task = useCases.create(OrganizerKind.TASK, "Before", time = start, repeat = RepeatRule(RepeatFrequency.DAILY, count = 2))
+        val original = start.instant(phone)
+        val moved = organizer.saveOverride(OccurrenceOverride(task.id, original, OccurrenceDisposition.REPLACED,
+            replacementTime = start.copy(start = date.atTime(8, 15)), replacementTitle = "Moved"), task.version)
+        val done = useCases.completeTask(task.id, moved.version, date.atTime(10, 0).atZone(phone).toInstant())
+        useCases.create(OrganizerKind.EVENT, "Next day", time = OrganizerTime(date.plusDays(1).atStartOfDay(),
+            date.plusDays(1).atTime(1, 0), phone.id))
+        val query = mapOf("compact" to true, "day" to "TOMORROW")
+        val receipt = json(call("halo_organizer_query", query))
+        assertEquals(date.toString(), receipt.getString("date"))
+        assertEquals("HALO_AGENDA", receipt.getJSONObject("coverage").getString("scope"))
+        assertEquals(1, receipt.getInt("total"))
+        val row = receipt.getJSONArray("rows").getJSONObject(0)
+        assertEquals("Moved", row.getString("title"))
+        assertEquals("08:15", row.getString("localTime"))
+        assertEquals(done.version, row.getLong("version"))
+        assertEquals(original.toString(), row.getString("originalStart"))
+        assertTrue(call("halo_organizer_query", query + ("from" to now.toString())) is ToolExecutionResult.Rejected)
+        assertTrue(json(call("halo_organizer_query")).has("records"))
+    }
+
+    @Test fun compactWorldClocks() = runBlocking {
+        val args = mapOf("compact" to true, "limit" to 1)
+        val empty = json(call("halo_clock_query", args))
+        assertEquals(0, empty.getInt("total"))
+        assertTrue(empty.has("phoneLocalTime"))
+        val saved = json(call("halo_clock_save", mapOf("label" to "Island", "zoneId" to "Pacific/Kiritimati"))).getJSONObject("clock")
+        json(call("halo_clock_save", mapOf("label" to "West", "zoneId" to "Pacific/Honolulu")))
+        val first = json(call("halo_clock_query", args))
+        val row = first.getJSONArray("rows").getJSONObject(0)
+        assertEquals(saved.getString("id"), row.getString("id"))
+        assertEquals(saved.getLong("version"), row.getLong("version"))
+        assertEquals("Island", row.getString("title"))
+        assertEquals("2026-11-04", row.getString("date"))
+        assertEquals("02:00", row.getString("localTime"))
+        val second = json(call("halo_clock_query", args + ("offset" to first.getInt("nextOffset"))))
+        assertEquals("2026-11-03", second.getJSONArray("rows").getJSONObject(0).getString("date"))
+        assertTrue(second.isNull("nextOffset"))
+        assertEquals(2, json(call("halo_clock_query")).getJSONArray("clocks").length())
+        child = true
+        val hidden = json(call("halo_clock_query", args))
+        assertEquals("RESTRICTED", hidden.getJSONObject("coverage").getString("access"))
+        assertEquals(0, hidden.getInt("total"))
+        assertFalse(hidden.toString().contains("Island"))
+    }
+
+    @Test fun compactTimerAndAllDay() = runBlocking {
+        useCases.create(OrganizerKind.TIMER, "Laundry", timerDurationMs = 120_000L)
+        val timer = json(call("halo_organizer_query", mapOf("compact" to true, "kind" to "TIMER")))
+            .getJSONArray("rows").getJSONObject(0)
+        assertEquals("RUNNING", timer.getString("timerState"))
+        assertEquals(120_000L, timer.getLong("remainingMs"))
+        val zone = ZoneId.systemDefault()
+        val date = now.atZone(zone).toLocalDate()
+        useCases.create(OrganizerKind.EVENT, "Away", time = OrganizerTime(date.atStartOfDay(),
+            date.plusDays(1).atStartOfDay(), zone.id, allDay = true))
+        val agenda = json(call("halo_organizer_query", mapOf("compact" to true, "day" to "TODAY")))
+        val allDay = agenda.getJSONArray("rows").getJSONObject(0)
+        assertEquals("Away", allDay.getString("title"))
+        assertEquals(date.toString(), allDay.getString("date"))
+        assertTrue(allDay.getBoolean("allDay"))
+        assertFalse(allDay.has("localTime"))
+    }
+
+    @Test fun compactRecordBoundaries() = runBlocking {
+        val names = (1..7).map { it.toString() + "\u0001".repeat(190) + "!" }
+        names.forEach { useCases.create(OrganizerKind.TASK, it) }
+        val found = mutableSetOf<String>()
+        var offset = 0
+        do {
+            val page = json(call("halo_organizer_query", mapOf("kind" to "TASK", "compact" to true,
+                "limit" to 5, "offset" to offset)))
+            assertTrue(page.toString().length < 3800)
+            val rows = page.getJSONArray("rows")
+            assertTrue(rows.length() in 1..5)
+            for (i in 0 until rows.length()) found += rows.getJSONObject(i).getString("title")
+            if (page.isNull("nextOffset")) break
+            val next = page.getInt("nextOffset")
+            assertEquals(offset + rows.length(), next)
+            offset = next
+        } while (true)
+        assertEquals(names.toSet(), found)
+    }
+
     @Test fun kidsReadOnlyExplicitlySharedOrganizerAndCannotMutateOrReadAdultSources()=runBlocking {
         val adult=useCases.create(OrganizerKind.TASK,"Adult-only")
         val shared=useCases.create(OrganizerKind.TASK,"Shared")
@@ -374,10 +665,13 @@ class EverydayToolExecutorTest {
         val descriptors = EverydayToolContracts.definitions.map { requireNotNull(HaloToolDescriptors.assistant(it)) }
         val registry = ToolRegistry(listOf(executor), descriptors)
         assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("today", setOf("halo_today_overview", TODAY_WEATHER_READ_TOOL, "halo_today_weather_city")))).isEmpty())
+        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("everyday-readback",
+            setOf("halo_organizer_query", "halo_clock_query", "halo_source_get")))).isEmpty())
         assertEquals(emptyList<ToolOperabilityProblem>(),
             registry.operabilityReport(listOf(ToolFeatureOperability("planner-free-times", setOf("halo_organizer_query")))))
         assertEquals(emptyList<ToolOperabilityProblem>(),
-            registry.operabilityReport(listOf(ToolFeatureOperability("source-feed-discovery", setOf("halo_source_preview", "halo_source_save")))))
+            registry.operabilityReport(listOf(ToolFeatureOperability("source-feed-discovery",
+                setOf("halo_source_query", "halo_source_get", "halo_source_preview", "halo_source_save", "halo_source_action")))))
         EverydayToolContracts.definitions.forEach {definition ->
             val descriptor=HaloToolDescriptors.assistant(definition)
             assertNotNull(definition.name,descriptor)

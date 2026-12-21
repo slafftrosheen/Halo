@@ -24,7 +24,12 @@ class InteractionSurfaceViewModelFactory : ViewModelProvider.Factory {
                 phoneFallbackEnabled = { com.halo.app.di.ManualDependencyGraph.voiceExperienceSettings.state.value.wearablePhoneFallback },
                 publishTts = { event -> graph.eventBus.publish(event) },
             ),
-            originLookup = { runId -> graph.agentRunStore.get(runId)?.speechOutputTarget },
+            originLookup = { runId ->
+                graph.agentRunStore.get(runId)?.let { run ->
+                    val route = com.halo.runtime.cognition.continuity.RunContinuityResolver.delivery(run)
+                    route.target.takeIf { route.delivery == com.halo.sdk.runtime.ResponseDelivery.SPEECH_AND_VISUAL }
+                }
+            },
         )
         return InteractionSurfaceViewModel(presenter, graph.interactionSurfaceCoordinator) as T
     }

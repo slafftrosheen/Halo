@@ -97,7 +97,10 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
             emptyList(), "UNKNOWN", "ACCOUNT_DEPENDENT")
     }
     private fun reload() {
-        _rows.value = providers.map { provider ->
+        _rows.value = readRows(providers)
+    }
+    private fun readRows(requested: List<AiInferenceProvider>): List<ProviderControlRow> =
+        requested.map { provider ->
             val descriptor = descriptor(provider)
             val nonSecrets = descriptor.fields.filter { it.kind != ProviderFieldKind.SECRET && it.kind != ProviderFieldKind.OAUTH_ACTION }
                 .associate { it.id to (storage.getString(it.id) ?: it.options.firstOrNull().orEmpty()) }
@@ -128,6 +131,9 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
                 readFailure != null -> ProviderConnectionState.ERROR
                 !configured -> ProviderConnectionState.NOT_CONFIGURED
                 checked[provider.id] == ProviderConnectionState.CHECKING -> ProviderConnectionState.CHECKING
+                // A live request can reject the saved OpenRouter key after a successful setup check.
+                provider.id == "openrouter" && status.state == ProviderStatus.State.ERROR &&
+                    status.rejectionReason == TargetRejectionReason.CONFIGURATION_MISSING -> ProviderConnectionState.AUTH_FAILED
                 descriptor.location == AiExecutionLocation.REMOTE -> checked[provider.id] ?: ProviderConnectionState.CONFIGURED
                 status.cooldown?.isActive() == true -> ProviderConnectionState.RATE_LIMITED
                 status.state == ProviderStatus.State.OFFLINE -> ProviderConnectionState.OFFLINE
@@ -136,16 +142,32 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
                 else -> checked[provider.id] ?: ProviderConnectionState.CONFIGURED
             }
             val selectedModel = selectedModelId(provider.id)
-            if (generation[provider.id] == GenerationProof.PROVEN && generationSelections[provider.id] != selectedModel) {
+            // Both a successful reply and a failed reply belong to the tested selection.
+            // Keeping MODEL_REQUIRED after a user picks a model sends them back to the picker.
+            val reply = generation[provider.id]
+            if ((reply == GenerationProof.PROVEN || reply == GenerationProof.FAILED) &&
+                generationSelections[provider.id] != selectedModel) {
                 generation.remove(provider.id); generationModels.remove(provider.id); generationSelections.remove(provider.id); proofs.remove(provider.id)
-                if (diagnostics[provider.id]?.stage == ProviderTestStage.TEST_GENERATION) diagnostics.remove(provider.id)
+                forgetReplyDiagnostic(provider.id)
             }
             ProviderControlRow(descriptor, hasKey, configured, router.selectedProviderId.value == provider.id,
                 connection,
                 catalogState, entries.size, nonSecrets, generation[provider.id] ?: GenerationProof.NOT_TESTED, checkedAt[provider.id], errors[provider.id] ?: when (connection) { ProviderConnectionState.AUTH_FAILED, ProviderConnectionState.ERROR, ProviderConnectionState.OFFLINE, ProviderConnectionState.RATE_LIMITED -> connection.name; else -> null },
                 if (router.selectedProviderId.value == provider.id) router.selectedModelId.value else storage.getString("ai_last_model_${provider.id}"), generationModels[provider.id], readFailure ?: diagnostics[provider.id], proofs[provider.id])
         }
+    private fun forgetReplyDiagnostic(providerId: String) {
+        val last = diagnostics[providerId] ?: return
+        // A model change does not resolve an account or access issue.
+        when (last.outcome) {
+            ProviderTestOutcome.AUTH_FAILED, ProviderTestOutcome.RATE_LIMITED,
+            ProviderTestOutcome.PAYMENT_OR_CREDITS, ProviderTestOutcome.ONLINE_ACCESS_BLOCKED -> return
+            else -> Unit
+        }
+        if (last.stage == ProviderTestStage.TEST_GENERATION && diagnostics.remove(providerId, last)) {
+            errors.remove(providerId)
+        }
     }
+
     fun save(providerId: String, values: Map<String, String>, credentialDraft: String?, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             val provider = providers.firstOrNull { it.id == providerId }
@@ -276,7 +298,11 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
         diagnostics[providerId] = ProviderTestDiagnostic(ProviderTestStage.TEST_GENERATION, ProviderTestOutcome.CHECKING)
         val selectedModel = selectedModelId(providerId)
         fun currentCheck() = (revisions[providerId] ?: 0L) == revision && selectedModelId(providerId) == selectedModel
-        generationModels.remove(providerId); generation[providerId] = GenerationProof.CHECKING; reload()
+        generation[providerId] = GenerationProof.CHECKING
+        if (selectedModel == null) generationSelections.remove(providerId) else generationSelections[providerId] = selectedModel
+        generationModels.remove(providerId)
+        proofs.remove(providerId)
+        reload()
         try {
             val freeRouter = providerId == "openrouter" && selectedModel == com.halo.providers.openrouter.OpenRouterProvider.FREE_ROUTER_ID
             val model = catalogue.state.value.models.firstOrNull {
@@ -306,7 +332,15 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
                 generation[providerId] = GenerationProof.FAILED
                 errors[providerId] = diagnostic.summary()
             }
-        } finally { if (!currentCheck() && generation[providerId] == GenerationProof.CHECKING) generation.remove(providerId); probing.remove(providerId); reload() }
+        } finally {
+            if (!currentCheck() && generation.remove(providerId, GenerationProof.CHECKING)) {
+                generationSelections.remove(providerId)
+                proofs.remove(providerId)
+                forgetReplyDiagnostic(providerId)
+            }
+            probing.remove(providerId)
+            reload()
+        }
     }
     fun useDefault(providerId: String): Boolean {
         val row = rows.value.firstOrNull { it.descriptor.providerId == providerId } ?: return false
@@ -315,6 +349,15 @@ class ProviderControlRepository(val router: AiProviderRouter, val catalogue: AiM
         return true
     }
 
+    // Display-only reads need no model versions or edit witnesses. Read each provider once under its usual lock.
+    override suspend fun providerSummaries(): List<ProviderDisplaySummary> = withContext(Dispatchers.IO) {
+        providers.take(64).map { provider ->
+            configurationWrites.getOrPut(provider.id) { Mutex() }.withLock {
+                val row = readRows(listOf(provider)).single()
+                ProviderDisplaySummary(row.descriptor.displayName, row.descriptor.location.name, row.configured, row.selected)
+            }
+        }
+    }
     override suspend fun providerConfigurations(): List<ProviderConfigurationSnapshot> = withContext(Dispatchers.IO) {
         providers.take(64).mapNotNull { providerConfiguration(it.id) }
     }

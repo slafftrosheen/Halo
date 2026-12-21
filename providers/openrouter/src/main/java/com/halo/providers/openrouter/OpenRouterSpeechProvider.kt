@@ -11,11 +11,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 data class OpenRouterSpeechModel(val id: String, val name: String, val voices: List<String> = emptyList())
 data class OpenRouterSpeechState(val models: List<OpenRouterSpeechModel> = emptyList(),
@@ -60,23 +57,28 @@ class OpenRouterSpeechProvider(
             .addPathSegment("models").addQueryParameter("output_modalities", "speech").build()), version, null).decodeToString())
         val entries = json.getJSONArray("data")
         require(entries.length() <= 10000)
-        val models = (0 until entries.length()).map { entries.getJSONObject(it) }.filter { entry ->
+        val models = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }.filter { entry ->
             val outputs = entry.optJSONObject("architecture")?.optJSONArray("output_modalities")
             outputs != null && (0 until outputs.length()).any { outputs.optString(it) == "speech" }
         }.mapNotNull { entry ->
-            val id = entry.getString("id")
-            if (id.length !in 1..200 || id.any(Char::isISOControl)) null
+            val id = entry.opt("id") as? String ?: return@mapNotNull null
+            if (id.isBlank() || id.length > 200 || id.any(Char::isISOControl)) null
             else {
                 val voices = entry.optJSONArray("supported_voices")
-                require(voices == null || voices.length() <= 200) { "Speech voice catalog is too large" }
-                val supported = (0 until (voices?.length() ?: 0)).map { index ->
-                    requireNotNull(voices?.opt(index) as? String).also {
-                        require(it.length in 1..200 && it.isNotBlank() && it.none(Char::isISOControl))
+                // Some providers publish hundreds of voices. Bound each model independently in
+                // addition to the 4 MiB response limit. Never turn a malformed list into manual entry.
+                if (voices == null && !entry.isNull("supported_voices")) return@mapNotNull null
+                if ((voices?.length() ?: 0) > 2048) return@mapNotNull null
+                val supported = (0 until (voices?.length() ?: 0)).mapNotNull { index ->
+                    (voices?.opt(index) as? String)?.takeIf {
+                        it.length in 1..200 && it.isNotBlank() && it.none(Char::isISOControl)
                     }
                 }.distinct()
+                if ((voices?.length() ?: 0) > 0 && supported.isEmpty()) return@mapNotNull null
                 OpenRouterSpeechModel(id, entry.optString("name", id).filterNot(Char::isISOControl).take(200).ifBlank { id }, supported)
             }
         }.distinctBy { it.id }
+        if (models.isEmpty()) throw SpeechProviderException(SpeechErrorCode.MODEL_NOT_AVAILABLE, "No usable speech models returned")
         ensureCurrent(version)
         mutableState.value = state.value.copy(models = models, configured = true, sourceVersion = java.util.UUID.randomUUID().toString())
         return models
@@ -125,51 +127,33 @@ class OpenRouterSpeechProvider(
     private suspend fun fetch(builder: Request.Builder, version: Long, audioType: String?): ByteArray {
         ensureCurrent(version)
         val key = storage.getString(KEY)?.takeIf { it.isNotBlank() } ?: throw SpeechProviderException(SpeechErrorCode.NOT_CONFIGURED, "Add your OpenRouter key in AI services")
-        return suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(builder.header("Authorization", "Bearer $key").build())
-            calls.add(call)
-            continuation.invokeOnCancellation { call.cancel(); calls.remove(call) }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    calls.remove(call)
-                    if (continuation.isActive) continuation.resumeWithException(when {
-                        call.isCanceled() || epoch.get() != version -> CancellationException("Speech cancelled")
-                        e is RemoteDispatchBlocked -> e
-                        else -> SpeechProviderException(SpeechErrorCode.NETWORK_ERROR, "OpenRouter speech could not connect")
-                    })
+        val call = client.newCall(builder.header("Authorization", "Bearer $key").build())
+        return call.awaitSpeechBytes(calls, isCurrent = {
+            epoch.get() == version && storage.getString(KEY) == key
+        }) { response ->
+            if (!response.isSuccessful) throw SpeechProviderException(when (response.code) {
+                401, 403 -> SpeechErrorCode.AUTHENTICATION_FAILED
+                402 -> SpeechErrorCode.INSUFFICIENT_CREDITS
+                404 -> SpeechErrorCode.MODEL_NOT_AVAILABLE
+                429 -> SpeechErrorCode.RATE_LIMITED
+                408, in 500..599 -> SpeechErrorCode.NETWORK_ERROR
+                else -> SpeechErrorCode.SYNTHESIS_FAILED
+            }, if (response.code == 402) "OpenRouter has insufficient credits for this speech model" else "OpenRouter speech request failed (HTTP ${response.code})")
+            if (audioType != null && !response.header("Content-Type")?.substringBefore(';')?.trim().equals(audioType, ignoreCase = true))
+                throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
+            val body = response.body ?: throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
+            val limit = if (audioType != null) 12 * 1024 * 1024 else 4 * 1024 * 1024
+            if (body.contentLength() > limit) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
+                while (true) {
+                    ensureCurrent(version)
+                    val count = input.read(buffer); if (count < 0) break
+                    if (output.size().toLong() + count > limit) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
+                    output.write(buffer, 0, count)
                 }
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching { response.use {
-                        if (!it.isSuccessful) throw SpeechProviderException(when (it.code) {
-                            401, 403 -> SpeechErrorCode.AUTHENTICATION_FAILED
-                            402 -> SpeechErrorCode.INSUFFICIENT_CREDITS
-                            429 -> SpeechErrorCode.RATE_LIMITED
-                            else -> SpeechErrorCode.SYNTHESIS_FAILED
-                        }, if (it.code == 402) "OpenRouter has insufficient credits for this speech model" else "OpenRouter speech request failed (HTTP ${it.code})")
-                        if (audioType != null && it.header("Content-Type")?.substringBefore(';')?.trim() != audioType)
-                            throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
-                        val body = it.body ?: throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
-                        val limit = if (audioType != null) 12 * 1024 * 1024 else 4 * 1024 * 1024
-                        if (body.contentLength() > limit) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
-                        body.byteStream().use { input ->
-                            val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                            while (true) {
-                                ensureCurrent(version)
-                                val count = input.read(buffer); if (count < 0) break
-                                if (output.size().toLong() + count > limit) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE)
-                                output.write(buffer, 0, count)
-                            }
-                            output.toByteArray().also { if (it.isEmpty()) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE) }
-                        }
-                    } }
-                    calls.remove(call)
-                    if (continuation.isActive) {
-                        if (call.isCanceled() || epoch.get() != version || storage.getString(KEY) != key)
-                            continuation.resumeWithException(CancellationException("Speech configuration changed"))
-                        else result.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
-                    }
-                }
-            })
+                output.toByteArray().also { if (it.isEmpty()) throw SpeechProviderException(SpeechErrorCode.INVALID_AUDIO_RESPONSE) }
+            }
         }
     }
     override suspend fun synthesize(request: SpeechRequest): SpeechResult {

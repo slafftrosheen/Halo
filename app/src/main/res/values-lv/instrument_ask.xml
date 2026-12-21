@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_more_place">Kas jāpārbauda pirms šīs saglabātās vietas apmeklējuma? Ja nosaukums ir neskaidrs, pajautā, kurā pilsētā tā atrodas.</string>
+    <string name="ask_more_place_scope">Tiek pievienots tikai saglabātais nosaukums. Kartes koordinātas paliek šajā ierīcē.</string>
+    <string name="ask_more_level_hold">Fiksēt rādījumu</string>
+    <string name="ask_more_level_resume">Atsākt mērīšanu</string>
+    <string name="ask_more_room">Pārbaudi telpas kontūru. Vai sienu garumi un pagriezieni ir ticami? Izskaidro iespējamo atstarpi.</string>
+    <string name="ask_more_ruler">Kā pārbaudīt šī lineāla mērījuma precizitāti? Kurus mērījumus vajadzētu atkārtot?</string>
+    <string name="ask_more_level">Ko nozīmē šie divi slīpuma leņķi un kā pārbaudīt, vai virsma ir horizontāla?</string>
+    <string name="ask_more_measure_scope">Tiks saglabāti tikai zemāk redzamie mērījumi teksta veidā. Fotoattēls netiks pievienots.</string>
+    <string name="ask_more_sheet">Apkopo pievienoto izklājlapu un norādi trūkstošās vērtības vai neparastas likumsakarības. Ja iespējams, norādi šūnu adreses.</string>
+    <string name="ask_more_sheet_scope">Tiks pievienota visa saglabātā lapa, arī filtrētās rindas un formulas. Pārskati saglabātos datus zemāk.</string>
+    <string name="ask_more_long">Avots ir garš. Atbildot Halo var izmantot tikai atbilstošos fragmentus.</string>
+    <string name="ask_more_restricted">Avots nav pieejams vai tā izmantošana ar MI ir liegta. Pārbaudiet oriģinālu darbvietā.</string>
+</resources>

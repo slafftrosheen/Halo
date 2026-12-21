@@ -1,0 +1,31 @@
+<resources>
+    <string name="directory_pinned">Piespraustie rīki</string>
+    <string name="directory_edit">Mainīt piespraudes</string>
+    <string name="directory_groups">Darba vietas</string>
+    <string name="directory_all">Visi rīki</string>
+    <string name="directory_progress">Piesprausti %1$d no 4</string>
+    <string name="directory_capture">Uzņemšana</string>
+    <string name="directory_create">Jaunrade</string>
+    <string name="directory_documents">Dokumenti</string>
+    <string name="directory_plan">Plānošana</string>
+    <string name="directory_learn">Mācības</string>
+    <string name="directory_memory">Atmiņa</string>
+    <string name="directory_studio">Studija</string>
+    <string name="directory_canvases">Tāfele</string>
+    <string name="directory_file_tools">Piezīmes</string>
+    <string name="directory_study">Mācības</string>
+    <string name="directory_sheets">Tabulas</string>
+    <string name="directory_scan">Skeneris</string>
+    <string name="directory_record">Diktofons</string>
+    <string name="directory_album">Albums</string>
+    <string name="directory_planner">Plānotājs</string>
+    <string name="directory_maps">Kartes</string>
+    <string name="directory_coach">Foto palīgs</string>
+    <string name="directory_calc">Kalkulators</string>
+    <string name="directory_measure">Mērīšana</string>
+    <string name="directory_translate">Tulkotājs</string>
+    <string name="directory_focus">Koncentrēšanās</string>
+    <string name="directory_checkout">Apmaksa</string>
+    <string name="directory_up">Pārvietot %1$s augšup</string>
+    <string name="directory_down">Pārvietot %1$s lejup</string>
+</resources>

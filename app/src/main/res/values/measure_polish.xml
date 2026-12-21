@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_polish_ref_start">1 · Reference start</string>
+    <string name="measure_polish_ref_end">2 · Reference end</string>
+    <string name="measure_polish_start">3 · Object start</string>
+    <string name="measure_polish_end">4 · Object end</string>
+    <string name="measure_polish_adjust">To adjust a point, select it below and tap its new position.</string>
+    <string name="measure_polish_move">Tap the photo to move point %1$d.</string>
+    <string name="measure_polish_invalid">Enter a length above 0 and up to 100,000 cm. Use a decimal point or comma.</string>
+    <string name="measure_polish_need_length">Enter the known length to see the estimate.</string>
+    <string name="measure_polish_clear">Clear length</string>
+    <string name="measure_polish_ref_short">Points 1 and 2 are too close. Move one to the other end of the reference.</string>
+    <string name="measure_polish_object_short">Points 3 and 4 are too close. Move one to the other end of the object.</string>
+    <string name="measure_polish_review">Review measurement</string>
+    <string name="measure_review_action">Review</string>
+    <string name="measure_review_guide">Review the reading before saving it to Library. For a ruler estimate, choose whether to include the marked photo.</string>
+    <string name="measure_polish_filename">File name</string>
+    <string name="measure_polish_bad_name">Use 1–100 characters without slashes or special file characters.</string>
+    <string name="measure_polish_include_photo">Include the marked photo</string>
+    <string name="measure_polish_photo_in">The image will include the full photo. Library also saves the reading as text.</string>
+    <string name="measure_polish_photo_out">Your photo stays out of the image. Library also saves the reading as text.</string>
+    <string name="measure_polish_snapshot">Library saves this image with a text copy of the reading below.</string>
+    <string name="measure_polish_open">Open %1$s in Studio</string>
+    <string name="measure_polish_open_failed">Could not open this copy. Look for it in your Library.</string>
+</resources>

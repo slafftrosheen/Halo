@@ -1,0 +1,11 @@
+<resources>
+    <string name="instrument_tables">Сохранённые таблицы</string>
+    <string name="instrument_files">Файлы CSV</string>
+    <string name="instrument_new_csv">Импорт CSV</string>
+    <string name="instrument_sheet_find">Найти таблицу или CSV-файл</string>
+    <string name="instrument_sheet_none">Подходящих таблиц и файлов нет</string>
+    <string name="instrument_tape_find">Найти расчёт или результат</string>
+    <string name="instrument_tape_none">Подходящих расчётов нет</string>
+    <string name="instrument_tape_hint">Нажмите на расчёт, чтобы изменить его.</string>
+    <string name="instrument_tape_save">Сохранить найденные (%1$d)</string>
+</resources>

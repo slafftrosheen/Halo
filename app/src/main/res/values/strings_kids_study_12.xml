@@ -12,7 +12,7 @@
     <string name="grownup_topic_request">%1$s asked about %2$s</string>
     <string name="grownup_allow">Allow</string>
     <string name="grownup_not_now">Not now</string>
-    <string name="coach_which_one">I can see %1$d questions. Which one shall we think about?</string>
+    <string name="coach_which_one">Questions found · %1$d. Which one shall we work on?</string>
     <string name="coach_step_notice">Notice</string>
     <string name="coach_step_idea">Idea</string>
     <string name="coach_step_try">Try</string>
@@ -29,7 +29,7 @@
     <string name="lesson_show_me">Show me</string>
     <string name="lesson_mirror">Mirror</string>
     <string name="lesson_pick_for_me">Pick for me</string>
-    <string name="study_living_plan">Exam in %1$d days</string>
+    <string name="study_living_plan">Days until the exam · %1$d</string>
     <string name="study_move_today">Move today</string>
     <string name="study_lighter_week">Lighter week</string>
     <string name="study_oral_rehearsal">Oral rehearsal</string>

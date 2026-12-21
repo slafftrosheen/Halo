@@ -5,26 +5,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.halo.app.R
 import com.halo.app.ui.glass.material.HaloGlassColors
 import com.halo.app.ui.glass.material.HaloGlassTokens
 import com.halo.app.ui.glass.material.HaloTypography
+import com.halo.app.ui.icons.HaloIcon
 
 @Composable
 fun HaloGlassErrorState(
     message: String,
     modifier: Modifier = Modifier,
     title: String? = null,
-    icon: ImageVector = Icons.Default.Warning,
+    @androidx.annotation.DrawableRes icon: Int = R.drawable.ic_halo_status_warning,
     iconTint: Color = HaloGlassColors.Danger,
     retryLabel: String? = null,
     onRetry: (() -> Unit)? = null
@@ -36,8 +34,8 @@ fun HaloGlassErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
+        HaloIcon(
+            resource = icon,
             contentDescription = null,
             tint = iconTint,
             modifier = Modifier

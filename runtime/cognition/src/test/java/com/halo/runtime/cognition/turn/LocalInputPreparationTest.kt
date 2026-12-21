@@ -14,6 +14,73 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalInputPreparationTest {
+    @Test fun naturalRequestsExposeOwnersAtTheFirstTurnAndFollowUpsStayReadOnly() = runTest {
+        val reads = setOf("halo_source_query", "halo_source_get", "halo_get_workspace_object",
+            "halo_search_notebook", "halo_discover_tools", "halo_studio_list", "halo_studio_get",
+            "halo_organizer_query", "halo_focus_status", "halo_speech_inventory", "halo_get_voice_configuration", "halo_calc_graph",
+            "halo_translate_text", "halo_clock_query", "halo_organizer_get", "halo_note_get", "halo_workspace_canvases",
+            "halo_canvas_get", "halo_routines_list", "halo_routine_get", "halo_maps_saved_places")
+        val writes = setOf("halo_studio_create", "halo_studio_export", "halo_create_note", "halo_note_rename", "halo_canvas_add_text", "halo_studio_edit",
+            "halo_organizer_edit", "halo_routine_run_now", "halo_maps_keep_place", "halo_clock_save", "halo_source_keep_article")
+        val definitions = (reads + writes).map { ToolDefinition(it, it, "Owner") }
+        val executor = object : ToolExecutor {
+            override fun definitions() = definitions
+            override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("No side effects in planning")
+        }
+        val registry = ToolRegistry(listOf(executor), definitions.map { def ->
+            ToolDescriptor(ToolId(def.name), def, ToolCategory.WORKSPACE,
+                security = if (def.name in reads) ToolSecurityPolicy.READ_ONLY else ToolSecurityPolicy.REVERSIBLE,
+                visibility = if (def.name == "halo_discover_tools") ToolVisibility.BOOTSTRAP else ToolVisibility.DISCOVERABLE)
+        })
+        val gate = DefaultToolExposureGate()
+        val assembler = DefaultContextAssembler(com.halo.runtime.cognition.conversation.InMemoryConversationStore(),
+            com.halo.runtime.cognition.blackboard.DefaultBlackboard(), registry, toolExposureGate = gate)
+        val last = com.halo.runtime.cognition.conversation.ConversationTurn("one", "Read the headlines", "One, two",
+            1, "chat", mapOf("haloReadDomain" to "ARTICLES"))
+        for (location in listOf(AiExecutionLocation.ON_DEVICE, AiExecutionLocation.REMOTE)) {
+            val preparer = DefaultCognitiveTurnPreparer(DefaultAiWorkloadPlanner(),
+                FakeRouter(RecordingProvider(supportsSourceTools = true), location = location), null, assembler, null,
+                toolExposurePlanner = ToolExposurePlanner(registry), toolExposureGate = gate, lastConversationTurn = { last })
+            val policy = AiContextPolicy.CONSERVATIVE.copy(includeConversation = true, allowCloudWorkspace = true)
+            fun request(text: String): CognitiveTurnRequest {
+                val reason = com.halo.cognition.language.ConversationSemantics.actionReason(text)
+                return CognitiveTurnRequest(InteractionId("request"), "request",
+                    AiRequest(text = text, toolUseMode = if (reason == null) ToolUseMode.NONE else ToolUseMode.REQUIRED),
+                    policy, ResponseDelivery.VISUAL_ONLY, null,
+                    if (reason == null) mapOf("executionRoute" to "DIRECT_RESPONSE") else mapOf("agenticHint" to reason.name),
+                    conversationId = "chat")
+            }
+            for ((query, required) in mapOf("What did I save in Sheets?" to "halo_search_notebook",
+                "Show my reminders" to "halo_organizer_query", "Show my Focus timer" to "halo_focus_status",
+                "List my voices" to "halo_get_voice_configuration", "Graph x^2" to "halo_calc_graph",
+                "Translate hello into Polish" to "halo_translate_text", "Show my world clocks" to "halo_clock_query",
+                "Show my Studio projects" to "halo_studio_list", "What skills can you use?" to "halo_discover_tools",
+                "Read my headlines from sources" to "halo_source_query", "Read the second one" to "halo_source_query")) {
+                val turn = preparer.prepare(request(query))
+                assertEquals(query, setOf(required), turn.requiredToolIds)
+                assertEquals(CognitiveOperatingMode.ASK, turn.toolExposureMode)
+                assertTrue(query, turn.context.availableTools.any { it.name == required })
+                assertFalse(query, turn.context.availableTools.any { it.name in writes })
+                assertEquals(query, turn.providerRequest.text)
+            }
+            for ((query, operation) in mapOf(
+                "Save this as a note" to "halo_create_note", "Rename my note A to B" to "halo_note_rename",
+                "Create a Canvas poster for Spring" to "halo_studio_create",
+                "Export my Studio illustration Spring as PNG" to "halo_studio_export",
+                "Add text to my Canvas board Trip" to "halo_canvas_add_text", "Edit my Studio project Trip" to "halo_studio_edit",
+                "Move my task Dentist to tomorrow" to "halo_organizer_edit", "Run my routine Morning" to "halo_routine_run_now",
+                "Save place Park in Maps" to "halo_maps_keep_place", "Add a world clock for Paris" to "halo_clock_save",
+                "Save this article to Notebook" to "halo_source_keep_article")) {
+                val turn = preparer.prepare(request(query))
+                assertTrue(query, turn.context.availableTools.any { it.name == operation })
+            }
+            val follow = request("Read the second one")
+            for (isolated in listOf(follow.copy(conversationId = "other"),
+                follow.copy(policy = policy.copy(includeConversation = false)), request("Tell me about space")))
+                assertTrue(preparer.prepare(isolated).context.availableTools.isEmpty())
+        }
+    }
+
     private class RecordingProvider(
         override val id: String = "fake.provider",
         override val displayName: String = "Fake Provider",

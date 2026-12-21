@@ -124,6 +124,7 @@ class WorkspaceCanvasActions(private val database: AppDatabase, private val canv
                                 .put("text", if (reviewPin) "" else node.text.take(500)).put("textTruncated", !reviewPin && node.text.length > 500)
                                 .put("sourceId", node.refObjectId ?: JSONObject.NULL).put("x", node.x).put("y", node.y)
                                 .put("positionLocked", node.id in fixed).put("locked", node.locked)
+                            if (node.type == "FRAME" && node.refObjectId != null) value.put("designProjectId", node.refObjectId)
                             if (page.toString().length + value.toString().length > 14000) break
                             page.put(value)
                         }

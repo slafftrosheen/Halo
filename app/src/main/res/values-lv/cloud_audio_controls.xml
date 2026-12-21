@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_audio_disabled">Transkripcijai mākonī jāatļauj audio kopīgošana. Pārskati audio iestatījumus Power profilā vai izvēlies modeli ierīcē.</string>
+    <string name="cloud_audio_key">Pārbaudi OpenRouter atslēgu un piekļuvi izvēlētajam transkripcijas modelim.</string>
+    <string name="cloud_audio_model">Šis modelis nav pieejams. Atjaunini transkripcijas modeļu sarakstu un izvēlies citu.</string>
+    <string name="cloud_audio_limit">OpenRouter ierobežo transkripcijas pieprasījumus. Pēc brīža mēģini vēlreiz.</string>
+    <string name="cloud_audio_blocked">Transkripcija tika bloķēta. Pārbaudi režīmu un audio kopīgošanas iestatījumus.</string>
+</resources>

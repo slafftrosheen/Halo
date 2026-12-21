@@ -316,6 +316,66 @@ class ProviderTurnExecutorTest {
     }
 
     @Test
+    fun `truncated streamed tool batch is rejected even when the first call parses`() = runTest {
+        val provider = MockStreamProvider(listOf(
+            AiStreamEvent.ToolCallDelta(0, "my_tool", "{}", "call-1"),
+            AiStreamEvent.Completed(AiResponse("", finishReason = "length", providerId = "mock.provider")),
+        ), isLocal = false)
+        val bus = FakeExecutorEventBus()
+        val executor = DefaultProviderTurnExecutor(bus)
+        val failure = runCatching {
+            executor.execute(createTarget(provider), AiRequest(text = "do both actions"),
+                AiContext(availableTools = listOf(ToolDefinition("my_tool", "my_tool", "description"))),
+                "cut-off", InteractionId("cut-off"))
+        }.exceptionOrNull()
+        assertEquals(AiErrorType.INVALID_RESPONSE, (failure as? AiProviderException)?.type)
+        assertTrue(bus.published.none { it is com.halo.sdk.runtime.RemoteProviderAnswerEvent })
+        assertEquals(1, provider.requests.size)
+    }
+
+    @Test
+    fun `local and cloud generation reject incomplete action results and preserve plain text`() = runTest {
+        val call = ToolCall("call-1", "my_tool", emptyMap())
+        val executor = DefaultProviderTurnExecutor(FakeExecutorEventBus())
+        for (local in listOf(true, false)) {
+            suspend fun generate(response: AiResponse): ProviderTurnResult {
+                val provider = MockStreamProvider(listOf(AiStreamEvent.Completed(response)), isLocal = local)
+                return executor.execute(
+                    createTarget(provider, setOf(AiCapability.TEXT, AiCapability.TOOLS)),
+                    AiRequest(text = "test"), AiContext.EMPTY, "request", InteractionId("tool-batch"),
+                )
+            }
+
+            val text = AiResponse("Partial answer", finishReason = "MAX_TOKENS", providerId = "mock.provider")
+            val result = generate(text) as ProviderTurnResult.Response
+            assertEquals(text.text, result.response.text)
+            for (invalid in listOf(
+                text.copy(toolCalls = listOf(call)),
+                text.copy(toolCalls = listOf(call), finishReason = "incomplete"),
+                text.copy(finishReason = "tool_calls"),
+                text.copy(finishReason = "tool_use"),
+            )) {
+                val failure = runCatching { generate(invalid) }.exceptionOrNull()
+                assertEquals(AiErrorType.INVALID_RESPONSE, (failure as? AiProviderException)?.type)
+            }
+        }
+    }
+
+    @Test
+    fun `model without effective tool support cannot return a provider level tool call`() = runTest {
+        val response = AiResponse("", listOf(ToolCall("call-1", "my_tool", emptyMap())),
+            finishReason = "tool_calls", providerId = "mock.provider")
+        val provider = MockStreamProvider(listOf(AiStreamEvent.Completed(response)))
+        val target = createTarget(provider).copy(effectiveCapabilities = setOf(AiCapability.TEXT, AiCapability.STREAMING))
+        val failure = runCatching {
+            DefaultProviderTurnExecutor(FakeExecutorEventBus()).execute(
+                target, AiRequest(text = "hello"), AiContext.EMPTY, "request", InteractionId("text-model"),
+            )
+        }.exceptionOrNull()
+        assertEquals(AiErrorType.INVALID_RESPONSE, (failure as? AiProviderException)?.type)
+    }
+
+    @Test
     fun `direct response retries once on RETRY_IMMEDIATELY without partial output and succeeds`() = runTest {
         val eventBus = FakeExecutorEventBus()
         val retryableError = AiProviderException(

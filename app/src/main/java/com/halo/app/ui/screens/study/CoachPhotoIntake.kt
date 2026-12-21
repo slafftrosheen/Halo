@@ -54,6 +54,7 @@ internal fun CoachPhotoIntake(
     keepHomeworkPhoto: (suspend (Bitmap) -> Unit)?,
     onStudyText: (suspend (String) -> Unit)?,
     acceptsQuestion: (LocalCoachProblem) -> Boolean,
+    onReviewStarted: () -> Unit,
     onQuestions: (List<LocalCoachProblem>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -72,7 +73,7 @@ internal fun CoachPhotoIntake(
     var written by remember { mutableStateOf("") }
     var photoQuestions by remember { mutableStateOf<List<LocalCoachProblem>?>(null) }
     var kept by remember { mutableStateOf(false) }
-    var recognizedSource by remember { mutableStateOf("") }
+    var review by remember { mutableStateOf<CoachReviewSource?>(null) }
     var checkPhotoSource by remember { mutableStateOf<(() -> Boolean)?>(null) }
     val approvedGlasses = if (child) Graph.kidsPreferences.homework.approvedGlasses.collectAsStateWithLifecycle().value else null
     val readyGlasses = if (approvedGlasses != null) {
@@ -114,9 +115,17 @@ internal fun CoachPhotoIntake(
             }
             val lines = transcription?.lines() ?: scanFrameText(image).map { it.text }
             check(currentlyAllowed() && sourceAllowed?.invoke() != false)
-            val questions = localCoachQuestions(lines, child).filter(admitsQuestion)
-            if (!child && questions.isEmpty() && currentlyAllowed())
-                recognizedSource = lines.joinToString("\n").take(12000)
+            if (!child) {
+                val source = CoachReviewSource(lines.joinToString("\n"))
+                if (source.text.isBlank()) issue = unsupported
+                else {
+                    // Release the reviewed photo. Editing the local text never triggers another vision request.
+                    bitmap = null
+                    review = source
+                }
+                return
+            }
+            val questions = localCoachQuestions(lines, child = true).filter(admitsQuestion)
             if (allowKeep && keepHomeworkPhoto != null && currentlyAllowed() && questions.isNotEmpty()) {
                 bitmap = image
                 photoQuestions = questions
@@ -131,7 +140,7 @@ internal fun CoachPhotoIntake(
         if (reading || acquiring || !currentlyAllowed() || sourceAllowed?.invoke() == false) return
         reading = true
         issue = null
-        recognizedSource = ""
+        review = null
         if (child) { bitmap = null; photoQuestions = null; checkPhotoSource = null }
         scope.launch {
             var decoded: Bitmap? = null
@@ -259,6 +268,13 @@ internal fun CoachPhotoIntake(
             onChoose = { live = false; offer(listOf(it)) }, onClose = { live = false })
         return
     }
+    val source = review
+    if (!child && source != null) {
+        LaunchedEffect(source) { onReviewStarted() }
+        PhotoCoachReview(source, currentlyAllowed, admitsQuestion, onPractice = ::offer,
+            onBack = { review = null; issue = null }, onStudyText = onStudyText)
+        return
+    }
     val photo = bitmap
     val recognized = photoQuestions
     val privacy = stringResource(R.string.halo11_coach_private_photo)
@@ -300,7 +316,7 @@ internal fun CoachPhotoIntake(
             if (currentlyAllowed() && !reading && !acquiring) {
                 reading = true
                 issue = null
-                recognizedSource = ""
+                review = null
                 scope.launch {
                     try { consume(requireNotNull(photo.copy(Bitmap.Config.ARGB_8888, false)), cloudReview = cloudReview) }
                     catch (cancelled: CancellationException) { throw cancelled }
@@ -349,27 +365,12 @@ internal fun CoachPhotoIntake(
         label = { Text(stringResource(R.string.halo11_coach_typing)) })
     TextButton(onClick = {
         val parsed = localCoachQuestions(written.lines(), child).filter(admitsQuestion)
-        if (!child && parsed.isEmpty() && currentlyAllowed()) recognizedSource = written
-        offer(parsed)
+        if (!child && parsed.isEmpty() && currentlyAllowed()) {
+            issue = null
+            review = CoachReviewSource(written)
+        } else offer(parsed)
     },
         enabled = written.isNotBlank() && !reading && !acquiring) { Text(stringResource(R.string.halo11_coach_read_photo)) }
-    if (!child && onStudyText != null && recognizedSource.isNotBlank()) {
-        Text(stringResource(R.string.halo11_coach_review_for_study), style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(recognizedSource, { recognizedSource = it.take(12000) }, enabled = !reading && !acquiring,
-            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6)
-        TextButton(enabled = !reading && !acquiring, onClick = {
-            if (currentlyAllowed()) {
-                val reviewed = recognizedSource.trim()
-                reading = true
-                scope.launch {
-                    try { onStudyText(reviewed) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { issue = R.string.halo11_coach_keep_failed }
-                    finally { reading = false }
-                }
-            }
-        }) { Text(stringResource(R.string.halo11_coach_keep_for_study)) }
-    }
     if (reading || acquiring) LinearProgressIndicator(Modifier.fillMaxWidth())
     val problem = issue
     if (problem != null) Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium)

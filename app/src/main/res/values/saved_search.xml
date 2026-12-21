@@ -1,0 +1,34 @@
+<resources>
+    <string name="home_search_saved">Search saved content</string>
+    <string name="home_search_refine">Refine search</string>
+    <string name="home_search_scope">Choose where to search</string>
+    <string name="home_search_topic">Topic or title</string>
+    <string name="home_search_invalid">Enter one topic of up to 100 characters without quotes or commands.</string>
+    <string name="home_search_scope_hint">Search titles and available text across all tools in the Library.</string>
+    <string name="home_search_group_content">Saved content</string>
+    <string name="home_search_group_names">By name, title or goal</string>
+    <string name="home_search_group_tools">Library by tool</string>
+    <string name="home_search_back">Back to search</string>
+    <string name="home_search_preview">Chat draft</string>
+    <string name="home_search_same_topic_hint">Reuse only the terms from your last search in this chat.</string>
+    <string name="home_search_invalid_name">Use up to 80 characters. Start with a letter or number and leave out commands and filters.</string>
+    <string name="home_search_place_name">Place name</string>
+    <string name="home_search_goal">Study goal</string>
+    <string name="home_search_routine_name">Routine name</string>
+    <string name="home_search_page_title">Page title</string>
+    <string name="home_search_places_hint">Search the names of places saved in Maps.</string>
+    <string name="home_search_study_hint">Search goals in active Study sessions.</string>
+    <string name="home_search_routines_hint">Look up saved routines by name without running them.</string>
+    <string name="home_search_pages_hint">Search the titles of pages saved in Today.</string>
+    <string name="home_search_maps_hint">Search Library notes from Maps. For place names, choose Saved places.</string>
+    <string name="home_search_news_hint">Search headlines already saved from your selected feeds.</string>
+    <string name="home_search_memory_hint">Look for current facts you have approved.</string>
+    <string name="home_search_local_hint">Search saved titles and available text from this tool.</string>
+    <string name="memory_review_destination">Save to Memory</string>
+    <string name="memory_review_effect">HALO can use this fact in future chats when Memory is enabled.</string>
+    <string name="home_related_hint">Search by meaning in the notes, Canvas boards and Study sessions you approved for local replies.</string>
+    <string name="home_result_remember">Remember</string>
+    <string name="home_result_note">Save note</string>
+    <string name="home_result_memory_request">Remember this result</string>
+    <string name="home_result_note_request">Save this result to Notebook</string>
+</resources>

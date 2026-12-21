@@ -25,7 +25,7 @@ class AndroidInteractionPresenter(
     private val responseHandler: InteractionResponseHandler,
     /** Optional voice bridge onto the EXISTING speech runtime (specs #36–#39). */
     private val voiceAdapter: VoiceInteractionSurfaceAdapter? = null,
-    /** Origin-device affinity: the speech output target of the originating run. */
+    /** The run's current speech route. A missing or visual-only route must stay silent. */
     private val originLookup: suspend (runId: com.halo.runtime.cognition.agent.AgentRunId) -> com.halo.sdk.runtime.SpeechOutputTarget? = { null },
 ) {
 
@@ -65,7 +65,8 @@ class AndroidInteractionPresenter(
         spokenSurfaceIds.add(surface.id.value)
         scope.launch {
             val runId = surface.runId ?: return@launch
-            voice.speak(surface, originLookup(runId))
+            val target = originLookup(runId) ?: return@launch
+            if (_state.value.primary?.id == surface.id) voice.speak(surface, target)
         }
     }
 

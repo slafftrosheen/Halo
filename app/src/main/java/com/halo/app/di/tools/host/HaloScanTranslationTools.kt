@@ -4,6 +4,8 @@ import com.halo.app.ui.toolkit.HaloScanTranslationSessions
 import com.halo.app.ui.toolkit.HaloScanLine
 import com.halo.app.ui.toolkit.ScanTranslationReceipt
 import com.halo.app.ui.toolkit.scanLanguages
+import com.halo.app.ui.toolkit.quickPhrasePairs
+import com.halo.app.ui.toolkit.phraseTranslation
 import com.halo.app.ui.toolkit.scanTranslationReady
 import com.halo.app.ui.toolkit.translateScanLines
 import com.halo.runtime.cognition.agent.ActionTruth
@@ -18,7 +20,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Saved results are app-owned; tool responses contain identifiers and state only. */
-internal class HaloScanTranslationTools(private val canAccess: () -> Boolean) : ToolExecutor {
+internal class HaloScanTranslationTools(
+    private val resources: android.content.res.Resources,
+    private val canAccess: () -> Boolean,
+) : ToolExecutor {
     override fun definitions() = listOf(
         ToolDefinition(STATUS, STATUS,
             "Read the foreground translated scan's save state and exact token/version. It does not read photo pixels or translated text.",
@@ -27,7 +32,7 @@ internal class HaloScanTranslationTools(private val canAccess: () -> Boolean) : 
             "Keep the exact visible translated scan as one local PDF in Workspace, with its camera photo and translated text. Use the current token and version from halo_scan_translation_status. Does not start a camera, translate, share or send anything.",
             schema(keepArgs)),
         ToolDefinition(TEXT, TEXT,
-            "Translate explicitly provided text with the installed on-device languages. Does not download models or save text.",
+            "Translate provided text on device. Built-in quick phrases work offline without packs. Other text needs installed languages. Does not download models or save text.",
             schema(textArgs)),
     )
 
@@ -50,9 +55,10 @@ internal class HaloScanTranslationTools(private val canAccess: () -> Boolean) : 
                     if (fields.keys != textArgs.keys || text.isNullOrBlank() || text.length > 4000 || from == null || to == null)
                         return@withContext reject("Use 1 to 4000 characters and supported source and target language codes.", ToolRejectionKind.INVALID_ARGUMENTS)
                     try {
-                        if (from != to && !scanTranslationReady(from, to))
+                        val phrase = if (from != to) quickPhrasePairs(resources, from, to).phraseTranslation(text) else null
+                        if (phrase == null && from != to && !scanTranslationReady(from, to))
                             return@withContext reject("Download the language pair in Translate first.", ToolRejectionKind.CAPABILITY_UNAVAILABLE)
-                        val output = translateScanLines(listOf(HaloScanLine(text, null, 0)), from, to, download = false).single().text
+                        val output = phrase ?: translateScanLines(listOf(HaloScanLine(text, null, 0)), from, to, download = false).single().text
                         if (!canAccess()) return@withContext reject("The on-device session changed.", ToolRejectionKind.PERMISSION_REQUIRED)
                         ToolExecutionResult.Success(toolCall.id, TEXT, JSONObject().put("text", output).put("from", from)
                             .put("to", to).toString(), ActionTruth.ACKNOWLEDGED)
@@ -115,7 +121,7 @@ internal class HaloScanTranslationTools(private val canAccess: () -> Boolean) : 
                 operability = ToolOperability(capabilityId = CapabilityId("halo.scan.translation"), owner = "HaloTranslateScreen",
                     operation = ToolOperation.QUERY, resultEncoding = ToolResultEncoding.JSON,
                     resultSchema = schema(mapOf("text" to mapOf("type" to "string"), "from" to languageCode, "to" to languageCode)),
-                    limitations = setOf("Local, unlocked adult sessions with the language pair already installed. Use Translate to download languages.")),
+                    limitations = setOf("Local, unlocked adult sessions. Outside built-in phrases, install languages in Translate.")),
             )
             val keep = definition.name == KEEP
             return ToolDescriptor(id = ToolId(definition.name), definition = definition, category = ToolCategory.FILES,

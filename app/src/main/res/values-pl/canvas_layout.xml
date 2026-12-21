@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_tidy_selection">Podgląd układu zaznaczenia</string>
+    <string name="canvas_tidy_board">Podgląd układu tablicy</string>
+    <string name="canvas_tidy_row">Wiersz</string>
+    <string name="canvas_tidy_column">Kolumna</string>
+    <string name="canvas_tidy_limit">Wybierz do %1$d kart naraz.</string>
+    <string name="canvas_tidy_minimum">Potrzebne są co najmniej dwie wolne karty.</string>
+    <string name="canvas_tidy_same">Karty są już tak ułożone.</string>
+    <string name="canvas_tidy_count">Do przesunięcia: %1$d · Bez zmian: %2$d</string>
+    <string name="canvas_tidy_help">Przesuną się tylko wolne karty. Grupy, ramki, zablokowane karty, komentarze, tagi i zaznaczenia pisma pozostaną na miejscu. Możesz cofnąć zmianę układu.</string>
+    <string name="canvas_selection_hint">Dotknij kart, aby je wybrać</string>
+    <string name="canvas_selection_count">%1$d z %2$d</string>
+    <string name="canvas_selection_first">Pierwsze 100</string>
+</resources>

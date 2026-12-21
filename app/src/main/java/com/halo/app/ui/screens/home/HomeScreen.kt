@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -194,6 +193,7 @@ fun HomeScreen(
     )
     val clipboard = LocalClipboardManager.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    HomeScriptReview(uiState.conversationId)
     val conversationTurns by viewModel.conversationTurns.collectAsStateWithLifecycle()
     val savedConversations by viewModel.savedConversations.collectAsStateWithLifecycle()
     val changingConversation by viewModel.conversationChanging.collectAsStateWithLifecycle()
@@ -260,8 +260,14 @@ fun HomeScreen(
     }
     pendingHistoryDraft?.let { previousQuestion -> androidx.compose.material3.AlertDialog(
         onDismissRequest={pendingHistoryDraft=null},title={Text(uiText("Replace your draft?"))},
-        text={Text(uiText("The earlier question will be copied into the message box for editing. Nothing is sent yet; saved messages stay unchanged."))},
-        confirmButton={TextButton({updateDraft(previousQuestion);pendingHistoryDraft=null}) {Text(uiText("Use earlier question"))}},
+        text={ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_read_draft_review))
+            Text(previousQuestion, maxLines = 5, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium)
+        } },
+        confirmButton={TextButton({updateDraft(previousQuestion);pendingHistoryDraft=null}) {
+            Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_read_use_draft))
+        }},
         dismissButton={TextButton({pendingHistoryDraft=null}) {Text(uiText("Keep my draft"))}}) }
     pendingSpeechDraft?.let { notice ->
         HomeSpeechDraftDialog(onDismiss = { pendingSpeechDraft = null }, onUse = { append ->
@@ -373,7 +379,6 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshDashboard()
-                viewModel.refreshToolCatalog()
             } else if (event == Lifecycle.Event.ON_STOP && !shellOwnsOrb) {
                 viewModel.onHomeStopped()
             }
@@ -423,6 +428,10 @@ fun HomeScreen(
     }
 
     val draftKind = remember(textInput, onOpenZone6HomeDestination != null) { requestKind(textInput) }
+    val showProviderHelp = answersNeedSetup && draftKind == HomeRequestKind.ANSWER &&
+        !presentation.needsReview && !isActiveSession &&
+        (textInput.isNotBlank() || (uiState.presentedIdentity?.providerId
+            ?: currentTurns.lastOrNull()?.metadata?.get("providerId")) != "native")
     val canSendDraft = admission.canSubmit(draftKind, !answersNeedSetup, presentation.needsReview)
     fun submitText() {
         val currentDraft = viewModel.composerDrafts.value[draftKey] ?: return
@@ -444,21 +453,41 @@ fun HomeScreen(
         !isListening && !isSpeechProcessing && !isSpeaking &&
         !providerNeedsAttention && !connectionNeedsAttention && !presentation.needsReview
     val canSend = admission.idle
+    val canFindSaved = canSend && !changingConversation && !presentation.needsReview &&
+        contextChips.isEmpty() && savedArticle == null
+    var findSaved by remember(draftKey, canFindSaved) { mutableStateOf(false) }
+    if (findSaved && canFindSaved) HomeSavedSearch(onDismiss = { findSaved = false }, onDraft = {
+        findSaved = false
+        prepareEarlierQuestion(it)
+    })
     val canClearChat = canSend && draftKey.isNotBlank() && (currentTurns.isNotEmpty() || textInput.isNotBlank())
     val responseText = (if (uiState.sessionState is CognitiveSessionState.Failed &&
         uiState.presentedIdentity?.source != ResponsePresentationSource.INCOMPLETE) ""
         else uiState.presentedResponse.orEmpty()).trim()
     // Attachments and quick actions live next to the pinned composer, never inside the scrolled feed.
     var showContext by rememberSaveable { mutableStateOf(false) }
-    var showActions by rememberSaveable { mutableStateOf(false) }
+    var showActions by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var localActionsOnly by rememberSaveable { mutableStateOf(false) }
     var toolGroup by rememberSaveable { mutableStateOf(HomeToolGroup.CREATE.name) }
     var toolEntry by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(viewModel, lifecycleOwner) {
+    fun openTools(group: HomeToolGroup = HomeToolGroup.CREATE, entry: String? = null, localOnly: Boolean = false) {
+        focusManager.clearFocus()
+        toolGroup = group.name
+        toolEntry = entry
+        localActionsOnly = localOnly
+        showActions = true
+    }
+    val openLocalActions: () -> Unit = { openTools(localOnly = true) }
+    val searchSaved: () -> Unit = {
+        if (canFindSaved) {
+            focusManager.clearFocus()
+            findSaved = true
+        }
+    }
+    LaunchedEffect(viewModel, lifecycleOwner, draftKey) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.orbCatalogRequest.collect { request -> request?.let {
-                toolGroup = it.group.name; toolEntry = it.entry
-                focusManager.clearFocus()
-                viewModel.refreshToolCatalog(); showActions = true
+                openTools(it.group, it.entry)
                 viewModel.consumeOrbCatalog(it)
             } }
         }
@@ -506,6 +535,13 @@ fun HomeScreen(
     }
 
     var modeMenuExpanded by remember { mutableStateOf(false) }
+    val canChoose = !changingConversation && !isActiveSession && !isListening && !isSpeechProcessing && !presentation.needsReview
+    var choosing by remember(canChoose, draftKey) { mutableStateOf(false) }
+    var plotting by remember(draftKey) { mutableStateOf(false) }
+    val chooseProvider: (() -> Unit)? = if (canChoose) ({ choosing = true }) else null
+    if (choosing) ChatProviderPicker(providerRows, chatProviderId, viewModel::chooseChatProvider,
+        onSettings = { choosing = false; onOpenProvider(it) }, onDismiss = { choosing = false })
+    if (plotting) com.halo.app.ui.cards.PlotDialog { plotting = false }
     var quickAction by remember { mutableStateOf<String?>(null) }
     var quickValue by remember { mutableStateOf("") }
     var startingBriefRead by remember { mutableStateOf(false) }
@@ -547,34 +583,44 @@ fun HomeScreen(
     if (showInboxCapture) com.halo.app.ui.screens.notebook.InboxCaptureDialog { showInboxCapture = false }
     val researchPrompt = androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_tool_research_prompt)
     val mapsPrompt = androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_tool_maps_prompt)
-    if (showActions) HomeToolsSheet(toolCatalog, voiceModeActive,
-        onRefresh = viewModel::refreshToolCatalog, resolve = viewModel::resolveToolAction,
-        onAction = { action ->
-            showActions = false
-            when (action) {
-                HomeToolAction.NEW_NOTE -> viewModel.createNote()
-                HomeToolAction.ATTACH -> showContext = true
-                HomeToolAction.WEB -> webSearchDraft = textInput
-                HomeToolAction.RESEARCH_DRAFT -> prepareEarlierQuestion(researchPrompt)
-                HomeToolAction.MAPS_DRAFT -> prepareEarlierQuestion(mapsPrompt)
-                HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY, HomeToolAction.CONNECTIONS -> viewModel.openToolScreen(action)
-                HomeToolAction.TIMER -> { quickValue = "120"; quickAction = "Timer" }
-                HomeToolAction.OPEN_APP -> { quickValue = ""; quickAction = "Open app" }
-                HomeToolAction.START_VOICE -> viewModel.startVoiceMode()
-                HomeToolAction.END_VOICE -> viewModel.stopVoiceMode()
-                HomeToolAction.INBOX -> showInboxCapture = true
-                HomeToolAction.REPEAT_VOICE -> viewModel.repeatLastVoiceResponse()
-                HomeToolAction.VOICE_MODE, HomeToolAction.PLANNED -> Unit
+    if (showActions) {
+        // Check availability on entry and after returning from Android settings, never on a hidden sheet.
+        LaunchedEffect(lifecycleOwner, viewModel, localActionsOnly) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.refreshToolCatalog(localActionsOnly)
             }
-        }, onRecovery = { recovery ->
-            showActions = false
-            if (recovery == HomeToolRecovery.ANDROID_APPS) {
-                try { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS)) }
-                catch (_: android.content.ActivityNotFoundException) { viewModel.captureMessage.value = toolsOpenFailed }
-                catch (_: SecurityException) { viewModel.captureMessage.value = toolsOpenFailed }
-            } else viewModel.openToolRecovery(recovery)
-        }, onDismiss = { showActions = false },
-        initialGroup = HomeToolGroup.entries.firstOrNull { it.name == toolGroup } ?: HomeToolGroup.CREATE, initialEntry = toolEntry)
+        }
+        HomeToolsSheet(toolCatalog, voiceModeActive, localActionsOnly = localActionsOnly,
+            suggestedTool = if (canFindSaved) contextualLocalTool(textInput, uiState.toolReceipt) else null,
+            onRefresh = { viewModel.refreshToolCatalog(localActionsOnly) }, resolve = viewModel::resolveToolAction,
+            onDraft = if (canFindSaved) ({ showActions = false; prepareEarlierQuestion(it) }) else null,
+            onAction = { action ->
+                showActions = false
+                when (action) {
+                    HomeToolAction.NEW_NOTE -> viewModel.createNote()
+                    HomeToolAction.ATTACH -> showContext = true
+                    HomeToolAction.WEB -> webSearchDraft = textInput
+                    HomeToolAction.RESEARCH_DRAFT -> prepareEarlierQuestion(researchPrompt)
+                    HomeToolAction.MAPS_DRAFT -> prepareEarlierQuestion(mapsPrompt)
+                    HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY, HomeToolAction.CONNECTIONS -> viewModel.openToolScreen(action)
+                    HomeToolAction.TIMER -> { quickValue = "120"; quickAction = "Timer" }
+                    HomeToolAction.OPEN_APP -> { quickValue = ""; quickAction = "Open app" }
+                    HomeToolAction.START_VOICE -> viewModel.startVoiceMode()
+                    HomeToolAction.END_VOICE -> viewModel.stopVoiceMode()
+                    HomeToolAction.INBOX -> showInboxCapture = true
+                    HomeToolAction.REPEAT_VOICE -> viewModel.repeatLastVoiceResponse()
+                    HomeToolAction.VOICE_MODE, HomeToolAction.LOCAL_DRAFT, HomeToolAction.PLANNED -> Unit
+                }
+            }, onRecovery = { recovery ->
+                showActions = false
+                if (recovery == HomeToolRecovery.ANDROID_APPS) {
+                    try { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS)) }
+                    catch (_: android.content.ActivityNotFoundException) { viewModel.captureMessage.value = toolsOpenFailed }
+                    catch (_: SecurityException) { viewModel.captureMessage.value = toolsOpenFailed }
+                } else viewModel.openToolRecovery(recovery)
+            }, onDismiss = { showActions = false },
+            initialGroup = HomeToolGroup.entries.firstOrNull { it.name == toolGroup } ?: HomeToolGroup.CREATE, initialEntry = toolEntry)
+    }
     importedSource?.let { source -> HomeImportedSourceDialog(source,
         onAttach = viewModel::attachImportedSource, onStudy = viewModel::openImportedSourceInStudy,
         onNotebook = { viewModel.dismissImportedSource(); viewModel.openToolScreen(HomeToolAction.NOTEBOOK) },
@@ -623,7 +669,12 @@ fun HomeScreen(
     val actingOnPhone = (uiState.sessionState as? CognitiveSessionState.ExecutingTool)
         ?.toolId?.let(::homeIsPhoneAction) == true
     val feedScroll = rememberScrollState()
-    var followLatest by rememberHomeFeedFollowing(feedScroll, draftKey)
+    val liveAnswer = uiState.presentedIdentity
+    val replyAnchor = remember(draftKey, liveAnswer?.requestId ?: liveAnswer?.turnId) { HomeReplyAnchor() }
+        .takeIf { responseText.isNotBlank() && !priorSavedReply && !presentation.needsReview &&
+            uiState.rejectionNotice == null && uiState.sessionState !is CognitiveSessionState.Failed &&
+            uiState.sessionState !is CognitiveSessionState.ExecutingTool }
+    var followLatest by rememberHomeFeedFollowing(feedScroll, draftKey, anchor = replyAnchor)
     LaunchedEffect(liveFocusRequest) { if (liveFocusRequest > 0) followLatest = true }
     var observedResponse by remember(draftKey) { mutableStateOf(responseText) }
     var unseenReply by remember(draftKey) { mutableStateOf(false) }
@@ -661,7 +712,8 @@ fun HomeScreen(
         helpDescription = androidx.compose.ui.res.stringResource(com.halo.app.R.string.zone5_help_home),
         canonicalToolIds = listOf(com.halo.app.di.tools.host.SavedChatTools.LIST, com.halo.app.di.tools.host.SavedChatTools.SEARCH,
             com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN,
-            com.halo.app.di.tools.host.SavedChatTools.RENAME),
+            com.halo.app.di.tools.host.SavedChatTools.RENAME, com.halo.app.di.tools.host.SavedChatTools.CARDS,
+            com.halo.app.di.tools.host.SavedChatTools.SELECT, "halo_calc_evaluate") + com.halo.app.wasm.ScriptReviewTools.names,
         defaultDisabledActionReason = if (changingConversation) changingLabel else androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_wait),
         disabledActionReasons = mapOf("retry" to androidx.compose.ui.res.stringResource(when {
             answersNeedSetup && draftKind == HomeRequestKind.ANSWER -> com.halo.app.R.string.action_retry_answers
@@ -691,7 +743,7 @@ fun HomeScreen(
                 modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp),
                 trailingIcon = {
                     IconButton(onClick = viewModel::removeSavedArticle, modifier = Modifier.size(48.dp)) {
-                        Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_close),
+                        HaloIcon(com.halo.app.R.drawable.halo_ic_close,
                             androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_remove_attachment, attachedArticle.title),
                             Modifier.size(18.dp))
                     }
@@ -707,7 +759,7 @@ fun HomeScreen(
                     modifier = Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp),
                     trailingIcon = {
                         IconButton(onClick = { viewModel.removeContext(chip.focus.category) }, modifier = Modifier.size(48.dp)) {
-                            Icon(androidx.compose.ui.res.painterResource(com.halo.app.R.drawable.halo_ic_close),
+                            HaloIcon(com.halo.app.R.drawable.halo_ic_close,
                                 androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_remove_attachment, chip.title), Modifier.size(18.dp))
                         }
                     },
@@ -758,8 +810,7 @@ fun HomeScreen(
                     (isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking),
                 onAttach = if (shellOwnsOrb && keyboardVisible) null
                     else ({ focusManager.clearFocus(); showContext = true }),
-                onTools = { focusManager.clearFocus(); toolGroup = HomeToolGroup.CREATE.name; toolEntry = null
-                    viewModel.refreshToolCatalog(); showActions = true },
+                onTools = { openTools() },
                 dictation = dictation,
             ) }
             if (uiState.speechReady) {
@@ -805,10 +856,7 @@ fun HomeScreen(
                 onAnswers = { chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() },
                 onMicrophone = onRequestMicrophonePermission, onVoice = viewModel::navigateToVoice))
             add(com.halo.app.ui.presence.ShellPageAction("tools", "Tools", HaloGlyph.TOOL,
-                enabled = !changingConversation) {
-                focusManager.clearFocus(); toolGroup = HomeToolGroup.CREATE.name; toolEntry = null
-                viewModel.refreshToolCatalog(); showActions = true
-            })
+                enabled = !changingConversation) { openTools() })
             add(com.halo.app.ui.presence.ShellPageAction("mode", homeModeLabel(currentMode), HaloGlyph.MODEL,
                 enabled = !changingConversation && !isActiveSession && !isListening && !isSpeechProcessing) { modeMenuExpanded = true })
             add(com.halo.app.ui.presence.ShellPageAction("clear-chat", "Clear conversation", HaloGlyph.TRASH,
@@ -849,13 +897,15 @@ fun HomeScreen(
         if (shellOwnsOrb && !keyboardVisible) {
             val canEditHome = !layoutKept && onOpenZone6HomeDestination != null && homeStartSnapshot != null &&
                 !changingConversation && !isListening && !isSpeechProcessing
-            val titleModifier = Modifier.padding(horizontal = 20.dp)
-                .then(if (canEditHome) homeHeadingEdit(::editHomeStarts) else Modifier)
-            if (showStarts) HomeStartHeader(homeStartLayout.greeting, homeClock.hour, homeDate, weather, titleModifier)
-            else com.halo.app.ui.zone5.Zone5PageHeading(
-                androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_chat_title), modifier = titleModifier)
+            val titleModifier = if (canEditHome) homeHeadingEdit(::editHomeStarts) else Modifier
+            if (showStarts) HomeStartHeader(homeStartLayout.greeting, homeClock.hour, homeDate, weather,
+                Modifier.padding(horizontal = 20.dp).then(titleModifier))
             Box(Modifier.padding(horizontal = 16.dp)) {
                 HomeChatActions(canStartNew = !changingConversation, canClear = canClearChat,
+                    onChooseProvider = chooseProvider, onPlot = { plotting = true },
+                    onFindSaved = searchSaved, canFindSaved = canFindSaved, onLocalActions = openLocalActions,
+                    titleModifier = if (showStarts) null else Modifier.padding(start = 4.dp).then(titleModifier),
+                    onMakePrivate = privateCurrentChat,
                     onNew = viewModel::newConversation, onClear = ::requestClearChat,
                     onHistory = { showHistory = true },
                     onVoiceMode = viewModel::requestVoiceModeStart
@@ -870,10 +920,12 @@ fun HomeScreen(
         if (!shellOwnsOrb && (!shortScreen || !keyboardVisible)) Box(Modifier.fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = if (shortScreen) 4.dp else 12.dp)) {
             HomeChatHeader(mode = uiText(homeModeLabel(currentMode)),
+                onChooseProvider = chooseProvider, onPlot = { plotting = true },
                 modeEnabled = !changingConversation && !isActiveSession && !isListening && !isSpeechProcessing,
                 onMode = { modeMenuExpanded = true }, onHistory = { showHistory = true },
                 onNew = viewModel::newConversation, onUpdates = onOpenNotificationInbox,
                 onActivity = onOpenActivity, onClear = ::requestClearChat,
+                onFindSaved = searchSaved, canFindSaved = canFindSaved, onLocalActions = openLocalActions,
                 onToday = if (daily.items.isNotEmpty()) ({ showToday = true }) else null,
                 modeMenu = {
                     DropdownMenu(expanded = modeMenuExpanded, onDismissRequest = { modeMenuExpanded = false }) {
@@ -932,10 +984,16 @@ fun HomeScreen(
                         val readAlong: (@Composable () -> Unit)? = if (turn.id == lastAnswer?.id) {
                             { HomeVoiceReadAlong(storedResponse, viewModel.voiceReadAlong) }
                         } else null
-                        val cards: (@Composable () -> Unit)? = if (!storedResponse.playbackControl) {
+                        val sheetReply = uiState.replyActions[turn.id].orEmpty().hasSheetOperation()
+                        val calculation = uiState.calculations[turn.id]
+                        val cards: (@Composable () -> Unit)? = if (calculation != null && !storedResponse.playbackControl) {
+                            { HomeCalculatorCard(turn.id, calculation) }
+                        } else if (sheetReply && !storedResponse.playbackControl) {
+                            { HomeSheetReview(storedResponse, canEditMessage, viewModel) }
+                        } else if (!storedResponse.playbackControl && storedResponse.providerId != "native") {
                             {
                                 HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId,
-                                    viewModel, canEditMessage, ::prepareEarlierQuestion)
+                                    viewModel, canEditMessage && !presentation.needsReview, ::prepareEarlierQuestion, turn = turn)
                             }
                         } else null
                         HomeTranscriptMessage(
@@ -948,7 +1006,8 @@ fun HomeScreen(
                         modelId = storedResponse.modelId,
                         actions = uiState.replyActions[turn.id].orEmpty(),
                         answerCards = cards, photoReply = photoReply, voiceReadAlong = readAlong,
-                        playbackControl = storedResponse.playbackControl)
+                        cardQuestion = turn.userText.takeIf { !sheetReply && storedResponse.structured == null },
+                        playbackControl = storedResponse.playbackControl, nativeReply = storedResponse.providerId == "native")
                     }
                 }
             }
@@ -1002,8 +1061,14 @@ fun HomeScreen(
                 uiState.sessionState, uiState.longTaskProgress != null)
             if ((showActivePlan || showTaskDetails) && uiState.workflowSteps.isNotEmpty()) {
                 Text(uiText("Plan"), style = MaterialTheme.typography.titleMedium)
-                uiState.workflowSummary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                uiState.workflowSteps.forEachIndexed { index, step -> Text("${index + 1}. $step", style = MaterialTheme.typography.bodyMedium) }
+                val singleAction = uiState.workflowSteps.singleOrNull()?.let(::homeActionDescription)
+                if (singleAction != null) Text(singleAction, style = MaterialTheme.typography.bodyMedium)
+                else {
+                    uiState.workflowSummary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    uiState.workflowSteps.forEachIndexed { index, step ->
+                        Text("${index + 1}. ${homeActionDescription(step) ?: step}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
             if (showActivePlan) uiState.longTaskProgress?.let { plan ->
                 HomeTaskProgress(plan)
@@ -1019,7 +1084,7 @@ fun HomeScreen(
             )
             HomeCloudHandoffFx(cloudProvider)
             if (!shellOwnsOrb) when {
-                providerNeedsAttention || connectionNeedsAttention -> HaloFocusAction(
+                showProviderHelp -> HaloFocusAction(
                     text = uiText("Set up answers"), glyph = HaloGlyph.MODEL, enabled = true,
                     active = canSend && !presentation.needsReview,
                     style = if (canSend && !presentation.needsReview) HaloActionStyle.PRIMARY else HaloActionStyle.SECONDARY,
@@ -1033,12 +1098,21 @@ fun HomeScreen(
             if (responseText.isNotBlank() && !priorSavedReply) {
                 val identity = uiState.presentedIdentity
                 val answerProvider = providerRows.firstOrNull { it.descriptor.providerId == identity?.providerId }?.descriptor
-                val originalQuestion = currentTurns.firstOrNull { it.id == identity?.turnId }?.userText
-                val answerCards: (@Composable () -> Unit)? = if (identity?.turnId != null && !identity.playbackControl &&
+                val originalTurn = currentTurns.singleOrNull { it.id == identity?.turnId }
+                val originalQuestion = originalTurn?.userText
+                val sheetReply = identity?.turnId?.let { uiState.replyActions[it] }.orEmpty().hasSheetOperation()
+                val calculation = originalTurn?.let { uiState.calculations[it.id] }
+                val answerCards: (@Composable () -> Unit)? = if (calculation != null && originalTurn != null && identity != null &&
+                    identity.source == ResponsePresentationSource.COMMITTED_CONVERSATION && !identity.playbackControl) {
+                    { HomeCalculatorCard(originalTurn.id, calculation) }
+                } else if (sheetReply && identity != null && !identity.playbackControl &&
+                    identity.source == ResponsePresentationSource.COMMITTED_CONVERSATION) {
+                    { HomeSheetReview(identity, canEditMessage, viewModel) }
+                } else if (identity?.turnId != null && identity.providerId != "native" && !identity.playbackControl &&
                     uiState.nativeReceiptCopy == null && uiState.nativePhotoTarget == null) {
                     {
-                        HomeAnswerCards(identity, originalQuestion, answerProvider?.displayName ?: identity.providerId, viewModel, canEditMessage,
-                            ::prepareEarlierQuestion, delayEntry = true)
+                        HomeAnswerCards(identity, originalQuestion, answerProvider?.displayName ?: identity.providerId, viewModel, canEditMessage && !presentation.needsReview,
+                            ::prepareEarlierQuestion, delayEntry = true, turn = originalTurn)
                     }
                 } else null
                 val photoTarget = uiState.nativePhotoTarget
@@ -1046,6 +1120,14 @@ fun HomeScreen(
                     { HomePhotoReply(photoTarget, responseText, viewModel, onOpenCapture) }
                 } else null
                 HomeResponseCard(uiState, responseText, isActiveSession,
+                    modifier = replyAnchor?.measure() ?: Modifier,
+                    choices = if (canSend && !presentation.needsReview && contextChips.isEmpty() && savedArticle == null)
+                        homeReadChoices(currentTurns.lastOrNull(), uiState.conversationId, identity?.turnId, currentTurns) else null,
+                    cardQuestion = originalQuestion.takeIf { !sheetReply && identity?.structured == null },
+                    onDraftRead = ::prepareEarlierQuestion,
+                    onRegenerate = if (identity?.turnId != null && identity.turnId == uiState.regenerableTurnId && canEditMessage &&
+                        !presentation.needsReview && !changingConversation && !answersNeedSetup && contextChips.isEmpty() && savedArticle == null)
+                        ({ viewModel.regenerateAnswer(identity) }) else null,
                     origin = homeAnswerOrigin(answerProvider?.location, walkedNativePath = identity?.providerId == "native"),
                     providerName = answerProvider?.displayName,
                     onCopy = { uiState.presentedIdentity?.takeIf { it.turnId != null }?.let { clipboard.setText(AnnotatedString(it.text)) } },
@@ -1059,6 +1141,7 @@ fun HomeScreen(
             }
             uiState.rejectionNotice?.let { notice ->
                 val speechFailure = homeSpeechFailurePresentation(notice)
+                val repeated = notice.repeatedTranscript()
                 val stoppedByUser = notice.reasonText == "Input interrupted. You can try again or type your question."
                 Surface(
                     shape = com.halo.app.ui.design.HaloShapes.control,
@@ -1068,7 +1151,8 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(
-                              uiText(speechFailure?.title ?: when {
+                              if (repeated) androidx.compose.ui.res.stringResource(com.halo.app.R.string.speech_repetition_title)
+                              else uiText(speechFailure?.title ?: when {
                                   notice.transcriptReview -> "Check what Halo heard"
                                   stoppedByUser -> "Listening stopped"
                                   notice.outputFailure -> "Couldn’t play the reply"
@@ -1078,12 +1162,16 @@ fun HomeScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                              uiText(speechFailure?.body ?: if (notice.transcriptReview)
+                              if (repeated) androidx.compose.ui.res.stringResource(com.halo.app.R.string.speech_repetition_recovery)
+                              else uiText(speechFailure?.body ?: if (notice.transcriptReview)
                                   "Edit the words before sending, or try saying them again." else notice.reasonText),
                             style = MaterialTheme.typography.bodyMedium
                           )
                           notice.transcript?.let { transcript ->
-                              Text(transcript, style = MaterialTheme.typography.bodyMedium)
+                              Text(transcript, style = MaterialTheme.typography.bodyMedium,
+                                  maxLines = if (repeated) 3 else Int.MAX_VALUE,
+                                  overflow = if (repeated) androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                      else androidx.compose.ui.text.style.TextOverflow.Clip)
                               TextButton(enabled = notice.conversationId == null || notice.conversationId == uiState.conversationId,
                                   onClick = { editRecognizedDraft(notice) }) { Text(uiText("Edit as text")) }
                           }
@@ -1126,7 +1214,8 @@ fun HomeScreen(
             if (showTaskDetails && !showActivePlan) uiState.longTaskProgress?.let {
                 HomeTaskProgress(it)
             }
-            if (!isActiveSession && !isListening && !isSpeechProcessing && !isSpeaking) {
+            if (!isActiveSession && !isListening && !isSpeechProcessing && !isSpeaking &&
+                !(answersNeedSetup && uiState.presentedIdentity?.providerId == "native")) {
                 HomeNextForYou(nextActions, onPick = { viewModel.performNextAction(it) })
             }
 
@@ -1136,8 +1225,10 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {
+                    replyAnchor?.preferEnd = !unseenReply
+                    val target = replyAnchor?.target(feedScroll.maxValue) ?: feedScroll.maxValue
+                    if (reducedMotion) feedScroll.scrollTo(target) else feedScroll.animateScrollTo(target)
                     followLatest = true
-                    if (reducedMotion) feedScroll.scrollTo(feedScroll.maxValue) else feedScroll.animateScrollTo(feedScroll.maxValue)
                     unseenReply = false
                 }
             }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -1166,11 +1257,11 @@ fun HomeScreen(
             if (!keyboardVisible) {
                 composerContext()
                 HomeComposerNotice(homeComposerNotice(
-                    answersNeedSetup && draftKind == HomeRequestKind.ANSWER, submission, draftKey,
+                    showProviderHelp, submission, draftKey,
                     active = isListening || isSpeechProcessing || isSpeaking || isActiveSession || presentation.needsReview,
                     connection = chatProvider?.connection,
                 ))
-                if (providerNeedsAttention || connectionNeedsAttention) TextButton(
+                if (showProviderHelp) TextButton(
                     onClick = { chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(uiText(if (connectionNeedsAttention) "Open provider settings" else "Set up answers")) }

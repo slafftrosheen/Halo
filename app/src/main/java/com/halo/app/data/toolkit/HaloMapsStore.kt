@@ -2,6 +2,7 @@ package com.halo.app.data.toolkit
 
 import androidx.room.withTransaction
 import com.halo.app.data.ObjectProvenance
+import com.halo.app.data.SavedPlaceCandidate
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.everyday.organizer.OrganizerKind
 import com.halo.app.everyday.organizer.OrganizerOccurrence
@@ -22,6 +23,7 @@ internal data class HaloMapCoordinate(val latitude: Double, val longitude: Doubl
 }
 
 internal data class HaloSavedPlace(val id: String, val version: String, val title: String, val coordinate: HaloMapCoordinate)
+internal data class HaloPlaceWindow(val places: List<HaloSavedPlace>, val truncated: Boolean)
 internal data class HaloMapDeparture(
     val eventId: String,
     val eventVersion: Long,
@@ -65,6 +67,33 @@ internal object HaloMapsStore {
         places.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
+    /** A single bounded snapshot for tool reads. Keep the same active-note and coordinate checks as readPlace. */
+    suspend fun placeWindow(): HaloPlaceWindow {
+        val family = Graph.kidsPreferences
+        val approval = family.adultActionRevision()
+        val mode = Graph.privacyModes.revision
+        val pause = Graph.haloPause
+        val pauseVersion = pause.state.value.version
+        fun verify() {
+            family.requireAdultAction(approval)
+            check(mode == Graph.privacyModes.revision && pauseVersion == pause.state.value.version)
+            pause.requireActive()
+        }
+        verify()
+        val rows = Graph.appDatabase.workspaceContextDao().savedPlaceCandidates(source)
+        return placeWindow(rows, ::verify)
+    }
+
+    internal fun placeWindow(rows: List<SavedPlaceCandidate>, verify: () -> Unit): HaloPlaceWindow {
+        val places = rows.take(1000).mapNotNull { row ->
+            verify()
+            val point = savedPoint(row.metadata) ?: return@mapNotNull null
+            HaloSavedPlace(row.id, row.updatedAt.toString(), row.title, point)
+        }.sortedBy { it.title.lowercase(Locale.ROOT) }
+        verify()
+        return HaloPlaceWindow(places, rows.size > 1000)
+    }
+
     suspend fun readPlace(id: String): HaloSavedPlace? = Graph.appDatabase.withTransaction {
         place(id, Graph.kidsPreferences.adultActionRevision())
     }
@@ -91,12 +120,14 @@ internal object HaloMapsStore {
         val db = Graph.appDatabase
         val row = db.notebookDao().getWorkspaceObject(id)?.takeIf { it.lifecycle == "ACTIVE" && it.type == "NOTE" } ?: return null
         val provenance = db.workspaceContextDao().provenanceFor(id)?.takeIf { it.sourceId == source } ?: return null
-        val point = runCatching {
-            val json = JSONObject(provenance.metadata)
-            HaloMapCoordinate(json.getDouble("latitude"), json.getDouble("longitude"))
-        }.getOrNull() ?: return null
+        val point = savedPoint(provenance.metadata) ?: return null
         return HaloSavedPlace(id, row.updatedAt.toString(), row.title, point)
     }
+
+    private fun savedPoint(metadata: String): HaloMapCoordinate? = runCatching {
+        val json = JSONObject(metadata)
+        HaloMapCoordinate(json.getDouble("latitude"), json.getDouble("longitude"))
+    }.getOrNull()
 
     suspend fun keep(title: String, point: HaloMapCoordinate): HaloSavedPlace {
         val name = title.trim()

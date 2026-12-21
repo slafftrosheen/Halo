@@ -17,7 +17,7 @@ import java.util.Locale
 
 internal fun LazyListScope.collectorContent(state: CollectorState, itemId: String?, now: Instant, locale: Locale,
     kids: Boolean, onArticle: (String) -> Unit, onExternal: (String) -> Unit, onRemind: (ArticleFact) -> Unit,
-    onLocal: (LocalFact) -> Unit, picturesVisible: Boolean = true) {
+    onLocal: (LocalFact) -> Unit, picturesVisible: Boolean = true, reader: ArticleReaderCopy? = null) {
     fun stamp(at: Instant, zone: ZoneId = ZoneId.systemDefault()) = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale).withZone(zone).format(at)
     when (val payload = state.snapshot?.payload) {
         null -> item { Text(uiText("No saved information yet. Select this source and refresh it when Power is enabled.")) }
@@ -25,7 +25,7 @@ internal fun LazyListScope.collectorContent(state: CollectorState, itemId: Strin
             val article = itemId?.let { id -> payload.items.find { it.id == id } }
             if (itemId != null && article == null) item { Text(uiText("This article is no longer in the saved feed. Open the source for current saved items.")) }
             else if (article != null) item {
-                SavedArticleBody(state, article, article.publishedAt?.let { stamp(it) }, kids)
+                SavedArticleBody(state, article, article.publishedAt?.let { stamp(it) }, kids, reader ?: article.readerCopy(null))
                 article.url?.let { url -> if (!kids) TextButton({ onExternal(url) }) { Text(uiText("Open publisher in browser")) } }
                 if (!kids) TextButton({ onRemind(article) }) { Text(uiText("Remind me about this article")) }
             } else {

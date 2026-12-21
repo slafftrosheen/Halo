@@ -1,0 +1,21 @@
+<resources>
+    <string name="listen_find_language">Znajdź język</string>
+    <string name="listen_no_language">Nie znaleziono języka. Wpisz nazwę lub kod języka.</string>
+    <string name="listen_try_another">Wybierz inny model lub spróbuj ponownie.</string>
+    <string name="listen_select_installed">Aby rozpocząć nasłuchiwanie, wybierz zainstalowany model.</string>
+    <string name="listen_need_model">Wybierz model do zamiany mowy na tekst.</string>
+    <string name="listen_test">Test mikrofonu</string>
+    <string name="listen_compare_hint">Dotknij modelu, aby poznać szczegóły. Pobieranie zacznie się po wybraniu opcji pobierania.</string>
+    <string name="listen_saved_part">Zapisano %1$s</string>
+    <string name="listen_fast">Mały plik do obsługi krótkich poleceń.</string>
+    <string name="listen_balanced">Równowaga między szybkością a dokładnością w codziennych rozmowach.</string>
+    <string name="listen_quality">Większy model do dłuższych wypowiedzi. Na tym telefonie może działać wolno.</string>
+    <string name="listen_experimental">Eksperymentalna opcja porównywania rozpoznawania mowy w różnych językach.</string>
+    <string name="listen_resume">Wznów pobieranie</string>
+    <string name="listen_in_use">Przed usunięciem tego modelu wybierz inny.</string>
+    <string name="listen_remove">Usunąć %1$s?</string>
+    <string name="listen_recovery">Sprawdź wolne miejsce i połączenie. Możesz wznowić zapisane pobieranie.</string>
+    <string name="listen_auto_hint">Tryb automatyczny wybiera Whisper Base, a następnie Tiny. Inne modele wybierz ręcznie.</string>
+    <string name="listen_cloud_notice">Test mikrofonu z OpenRouter wysyła dźwięk do transkrypcji i może zużyć Twoje środki. Test nie wykonuje poleceń.</string>
+    <string name="listen_provider">Ustawienia OpenRouter</string>
+</resources>

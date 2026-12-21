@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_adjust_corner">Нажмите, чтобы изменить диапазон</string>
+    <string name="beta_stop">Остановка</string>
+    <string name="beta_stop_coords">Координаты остановки</string>
+    <string name="beta_add_stop">Добавить остановку</string>
+    <string name="beta_remove_stop">Убрать остановку</string>
+    <string name="beta_reverse">В обратную сторону</string>
+    <string name="beta_map_miles">Расстояние по прямой · %1$s mi</string>
+    <string name="beta_map_legs">До остановки · %1$s %3$s\nОт остановки · %2$s %3$s</string>
+    <string name="beta_clear_route">Очистить все точки</string>
+    <string name="beta_file_size">Любой размер</string>
+    <string name="beta_file_limit">До %1$d ГБ</string>
+    <string name="beta_in_progress">Активны или на паузе (%1$d)</string>
+    <string name="beta_attention">Требуют внимания (%1$d)</string>
+    <string name="beta_left_to_get">Осталось скачать около %1$s</string>
+</resources>

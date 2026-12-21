@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mic_cloud_setup">Set up OpenRouter transcription before testing your microphone.</string>
+    <string name="mic_speak_now">Listening… Say a short phrase, then finish the recording.</string>
+    <string name="mic_heard">What Halo heard</string>
+    <string name="mic_unclear">That was hard to hear. Try a short phrase closer to the microphone.</string>
+    <string name="mic_local_failure">The test could not finish. Check microphone access and your listening model.</string>
+    <string name="mic_cloud_failure">The test could not finish. Check microphone access, your connection and OpenRouter settings.</string>
+    <string name="mic_clear">Clear result</string>
+    <string name="provider_discard">Discard changes</string>
+    <string name="provider_fetching">Updating the model list…</string>
+    <string name="provider_paste_problem">Copy the key as plain text and try again.</string>
+</resources>

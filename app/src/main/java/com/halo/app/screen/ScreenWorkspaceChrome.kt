@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,7 +56,7 @@ internal fun ScreenWorkspaceChrome(hasLayout: Boolean, editing: Boolean, fullScr
                 TextButton(onClick = onApply, enabled = interactionAllowed, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Apply")) }
                 TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Cancel")) }
                 IconButton(onClick = onAppearance, enabled = interactionAllowed, modifier = Modifier.size(48.dp)) { HaloIcon(HaloGlyph.APPEARANCE, stringResource(R.string.screen_appearance)) }
-                IconButton(onClick = onAdd, enabled = interactionAllowed, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.halo_ic_add), uiText("Add card"), Modifier.size(24.dp)) }
+                IconButton(onClick = onAdd, enabled = interactionAllowed, modifier = Modifier.size(48.dp)) { HaloIcon(R.drawable.halo_ic_add, uiText("Add card"), Modifier.size(24.dp)) }
             } else if (!fullScreen) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onEdit, enabled = interactionAllowed, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Customize")) }
                 TextButton(onClick = { onFullScreen(true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_ambient)) }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_access_local">Installed models work offline. To download files, enable Power and allow Connected services.</string>
+    <string name="model_access_online">To download files, allow Connected services in the Power profile. Then choose Download again.</string>
+    <string name="model_access_power">Enable Power for downloads</string>
+    <string name="model_access_services">Review connected services</string>
+    <string name="model_access_storage">%1$d installed · %2$s free</string>
+    <string name="access_provider_policy">Halo blocked the request. Check Power mode and allow Conversation and model tools before retrying.</string>
+    <string name="access_provider_network">Check the internet connection. If you entered a custom address, check its spelling too.</string>
+    <string name="access_provider_later">Try again in a moment. If the problem continues, try a different provider.</string>
+    <string name="access_provider_limit">The provider has limited requests. Wait before retrying or check your account limits.</string>
+    <string name="access_provider_empty">The model returned no final text. Try another text model.</string>
+</resources>

@@ -31,6 +31,11 @@ class WorkspaceMediaAiPolicy(private val database: AppDatabase, private val stor
     suspend fun permitsObject(id: String, isLocal: Boolean): Boolean {
         val item = database.notebookDao().getWorkspaceObject(id) ?: return false
         if (item.lifecycle != "ACTIVE") return false
+        return permitsActiveObject(id, isLocal)
+    }
+
+    /** Only for a row already restricted to ACTIVE by the authoritative workspace query. */
+    internal fun permitsActiveObject(id: String, isLocal: Boolean): Boolean {
         // Privacy profiles may narrow transport; they never revoke a per-object exclusion.
         if (access(id) == WorkspaceAiAccess.EXCLUDE_FROM_AI) return false
         if (!isLocal && storage.savedPrivacyMode() == PrivacyMode.PRIVATE) return false

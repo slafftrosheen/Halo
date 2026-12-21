@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_control_previous">Poprzednia strona</string>
+    <string name="scan_control_next">Następna strona</string>
+    <string name="scan_control_undo">Cofnij</string>
+    <string name="scan_control_redo">Ponów</string>
+    <string name="scan_control_left">Obróć w lewo</string>
+    <string name="scan_control_right">Obróć w prawo</string>
+    <string name="scan_control_view">Pokaż stronę %1$d</string>
+    <string name="scan_control_full">Osiągnięto limit %1$d stron. Usuń stronę lub rozpocznij nowy skan.</string>
+    <string name="scan_control_resume">Wrócić do skanu?</string>
+    <string name="scan_control_pending">Liczba stron w bieżącym skanie: %1$d. Przejrzyj je przed zaimportowaniem pliku PDF. Możesz dodać strony do tego skanu lub rozpocząć nowy.</string>
+</resources>

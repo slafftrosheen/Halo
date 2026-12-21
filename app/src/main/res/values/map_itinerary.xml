@@ -1,0 +1,9 @@
+<resources>
+    <string name="map_trip_stop">Stop %1$d</string>
+    <string name="map_trip_pick">Choose a point, then pick a saved place or tap a dot on the plot.</string>
+    <string name="map_trip_hint">Enter latitude and longitude for each point, for example 56.95, 24.11. Distances are measured in straight lines.</string>
+    <string name="map_trip_earlier">Move stop %1$d earlier</string>
+    <string name="map_trip_later">Move stop %1$d later</string>
+    <string name="map_trip_remove">Remove stop %1$d</string>
+    <string name="map_trip_direct">Without stops · %1$s %2$s</string>
+</resources>

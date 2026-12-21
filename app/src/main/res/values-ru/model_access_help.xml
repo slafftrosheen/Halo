@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_access_local">Установленные модели работают без сети. Для загрузки файлов включите Power и разрешите подключённые сервисы.</string>
+    <string name="model_access_online">Разрешите подключённые сервисы в профиле Power. Затем снова нажмите «Скачать».</string>
+    <string name="model_access_power">Включить Power для загрузок</string>
+    <string name="model_access_services">Проверить подключённые сервисы</string>
+    <string name="model_access_storage">Установлено моделей %1$d · Свободно %2$s</string>
+    <string name="access_provider_policy">Halo заблокировал запрос. Проверьте режим Power и разрешите чаты и инструменты моделей, затем повторите попытку.</string>
+    <string name="access_provider_network">Проверьте интернет-соединение. Если вы ввели свой адрес, проверьте его написание.</string>
+    <string name="access_provider_later">Повторите попытку чуть позже. Если проблема останется, выберите другого провайдера.</string>
+    <string name="access_provider_limit">Провайдер ограничил частоту запросов. Подождите или проверьте лимиты аккаунта.</string>
+    <string name="access_provider_empty">Модель не вернула итоговый текст. Попробуйте другую текстовую модель.</string>
+</resources>

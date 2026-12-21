@@ -1,0 +1,11 @@
+<resources>
+    <string name="canvas_reader_title">Szczegóły karty</string>
+    <string name="canvas_reader_connections">Połączenia (%1$d)</string>
+    <string name="canvas_reader_show_board">Pokaż na tablicy</string>
+    <string name="canvas_reader_open">Czytaj kartę %1$s</string>
+    <string name="canvas_view_zoom_level">Powiększenie %1$s</string>
+    <string name="canvas_view_actual_size">Rozmiar rzeczywisty</string>
+    <string name="canvas_view_locked_selection">Odblokuj zaznaczone karty, aby je przesunąć.</string>
+    <string name="canvas_kind_sticky">Karteczka</string>
+    <string name="canvas_first_card_hint">Dotknij Dodaj kartę poniżej, aby zapisać pomysł, naszkicować coś lub połączyć notatkę.</string>
+</resources>

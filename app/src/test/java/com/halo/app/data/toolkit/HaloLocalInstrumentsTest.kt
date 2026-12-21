@@ -5,6 +5,12 @@ import com.halo.runtime.cognition.tools.ConfirmationPolicy
 import com.halo.runtime.cognition.tools.ReplaySafety
 import com.halo.runtime.cognition.tools.ToolFeatureOperability
 import com.halo.runtime.cognition.tools.ToolOperabilityReview
+import com.halo.runtime.cognition.tools.ToolExecutionResult
+import com.halo.runtime.cognition.tools.ToolRegistry
+import com.halo.app.ui.toolkit.defaultPair
+import com.halo.sdk.provider.ToolCall
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -12,6 +18,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HaloLocalInstrumentsTest {
+    @Test fun everyCategoryStartsWithDistinctCompatibleUnits() {
+        for (kind in CalcUnitKind.entries) {
+            val (from, to) = kind.defaultPair
+            assertTrue(from != to && from.kind == kind && to.kind == kind)
+        }
+    }
+
+    @Test fun assistantAndCalculatorShareEnergyPressureAndStorageResults() = runBlocking {
+        val tools = HaloLocalInstrumentTools()
+        val id = "halo_calc_convert"
+        val descriptors = tools.definitions().map { requireNotNull(HaloLocalInstrumentTools.descriptor(it)) }
+        val registry = ToolRegistry(listOf(tools), descriptors)
+        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("converter", setOf(id)))).isEmpty())
+        suspend fun convert(amount: String, from: CalcUnit, to: CalcUnit) = tools.execute(
+            ToolCall("conversion", id, mapOf("expression" to amount, "from" to from.name, "to" to to.name)))
+        suspend fun checkResult(amount: String, from: CalcUnit, to: CalcUnit, expected: String) {
+            val response = convert(amount, from, to) as ToolExecutionResult.Success
+            val receipt = JSONObject(response.output)
+            assertEquals(to.symbol, receipt.getString("unit"))
+            assertEquals(false, receipt.getBoolean("manualRate"))
+            assertEquals(expected, HaloCalcEngine.display(receipt.getString("value").toBigDecimal()))
+            assertEquals(expected, HaloCalcEngine.display(HaloCalcEngine.convert(amount, from, to)))
+        }
+        checkResult("1,5", CalcUnit.KWH, CalcUnit.KJ, "5400")
+        checkResult("1", CalcUnit.KCAL, CalcUnit.J, "4184")
+        checkResult("2.4", CalcUnit.BAR, CalcUnit.KPA, "240")
+        checkResult("1", CalcUnit.GIB, CalcUnit.MIB, "1024")
+        checkResult("2 + 3", CalcUnit.GB, CalcUnit.MB, "5000")
+        checkResult("1", CalcUnit.GIB, CalcUnit.MB, "1073.741824")
+        assertTrue(convert("1", CalcUnit.GB, CalcUnit.KWH) is ToolExecutionResult.Rejected)
+    }
+
     @Test fun everyLocalInstrumentHasABuiltInSkillOwner() {
         val skill = com.halo.runtime.cognition.skills.DefaultSkillRegistry.defaultBuiltInSkills()
             .single { it.id.value == "halo.instruments" }

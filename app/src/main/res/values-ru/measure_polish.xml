@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="measure_polish_ref_start">1 · Начало эталона</string>
+    <string name="measure_polish_ref_end">2 · Конец эталона</string>
+    <string name="measure_polish_start">3 · Начало объекта</string>
+    <string name="measure_polish_end">4 · Конец объекта</string>
+    <string name="measure_polish_adjust">Чтобы переместить точку, выберите её ниже и коснитесь нового места.</string>
+    <string name="measure_polish_move">Коснитесь фото, чтобы переместить точку %1$d.</string>
+    <string name="measure_polish_invalid">Укажите длину больше 0 и до 100 000 см. Для дробной части используйте точку или запятую.</string>
+    <string name="measure_polish_need_length">Введите известную длину, чтобы увидеть результат.</string>
+    <string name="measure_polish_clear">Очистить длину</string>
+    <string name="measure_polish_ref_short">Точки 1 и 2 слишком близко. Переместите одну на другой конец эталона.</string>
+    <string name="measure_polish_object_short">Точки 3 и 4 слишком близко. Переместите одну на другой конец объекта.</string>
+    <string name="measure_polish_review">Проверить измерение</string>
+    <string name="measure_review_action">Проверить</string>
+    <string name="measure_review_guide">Проверьте результат перед сохранением в библиотеке. Для линейки можно выбрать, добавлять ли фото с отметками.</string>
+    <string name="measure_polish_filename">Имя файла</string>
+    <string name="measure_polish_bad_name">Введите от 1 до 100 символов без косых черт и специальных знаков в имени файла.</string>
+    <string name="measure_polish_include_photo">Добавить фото с отметками</string>
+    <string name="measure_polish_photo_in">На изображении будет всё фото. Результат измерения также сохранится в библиотеке в виде текста.</string>
+    <string name="measure_polish_photo_out">Фото не войдёт в файл. Результат измерения также сохранится в библиотеке в виде текста.</string>
+    <string name="measure_polish_snapshot">В библиотеке сохранятся изображение и результат измерения в виде текста.</string>
+    <string name="measure_polish_open">Открыть %1$s в Studio</string>
+    <string name="measure_polish_open_failed">Не удалось открыть копию. Найдите её в библиотеке.</string>
+</resources>

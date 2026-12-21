@@ -30,26 +30,19 @@ object LiteRtEngineConfigFactory {
     const val GPU_CACHE_SUBDIR = "gpu"
     const val CPU_CACHE_SUBDIR = "cpu"
     const val MINIMUM_CONTEXT_TOKENS = 1024
-    const val SUPPORTED_ABI = "arm64-v8a"
+    private val packagedAbis = setOf("arm64-v8a", "x86_64")
 
     /** Bounded ladder used only for memory/resource allocation failures under AUTO. */
     private val CONTEXT_LADDER = listOf(2048, 1024)
 
     private const val CACHE_ROOT_DIR = "litertlm_cache"
 
-    /**
-     * LiteRT Android local inference only ships arm64-v8a native libraries. Entering
-     * `Engine.initialize()` on an unsupported ABI produces an opaque native abort instead of a
-     * diagnosable failure, so it is rejected before any allocation.
-     */
-    fun abiBlocker(): String? {
-        val abis = Build.SUPPORTED_ABIS?.toList().orEmpty()
-        return if (abis.any { it.equals(SUPPORTED_ABI, ignoreCase = true) }) {
-            null
-        } else {
-            "This device does not support arm64-v8a native inference (SUPPORTED_ABIS=${abis.joinToString(",")})"
-        }
-    }
+    /** LiteRT-LM 0.18 packages the JNI engine for both Android 64-bit architectures. */
+    fun abiBlocker(): String? = abiBlocker(Build.SUPPORTED_ABIS.orEmpty().toList(), android.os.Process.is64Bit())
+
+    internal fun abiBlocker(abis: List<String>, process64Bit: Boolean): String? =
+        if (process64Bit && abis.any { it in packagedAbis }) null
+        else "Local inference requires a 64-bit ARM or x86 process (device ABIs: ${abis.joinToString()})"
 
     fun backendName(backend: LocalComputeBackend): String = when (backend) {
         LocalComputeBackend.GPU -> "GPU"

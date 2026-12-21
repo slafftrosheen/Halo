@@ -61,6 +61,17 @@ data class NoteDocumentRow(
 
 @Dao
 interface NotebookDocumentDao {
+    /** Metadata only. A multi-block note containing a code example is not a standalone document. */
+    @Query("""
+        SELECT b.noteId FROM note_blocks b
+        JOIN workspace_objects w ON w.id = b.noteId
+        WHERE w.type = 'NOTE' AND w.lifecycle = 'ACTIVE'
+          AND b.type = 'CODE' AND b.language = :language
+          AND NOT EXISTS (SELECT 1 FROM note_blocks other WHERE other.noteId = b.noteId AND other.id != b.id)
+        ORDER BY b.noteId
+    """)
+    fun observeSingleCodeNoteIds(language: String): Flow<List<String>>
+
     @Query(
         """
         SELECT w.id AS id, w.title AS title, n.body AS body, n.revision AS revision,

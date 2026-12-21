@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timer_decrease">Decrease %1$s</string>
+    <string name="timer_increase">Increase %1$s</string>
+    <string name="timer_tomorrow_at">%1$s tomorrow</string>
+    <string name="timer_spoken_duration">%1$d min %2$d sec</string>
+    <string name="timer_focus_time">Focus time</string>
+    <string name="timer_focus_running">Focusing</string>
+    <string name="timer_muted_active">Muted · timer running</string>
+    <string name="timer_playing_tone">Playing %1$s</string>
+    <string name="timer_muted_ready">Sound muted</string>
+    <string name="timer_mute">Mute</string>
+    <string name="timer_restore_sound">Unmute</string>
+    <string name="timer_open_focus_stop">Stop sounds and open Focus</string>
+    <string name="timer_open_focus">Open Focus</string>
+    <string name="timer_quiet_duration">Start a separate Focus timer for %1$d min? It will keep running after sleep sounds stop.</string>
+    <string name="timer_silent_start">Start silent timer</string>
+    <string name="timer_playback_paused">Audio paused · timer running</string>
+</resources>

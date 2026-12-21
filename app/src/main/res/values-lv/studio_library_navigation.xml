@@ -1,0 +1,7 @@
+<resources>
+    <string name="studio_browse_projects">Studio projekti</string>
+    <string name="studio_browse_boards">Audekli</string>
+    <string name="studio_board_hint">Izveidojiet audeklu piezīmēm, skicēm un failiem. Savienojiet kartītes, lai parādītu ideju saistību.</string>
+    <string name="studio_limits_show">Rādīt projekta ierobežojumus</string>
+    <string name="studio_limits_hide">Paslēpt projekta ierobežojumus</string>
+</resources>

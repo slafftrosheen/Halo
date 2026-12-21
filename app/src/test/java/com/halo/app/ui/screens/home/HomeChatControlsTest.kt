@@ -21,6 +21,41 @@ import org.robolectric.annotation.Config
 class HomeChatControlsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun localActionsAndSavedSearchAreDirectAndRespectComposerState() {
+        var actions = 0
+        var searches = 0
+        val enabled = mutableStateOf(true)
+        compose.setContent { HaloTheme {
+            Box(Modifier.width(328.dp)) {
+                HomeChatActions(true, true, {}, {}, {}, titleModifier = Modifier,
+                    onFindSaved = { searches++ }, onLocalActions = { actions++ }, canFindSaved = enabled.value)
+            }
+        } }
+        compose.onNodeWithText("Actions").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        val search = compose.onNodeWithContentDescription("Search saved content")
+        search.assertIsDisplayed().assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle {
+            assertEquals(1, actions)
+            assertEquals(1, searches)
+            enabled.value = false
+        }
+        search.assertIsNotEnabled()
+        compose.onNodeWithText("Actions").assertIsEnabled()
+    }
+
+    @Test @Config(qualifiers = "ru-rRU-w320dp-h800dp")
+    fun localizedShortcutsRemainVisibleOnNarrowScreensWithLargerText() {
+        compose.setContent { HaloTheme(fontScale = 2f) {
+            Box(Modifier.width(288.dp)) {
+                HomeChatActions(true, true, {}, {}, {}, titleModifier = Modifier, onFindSaved = {}, onLocalActions = {})
+            }
+        } }
+        val actions = compose.onNodeWithText("Действия").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithContentDescription("Поиск по сохранённому").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        assertTrue(actions.right <= search.left)
+    }
+
     @Test fun composerPreservesEditingAcrossCompactViewportChanges() {
         val compact = mutableStateOf(false)
         val draft = mutableStateOf("first line\nsecond line")

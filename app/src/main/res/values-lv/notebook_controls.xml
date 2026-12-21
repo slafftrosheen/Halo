@@ -1,0 +1,10 @@
+<resources>
+    <string name="notebook_zoom_percent">%1$d%%</string>
+    <string name="notebook_unchecked">Nav atzīmēts</string>
+    <string name="notebook_indent_more">Palielināt atkāpi</string>
+    <string name="notebook_indent_less">Samazināt atkāpi</string>
+    <string name="notebook_empty_replacement">Tukšs aizstāšanas lauks dzēš atrasto tekstu.</string>
+    <string name="notebook_remove_matches">Vai dzēst atrasto tekstu visā piezīmē? Atrasto atbilstību skaits ir %1$d.</string>
+    <string name="notebook_replace_matches">Vai aizstāt atrasto tekstu visā piezīmē? Atrasto atbilstību skaits ir %1$d.</string>
+    <string name="notebook_tokens">Aptuvenais marķieru skaits · %1$d</string>
+</resources>

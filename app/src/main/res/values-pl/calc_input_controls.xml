@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calc_quick_menu">Skróty</string>
+    <string name="calc_erase">Usuń wstecz</string>
+    <string name="calc_group">Dodaj nawiasy</string>
+    <string name="calc_close_group">Zamknij nawias</string>
+    <string name="calc_preview_hint">Naciśnij =, aby zapisać w historii</string>
+    <string name="calc_preview_value">Podgląd</string>
+    <string name="calc_final_value">Wynik</string>
+    <string name="calc_too_long">Użyj do 180 znaków. Poprzednie wyrażenie pozostaje bez zmian.</string>
+    <string name="calc_function_hint">Kąty są w radianach. Zaznacz część wyrażenia, aby zastosować do niej funkcję.</string>
+    <string name="calc_try_example">Wypróbuj przykład</string>
+    <string name="calc_part_example" formatted="false">15% z 84</string>
+    <string name="calc_split_example">Podziel 62 przez 3</string>
+    <string name="calc_sum_example">Ile to (8 + 4) × 3?</string>
+</resources>

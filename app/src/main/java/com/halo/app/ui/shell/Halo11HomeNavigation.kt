@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -29,11 +30,16 @@ import com.halo.app.everyday.organizer.PlannerCalendarPreferences
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
+import com.halo.app.ui.presence.BindShellPageActions
+import com.halo.app.ui.presence.ShellPageAction
+import com.halo.app.ui.presence.ShellPageOwner
+import com.halo.app.ui.toolkit.ToolkitShelfRequest
 import com.halo.app.ui.toolkit.HaloToolkit
 import com.halo.app.ui.toolkit.HaloToolkitShelf
 import com.halo.app.ui.toolkit.searchToolkit
-import com.halo.app.ui.toolkit.toolkitTaskDescription
+import com.halo.app.ui.toolkit.ToolkitActionRow
 import com.halo.app.ui.everyday.EverydayRoutes
+import com.halo.app.ui.screens.settings.SettingsLink
 import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.screens.notebook.HaloLibraryKind
@@ -98,9 +104,22 @@ internal fun HaloHomeTabs(active: HaloHomeTab, onOpen: (String) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloHomeTools(onOpen: (String) -> Unit) {
+    var request by remember { mutableStateOf<ToolkitShelfRequest?>(null) }
+    BindShellPageActions(
+        ShellPageOwner("home_tools", canonicalToolIds = listOf("halo_list_screens", "halo_open_screen")),
+        listOf(
+            ShellPageAction("page.tools.find", stringResource(R.string.toolkit_find_tool), HaloGlyph.SEARCH) {
+                request = ToolkitShelfRequest.FIND
+            },
+            ShellPageAction("page.tools.edit", stringResource(R.string.directory_edit), HaloGlyph.SETTINGS) {
+                request = ToolkitShelfRequest.EDIT
+            },
+        ),
+    )
     val visual = com.halo.app.ui.theme.rememberVisualPreferences()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        HaloToolkitShelf(visual.viewMode == com.halo.app.ui.theme.HaloViewMode.EASY, onEdit = null, onOpen = onOpen)
+        HaloToolkitShelf(visual.viewMode == com.halo.app.ui.theme.HaloViewMode.EASY,
+            onEdit = null, onOpen = onOpen, request = request, onRequestHandled = { request = null })
         val recent = com.halo.app.ui.screens.home.recentLibraryBlock("continue")
         com.halo.app.ui.screens.home.HaloHomeBlockDeck(listOfNotNull(recent),
             com.halo.app.ui.screens.home.rememberHaloBlockChoices("tools"), onOpen)
@@ -170,22 +189,12 @@ private data class SearchPanel(
     val receipts: ReceiptTotals? = null,
 )
 
-private val searchableSettings = mapOf(
-    "settings/intelligence/providers" to R.string.halo11_search_connections,
-    "settings/intelligence/context" to R.string.halo11_search_privacy,
-    "permissions" to R.string.halo11_search_permissions,
-    "settings/voice/input" to R.string.halo11_search_speech_input,
-    "settings/voice/output" to R.string.halo11_search_speech_output,
-    "notification_settings" to R.string.halo11_search_notifications,
-    "storage_backup" to R.string.halo11_search_backup,
-    "devices" to R.string.halo11_search_devices,
-    "guided_setup" to R.string.halo11_search_setup,
-    "family" to R.string.halo11_search_family,
-)
-
-private enum class SearchArea(val label: String) {
-    ALL("All"), LIBRARY("Library"), TOOLS("Tools"), SETTINGS("Settings")
+private enum class SearchArea(val label: Int) {
+    ALL(R.string.find_all), LIBRARY(R.string.halo11_home_library),
+    TOOLS(R.string.halo11_home_tools), SETTINGS(R.string.halo11_search_settings)
 }
+
+private val suggestedTools = listOf("scan", "planner", "translate").mapNotNull(HaloToolkit::tool)
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -201,14 +210,13 @@ internal fun HaloLibrarySearch(
     val normalized = query.trim()
     val includeLibrary = area == SearchArea.ALL || area == SearchArea.LIBRARY
     val latestSearch by rememberUpdatedState(search)
-    val envelopes = remember { Graph.appDatabase.privateLibraryDao().observeEnvelopes().distinctUntilChanged() }
     val results by produceState(SearchPanel(), normalized, retry, includeLibrary) {
         if (normalized.isBlank() || !includeLibrary) {
             value = SearchPanel()
             return@produceState
         }
         try {
-            envelopes.collectLatest {
+            Graph.appDatabase.privateLibraryDao().observeEnvelopes().distinctUntilChanged().collectLatest {
                 value = SearchPanel(query = normalized, loading = true)
                 delay(180)
                 try {
@@ -223,16 +231,16 @@ internal fun HaloLibrarySearch(
         catch (_: Exception) { value = SearchPanel(query = normalized, failed = true) }
     }
     val toolNames = HaloToolkit.tools.associateWith { stringResource(it.title) }
-    val toolTasks = HaloToolkit.tools.associateWith { uiText(toolkitTaskDescription(it)) }
-    val settingNames = searchableSettings.mapValues { stringResource(it.value) } + mapOf(
-        "settings/widgets" to uiText("Widgets"),
-        EverydayRoutes.SOURCES to uiText("Sources and weather"),
-    )
-    val tools = if (normalized.isEmpty() || area !in setOf(SearchArea.ALL, SearchArea.TOOLS)) emptyList()
-        else searchToolkit(HaloToolkit.tools, normalized, toolNames, toolTasks).take(12)
-    val settings = if (normalized.isEmpty() || area !in setOf(SearchArea.ALL, SearchArea.SETTINGS)) emptyList() else settingNames.entries.filter {
-        com.halo.app.ui.screens.settings.settingsMatches(normalized, it.value, it.key.replace('/', ' ').replace('_', ' '))
+    val toolTasks = HaloToolkit.tools.associateWith { stringResource(it.task) }
+    val tools = when {
+        area != SearchArea.ALL && area != SearchArea.TOOLS -> emptyList()
+        normalized.isEmpty() && area == SearchArea.ALL -> suggestedTools
+        else -> searchToolkit(HaloToolkit.tools, normalized, toolNames, toolTasks)
     }
+    val settings = if (area == SearchArea.SETTINGS || (area == SearchArea.ALL && normalized.isNotEmpty())) {
+        val entries = searchableSettings.map { SettingResult(it, stringResource(it.title), stringResource(it.description)) }
+        remember(entries, normalized) { matchingSettings(entries, normalized) }
+    } else emptyList()
     val current = results.takeIf { includeLibrary && it.query == normalized }
         ?: SearchPanel(query = normalized, loading = includeLibrary && normalized.isNotEmpty())
     val excerpt = current.hits.singleOrNull()
@@ -250,8 +258,15 @@ internal fun HaloLibrarySearch(
                 clearable = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SearchArea.entries.forEach { choice ->
-                    FilterChip(area == choice, { area = choice }, label = { Text(uiText(choice.label)) })
+                    FilterChip(area == choice, { area = choice }, label = { Text(stringResource(choice.label)) })
                 }
+            }
+        }
+        if (area == SearchArea.LIBRARY && normalized.isEmpty()) item("library-start") {
+            Text(stringResource(R.string.find_library_hint), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = { onOpenRoute("notebook") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.find_open_library))
             }
         }
         if (includeLibrary && parseLibrarySearchPrompt(normalized).monthSaved != null) item {
@@ -279,21 +294,80 @@ internal fun HaloLibrarySearch(
                 }
             }
         }
-        if (tools.isNotEmpty()) item { Text(stringResource(R.string.halo11_home_tools), style = MaterialTheme.typography.titleSmall) }
-        items(tools, key = { "tool:${it.route}" }) { tool ->
-            SearchRow(toolNames.getValue(tool), toolTasks.getValue(tool)) { onOpenRoute(tool.route) }
+        val browsing = normalized.isEmpty() && area == SearchArea.TOOLS
+        val sections = when {
+            tools.isEmpty() -> emptyMap()
+            browsing -> tools.groupBy { it.group.label }
+            normalized.isEmpty() -> mapOf(R.string.search_choose_task to tools)
+            else -> mapOf(R.string.halo11_home_tools to tools)
         }
-        if (settings.isNotEmpty()) item { Text(stringResource(R.string.halo11_search_settings), style = MaterialTheme.typography.titleSmall) }
-        items(settings, key = { "setting:${it.key}" }) { setting ->
-            SearchRow(setting.value, null) { onOpenRoute(setting.key) }
+        sections.forEach { (sectionTitle, entries) ->
+            item("section:$sectionTitle") {
+                Text(stringResource(sectionTitle), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+            }
+            items(entries, key = { "tool:${it.route}" }) { tool ->
+                val task = toolTasks.getValue(tool)
+                val name = toolNames.getValue(tool)
+                ToolkitActionRow(tool, if (normalized.isEmpty()) task else name,
+                    if (normalized.isEmpty()) name else task, enabled = true) { onOpenRoute(tool.route) }
+            }
+        }
+        val groups = settings.groupBy { if (normalized.isEmpty()) it.setting.section.title else R.string.halo11_search_settings }
+        groups.forEach { (label, rows) ->
+            item("settings:$label") {
+                Text(stringResource(label), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+            }
+            items(rows, key = { "setting:${it.setting.route}" }) { row ->
+                SettingsLink(row.setting.glyph, row.title, row.detail, { onOpenRoute(row.setting.route) })
+            }
         }
         if (current.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (current.failed) item {
             Text(uiText("Library search could not load."), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { retry++ }) { Text(uiText("Try again")) }
         }
-        if (!current.loading && !current.failed && normalized.isNotEmpty() && current.hits.isEmpty() && current.receipts == null && tools.isEmpty() && settings.isEmpty())
-            item { Text(stringResource(R.string.halo11_search_empty)) }
+        val noMatches = !current.loading && !current.failed && normalized.isNotEmpty() &&
+            current.hits.isEmpty() && current.receipts == null && tools.isEmpty() && settings.isEmpty()
+        if (noMatches) item {
+            Text(stringResource(when (area) {
+                SearchArea.TOOLS -> R.string.toolkit_empty_search
+                SearchArea.LIBRARY -> R.string.find_no_library
+                SearchArea.SETTINGS -> R.string.find_no_settings
+                SearchArea.ALL -> R.string.find_no_results
+            }))
+            if (area != SearchArea.ALL) {
+                OutlinedButton(onClick = { area = SearchArea.ALL },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.find_all_areas))
+                }
+            }
+        }
+        if (noMatches && area == SearchArea.LIBRARY) item("clear-library") {
+            TextButton(onClick = { query = "" }) { Text(stringResource(R.string.find_clear)) }
+        }
+        if ((area == SearchArea.ALL && normalized.isEmpty()) ||
+            (noMatches && area in setOf(SearchArea.ALL, SearchArea.SETTINGS))) {
+            item("browse-settings") {
+                OutlinedButton(onClick = { area = SearchArea.SETTINGS; query = "" },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.find_browse_settings))
+                }
+            }
+        }
+        if ((area == SearchArea.ALL && normalized.isEmpty()) ||
+            (noMatches && (area == SearchArea.ALL || area == SearchArea.TOOLS))) {
+            item("browse-tools") {
+                OutlinedButton(onClick = {
+                    area = SearchArea.TOOLS
+                    query = ""
+                },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.search_browse_tools))
+                }
+            }
+        }
         for ((kind, group) in current.hits.groupBy(LibrarySearchRow::kind)) {
             item("type:${kind.name}") { Text(stringResource(kind.group), style = MaterialTheme.typography.titleSmall) }
             items(group, key = { row -> "hit:${row.kind.name}:${row.id}" }) { row ->

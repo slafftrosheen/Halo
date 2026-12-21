@@ -99,6 +99,16 @@ class WorkspaceOperabilityTest {
             assertTrue(registry.descriptors().any { it.name == "halo_canvas_add_text" && "canvas" in it.keywords })
             val studioGet = requireNotNull(registry.descriptor("halo_studio_get"))
             val studioEdit = requireNotNull(registry.descriptor("halo_studio_edit"))
+            val posterTools = setOf("halo_studio_insert", "halo_studio_open", "halo_studio_create", "halo_studio_list", "halo_studio_get", "halo_studio_edit", "halo_studio_save", "halo_studio_export")
+            assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("canvas.poster", posterTools))).isEmpty())
+            posterTools.forEach { name ->
+                val registered = requireNotNull(registry.descriptor(name))
+                assertEquals(false, registered.definition.parameters["additionalProperties"])
+                assertEquals(false, registered.operability!!.resultSchema["additionalProperties"])
+                if (name !in setOf("halo_studio_list", "halo_studio_get"))
+                    assertEquals(ReplaySafety.NEVER_REPLAY, registered.security.replaySafety)
+            }
+            assertTrue("previewRevision" in studioGet.operability!!.sourceVersionArguments)
             val queryFields = studioGet.definition.parameters["properties"] as Map<*, *>
             assertTrue(queryFields.keys.containsAll(setOf("vectorLayerId", "includeBrushes")))
             val editProperties = studioEdit.definition.parameters["properties"] as Map<*, *>

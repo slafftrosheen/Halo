@@ -1,5 +1,6 @@
 package com.halo.app.ui.onboarding.v13
 
+import com.halo.app.ui.icons.HaloIcon
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -17,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -225,7 +225,7 @@ internal fun Halo13Welcome(onBackup: () -> Unit, onFinish: (OnboardingState) -> 
                     }
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(painterResource(R.drawable.halo_ic_privacy), null)
+                            HaloIcon(R.drawable.halo_ic_privacy, null)
                             Text(stringResource(R.string.ob13_think_consent), style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -302,12 +302,12 @@ private fun <T> WelcomeChoice(choice: Choice<T>, selected: Boolean, role: Role =
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(selected, role = role, onValueChange = { onSelect() })
             .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(painterResource(choice.icon), null, Modifier.size(26.dp))
+            HaloIcon(choice.icon, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(choice.title), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(choice.summary), style = MaterialTheme.typography.bodySmall)
             }
-            if (selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+            if (selected) HaloIcon(R.drawable.halo_ic_check, null, tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -346,7 +346,7 @@ internal fun Halo13FinishThinking(thinking: Thinking?, onOpen: (String) -> Unit,
 private fun WelcomeSetupCard(@StringRes title: Int, @DrawableRes icon: Int, onOpen: () -> Unit, onDismiss: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, Modifier.size(24.dp))
+            HaloIcon(icon, null, Modifier.size(24.dp))
             TextButton(onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
             }

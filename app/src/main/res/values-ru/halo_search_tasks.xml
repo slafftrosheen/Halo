@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_task_studio">Нарисовать или изменить изображение</string>
+    <string name="search_task_canvases">Разместить идеи на доске</string>
+    <string name="search_task_sheets">Создать таблицу или диаграмму</string>
+    <string name="search_task_files">Написать или изменить заметку</string>
+    <string name="search_task_scan">Скопировать текст с фото</string>
+    <string name="search_task_record">Записать и расшифровать речь</string>
+    <string name="search_task_album">Упорядочить фотографии</string>
+    <string name="search_task_planner">Запланировать события и напоминания</string>
+    <string name="search_task_study">Повторить карточки или начать урок</string>
+    <string name="search_task_memory">Найти сохранённые факты и связи</string>
+    <string name="search_task_maps">Найти место или проложить маршрут</string>
+    <string name="search_task_coach">Разобрать задание по фото</string>
+    <string name="search_task_calc">Вычислить проценты или перевести единицы</string>
+    <string name="search_task_measure">Измерить расстояние или начертить план комнаты</string>
+    <string name="search_task_translate">Перевести текст, речь или надпись на фото</string>
+    <string name="search_task_focus">Запустить таймер для работы</string>
+    <string name="search_task_checkout">Проверить запрос на оплату</string>
+    <string name="search_choose_task">Что вы хотите сделать?</string>
+    <string name="search_browse_tools">Все инструменты</string>
+    <string name="search_study_with_coach">Повторить карточки или разобрать задание по фото</string>
+</resources>

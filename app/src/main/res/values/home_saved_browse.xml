@@ -1,0 +1,5 @@
+<resources>
+    <string name="home_search_clear_topic">Clear topic</string>
+    <string name="home_search_needs_topic">Describe what you want to find.</string>
+    <string name="home_search_browse_hint">Leave blank to browse this list.</string>
+</resources>
