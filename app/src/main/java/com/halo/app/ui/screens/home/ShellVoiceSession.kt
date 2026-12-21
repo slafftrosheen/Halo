@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,10 +25,11 @@ import com.halo.sdk.runtime.SpeechOutputTarget
 @Composable
 internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Unit, open: (String) -> Unit) {
     val requested by home.voiceModeStartRequested.collectAsStateWithLifecycle()
+    val startId by home.voiceModeStartRequestId.collectAsStateWithLifecycle()
     val active by home.voiceModeActive.collectAsStateWithLifecycle()
     if (!active && !requested) return
     val ui by home.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(requested, ui.microphonePermissionGranted, ui.speechReady) {
+    LaunchedEffect(requested, startId, ui.microphonePermissionGranted, ui.speechReady) {
         if (!requested) return@LaunchedEffect
         when {
             !ui.microphonePermissionGranted -> requestPermission()
@@ -51,20 +53,22 @@ internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Uni
     val needsTranscript = ui.rejectionNotice?.transcriptReview == true
     val canRetry = paused && ui.rejectionNotice?.outputFailure == false
     val status = when {
-        review -> "Review needed"
         failure -> "Choose audio output"
+        review -> "Review needed"
         needsTranscript -> "Check the transcript"
         canRetry -> "Ready to retry"
         muted -> "Reply paused"
         speaking -> "Halo is speaking"
         recognizing -> "Recognizing speech"
-        ui.inputStatus.capturing -> "Listening"
+        ui.inputStatus.capturing && !paused -> "Listening"
         working -> "Working on your request"
         paused -> "Listening paused"
-        else -> "Opening microphone"
+        starting -> "Opening microphone"
+        else -> "Voice Mode"
     }
     val phone = uiText("Phone")
-    val mic = when (val input = (audio as? HaloAudioSessionState.Listening)?.source ?: affinity?.inputRoute) {
+    val mic = when (val input = ui.inputStatus.turn?.takeIf { ui.inputStatus.capturing }?.route
+        ?: (audio as? HaloAudioSessionState.Listening)?.source ?: affinity?.inputRoute) {
         SpeechInputRoute.Phone -> phone
         is SpeechInputRoute.Device -> input.displayName ?: ui.orb.source
         null -> ui.orb.source
@@ -74,41 +78,120 @@ internal fun ShellVoiceSession(home: HomeViewModel, requestPermission: () -> Uni
         is SpeechOutputTarget.Device -> target.displayName ?: uiText("Device")
         else -> uiText("System default")
     }
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ when {
-                failure -> { home.stopVoiceMode(); open("devices") }
-                review -> open("activity")
-                needsTranscript -> open("home")
-                else -> expanded = !expanded
-            } }, Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(if (failure) stringResource(R.string.astra_reconnect) else uiText(status),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.astra_route, mic, if (failure) "—" else output),
-                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+    val lastReply by home.lastVoiceResponseConversation.collectAsStateWithLifecycle()
+    val controls = voiceControls(failure, review, needsTranscript, recognizing, speaking, muted,
+        working, paused, ui.inputStatus.capturing, starting,
+        !ui.conversationId.isNullOrBlank() && lastReply == ui.conversationId,
+        ui.inputStatus.turn?.boundary == com.halo.sdk.runtime.CaptureBoundary.VOICE_ACTIVITY &&
+            !ManualDependencyGraph.audioPipeline.usesLiveRecognition)
+    key(ui.conversationId) {
+        VoiceSessionPanel(if (failure) stringResource(R.string.astra_reconnect) else uiText(status),
+            stringResource(R.string.astra_route, mic, if (failure) "—" else output), controls,
+            ui.inputStatus.inputLevel.takeIf { VoiceAction.FINISH in controls }) { action ->
+            when (action) {
+                VoiceAction.OUTPUT -> { home.stopVoiceMode(); open("devices") }
+                VoiceAction.REVIEW -> open("activity")
+                VoiceAction.TRANSCRIPT -> open("home")
+                VoiceAction.FINISH -> home.finishVoiceModeInput()
+                VoiceAction.INTERRUPT -> home.stopSpeakingAndListen()
+                VoiceAction.LISTEN -> home.setVoiceListeningPaused(false)
+                VoiceAction.MUTE -> home.setVoiceListeningPaused(true)
+                VoiceAction.PAUSE -> home.pauseVoiceModeReply()
+                VoiceAction.RESUME -> home.resumeVoiceModeReply()
+                VoiceAction.REPEAT -> home.repeatLastVoiceResponse()
+                VoiceAction.STOP -> home.stopVoiceMode()
             }
-            if (!review && !failure && !recognizing && !needsTranscript && !expanded) {
-                val quick = when {
-                    speaking || muted -> R.string.flow_interrupt to home::stopSpeakingAndListen
-                    paused && !working -> R.string.flow_resume to home::toggleVoiceModeListening
-                    ui.inputStatus.capturing && !paused -> R.string.flow_finish to home::finishVoiceModeInput
-                    else -> null
-                }
-                if (quick != null) TextButton({ quick.second() }, Modifier.widthIn(max = 94.dp).heightIn(min = 48.dp)) {
-                    Text(stringResource(quick.first), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            FilledTonalButton(home::stopVoiceMode, Modifier.padding(end = 4.dp).heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(uiText("Stop")) }
         }
     }
-    if (expanded) HomeVoiceSessionBar(home, ui.conversationId, ui.inputStatus.capturing, starting, recognizing,
-        speaking, muted, paused, working, review, ui.rejectionNotice?.transcriptReview == true,
-        ui.rejectionNotice?.let { !it.outputFailure } == true, mic)
+}
+
+internal enum class VoiceAction { OUTPUT, REVIEW, TRANSCRIPT, FINISH, INTERRUPT, LISTEN, MUTE, PAUSE, RESUME, REPEAT, STOP }
+
+internal fun voiceControls(failed: Boolean, review: Boolean, transcript: Boolean, recognizing: Boolean,
+    speaking: Boolean, muted: Boolean, working: Boolean, paused: Boolean, capturing: Boolean,
+    starting: Boolean, repeat: Boolean, buffered: Boolean): List<VoiceAction> = buildList {
+    when {
+        failed -> add(VoiceAction.OUTPUT)
+        review -> add(VoiceAction.REVIEW)
+        transcript -> add(VoiceAction.TRANSCRIPT)
+        recognizing -> Unit
+        speaking || muted -> {
+            add(if (muted) VoiceAction.RESUME else VoiceAction.INTERRUPT)
+            add(if (muted) VoiceAction.INTERRUPT else VoiceAction.PAUSE)
+            if (!paused && capturing) add(VoiceAction.MUTE)
+        }
+        working -> Unit
+        else -> {
+            if (paused) add(VoiceAction.LISTEN)
+            else {
+                if (capturing && buffered) add(VoiceAction.FINISH)
+                if (capturing || starting) add(VoiceAction.MUTE)
+            }
+            if (repeat && !starting) add(VoiceAction.REPEAT)
+        }
+    }
+    add(VoiceAction.STOP)
+}
+
+@Composable
+private fun VoiceAction.label(): String = when (this) {
+    VoiceAction.OUTPUT -> uiText("Devices")
+    VoiceAction.REVIEW -> uiText("Review")
+    VoiceAction.TRANSCRIPT -> uiText("Chat")
+    VoiceAction.FINISH -> stringResource(R.string.flow_finish)
+    VoiceAction.INTERRUPT -> stringResource(R.string.flow_interrupt)
+    VoiceAction.LISTEN -> uiText("Resume listening")
+    VoiceAction.MUTE -> uiText("Pause listening")
+    VoiceAction.PAUSE -> uiText("Pause reply")
+    VoiceAction.RESUME -> uiText("Resume reply")
+    VoiceAction.REPEAT -> uiText("Repeat reply")
+    VoiceAction.STOP -> uiText("Stop")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VoiceSessionPanel(status: String, route: String, controls: List<VoiceAction>, level: Float? = null,
+    act: (VoiceAction) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val more = controls.size > 2
+    val isOpen = expanded && more
+    val hint = stringResource(if (isOpen) R.string.voice_fewer else R.string.voice_more)
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+            val stacked = maxWidth < 342.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+            val primary = controls.firstOrNull { it != VoiceAction.STOP }
+            @Composable fun action(a: VoiceAction) {
+                TextButton({ act(a) }, Modifier.heightIn(min = 48.dp)) { Text(a.label()) }
+            }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val toggle = if (more) Modifier.clickable(onClickLabel = hint,
+                        role = Role.Button) { expanded = !expanded } else Modifier
+                    Column(Modifier.weight(1f).then(toggle).heightIn(min = 52.dp).padding(6.dp),
+                        verticalArrangement = Arrangement.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(status, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.titleSmall)
+                            if (more) Text(if (isOpen) "  −" else "  +", Modifier.clearAndSetSemantics {})
+                        }
+                        Text(route, style = MaterialTheme.typography.bodySmall, maxLines = if (isOpen) 4 else 2,
+                            overflow = TextOverflow.Ellipsis)
+                        if (level != null && level.isFinite()) LinearProgressIndicator(
+                            progress = { level.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clearAndSetSemantics {})
+                    }
+                    if (!stacked && primary != null) action(primary)
+                    FilledTonalButton({ act(VoiceAction.STOP) }, Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(VoiceAction.STOP.label()) }
+                }
+                val actions = controls.dropLast(1).filter { if (it == primary) stacked else isOpen }
+                if (actions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    actions.forEach { action(it) }
+                }
+            }
+        }
+    }
 }

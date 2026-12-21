@@ -6,7 +6,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import com.halo.app.ui.toolkit.SheetChartInspector
+import com.halo.app.ui.screens.home.VoiceAction
+import com.halo.app.ui.screens.home.VoiceSessionPanel
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,6 +33,23 @@ import java.util.UUID
 class AstraDeviceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun narrowVoicePanelExposesActionsWithoutDuplicatingStop() {
+        val actions = mutableListOf<VoiceAction>()
+        val controls = listOf(VoiceAction.FINISH, VoiceAction.MUTE, VoiceAction.REPEAT, VoiceAction.STOP)
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(320.dp)) {
+                    VoiceSessionPanel("Listening now", "Phone to headset", controls, .5f) { actions.add(it) }
+                }
+            }
+        }
+        compose.onNodeWithText("Listening now").performClick()
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        compose.onNodeWithText(com.halo.app.language.resolveUiText(resources, "Repeat reply")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(com.halo.app.language.resolveUiText(resources, "Stop")).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(VoiceAction.REPEAT, VoiceAction.STOP), actions) }
+    }
+
     @Test fun chartValuesAreInspectableByTapAndAccessibleActions() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val selection = SheetChartSelection("fixture", 2, 1, listOf(1, 2, 3))
@@ -41,6 +62,11 @@ class AstraDeviceTest {
         compose.onNodeWithText("B3  ·  24 EUR").assertIsDisplayed()
         compose.onNodeWithTag("sheet-chart-plot").performTouchInput { click(Offset(width * .86f, height * .5f)) }
         compose.onNodeWithText("B4  ·  18 EUR").assertIsDisplayed()
+        compose.onNodeWithTag("sheet-chart-plot").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("B2  ·  12 EUR").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.chart_high) + " · B3").performClick()
+        compose.onNodeWithText("B3  ·  24 EUR").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(com.halo.app.R.string.chart_change, "+12", "B2"), substring = true).assertIsDisplayed()
     }
 
     @Test fun reviewedSelectionChartAndPdfReopen() {
@@ -64,8 +90,15 @@ class AstraDeviceTest {
                 val chart = runBlocking { text.sheetReports.preview(selection) }
                 assertEquals(listOf("12","24","18"), chart.points.map { it.value.toPlainString() })
                 assertEquals("54", chart.points.sumOf { it.value }.toPlainString())
-                compose.setContent { MaterialTheme { SheetChartPlot(chart.points.map { it.value.toDouble() }, true) } }
-                compose.waitForIdle()
+                val focus = chart.moveFocus(requireNotNull(parseSheetReview("Highest point")?.point), null)
+                assertEquals(2, focus)
+                compose.setContent { MaterialTheme {
+                    androidx.compose.foundation.layout.Column { SheetChartInspector(chart, true, "EUR", focus) }
+                } }
+                compose.onNodeWithText("B3  ·  24 EUR").assertIsDisplayed()
+                assertEquals(3, chart.moveFocus(requireNotNull(parseSheetReview("Следующая точка")?.point), focus))
+                val feedback = com.halo.app.nativeactions.localizeNativeReply("B3 · 24   Δ +12 (B2)")
+                assertTrue(feedback.contains("24") && feedback.contains("12") && !feedback.contains("Δ"))
                 val id = runBlocking { text.sheetReports.save(selection, SheetChartKind.LINE, SheetReportLabels("Расходы", "EUR")) }.getString("reportId")
                 val report = runBlocking { requireNotNull(documents.load(id)) }
                 val long = report.copy(blocks = report.blocks + NoteBlock(UUID.randomUUID().toString(), report.blocks.size,

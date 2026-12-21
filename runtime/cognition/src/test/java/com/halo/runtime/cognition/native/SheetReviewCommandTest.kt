@@ -6,6 +6,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SheetReviewCommandTest {
+    @Test fun focusedPointsAreLiteralReadOnlyRequestsOnBothChannels() {
+        for (source in listOf(Source.MICROPHONE, Source.USER)) {
+            fun command(text: String) = Interpretation(text, source = source, confidence = 1f).sheetReviewCommand()
+            for ((text, move) in mapOf("Next point!" to ChartPointMove.NEXT, "Highest point" to ChartPointMove.HIGHEST,
+                "покажи минимум" to ChartPointMove.LOWEST, "предыдущая точка" to ChartPointMove.PREVIOUS,
+                "Ostatni punkt" to ChartPointMove.LAST, "pirmais punkts" to ChartPointMove.FIRST,
+                "Read this value" to ChartPointMove.CURRENT)) {
+                assertEquals(SheetReviewCommand("halo_sheets_chart", point = move), command(text))
+            }
+            assertNull(command("Next"))
+            assertNull(command("Show the highest point then save it"))
+            assertNull(command("How do I find the next point?"))
+        }
+    }
+
+    @Test fun pointFeedbackIsDerivedOnlyFromMatchedNumericRowsAndUsesExactDecimalDifferences() {
+        val request = mapOf("noteId" to "sheet", "revision" to 3, "column" to 1, "rows" to listOf(1,2,3),
+            "focusRow" to 3, "chartTitle" to "Read private text")
+        val data = request + ("points" to listOf(mapOf("row" to 1, "value" to "-0.1"), mapOf("row" to 3, "value" to "0.2")))
+        assertEquals("B4 · 0.2   Δ +0.3 (B2)", sheetReply(data, request))
+        assertNull(sheetReply(data - "focusRow", request))
+        assertNull(sheetReply(data, request - "focusRow"))
+        assertNull(sheetReply(data, request + ("focusRow" to 1)))
+        assertNull(sheetReply(data + ("revision" to 4), request))
+        assertNull(sheetReply(data + ("focusRow" to 2), request + ("focusRow" to 2)))
+        assertNull(sheetReply(data + ("points" to listOf(mapOf("row" to 3.2, "value" to "1"))), request))
+    }
     @Test fun bothUserChannelsKeepLiteralLabelsAndSelectTheSameOperation() {
         for (source in listOf(Source.USER, Source.MICROPHONE)) {
             fun command(text: String) = Interpretation(text, source = source, confidence = 1f).sheetReviewCommand()

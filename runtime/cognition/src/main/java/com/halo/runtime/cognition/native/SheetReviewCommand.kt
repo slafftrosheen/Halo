@@ -5,7 +5,20 @@ import com.halo.sdk.runtime.Source
 
 /** A literal user request, never authority to choose cells or a previous answer. */
 data class SheetReviewCommand(val tool: String, val kind: String? = null, val title: String? = null, val series: String? = null,
-    val range: String? = null)
+    val range: String? = null, val point: ChartPointMove? = null)
+
+enum class ChartPointMove { FIRST, LAST, NEXT, PREVIOUS, HIGHEST, LOWEST, CURRENT }
+
+private fun pointMove(text: String): ChartPointMove? = when (text) {
+    "first point", "show the first point", "первая точка", "покажи первую точку", "pierwszy punkt", "pirmais punkts" -> ChartPointMove.FIRST
+    "last point", "show the last point", "последняя точка", "покажи последнюю точку", "ostatni punkt", "pēdējais punkts" -> ChartPointMove.LAST
+    "next point", "next value", "show the next point", "следующая точка", "следующее значение", "покажи следующую точку", "następny punkt", "nākamais punkts" -> ChartPointMove.NEXT
+    "previous point", "previous value", "show the previous point", "предыдущая точка", "предыдущее значение", "покажи предыдущую точку", "poprzedni punkt", "iepriekšējais punkts" -> ChartPointMove.PREVIOUS
+    "highest point", "highest value", "show the highest point", "what is the highest value", "покажи максимум", "максимум на графике", "самое большое значение", "najwyższy punkt", "lielākā vērtība" -> ChartPointMove.HIGHEST
+    "lowest point", "lowest value", "show the lowest point", "what is the lowest value", "покажи минимум", "минимум на графике", "самое маленькое значение", "najniższy punkt", "mazākā vērtība" -> ChartPointMove.LOWEST
+    "read this point", "read this value", "current point", "прочитай значение", "текущая точка", "odczytaj wartość", "nolasi vērtību" -> ChartPointMove.CURRENT
+    else -> null
+}
 data class BoundSheetReview(val arguments: Map<String, Any>, val planId: String)
 
 internal fun Interpretation.sheetReviewCommand(): SheetReviewCommand? {
@@ -38,6 +51,7 @@ fun parseSheetReview(transcript: String): SheetReviewCommand? {
     if (transcript.length !in 1..160 || transcript.any(Char::isISOControl)) return null
     val text = transcript.trim().removeSuffix(".").removeSuffix("?").removeSuffix("!")
     val chart = "halo_sheets_chart"
+    pointMove(text.lowercase())?.let { return SheetReviewCommand(chart, point = it) }
     spokenRange(text.lowercase())?.let { return SheetReviewCommand(chart, range = it) }
     Regex("""(?:построй график|покажи график|chart|plot|draw a chart|uzzīmē grafiku|narysuj wykres|сумма|посчитай сумму|sum|summa|suma)\s+([a-z]{1,2}[1-9]\d{0,3}:[a-z]{1,2}[1-9]\d{0,3})""", RegexOption.IGNORE_CASE)
         .matchEntire(text)?.let { return SheetReviewCommand(chart, range = it.groupValues[1].uppercase()) }
@@ -69,9 +83,10 @@ fun parseSheetReview(transcript: String): SheetReviewCommand? {
 }
 
 internal fun sheetReply(data: Map<*, *>, request: Map<*, *>): String? {
-    val column = (request["column"] as? Number)?.toInt()?.takeIf { it in 0..63 } ?: return null
-    val rows = (request["rows"] as? List<*>)?.map { (it as? Number)?.toInt() ?: return null } ?: return null
-    if (rows.size !in 1..40 || data["noteId"] != request["noteId"] ||
+    fun index(v: Any?) = (v as? Number)?.toString()?.toIntOrNull()?.takeIf { it >= 0 }
+    val column = index(request["column"])?.takeIf { it in 0..63 } ?: return null
+    val rows = (request["rows"] as? List<*>)?.map { index(it) ?: return null } ?: return null
+    if (rows.size !in 1..40 || rows.zipWithNext().any { (a, b) -> a >= b } || data["noteId"] != request["noteId"] ||
         data["revision"].toString() != request["revision"].toString() || data["column"].toString() != column.toString() ||
         data["rows"].toString() != rows.toString()) return null
     val prefix = if (column < 26) ('A' + column).toString() else "${'A' + (column / 26 - 1)}${'A' + column % 26}"
@@ -79,10 +94,19 @@ internal fun sheetReply(data: Map<*, *>, request: Map<*, *>): String? {
     val values = mutableMapOf<Int, java.math.BigDecimal>()
     for (item in points) {
         val point = item as? Map<*, *> ?: return null
-        val row = (point["row"] as? Number)?.toInt()?.takeIf { it in rows } ?: return null
+        val row = index(point["row"])?.takeIf { it in rows } ?: return null
         val value = (point["value"] as? String)?.takeIf { it.length <= 52 }?.toBigDecimalOrNull()
             ?.takeIf { it.scale() in 0..12 } ?: return null
         if (values.put(row, value) != null) return null
+    }
+    if ("focusRow" in request || "focusRow" in data) {
+        val row = index(request["focusRow"]) ?: return null
+        if (row != index(data["focusRow"])) return null
+        val value = values[row] ?: return null
+        val previous = rows.lastOrNull { it < row && it in values }
+        val difference = previous?.let { value.subtract(values.getValue(it)) }
+        return "$prefix${row + 1} · ${value.toPlainString()}" + if (difference == null || previous == null) "" else
+            "   Δ ${if (difference.signum() > 0) "+" else ""}${difference.stripTrailingZeros().toPlainString()} ($prefix${previous + 1})"
     }
     val missing = rows.filterNot(values::containsKey)
     val total = if (values.isEmpty()) "—" else values.values.sumOf { it }.stripTrailingZeros().toPlainString()

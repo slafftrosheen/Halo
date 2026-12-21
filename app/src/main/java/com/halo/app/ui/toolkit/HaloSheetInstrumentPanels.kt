@@ -2,6 +2,10 @@ package com.halo.app.ui.toolkit
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.Alignment
+import com.halo.app.data.workspace.moveFocus
+import com.halo.runtime.cognition.native.ChartPointMove
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -240,40 +244,80 @@ internal fun HaloSheetChartSheet(title: String, data: SheetChartData?, rows: Lis
 }
 
 @Composable
-internal fun SheetChartInspector(chart: SheetChartData, line: Boolean, series: String) {
+internal fun SheetChartInspector(chart: SheetChartData, line: Boolean, series: String, focusRow: Int? = null,
+    onFocus: (Int) -> Unit = {}) {
     val points = chart.points
     if (points.isEmpty()) return
-    var index by remember(chart) { mutableIntStateOf(0) }
+    var index by remember(chart, focusRow) {
+        mutableIntStateOf(points.indexOfFirst { it.row == focusRow }.coerceAtLeast(0))
+    }
+    fun select(i: Int) {
+        if (i !in points.indices) return
+        index = i
+        onFocus(points[i].row)
+    }
     val col = sheetColumnName(chart.selection.column)
     val rows = chart.selection.rows
     val address = if (rows.size > 1 && rows.last() - rows.first() + 1 == rows.size)
         "$col${rows.first() + 1}:$col${rows.last() + 1}" else rows.joinToString { "$col${it + 1}" }
     val skipped = rows - points.map { it.row }.toSet()
     val value = points[index]
-    val label = "$col${value.row + 1}  ·  ${value.value.toPlainString()} ${series.trim()}"
+    val label = "$col${value.row + 1}  ·  ${value.value.toPlainString()} ${series.trim()}".trimEnd()
     Text("$address   ·   v${chart.selection.revision}", style = MaterialTheme.typography.labelLarge)
     Text(stringResource(R.string.astra_total, points.sumOf { it.value }.stripTrailingZeros().toPlainString()),
         style = MaterialTheme.typography.titleLarge)
     if (skipped.isNotEmpty()) Text(stringResource(R.string.astra_skipped, skipped.joinToString { "$col${it + 1}" }))
-    SheetChartPlot(points.map { it.value.toDouble() }, line, index) { index = it }
+    val slots = remember(chart) { points.map { rows.indexOf(it.row) } }
+    val previous = stringResource(R.string.flow_previous)
+    val next = stringResource(R.string.flow_next)
+    val previousPoint = points.getOrNull(index - 1)
+    val change = previousPoint?.let {
+        val delta = value.value.subtract(it.value)
+        val amount = (if (delta.signum() > 0) "+" else "") + delta.stripTrailingZeros().toPlainString()
+        stringResource(R.string.chart_change, amount, "$col${it.row + 1}")
+    }
+    Box(Modifier.fillMaxWidth().semantics {
+        contentDescription = listOfNotNull(label, change).joinToString(", ")
+        customActions = buildList {
+            if (index > 0) add(CustomAccessibilityAction(previous) { select(index - 1); true })
+            if (index < points.lastIndex) add(CustomAccessibilityAction(next) { select(index + 1); true })
+        }
+    }) {
+        SheetChartPlot(points.map { it.value.toDouble() }, line, index, slots, rows.size, ::select)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        val previous = stringResource(R.string.flow_previous)
-        val next = stringResource(R.string.flow_next)
-        IconButton({ index = (index - 1).coerceAtLeast(0) }, enabled = index > 0) {
+        IconButton({ select(index - 1) }, enabled = index > 0) {
             Text("‹", Modifier.semantics { contentDescription = previous }, style = MaterialTheme.typography.headlineMedium)
         }
         Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
             Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
-            Text("${index + 1} / ${points.size}", style = MaterialTheme.typography.labelSmall)
+            Text(listOfNotNull("${index + 1} / ${points.size}", change).joinToString("  ·  "),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton({ index = (index + 1).coerceAtMost(points.lastIndex) }, enabled = index < points.lastIndex) {
+        IconButton({ select(index + 1) }, enabled = index < points.lastIndex) {
             Text("›", Modifier.semantics { contentDescription = next }, style = MaterialTheme.typography.headlineMedium)
+        }
+    }
+    if (points.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (move in listOf(ChartPointMove.LOWEST, ChartPointMove.HIGHEST)) {
+            val row = chart.moveFocus(move, value.row)
+            val target = points.indexOfFirst { it.row == row }
+            if (target < 0) continue
+            val caption = stringResource(if (move == ChartPointMove.LOWEST) R.string.chart_low else R.string.chart_high)
+            FilterChip(selected = index == target, onClick = { select(target) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp), label = {
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text("$caption · $col${points[target].row + 1}", style = MaterialTheme.typography.labelSmall)
+                        Text(points[target].value.toPlainString(), style = MaterialTheme.typography.titleSmall)
+                    }
+                })
         }
     }
 }
 
 @Composable
-internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean, selected: Int? = null, select: ((Int) -> Unit)? = null) {
+internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean, selected: Int? = null,
+    slots: List<Int> = data.indices.toList(), slotCount: Int = data.size, select: ((Int) -> Unit)? = null) {
     if (data.isEmpty()) return
     val foreground = MaterialTheme.colorScheme.primary
     val axis = MaterialTheme.colorScheme.outlineVariant
@@ -282,28 +326,36 @@ internal fun SheetChartPlot(data: List<Double>, lineChart: Boolean, selected: In
     val marker = MaterialTheme.colorScheme.tertiary
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val latest by rememberUpdatedState(select)
-    val taps = if (select == null) Modifier else Modifier.pointerInput(data.size) {
-        detectTapGestures { point -> latest?.invoke((point.x / size.width * data.size).toInt().coerceIn(data.indices)) }
+    fun nearest(x: Float, width: Int): Int {
+        val position = x / width.coerceAtLeast(1) * slotCount
+        return slots.indices.minBy { kotlin.math.abs(slots[it] + .5f - position) }
+    }
+    val taps = if (select == null) Modifier else Modifier.pointerInput(slots, slotCount) {
+        detectTapGestures { point -> latest?.invoke(nearest(point.x, size.width)) }
+    }.pointerInput(slots, slotCount) {
+        detectHorizontalDragGestures { change, _ -> latest?.invoke(nearest(change.position.x, size.width)) }
     }
     Canvas(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp).testTag("sheet-chart-plot").then(taps)) {
-        fun y(value: Double) = size.height * (1 - ((value - minimum) / range).toFloat())
+        val margin = 7.dp.toPx()
+        fun y(value: Double) = margin + (size.height - margin * 2) * (1 - ((value - minimum) / range).toFloat())
         val zero = y(0.0)
         drawLine(axis, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
-        val width = size.width / data.size
-        if (selected != null) drawRect(highlight.copy(alpha = .46f), Offset(width * selected, 0f), Size(width, size.height))
+        val width = size.width / slotCount
+        if (selected != null) drawRect(highlight.copy(alpha = .46f), Offset(width * slots[selected], 0f), Size(width, size.height))
         val path = Path()
         data.forEachIndexed { index, number ->
             val end = y(number)
             if (lineChart) {
-                val point = Offset(width * (index + .5f), end)
-                if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                val point = Offset(width * (slots[index] + .5f), end)
+                if (index == 0 || slots[index] != slots[index - 1] + 1) path.moveTo(point.x, point.y)
+                else path.lineTo(point.x, point.y)
                 drawCircle(foreground, 3.dp.toPx(), point)
-            } else drawRect(foreground, Offset(width * (index + .12f), minOf(zero, end)),
+            } else drawRect(foreground, Offset(width * (slots[index] + .12f), minOf(zero, end)),
                 Size(width * .76f, kotlin.math.abs(end - zero)))
         }
         if (lineChart) drawPath(path, foreground, style = Stroke(2.dp.toPx()))
         if (selected != null && selected in data.indices) {
-            val center = Offset(width * (selected + .5f), y(data[selected]))
+            val center = Offset(width * (slots[selected] + .5f), y(data[selected]))
             drawCircle(marker, 5.dp.toPx(), center)
         }
     }

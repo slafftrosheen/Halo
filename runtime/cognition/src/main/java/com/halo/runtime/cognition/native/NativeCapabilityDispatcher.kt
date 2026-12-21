@@ -780,7 +780,8 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 if (token == null || boundConversation == null) null else bindActiveSheet(boundConversation, token, sheet.range)
             } else turn?.let { bindSheetReview(it, sheet) }
             if (review == null) return clarification(interpretation, if (sheet.range != null)
-                "Select one current sheet and up to 40 visible cells in one column." else
+                "Select one current sheet and up to 40 visible cells in one column." else if (sheet.point != null)
+                "No matching point. Check the current chart or ask for the first point." else
                 "Open or request a fresh chart review. After an uncertain save, check status from the original reply.")
             workspaceBlocked(boundConversation, sheet.tool)?.let { return clarification(interpretation, it) }
             sheetPlan = review.planId

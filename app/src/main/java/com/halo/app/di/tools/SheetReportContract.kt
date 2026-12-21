@@ -14,6 +14,7 @@ internal object SheetReportContract {
     val label = mapOf("type" to "string", "minLength" to 1, "maxLength" to 80)
     val labels = mapOf("chartTitle" to label, "seriesName" to label)
     val turn = mapOf("reviewTurnId" to id)
+    val focus = mapOf("focusRow" to row)
     val kind = mapOf("type" to "string", "enum" to SheetChartKind.entries.map { it.name })
     private val boolean = mapOf("type" to "boolean")
     private val count = integer(0, WorkspaceCsv.MAX_ROWS)
@@ -27,11 +28,12 @@ internal object SheetReportContract {
             mapOf("type" to "string", "enum" to listOf("EMPTY", "TEXT", "FORMULA", "#ERROR", "PRECISION"))),
         "skippedTruncated" to boolean, "matchingRowsTruncated" to boolean,
         "matchingRows" to mapOf("type" to "array", "maxItems" to 100, "items" to row)))
-    val chart = obj(source + ("points" to mapOf("type" to "array", "maxItems" to SheetChartSelection.MAX_ROWS,
-        "items" to obj(mapOf("row" to row, "value" to mapOf("type" to "string", "maxLength" to 52))))))
+    private val pointFields = source + ("points" to mapOf("type" to "array", "maxItems" to SheetChartSelection.MAX_ROWS,
+        "items" to obj(mapOf("row" to row, "value" to mapOf("type" to "string", "maxLength" to 52)))))
+    val chart = obj(pointFields) + ("properties" to (pointFields + focus))
     val status = mapOf("type" to "object", "additionalProperties" to false, "required" to listOf("state"),
         "properties" to mapOf("state" to mapOf("type" to "string", "enum" to listOf("SAVED", "NO_RECEIPT", "UNAVAILABLE")),
             "reportId" to id, "reportRevision" to revision))
-    val receipt = obj(mapOf("reportId" to id, "reportRevision" to revision, "source" to chart, "chartKind" to kind,
+    val receipt = obj(mapOf("reportId" to id, "reportRevision" to revision, "source" to obj(pointFields), "chartKind" to kind,
         "created" to mapOf("type" to "boolean")))
 }

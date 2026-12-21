@@ -46,4 +46,17 @@
     <string name="flow_edit_cell">Edit %1$s</string>
     <string name="flow_check">Check each cell against the photo. Tap a value to correct it or a column letter to chart it.</string>
     <string name="flow_photo">Original photo</string>
+    <string name="voice_more">Show voice controls</string>
+    <string name="voice_fewer">Hide voice controls</string>
+    <string name="chart_low">Lowest</string>
+    <string name="chart_high">Highest</string>
+    <string name="chart_change">%1$s vs %2$s</string>
+    <string name="chart_voice_hint">Say “highest point”, “next point” or “read this value”.</string>
+    <string name="chart_cell">Open %1$s in Sheets</string>
+    <string name="chart_unavailable">This sheet has changed or is unavailable. Reopen it and select the cells again.</string>
+    <string name="chart_boundary">No matching point. Check the chart or ask for the first point.</string>
+    <string name="chart_value">%1$s is %2$s.</string>
+    <string name="chart_lower">Down %1$s from %2$s.</string>
+    <string name="chart_higher">Up %1$s from %2$s.</string>
+    <string name="chart_equal">Unchanged from %1$s.</string>
 </resources>

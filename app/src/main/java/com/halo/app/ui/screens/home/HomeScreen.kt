@@ -109,6 +109,7 @@ fun HomeScreen(
     onOpenZone6HomeDestination: ((String) -> Unit)? = null,
     onStartNote: (() -> Unit)? = null,
     onChatModels: ((String) -> Unit)? = null,
+    onChartCell: ((String, Long, Int, Int) -> Unit)? = null,
 ) {
     val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
     val daily by viewModel.dailyAssistant.collectAsStateWithLifecycle()
@@ -1001,7 +1002,7 @@ fun HomeScreen(
                         val cards: (@Composable () -> Unit)? = if (calculation != null && !storedResponse.playbackControl) {
                             { HomeCalculatorCard(turn.id, calculation) }
                         } else if (sheetReply && !storedResponse.playbackControl) {
-                            { HomeSheetReview(storedResponse, canEditMessage, viewModel, latest = turn.id == lastAnswer?.id) }
+                            { HomeSheetReview(storedResponse, canEditMessage, viewModel, onChartCell, latest = turn.id == lastAnswer?.id) }
                         } else if (!storedResponse.playbackControl && storedResponse.providerId != "native") {
                             {
                                 HomeAnswerCards(storedResponse, turn.userText, storedProvider?.displayName ?: storedResponse.providerId,
@@ -1119,7 +1120,7 @@ fun HomeScreen(
                     { HomeCalculatorCard(originalTurn.id, calculation) }
                 } else if (sheetReply && identity != null && !identity.playbackControl &&
                     identity.source == ResponsePresentationSource.COMMITTED_CONVERSATION) {
-                    { HomeSheetReview(identity, canEditMessage, viewModel) }
+                    { HomeSheetReview(identity, canEditMessage, viewModel, onChartCell) }
                 } else if (identity?.turnId != null && identity.providerId != "native" && !identity.playbackControl &&
                     uiState.nativeReceiptCopy == null && uiState.nativePhotoTarget == null) {
                     {

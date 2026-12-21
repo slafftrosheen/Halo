@@ -46,4 +46,17 @@
     <string name="flow_edit_cell">Rediģēt %1$s</string>
     <string name="flow_check">Salīdziniet šūnas ar foto. Pieskarieties vērtībai, lai labotu, vai kolonnas burtam, lai veidotu grafiku.</string>
     <string name="flow_photo">Oriģinālais foto</string>
+    <string name="voice_more">Rādīt balss vadīklas</string>
+    <string name="voice_fewer">Paslēpt balss vadīklas</string>
+    <string name="chart_low">Mazākā</string>
+    <string name="chart_high">Lielākā</string>
+    <string name="chart_change">%1$s pret %2$s</string>
+    <string name="chart_voice_hint">Sakiet «lielākā vērtība», «nākamais punkts» vai «nolasi vērtību».</string>
+    <string name="chart_cell">Atvērt šūnu %1$s</string>
+    <string name="chart_unavailable">Tabula ir mainīta vai nav pieejama. Atveriet to un atlasiet šūnas vēlreiz.</string>
+    <string name="chart_boundary">Nav atbilstoša punkta. Pārbaudiet diagrammu vai sakiet «pirmais punkts».</string>
+    <string name="chart_value">Šūnas %1$s vērtība ir %2$s.</string>
+    <string name="chart_lower">Par %1$s mazāk nekā %2$s.</string>
+    <string name="chart_higher">Par %1$s vairāk nekā %2$s.</string>
+    <string name="chart_equal">Tāda pati vērtība kā %1$s.</string>
 </resources>

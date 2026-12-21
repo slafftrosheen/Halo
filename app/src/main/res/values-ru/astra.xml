@@ -46,4 +46,17 @@
     <string name="flow_edit_cell">Изменить %1$s</string>
     <string name="flow_check">Сверьте ячейки с фото. Нажмите на значение для правки или на букву столбца для графика.</string>
     <string name="flow_photo">Оригинал фото</string>
+    <string name="voice_more">Показать голосовое управление</string>
+    <string name="voice_fewer">Скрыть голосовое управление</string>
+    <string name="chart_low">Минимум</string>
+    <string name="chart_high">Максимум</string>
+    <string name="chart_change">%1$s к %2$s</string>
+    <string name="chart_voice_hint">Скажите «покажи максимум», «следующая точка» или «прочитай значение».</string>
+    <string name="chart_cell">К ячейке %1$s</string>
+    <string name="chart_unavailable">Таблица изменилась или недоступна. Откройте её и снова выберите ячейки.</string>
+    <string name="chart_boundary">Нет подходящей точки. Проверьте график или скажите «первая точка».</string>
+    <string name="chart_value">В ячейке %1$s значение %2$s.</string>
+    <string name="chart_lower">На %1$s меньше, чем в %2$s.</string>
+    <string name="chart_higher">На %1$s больше, чем в %2$s.</string>
+    <string name="chart_equal">Столько же, сколько в %1$s.</string>
 </resources>

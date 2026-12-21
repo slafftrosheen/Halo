@@ -46,4 +46,17 @@
     <string name="flow_edit_cell">Edytuj %1$s</string>
     <string name="flow_check">Porównaj komórki ze zdjęciem. Dotknij wartości, aby ją poprawić, lub litery kolumny, aby utworzyć wykres.</string>
     <string name="flow_photo">Oryginalne zdjęcie</string>
+    <string name="voice_more">Pokaż sterowanie głosowe</string>
+    <string name="voice_fewer">Ukryj sterowanie głosowe</string>
+    <string name="chart_low">Minimum</string>
+    <string name="chart_high">Maksimum</string>
+    <string name="chart_change">%1$s względem %2$s</string>
+    <string name="chart_voice_hint">Powiedz „najwyższy punkt”, „następny punkt” lub „odczytaj wartość”.</string>
+    <string name="chart_cell">Otwórz komórkę %1$s</string>
+    <string name="chart_unavailable">Arkusz zmienił się lub jest niedostępny. Otwórz go i ponownie wybierz komórki.</string>
+    <string name="chart_boundary">Nie ma takiego punktu. Sprawdź wykres lub powiedz „pierwszy punkt”.</string>
+    <string name="chart_value">Wartość w %1$s wynosi %2$s.</string>
+    <string name="chart_lower">O %1$s mniej niż w %2$s.</string>
+    <string name="chart_higher">O %1$s więcej niż w %2$s.</string>
+    <string name="chart_equal">Tyle samo co w %1$s.</string>
 </resources>

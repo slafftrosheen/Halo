@@ -1771,10 +1771,12 @@ class HomeViewModel(
     }
 
     /** Mutes or resumes microphone capture while preserving the foreground session and playback. */
-    fun toggleVoiceModeListening() {
+    fun toggleVoiceModeListening() = setVoiceListeningPaused(!_voiceModeListeningPaused.value)
+
+    internal fun setVoiceListeningPaused(paused: Boolean) {
         val request = synchronized(voiceModeLock) {
-            if (!_voiceModeActive.value) return
-            val paused = !_voiceModeListeningPaused.value
+            if (!_voiceModeActive.value || _voiceModeListeningPaused.value == paused) return
+            if (voiceModeConversationId != conversations?.activeConversationId()) return
             _voiceModeListeningPaused.value = paused
             val ticket = voiceInputCommands.supersede()
             voiceModeConversationId?.let { Triple(it, paused, ticket) }
@@ -1820,9 +1822,12 @@ class HomeViewModel(
 
     internal suspend fun requestReplyReplay(conversation: String, commandInteractionId: String? = null): String? {
         val owner = answerReplay ?: return null
+        val beforePrepare = voiceInputCommands.current()
         val plan = owner.prepare(conversation) ?: return null
         val replay = plan.playback
         val (pauseCapture, ticket) = synchronized(voiceModeLock) {
+            if (!voiceInputCommands.isCurrent(beforePrepare) || _conversationChanging.value ||
+                conversations?.activeConversationId() != conversation) return null
             if (voiceModeReplay?.let { voiceInputCommands.isCurrent(it.ticket) } == true) return null
             val ticket = voiceInputCommands.supersede()
             if (_voiceModeActive.value && !_voiceModeListeningPaused.value) {

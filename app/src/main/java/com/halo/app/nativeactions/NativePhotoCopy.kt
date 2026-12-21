@@ -17,18 +17,32 @@ internal val NativePhotoStatus.stringRes: Int
         NativePhotoStatus.UNKNOWN -> R.string.halo_photo_result_unavailable
     }
 
+private val pointReply = Regex("""([A-Z]{1,2}[1-9]\d{0,4}) · (-?\d{1,52}(?:\.\d{1,12})?)(?:   Δ ([+-]?\d{1,54}(?:\.\d{1,12})?) \(([A-Z]{1,2}[1-9]\d{0,4})\))?""")
+
 internal fun localizeNativeReply(text: String): String {
+    val point = pointReply.matchEntire(text)?.groupValues
     val resource = when (text) {
+        "No matching point. Check the current chart or ask for the first point." -> R.string.chart_boundary
         NativeRepeatReplyFeedback.QUEUED.reply -> R.string.halo_repeat_reply_queued
         NativeRepeatReplyFeedback.UNAVAILABLE.reply -> R.string.halo_repeat_reply_unavailable
         NativeStopSpeechIntent.STOP_REQUESTED -> R.string.halo_speech_stop_requested
         NativeTodayWidgetIntent.REVIEW_REQUESTED -> R.string.today_widget_review_requested
-        else -> NativePhotoStatus.entries.firstOrNull { it.reply == text }?.stringRes ?: return text
+        else -> if (point != null) R.string.chart_value else NativePhotoStatus.entries.firstOrNull { it.reply == text }?.stringRes ?: return text
     }
     val graph = ManualDependencyGraph
     val context = graph.applicationContext
     val config = Configuration(context.resources.configuration).apply {
         setLocale(Locale.forLanguageTag(graph.appLanguagePreferences.language.value.tag))
     }
-    return context.createConfigurationContext(config).getString(resource)
+    val strings = context.createConfigurationContext(config)
+    if (point == null) return strings.getString(resource)
+    val decimal = java.text.DecimalFormatSymbols.getInstance(config.locales[0]).decimalSeparator
+    val value = strings.getString(resource, point[1], point[2].replace('.', decimal))
+    val delta = point[3].toBigDecimalOrNull() ?: return value
+    val change = when (delta.signum()) {
+        -1 -> R.string.chart_lower
+        1 -> R.string.chart_higher
+        else -> return value + " " + strings.getString(R.string.chart_equal, point[4])
+    }
+    return value + " " + strings.getString(change, delta.abs().toPlainString().replace('.', decimal), point[4])
 }

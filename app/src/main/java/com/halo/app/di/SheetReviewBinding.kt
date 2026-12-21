@@ -16,7 +16,7 @@ internal fun sheetPlanPrefix(turn: String, args: Map<String, Any>) = "sheet-revi
 internal object SheetReviewBinding {
     private val graph get() = ManualDependencyGraph
     internal data class Style(val turn: String, val chat: String, val selection: SheetChartSelection,
-        val kind: SheetChartKind, val labels: SheetReportLabels)
+        val kind: SheetChartKind, val labels: SheetReportLabels, val focusRow: Int? = null)
     private val draft = java.util.concurrent.atomic.AtomicReference<Style?>()
     fun show(style: Style) { draft.set(style) }
     fun clear(style: Style) { draft.compareAndSet(style, null) }
@@ -66,7 +66,14 @@ internal object SheetReviewBinding {
                     current.selectionIds != e.selection.rows.map { HaloSheetCell(it, e.selection.column).address }))) return null
         val displayed = live?.labels ?: e.labels
         val labels = SheetReportLabels(cmd.title ?: displayed.chartTitle, cmd.series ?: displayed.seriesName)
+        val currentRow = live?.focusRow ?: e.focusRow
+        val focusRow = when {
+            cmd.tool != SHEET_CHART -> null
+            cmd.point == null -> currentRow
+            else -> e.chart?.moveFocus(cmd.point ?: return null, currentRow) ?: return null
+        }
         val args = e.selection.arguments() + labels.fields() + ("reviewTurnId" to turn.id) +
+            (focusRow?.let { mapOf("focusRow" to it) } ?: emptyMap()) +
             (if (cmd.tool == SHEET_CHART && cmd.kind == null && e.kind == null && live == null) emptyMap() else mapOf("chartKind" to kind.name))
         val prefix = sheetPlanPrefix(turn.id, args)
         if (cmd.tool == SHEET_SAVE && graph.agentRunStore.observeRuns().first().any { prior ->
@@ -93,7 +100,13 @@ internal object SheetReviewBinding {
         if (e.state != "PREVIEW" && e.kind != null && e.kind.name != kind) return false
         val labels = SheetReportLabels(fields["chartTitle"] as? String, fields["seriesName"] as? String)
         if (e.state != "PREVIEW" && labels != e.labels) return false
-        val expected = e.selection.arguments() + labels.fields() + ("reviewTurnId" to turnId) +
+        val focus = if ("focusRow" in fields) {
+            if (tool != SHEET_CHART) return false
+            val row = (fields["focusRow"] as? Number)?.toString()?.toIntOrNull() ?: return false
+            if (e.chart?.points?.none { it.row == row } != false) return false
+            mapOf("focusRow" to row)
+        } else emptyMap()
+        val expected = e.selection.arguments() + labels.fields() + focus + ("reviewTurnId" to turnId) +
             (if (tool == SHEET_CHART && kind == null) emptyMap() else mapOf("chartKind" to requireNotNull(kind)))
         if (ToolArgumentCanonicalizer.canonicalize(expected) != canonical) return false
         if (runCatching { graph.kidsPreferences.requireAdultAction(family) }.isFailure) return false

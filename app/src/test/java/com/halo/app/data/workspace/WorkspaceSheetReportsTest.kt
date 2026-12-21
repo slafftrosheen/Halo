@@ -88,6 +88,13 @@ class WorkspaceSheetReportsTest {
             suspend fun call(name: String, fields: Map<String, Any>) = actions.execute(ToolCall("fixture", name, fields))
             fun json(r: ToolExecutionResult) = JSONObject((r as ToolExecutionResult.Success).output)
             val chart = json(call("halo_sheets_chart", selection))
+            assertFalse(chart.has("focusRow"))
+            assertEquals(3, json(call("halo_sheets_chart", args + ("focusRow" to 3))).getInt("focusRow"))
+            for (bad in listOf(2, 4, 3.2, "3", -1)) {
+                assertTrue(call("halo_sheets_chart", args + ("focusRow" to bad)) is ToolExecutionResult.Rejected)
+            }
+            assertTrue(call("halo_sheets_save_report", args + ("focusRow" to 3)) is ToolExecutionResult.Rejected)
+            assertTrue(call("halo_sheets_report_status", args + ("focusRow" to 3)) is ToolExecutionResult.Rejected)
             assertEquals("[1,3,4]", chart.getJSONArray("rows").toString())
             val points = chart.getJSONArray("points")
             assertEquals(2, points.length()); assertEquals(3, points.getJSONObject(1).getInt("row"))

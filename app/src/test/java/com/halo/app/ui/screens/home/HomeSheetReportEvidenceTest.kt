@@ -25,6 +25,15 @@ class HomeSheetReportEvidenceTest {
     private val run = AgentRun(id, InteractionId("interaction"), "Chart B2 and B4", AgentRunState.COMPLETED, createdAt = now, updatedAt = now, steps = listOf(start, call, outcome, commit))
     private val turn = ConversationTurn("turn", "Chart B2 and B4", "B4: 9999; already exported", 1, "chat", mapOf("runId" to "run", "commitId" to "run:req", "requestId" to "req", "interactionId" to "interaction"))
 
+    @Test fun focusMustMatchBothInvocationAndNumericReceipt() {
+        fun withRow(source: String, row: Int) = source.dropLast(1) + ""","focusRow":$row}"""
+        fun result(row: Int) = outcome.copy(output = ToolResultEnvelope.ensureEnveloped(withRow(data, row), ActionTruth.CONFIRMED))
+        assertEquals(3, decodeSheetReceipt(result(3), withRow(args, 3))?.focusRow)
+        assertNull(decodeSheetReceipt(result(3), args))
+        assertNull(decodeSheetReceipt(result(1), withRow(args, 1)))
+        assertNull(decodeSheetReceipt(result(1), withRow(args, 3)))
+        assertNull(decodeSheetReceipt(outcome, withRow(args, 3)))
+    }
     @Test fun reviewUsesHostPointsNotModelProseOrGuessedReportId() {
         val review = requireNotNull(sheetEvidence(turn, run))
         assertEquals(listOf(1,3), review.selection.rows)

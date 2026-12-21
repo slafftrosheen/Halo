@@ -55,6 +55,7 @@ class BundledSkillInstructionSource(
                 Read the selected provider account or role status first. For OpenRouter speech or transcription, list eligible model IDs before configuring a role. Any configuration change retains the existing review. ChatGPT sign-in opens the secure human flow. Do not request credentials or codes in chat, choose an account, or claim that a sign-in completed until the owner reports authenticated state.
             """.trimIndent(),
             "halo.workspace.actions" to """
+                For an inspected chart point, use halo_sheets_chart with the exact source revision and selected rows. Optional focusRow is an absolute zero-based row from numeric points only. Preserve gaps. Never infer a focus from message text or use it to expand the selection. Omit focusRow when saving or checking a report.
                 Resolve and read exact memory page relationships or Library items before editing, and preserve the observed item versions. Find an existing image with halo_album_find. For a scan use halo_scan_translation_status, then translate or keep only the reviewed text. Read halo_record_status before requesting a stop. Check halo_file_export_status before preparing an export. Opening a review or preparing an export does not prove that the user saved or shared a file.
             """.trimIndent(),
             "halo.sessions" to """

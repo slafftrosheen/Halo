@@ -15,7 +15,7 @@ private val operations = setOf(SHEET_CHART, SHEET_SAVE, SHEET_STATUS)
 
 internal data class HomeSheetEvidence(val selection: SheetChartSelection, val kind: SheetChartKind?,
     val chart: SheetChartData?, val state: String, val reportId: String? = null, val reportRevision: Long? = null,
-    val labels: SheetReportLabels = SheetReportLabels())
+    val labels: SheetReportLabels = SheetReportLabels(), val focusRow: Int? = null)
 
 internal fun SheetChartSelection.arguments(): Map<String, Any> = mapOf("noteId" to noteId, "revision" to revision,
     "column" to column, "rows" to rows)
@@ -60,8 +60,14 @@ internal fun decodeSheetReceipt(result: AgentStep.ToolOutcomeRecorded, arguments
     val labels = SheetReportLabels(if (args.has("chartTitle")) args.get("chartTitle") as String else null,
         if (args.has("seriesName")) args.get("seriesName") as String else null)
     val review = if (args.has("reviewTurnId")) setOf("reviewTurnId").also { require(WorkspaceActionIds.isValid(args.get("reviewTurnId") as String)) } else emptySet()
-    require(args.keys().asSequence().toSet() == selection.arguments().keys + labels.fields().keys + review + (if (kind == null) emptySet() else setOf("chartKind")))
+    val focus = if (args.has("focusRow")) {
+        require(result.toolId == SHEET_CHART)
+        args.integer("focusRow")
+    } else null
+    require(args.keys().asSequence().toSet() == selection.arguments().keys + labels.fields().keys + review +
+        (if (kind == null) emptySet() else setOf("chartKind")) + (if (focus != null) setOf("focusRow") else emptySet()))
     val body = JSONObject(payload)
+    require(body.has("focusRow") == (focus != null))
     val chart = if (result.toolId == SHEET_STATUS) null else {
         val data = if (result.toolId == SHEET_SAVE) body.getJSONObject("source") else body
         require(data.selection() == selection)
@@ -71,6 +77,7 @@ internal fun decodeSheetReceipt(result: AgentStep.ToolOutcomeRecorded, arguments
             SheetNumber(row, requireNotNull(sheetNumber(p.get("value") as String)))
         } }.also { require(it.zipWithNext().all { (a,b) -> a.row < b.row }) })
     }
+    if (focus != null) require(body.integer("focusRow") == focus && chart?.points?.any { it.row == focus } == true)
     val state = when (result.toolId) {
         SHEET_CHART -> "PREVIEW"
         SHEET_SAVE -> { require(body.get("chartKind") == kind?.name && body.get("created") is Boolean); "SAVED" }
@@ -79,7 +86,7 @@ internal fun decodeSheetReceipt(result: AgentStep.ToolOutcomeRecorded, arguments
     if (state == "SAVED") HomeSheetEvidence(selection, kind, chart, state,
         (body.get("reportId") as String).also { require(WorkspaceActionIds.isValid(it)) },
         body.integer("reportRevision").toLong().also { require(it > 0) }, labels)
-    else HomeSheetEvidence(selection, kind, chart, state, labels = labels)
+    else HomeSheetEvidence(selection, kind, chart, state, labels = labels, focusRow = focus)
 }.getOrNull()
 
 private fun JSONObject.integer(key: String) = (get(key) as Number).toString().toBigDecimal().intValueExact()

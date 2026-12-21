@@ -44,7 +44,7 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
         definition("halo_text_import", "Create an editable copy from an exact imported UTF-8 TXT/Markdown/CSV version. Pin the source; preserve original bytes and permissions. Unsupported encodings are rejected.", mapOf("objectId" to id, "version" to version)),
         definition("halo_text_get", "Read a bounded chunk of a local literal file document, its exact revision/format and total length. Chunk offsets are UTF-16 code units; truncated output is not the whole document.",
             mapOf("noteId" to id, "offset" to integer(0, 200000), "length" to integer(1, 4000)), listOf("noteId")),
-        definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.labels + SheetReportContract.turn + ("chartKind" to SheetReportContract.kind), SheetReportContract.source.keys.toList()),
+        definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional focusRow highlights one numeric row in this selection and returns its absolute zero-based index. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.focus + SheetReportContract.labels + SheetReportContract.turn + ("chartKind" to SheetReportContract.kind), SheetReportContract.source.keys.toList()),
         definition("halo_sheets_report_status", "Read the existing Notebook report ID/current revision for an original sheet selection and chart kind. Use after an uncertain save even if the sheet has changed. NO_RECEIPT is not permission to retry. Never creates a report.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
         definition("halo_sheets_save_report", "Save the exact chart selection as a paged Notebook chart and CSV table. Requires a verified committed chart review turn; never guess reviewTurnId. Read the sheet revision and preview the selected rows first; ask which rows/column if unclear. Supply BAR or LINE. The owner recomputes values locally. Returns the saved report ID and revision, not an exported chart image or file. Never repeat an uncertain write.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
         definition("halo_sheets_analyze", "Calculate the total, average, highest or lowest of literal numbers in one CSV column at its exact source revision. By default skip blanks, text and formulas. Set displayed=true for locally evaluated visible cells. Optional rows are 1–40 absolute zero-based indices. Optional rowText filters rows. Only highest and lowest return matching zero-based indices. No edits.",
@@ -121,7 +121,9 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                 "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status" -> {
                     val save = toolCall.functionName == "halo_sheets_save_report"
                     val status = toolCall.functionName == "halo_sheets_report_status"
-                    exact(SheetReportContract.source.keys + (if (save || status) setOf("chartKind", "reviewTurnId") else emptySet()), SheetReportContract.labels.keys + "reviewTurnId" + "chartKind")
+                    val focus = if (save || status) emptySet() else SheetReportContract.focus.keys
+                    exact(SheetReportContract.source.keys + (if (save || status) setOf("chartKind", "reviewTurnId") else emptySet()),
+                        SheetReportContract.labels.keys + "reviewTurnId" + "chartKind" + focus)
                     if ("chartKind" in args) SheetChartKind.valueOf(string("chartKind"))
                     val labels = SheetReportLabels(args["chartTitle"]?.let { string("chartTitle") }, args["seriesName"]?.let { string("seriesName") })
                     if ("reviewTurnId" in args && (!WorkspaceActionIds.isValid(string("reviewTurnId")) || !reviewAllowed(toolCall)))
@@ -136,7 +138,16 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                         tools.text.sheetReports.save(selection, SheetChartKind.valueOf(string("chartKind")), labels).toString(),
                         com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
                     else if (status) success(tools.text.sheetReports.lookup(selection, SheetChartKind.valueOf(string("chartKind")), labels))
-                    else success(tools.text.sheetReports.preview(selection).json())
+                    else {
+                        val chart = tools.text.sheetReports.preview(selection)
+                        val result = chart.json()
+                        if ("focusRow" in args) {
+                            val row = index(args["focusRow"])
+                            require(chart.points.any { it.row == row })
+                            result.put("focusRow", row)
+                        }
+                        success(result)
+                    }
                 }
                 "halo_sheets_analyze" -> {
                     exact(setOf("noteId", "revision", "column", "header", "calculation"), setOf("rowText", "displayed", "rows"))

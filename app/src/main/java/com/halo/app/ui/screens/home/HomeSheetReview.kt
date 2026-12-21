@@ -17,13 +17,16 @@ import kotlinx.coroutines.launch
 internal fun List<HomeReplyAction>.hasSheetOperation() = any { it.toolId in setOf(SHEET_CHART, SHEET_SAVE, SHEET_STATUS) }
 
 @Composable
-internal fun HomeSheetReview(response: PresentedAssistantResponse, enabled: Boolean, model: HomeViewModel, latest: Boolean = true) {
-    key(response) { SheetReviewContent(response, enabled, model, latest) }
+internal fun HomeSheetReview(response: PresentedAssistantResponse, enabled: Boolean, model: HomeViewModel,
+    onCell: ((String, Long, Int, Int) -> Unit)?, latest: Boolean = true) {
+    key(response) { SheetReviewContent(response, enabled, model, latest, onCell) }
 }
 
 @Composable
-private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Boolean, model: HomeViewModel, latest: Boolean) {
+private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Boolean, model: HomeViewModel, latest: Boolean,
+    onCell: ((String, Long, Int, Int) -> Unit)?) {
     val scope = rememberCoroutineScope()
+    val unavailable = stringResource(R.string.chart_unavailable)
     var expanded by remember { mutableStateOf(latest) }
     var review by remember { mutableStateOf<HomeSheetEvidence?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -33,6 +36,7 @@ private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Bo
     var title by remember { mutableStateOf("") }
     var series by remember { mutableStateOf("") }
     var initialized by remember { mutableStateOf(false) }
+    var focus by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(expanded) {
         if (!expanded) { review = null; return@LaunchedEffect }
         try {
@@ -42,6 +46,7 @@ private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Bo
                     kind = it.kind ?: SheetChartKind.BAR
                     title = it.labels.chartTitle.orEmpty()
                     series = it.labels.seriesName.orEmpty()
+                    focus = it.focusRow
                     initialized = true
                 }
             }
@@ -63,8 +68,8 @@ private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Bo
     val labels = com.halo.app.data.workspace.SheetReportLabels(title.trim().ifEmpty { null }, series.trim().ifEmpty { null })
     val editable = enabled && !busy && !attempted && source.state == "PREVIEW"
     if (latest && source.state == "PREVIEW" && !attempted) {
-        DisposableEffect(kind, labels, source) {
-            val style = SheetReviewBinding.Style(requireNotNull(response.turnId), response.conversationId, source.selection, kind, labels)
+        DisposableEffect(kind, labels, source, focus) {
+            val style = SheetReviewBinding.Style(requireNotNull(response.turnId), response.conversationId, source.selection, kind, labels, focus)
             SheetReviewBinding.show(style)
             onDispose { SheetReviewBinding.clear(style) }
         }
@@ -96,7 +101,37 @@ private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Bo
                     OutlinedTextField(series, { if (it.length <= 80 && it.none(Char::isISOControl)) series = it }, enabled = editable,
                         label = { Text(uiText("Series name")) }, singleLine = true)
                 }
-                SheetChartInspector(chart, kind == SheetChartKind.LINE, series)
+                SheetChartInspector(chart, kind == SheetChartKind.LINE, series, focus) { focus = it }
+                val row = focus ?: chart.points.first().row
+                val selection = source.selection
+                val address = com.halo.app.data.workspace.sheetColumnName(selection.column) + (row + 1)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (onCell != null) OutlinedButton({
+                        if (!busy) {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val graph = com.halo.app.di.ManualDependencyGraph
+                                    val family = graph.kidsPreferences.adultActionRevision()
+                                    check(model.reviewedSheet(response) == source && chart.points.any { it.row == row })
+                                    val route = graph.workspaceContinuity.sheetRoute(selection.noteId, selection.revision)
+                                    check(model.reviewedSheet(response) == source)
+                                    graph.kidsPreferences.requireAdultAction(family)
+                                    onCell(route, selection.revision, selection.column, row)
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { message = unavailable }
+                                finally { busy = false }
+                            }
+                        }
+                    }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled && !busy) {
+                        Text(stringResource(R.string.chart_cell, address))
+                    }
+                    if (latest && editable) TextButton(model::requestVoiceModeStart,
+                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        enabled = !model.voiceModeActive.collectAsState().value) { Text(uiText("Talk")) }
+                }
+                if (latest && editable) Text(stringResource(R.string.chart_voice_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         if (source.state == "PREVIEW" && !source.chart?.points.isNullOrEmpty() && !attempted)

@@ -939,6 +939,14 @@ fun AppShell(
                         onChatModels = { navigateSafely("settings/intelligence/models?providerId=${android.net.Uri.encode(it)}&role=CHAT") },
                         onRequestMicrophonePermission = onRequestPermissions,
                         onOpenZone6HomeDestination = ::navigateSafely,
+                        onChartCell = if (kidsMode || privateShell) null else { route, version, column, row ->
+                            navigateSafely(route)
+                            val target = navController.currentBackStackEntry
+                            if (target?.destination?.route?.substringBefore('?') == "sheets" &&
+                                target.arguments?.getString("objectId") == android.net.Uri.parse(route).getQueryParameter("objectId")) {
+                                target.savedStateHandle["report.cells"] = longArrayOf(version, column.toLong(), row.toLong(), row.toLong())
+                            }
+                        },
                         onStartNote = if (makingNote) null else ({
                             makingNote = true
                             homeEntryScope.launch {
