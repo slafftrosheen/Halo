@@ -49,4 +49,16 @@ At most three closed plot blocks per committed reply qualify, each with a maximu
 
 The compiler and card tests cover syntax limits, unsupported calls, precedence, numeric gaps, incomplete fences, bounded chart projections and multilingual requests. Compose tests exercise switching chart types, editing, errors, message isolation and provider setup versus selection.
 
-Physical phone, microphone recognition, permitted paid provider inference, installed on-device model output and process-death readback require separate acceptance. The bundled skill manifests describe the available catalog. Individual operations still depend on device support, installed models, enabled integrations and policy.
+### Beta validation, 2026-12-21
+
+The debug build of 1.0-beta.1 (3) used source commit `87771884894ff5eb99f068fbe6959fe4852bbe7a`. The two local Android Studio settings files were excluded from source control changes. The packaged APK and the installed base APK had the same SHA-256 digest, `2905766b11e75af8839118a88c51869698a025f48098cb80ccb250a5a59465e3`. A physical Android API 37 phone completed a cold start and displayed the welcome screen. No onboarding choices or provider credentials were supplied during verification.
+
+The focused Gradle run passed all 93 tests, with 49 app tests, 30 AI router tests and 14 cognition tests. The narrow plot render was inspected at 328 dp. `HostFirstSkillAuditTest` reported 51 enabled skills, 399 registered tools and zero orphaned, unresolved, duplicate or permission-mismatched entries. Registration alone does not establish that each operation works on the phone.
+
+| Workflow | Automated evidence | Device acceptance remaining |
+| --- | --- | --- |
+| Choose a chat model | Setup, model browser callback, selection failure and router tests | Exercise configured local and authorized cloud models, then check selection after restart |
+| Inspect a chart in a saved answer | Committed reply gating, chart type, signed values, table disclosure and answer isolation | Generate answers using typed and spoken requests on both routes and reopen after process death |
+| Adjust a calculator and edit its expression | Named inputs, recalculated totals, zoom precision, invalid code and reset boundaries | Check phone interaction, real provider formatting and copy behavior |
+
+The existing `halo.provider.configuration` skill exposes `halo_provider_catalog`, `halo_provider_state`, `halo_provider_refresh_models` and `halo_provider_test_connection`. It cannot approve a provider switch. The saved-chat operations `halo_chat_answer_cards` and `halo_chat_answer_select` retain their existing scope. Plot cursor and editor changes are local gestures with no new registry operation, durable outcome or replay. Voice recognition and live provider acceptance remain open.
