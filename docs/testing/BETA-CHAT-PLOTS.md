@@ -9,7 +9,7 @@ Choose **Interactive plot** in that same menu to work offline. On an empty chat 
 | Try | Expected behavior |
 | --- | --- |
 | Ask for a graph of a sine wave with adjustable amplitude | A committed function block opens with a movable cursor, zoom and parameter controls. Tap or drag across the line, or move the slider to inspect a value. |
-| Ask for a chart of daily temperatures of −3, 0 and 5 degrees | A two-column numeric Markdown table becomes a native chart. Switch between bars and a line, inspect a point and disclose the original rows. |
+| Ask for a chart of daily temperatures of −3, 0 and 5 degrees | A Markdown table with a label column and one to three numeric columns becomes a native chart. Select the measure when comparing multiple columns. Switch between bars and a line, inspect a point and disclose the original rows. |
 | Open the plot editor and replace the return value with `Math.sqrt(x)` | Compile shows a gap for negative inputs. An unsupported call reports a character position. Reset restores the supplied code. Copy preserves an edited version outside the temporary preview. |
 
 ## Reply contract
@@ -36,14 +36,14 @@ The x header takes a minimum, maximum and label. Each parameter header takes a m
 
 The compiler accepts a single JavaScript function named `plot`, with arguments `x`, `x, a` or `x, a, b`. It compiles the returned arithmetic expression to a bounded list of stack instructions. Supported operations include decimal numbers, parentheses, unary minus, arithmetic operators (+, -, *, /), Math.PI and Math functions sin, cos, abs, sqrt, exp, log, min, max and pow. Parameters default to 1 with a range of −5 to 5. The graph samples 161 points per update. It is an approximation and may miss discontinuities between samples.
 
-At most three closed plot blocks per committed reply qualify, each with a maximum of 1,024 UTF-16 code units, 128 instructions and 24 levels of expression parsing. A JavaScript fence beginning with `function plot(` also qualifies. Other languages, incomplete fences and excess blocks retain the normal code display. Non-finite results and magnitudes above 10¹⁰⁰ become missing samples. There is no host access, variable assignment, network call, loop, eval or general script execution. The separate [offline command qualification gate](B2-OFFLINE-COMMAND.md) stays closed.
+At most three closed plot blocks per committed reply qualify, each with a maximum of 1,024 UTF-16 code units, 128 instructions and 24 levels of expression parsing. A JavaScript fence beginning with `function plot(` also qualifies. Other languages, incomplete fences and excess blocks retain the normal code display. Non-finite results and magnitudes above 10¹⁰⁰ become missing samples. There is no host access, variable assignment, network call, loop, eval or general script execution. A separate [review console](B2-OFFLINE-COMMAND.md) runs Python and JavaScript only after explicit local confirmation in the debug beta.
 
 ## Ownership and persistence
 
 - The committed answer remains the source for inspection, save, reopen and readback. Local edits and cursor movement never mutate chat history. Android can restore viewport controls. Reopening the saved chat reconstructs its plots from the original message. A preview is not a tool receipt.
 - These are presentation controls. No new model-callable host action or approval route is introduced. Existing checklist and quiz progress uses the [versioned saved-chat operations](B2-CHAT-CARD-INTERACTIONS.md). Existing script review and export remain separate from visual previews.
 - Provider discovery and checks use the existing `halo.provider.configuration` skill. Changing the account used for future requests remains a user choice. No picker action transmits a prompt or credentials to a model.
-- The plot and code icons were processed as two editable shape layers in Picsart and converted from the resulting Bézier geometry to Android vector drawables. No runtime asset fetch is needed.
+- The plot, terminal and code icons were processed as two editable shape layers in Picsart and converted from the resulting Bézier geometry to Android vector drawables. No runtime asset fetch is needed.
 
 ## Acceptance
 

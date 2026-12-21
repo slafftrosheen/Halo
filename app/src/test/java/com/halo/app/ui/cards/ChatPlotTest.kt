@@ -65,6 +65,14 @@ class ChatPlotTest {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w360dp-h800dp")
 class VisualChatPlotTest {
+    @Test fun multipleMetricsOnPhone() = captureRoboImage {
+        HostlessHaloTheme {
+            Column(Modifier.width(328.dp).padding(12.dp)) {
+                SeriesPlot(requireNotNull(consoleChart("Week,Sales,Costs\nMon,12,4\nTue,8,2\nWed,18,8\nThu,24,10\nFri,21,11")))
+            }
+        }
+    }
+
     @Test fun narrowPlot() = captureRoboImage {
         HostlessHaloTheme {
             Column(Modifier.width(328.dp)) { ChatPlot(SAMPLE_PLOT) }
