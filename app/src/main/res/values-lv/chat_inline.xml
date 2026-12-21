@@ -1,0 +1,20 @@
+<resources>
+    <string name="preview_previous">Atpakaļ</string>
+    <string name="preview_next">Tālāk</string>
+    <string name="preview_map_credit">Pārskats · Natural Earth</string>
+    <string name="preview_wrap">Aplauzt rindas</string>
+    <string name="preview_unwrap">Neaplauzt</string>
+    <string name="preview_less">Rādīt mazāk</string>
+    <string name="preview_all">Rādīt vairāk</string>
+    <string name="preview_plain">Tikai slaidu teksts</string>
+    <string name="preview_truncated">Priekšskatījums līdz 16 384 rakstzīmēm</string>
+    <string name="preview_draft">Pieskaries darbībai, lai sagatavotu ziņu. Pārbaudi to pirms sūtīšanas.</string>
+    <string name="preview_access">Lietotņu atļaujas</string>
+    <string name="preview_services">MCP pakalpojumi</string>
+    <string name="preview_empty">Pievieno serveri, lai atrastu tā rīkus.</string>
+    <string name="preview_manage">Pievienot vai pārvaldīt serverus</string>
+    <string name="preview_tool">Ko dara MCP rīks “%1$s” un kādi dati tam vajadzīgi?</string>
+    <string name="preview_no_text">Slaidā nav teksta</string>
+    <string name="preview_zoom_in">Tuvināt</string>
+    <string name="preview_zoom_out">Tālināt</string>
+</resources>

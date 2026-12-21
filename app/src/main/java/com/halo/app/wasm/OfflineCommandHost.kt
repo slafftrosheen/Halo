@@ -32,18 +32,24 @@ internal class CommandReceipt(val outcome: CommandOutcome, val output: String = 
 internal class OfflineCommandHost(context: Context, private val allows: (CommandDraft) -> Boolean) {
     private val app = context.applicationContext
     private val admission = CommandAdmission(SystemClock::elapsedRealtime)
+    fun available(language: CommandLanguage) = sandboxAvailable() && (language.bundled || AndroidCompiler.installed(app))
     fun confirmed(draft: CommandDraft): UUID? = admission.confirmed(draft)
     fun revoke() = admission.revoke()
 
     suspend fun execute(id: UUID, current: CommandDraft): CommandReceipt = withContext(Dispatchers.Main.immediate) {
         val reviewed = admission.consume(id, current) ?: return@withContext CommandReceipt(CommandOutcome.REVIEW_REQUIRED)
-        if (!reviewed.language.bundled || !sandboxAvailable()) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
+        if (!available(reviewed.language)) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
         if (!active.compareAndSet(false, true)) return@withContext CommandReceipt(CommandOutcome.BUSY)
         var dispatched = false
         try {
-            withTimeoutOrNull(12_000) {
+            withTimeoutOrNull(if (reviewed.language.bundled) 12_000L else 120_000L) {
                 if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
-                val assets = withContext(Dispatchers.IO) { loadAssets(reviewed.language) }
+                val compiled = if (reviewed.language.bundled) null else {
+                    val result = AndroidCompiler.compile(app, reviewed) { allows(reviewed) }
+                    if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
+                    result.module ?: return@withTimeoutOrNull CommandReceipt(CommandOutcome.FAILED, result.diagnostic)
+                }
+                val assets = withContext(Dispatchers.IO) { loadAssets(reviewed.language, compiled) }
                 JavaScriptSandbox.createConnectedInstanceAsync(app).await().use { sandbox ->
                     if (!supportsCommands(sandbox)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.UNAVAILABLE)
                     val limits = IsolateStartupParameters().apply {
@@ -54,7 +60,7 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
                         if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
                         isolate.provideNamedData("image", assets.image)
                         isolate.provideNamedData("random", assets.entropy)
-                        isolate.provideNamedData("source", reviewed.source.encodeToByteArray())
+                        isolate.provideNamedData("source", if (compiled == null) reviewed.source.encodeToByteArray() else byteArrayOf())
                         isolate.provideNamedData("stdin", reviewed.stdin.encodeToByteArray())
                         val result = withTimeoutOrNull(8_000) {
                             dispatched = true
@@ -71,7 +77,7 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
 
     private class Assets(val image: ByteArray, val adapter: String, val entropy: ByteArray)
 
-    private fun loadAssets(language: CommandLanguage): Assets {
+    private fun loadAssets(language: CommandLanguage, compiled: ByteArray?): Assets {
         fun read(name: String, length: Int, expected: String): ByteArray {
             val bytes = ByteArray(length)
             DataInputStream(app.assets.open("b2/$name")).use { it.readFully(bytes); check(it.read() == -1) }
@@ -79,8 +85,8 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
             check(digest == expected)
             return bytes
         }
-        val adapter = read("command.js", 5277, "c89acf0ba79190ad32165956de85266780aa844d04ad0179ea8d0d3bf28e9cdc")
-        return Assets(read(language.asset, language.bytes, language.sha256), adapter.decodeToString(),
+        val adapter = read("command.js", 7143, "ebf11fea271afbfda6a98d4694633997b934674fbe6dfc78b3e18735ba2f4f01")
+        return Assets(compiled ?: read(language.asset, language.bytes, language.sha256), adapter.decodeToString(),
             ByteArray(16384).also { SecureRandom().nextBytes(it) })
     }
 

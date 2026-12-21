@@ -496,7 +496,7 @@ fun HomeScreen(
     var showSelectionHelp by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showToday by rememberSaveable { mutableStateOf(false) }
-    var webSearchDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var webSearchDraft by remember(draftKey) { mutableStateOf<String?>(null) }
     var showTaskDetails by rememberSaveable(draftKey) { mutableStateOf(false) }
     val offerPrivateChat: ((com.halo.app.data.PersistedConversation) -> Unit)? = onOpenZone6HomeDestination?.let { navigate ->
         { chat ->
@@ -517,11 +517,6 @@ fun HomeScreen(
         onNew = { showHistory = false; viewModel.newConversation() }, onDismiss = { showHistory = false },
         onMakePrivate = offerPrivateChat?.takeUnless { changingConversation },
         onSearchSaved = onOpenZone6HomeDestination?.let { open -> { showHistory = false; open("notebook/conversations") } })
-    webSearchDraft?.let { query ->
-        com.halo.app.ui.online.GroundedWebSearchDialog(query, onOpenWorkspace = onOpenZone6HomeDestination) {
-            webSearchDraft = null
-        }
-    }
     if (showToday) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showToday = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -537,6 +532,9 @@ fun HomeScreen(
 
     var modeMenuExpanded by remember { mutableStateOf(false) }
     val canChoose = !changingConversation && !isActiveSession && !isListening && !isSpeechProcessing && !presentation.needsReview
+    var showConnections by remember(canChoose, draftKey) { mutableStateOf(false) }
+    val connections: (() -> Unit)? = if (canChoose && onOpenZone6HomeDestination != null)
+        ({ focusManager.clearFocus(); showConnections = true }) else null
     var choosing by remember(canChoose, draftKey) { mutableStateOf(false) }
     var plotting by remember(draftKey) { mutableStateOf(false) }
     val chooseProvider: (() -> Unit)? = if (canChoose) ({ choosing = true }) else null
@@ -604,7 +602,8 @@ fun HomeScreen(
                     HomeToolAction.WEB -> webSearchDraft = textInput
                     HomeToolAction.RESEARCH_DRAFT -> prepareEarlierQuestion(researchPrompt)
                     HomeToolAction.MAPS_DRAFT -> prepareEarlierQuestion(mapsPrompt)
-                    HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY, HomeToolAction.CONNECTIONS -> viewModel.openToolScreen(action)
+                    HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY -> viewModel.openToolScreen(action)
+                    HomeToolAction.CONNECTIONS -> connections?.invoke() ?: viewModel.openToolScreen(action)
                     HomeToolAction.TIMER -> { quickValue = "120"; quickAction = "Timer" }
                     HomeToolAction.OPEN_APP -> { quickValue = ""; quickAction = "Open app" }
                     HomeToolAction.START_VOICE -> viewModel.startVoiceMode()
@@ -623,10 +622,6 @@ fun HomeScreen(
             }, onDismiss = { showActions = false },
             initialGroup = HomeToolGroup.entries.firstOrNull { it.name == toolGroup } ?: HomeToolGroup.CREATE, initialEntry = toolEntry)
     }
-    importedSource?.let { source -> HomeImportedSourceDialog(source,
-        onAttach = viewModel::attachImportedSource, onStudy = viewModel::openImportedSourceInStudy,
-        onNotebook = { viewModel.dismissImportedSource(); viewModel.openToolScreen(HomeToolAction.NOTEBOOK) },
-        onDismiss = viewModel::dismissImportedSource, binding = bindingSource) }
     if (sourceImportFailed) androidx.compose.material3.AlertDialog(
         onDismissRequest = { viewModel.sourceImportFailed.value = false },
         title = { Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_attach_import_failed)) },
@@ -671,6 +666,15 @@ fun HomeScreen(
     val actingOnPhone = (uiState.sessionState as? CognitiveSessionState.ExecutingTool)
         ?.toolId?.let(::homeIsPhoneAction) == true
     val feedScroll = rememberScrollState()
+    val visualChip = contextChips.firstOrNull { it.mediaRef != null && it.focus.state !in setOf(
+        com.halo.runtime.cognition.context.ContextReferenceState.EXPIRED,
+        com.halo.runtime.cognition.context.ContextReferenceState.SOURCE_UNAVAILABLE) }
+    LaunchedEffect(importedSource?.objectId, webSearchDraft, showConnections, visualChip?.mediaRef?.id) {
+        if (importedSource != null || webSearchDraft != null || showConnections || visualChip != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            feedScroll.scrollTo(feedScroll.maxValue)
+        }
+    }
     val liveAnswer = uiState.presentedIdentity
     val replyAnchor = remember(draftKey, liveAnswer?.requestId ?: liveAnswer?.turnId) { HomeReplyAnchor() }
         .takeIf { responseText.isNotBlank() && !priorSavedReply && !presentation.needsReview &&
@@ -904,7 +908,7 @@ fun HomeScreen(
                 Modifier.padding(horizontal = 20.dp).then(titleModifier))
             Box(Modifier.padding(horizontal = 16.dp)) {
                 HomeChatActions(canStartNew = !changingConversation, canClear = canClearChat,
-                    onChooseProvider = chooseProvider, onPlot = { plotting = true },
+                    onChooseProvider = chooseProvider, onPlot = { plotting = true }, onConnections = connections,
                     onFindSaved = searchSaved, canFindSaved = canFindSaved, onLocalActions = openLocalActions,
                     titleModifier = if (showStarts) null else Modifier.padding(start = 4.dp).then(titleModifier),
                     onMakePrivate = privateCurrentChat,
@@ -922,7 +926,7 @@ fun HomeScreen(
         if (!shellOwnsOrb && (!shortScreen || !keyboardVisible)) Box(Modifier.fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = if (shortScreen) 4.dp else 12.dp)) {
             HomeChatHeader(mode = uiText(homeModeLabel(currentMode)),
-                onChooseProvider = chooseProvider, onPlot = { plotting = true },
+                onChooseProvider = chooseProvider, onPlot = { plotting = true }, onConnections = connections,
                 modeEnabled = !changingConversation && !isActiveSession && !isListening && !isSpeechProcessing,
                 onMode = { modeMenuExpanded = true }, onHistory = { showHistory = true },
                 onNew = viewModel::newConversation, onUpdates = onOpenNotificationInbox,
@@ -1220,8 +1224,25 @@ fun HomeScreen(
                 !(answersNeedSetup && uiState.presentedIdentity?.providerId == "native")) {
                 HomeNextForYou(nextActions, onPick = { viewModel.performNextAction(it) })
             }
-
-
+            visualChip?.let { chip -> chip.mediaRef?.let { ref ->
+                androidx.compose.runtime.key(ref.id) {
+                    com.halo.app.capture.VisualAttachmentThumbnail(com.halo.app.capture.VisualAttachment(ref, chip.title),
+                        Modifier.fillMaxWidth().height(180.dp), large = true)
+                }
+            } }
+            importedSource?.let { source -> HomeImportedSourceDialog(source,
+                onAttach = viewModel::attachImportedSource, onStudy = viewModel::openImportedSourceInStudy,
+                onNotebook = { viewModel.dismissImportedSource(); viewModel.openToolScreen(HomeToolAction.NOTEBOOK) },
+                onDismiss = viewModel::dismissImportedSource, binding = bindingSource,
+                preview = { com.halo.app.ui.cards.ChatFilePreview(source.objectId) }) }
+            webSearchDraft?.let { query -> androidx.compose.runtime.key(draftKey, query) {
+                com.halo.app.ui.online.GroundedWebSearchDialog(query, onOpenWorkspace = onOpenZone6HomeDestination,
+                    inline = true) { webSearchDraft = null }
+            } }
+            if (showConnections && onOpenZone6HomeDestination != null) ChatConnections(
+                open = { route -> showConnections = false; onOpenZone6HomeDestination(route) },
+                draft = if (canFindSaved) ({ text -> showConnections = false; prepareEarlierQuestion(text) }) else null,
+                close = { showConnections = false })
         }
         if (!followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End) {

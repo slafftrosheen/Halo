@@ -1,0 +1,20 @@
+<resources>
+    <string name="preview_previous">Назад</string>
+    <string name="preview_next">Далее</string>
+    <string name="preview_map_credit">Обзор · Natural Earth</string>
+    <string name="preview_wrap">Переносить</string>
+    <string name="preview_unwrap">Без переноса</string>
+    <string name="preview_less">Свернуть</string>
+    <string name="preview_all">Показать ещё</string>
+    <string name="preview_plain">Только текст слайдов</string>
+    <string name="preview_truncated">Первые 16 384 символа</string>
+    <string name="preview_draft">Нажмите на действие, чтобы создать черновик. Проверьте его перед отправкой.</string>
+    <string name="preview_access">Доступ приложений</string>
+    <string name="preview_services">Сервисы MCP</string>
+    <string name="preview_empty">Подключите сервер, чтобы увидеть его инструменты.</string>
+    <string name="preview_manage">Добавить или настроить сервер</string>
+    <string name="preview_tool">Что делает инструмент MCP «%1$s» и какие данные ему нужны?</string>
+    <string name="preview_no_text">На слайде нет текста</string>
+    <string name="preview_zoom_in">Приблизить</string>
+    <string name="preview_zoom_out">Отдалить</string>
+</resources>

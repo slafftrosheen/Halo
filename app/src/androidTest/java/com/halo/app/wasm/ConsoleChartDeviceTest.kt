@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.halo.app.R
+import com.halo.app.data.notebook.WorkspaceObjectId
+import com.halo.app.data.workspace.*
 import com.halo.app.ui.cards.SeriesPlot
 import com.halo.app.ui.cards.consoleChart
 import com.halo.runtime.cognition.conversation.ConversationTurn
@@ -20,6 +22,141 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun previewHtmlAndBrowseSlidesAndPinsInTheSameConversation() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val content = androidx.compose.runtime.mutableStateOf("~~~halo-slides\n# Start\n---\n# Finish\n~~~")
+        compose.setContent { MaterialTheme {
+            androidx.compose.runtime.CompositionLocalProvider(com.halo.app.ui.cards.LocalChatTableOwner provides "demo") {
+                com.halo.app.ui.glass.components.HaloMarkdownText(content.value, allowWebContent = true, interactivePlots = true)
+            }
+        } }
+        compose.onNodeWithText(app.getString(R.string.preview_next)).performClick()
+        compose.onNodeWithText("Finish").assertIsDisplayed()
+        compose.runOnIdle { content.value = "~~~halo-map\n56.95|24.11|Riga\n59.44|24.75|Tallinn\n~~~" }
+        compose.onNodeWithText(app.getString(R.string.preview_next)).performClick()
+        compose.onNodeWithText("Tallinn", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("+").performClick()
+        compose.onNodeWithText("×2").assertIsDisplayed()
+        compose.runOnIdle { content.value = "~~~html\n<h1>Local</h1>\n~~~" }
+        compose.onNodeWithText("Preview").performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("Code").performClick()
+        compose.onNodeWithText("<h1>Local</h1>").assertIsDisplayed()
+    }
+
+    @Test fun connectorPanelNavigatesToServerSetupWithoutSendingADraft() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        var route = ""
+        compose.setContent { MaterialTheme {
+            com.halo.app.ui.screens.home.ChatConnections(open = { route = it },
+                draft = { error("Unexpected draft") }, close = {})
+        } }
+        compose.onNodeWithText(app.getString(R.string.preview_manage)).performClick()
+        compose.runOnIdle { assertEquals("advanced/servers", route) }
+    }
+
+    @Test fun inlineFileMovesBetweenPagesAndDropsUnavailableContent() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = java.io.File(app.cacheDir, "coach-captures").apply { mkdirs() }
+        val file = java.io.File.createTempFile("halo-chat-test-", ".pdf", directory)
+        try {
+            val document = android.graphics.pdf.PdfDocument()
+            try {
+                for (i in 1..2) {
+                    val page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(250, 320, i).create())
+                    page.canvas.drawText("Test page $i", 30f, 60f, android.graphics.Paint())
+                    document.finishPage(page)
+                }
+                file.outputStream().use { document.writeTo(it) }
+            } finally { document.close() }
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".captures", file)
+            val source = androidx.compose.runtime.mutableStateOf(WorkspaceFile(WorkspaceObjectId("demo-file"),
+                uri, "test.pdf", "application/pdf", file.length(), FilePermissionMode.READ_ONLY,
+                ContentOwnership.EXTERNAL_REFERENCE, WorkspaceFileAvailability.AVAILABLE, null))
+            compose.setContent { MaterialTheme { Column { com.halo.app.ui.cards.ChatLocalPreview(source.value) } } }
+            fun awaitPage(number: Int) {
+                val label = "$number / 2"
+                compose.waitUntil(10000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(label).assertIsDisplayed()
+            }
+            awaitPage(1)
+            compose.onNodeWithText(app.getString(R.string.preview_next)).performClick()
+            awaitPage(2)
+            compose.runOnIdle { source.value = source.value.copy(availability = WorkspaceFileAvailability.MISSING) }
+            compose.onNodeWithContentDescription("test.pdf").assertDoesNotExist()
+            compose.onNodeWithText("2 / 2").assertDoesNotExist()
+        } finally { file.delete() }
+    }
+
+    private fun compileExample(tag: String, source: String) {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val turn = ConversationTurn("demo", "plot sample", "```$tag\n$source\n```", 1, "demo-chat",
+            mapOf("commitId" to "demo-commit", "providerId" to "synthetic"))
+        val owner = ScriptReviewOwner(app, { _, _ -> turn }, { true }, { { true } })
+        val script = requireNotNull(TurnScript.from(turn))
+        org.junit.Assume.assumeTrue("Optional Halo Compiler APK required", AndroidCompiler.installed(app))
+        assertTrue(owner.available(script.language))
+        val review = owner.open(script, script.version)
+        try {
+            runBlocking { owner.confirm(review, "4\n") }
+            val result = requireNotNull(owner.status(script))
+            assertEquals(result.output.take(600), CommandOutcome.FINISHED, result.outcome)
+            assertEquals("Day,Sales,Costs\n1,4,1\n2,8,2\n3,12,3", result.output.trim())
+            assertNotNull(consoleChart(result.output))
+        } finally { owner.dismiss(review.id) }
+    }
+
+    @Test fun compileCOnAndroid() = compileExample("c", """
+#include <stdio.h>
+int main(void) {
+    int rate;
+    if (scanf("%d", &rate) != 1 || rate < 0 || rate > 10000) return 1;
+    puts("Day,Sales,Costs");
+    for (int i = 1; i <= 3; ++i) printf("%d,%d,%d\n", i, rate*i, i);
+    return 0;
+}
+""")
+
+    @Test fun compileCPPOnAndroid() = compileExample("cpp", """
+#include <iostream>
+int main() {
+    int rate;
+    if (!(std::cin >> rate) || rate < 0 || rate > 10000) return 1;
+    std::cout << "Day,Sales,Costs\n";
+    for (int i = 1; i <= 3; ++i) std::cout << i << ',' << i*rate << ',' << i << '\n';
+}
+""")
+
+    @Test fun compileRUSTOnAndroid() = compileExample("rust", """
+fn main() {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    let rate: u32 = line.trim().parse().unwrap();
+    assert!(rate <= 10000);
+    println!("Day,Sales,Costs");
+    for i in 1..=3 {
+        println!("{},{},{}", i, rate * i, i);
+    }
+}
+""")
+
+    @Test fun compileGOOnAndroid() = compileExample("go", """
+package main
+
+import "fmt"
+
+func main() {
+	var rate int
+	if _, err := fmt.Scan(&rate); err != nil || rate < 0 || rate > 10000 {
+		panic("Invalid rate")
+	}
+	fmt.Println("Day,Sales,Costs")
+	for i := 1; i <= 3; i++ {
+		fmt.Printf("%d,%d,%d\n", i, rate*i, i)
+	}
+}
+""")
 
     @Test fun reviewedCodeProducesAnInteractiveChartAndAnEditRequiresFreshConsent() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext

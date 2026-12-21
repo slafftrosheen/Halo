@@ -1,0 +1,20 @@
+<resources>
+    <string name="preview_previous">Wstecz</string>
+    <string name="preview_next">Dalej</string>
+    <string name="preview_map_credit">Przegląd · Natural Earth</string>
+    <string name="preview_wrap">Zawijaj</string>
+    <string name="preview_unwrap">Bez zawijania</string>
+    <string name="preview_less">Pokaż mniej</string>
+    <string name="preview_all">Pokaż więcej</string>
+    <string name="preview_plain">Tylko tekst slajdów</string>
+    <string name="preview_truncated">Podgląd do 16 384 znaków</string>
+    <string name="preview_draft">Dotknij działania, aby przygotować wiadomość. Sprawdź ją przed wysłaniem.</string>
+    <string name="preview_access">Uprawnienia aplikacji</string>
+    <string name="preview_services">Usługi MCP</string>
+    <string name="preview_empty">Połącz serwer, aby zobaczyć jego narzędzia.</string>
+    <string name="preview_manage">Dodaj serwer lub zarządzaj serwerami</string>
+    <string name="preview_tool">Do czego służy narzędzie MCP „%1$s” i jakich danych wymaga?</string>
+    <string name="preview_no_text">Slajd bez tekstu</string>
+    <string name="preview_zoom_in">Powiększ</string>
+    <string name="preview_zoom_out">Pomniejsz</string>
+</resources>

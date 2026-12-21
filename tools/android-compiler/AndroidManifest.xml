@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.halo.compiler" android:versionCode="1" android:versionName="1.0-beta.1">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <queries><package android:name="com.aistudio.braintool.xkqzps"/></queries>
+    <application android:allowBackup="false" android:extractNativeLibs="true" android:label="Halo Compiler"
+        android:usesCleartextTraffic="false">
+        <service android:name=".CompileService" android:exported="true"/>
+    </application>
+</manifest>

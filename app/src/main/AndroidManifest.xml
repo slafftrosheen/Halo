@@ -58,6 +58,7 @@
         android:usesPermissionFlags="neverForLocation" />
 
     <queries>
+        <package android:name="com.halo.compiler" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />

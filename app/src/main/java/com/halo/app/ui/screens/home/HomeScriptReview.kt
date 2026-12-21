@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.di.ManualDependencyGraph
 import com.halo.app.language.uiText
-import com.halo.app.wasm.sandboxAvailable
 import com.halo.app.wasm.TurnScript
 import com.halo.runtime.cognition.conversation.ConversationTurn
 import kotlinx.coroutines.CancellationException
@@ -76,7 +75,7 @@ internal fun HomeScriptReview(chat: String?) {
             catch (_: Exception) { receipt = "Could not confirm the operation. Check the review or Workspace before retrying." }
             finally { busy = false } }
     }
-    val supported = remember(review.id) { script.language.bundled && sandboxAvailable() }
+    val supported = remember(review.id) { owner.available(script.language) }
     val running = review.started && review.outcome == null
     val clean = workingText == review.text && !busy && !review.started
     val valid = remember(workingText, input) {
@@ -114,6 +113,7 @@ internal fun HomeScriptReview(chat: String?) {
                     HorizontalDivider()
                 }
                 Text(stringResource(when {
+                    !script.language.bundled && supported -> R.string.console_android_compiler
                     !script.language.bundled -> R.string.console_compiler
                     supported -> R.string.console_notice
                     else -> R.string.console_unavailable

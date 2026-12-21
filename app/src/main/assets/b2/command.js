@@ -1,28 +1,67 @@
-// Static entry point. Only pinned interpreter bytes are compiled. Source and stdin
-// are opaque buffers, never interpolated into this script or evaluated by V8.
+// Pinned interpreters take nonempty source. The compiler branch receives only WASI bytes.
+// Source and stdin are always opaque buffers and never interpolated into this script.
 (async () => {
     'use strict';
     const consume = name => android.consumeNamedDataAsArrayBuffer(name);
     const [image, source, stdin, random] = await Promise.all(
         ['image', 'source', 'stdin', 'random'].map(async name => new Uint8Array(await consume(name)))
     );
-    // The pinned, digest-checked binaries each declare a single unbounded memory.
-    // Replace its maximum before instantiation. Reject any other section layout.
-    const python = image.length === 26267204;
-    const at = python ? 14125 : 3389;
-    const initial = python ? [160, 1] : [35];
-    const expected = [5, initial.length + 2, 1, 0, ...initial];
-    if (!expected.every((byte, i) => image[at - 2 + i] === byte)) throw Error('memory layout');
-    const end = at + 2 + initial.length;
-    const moduleBytes = new Uint8Array(image.length + 2);
-    moduleBytes.set(image.subarray(0, end));
-    moduleBytes[at - 1] += 2;
-    moduleBytes[at + 1] = 1;
-    moduleBytes.set([128, 12], end); // 1536 pages = 96 MiB
-    moduleBytes.set(image.subarray(end), end + 2);
+    const compiled = source.length === 0;
+    const python = !compiled && image.length === 26267204;
+    let moduleBytes;
+    if (compiled) {
+        // Accept one ordinary wasm32 memory. Cap the initial and maximum
+        // sizes before instantiation, including Go's growable memory.
+        let cursor = 8;
+        function read() {
+            let value = 0;
+            for (let shift = 0; shift <= 28; shift += 7) {
+                if (cursor >= image.length) throw Error('truncated');
+                const b = image[cursor++];
+                value += (b & 127) * 2 ** shift;
+                if (b < 128) return value;
+            }
+            throw Error('length');
+        }
+        while (cursor < image.length) {
+            const start = cursor;
+            const section = image[cursor++];
+            const size = read();
+            const end = cursor + size;
+            if (end > image.length) throw Error('section');
+            if (section !== 5) { cursor = end; continue; }
+            if (read() !== 1) throw Error('memory count');
+            const flags = read();
+            const min = read(), max = flags === 1 ? Math.min(read(), 1536) : 1536;
+            if (flags > 1 || min > max || cursor !== end) throw Error('memory');
+            const leb = n => n < 128 ? [n] : [(n & 127) | 128, n >> 7];
+            const data = [1, 1, ...leb(min), ...leb(max)];
+            const replacement = [5, data.length, ...data];
+            moduleBytes = new Uint8Array(start + replacement.length + image.length - end);
+            moduleBytes.set(image.subarray(0, start));
+            moduleBytes.set(replacement, start);
+            moduleBytes.set(image.subarray(end), start + replacement.length);
+            break;
+        }
+        if (!moduleBytes) throw Error('memory missing');
+    } else {
+        // The pinned, digest-checked binaries each declare a single unbounded memory.
+        // Replace its maximum before instantiation. Reject any other section layout.
+        const at = python ? 14125 : 3389;
+        const initial = python ? [160, 1] : [35];
+        const expected = [5, initial.length + 2, 1, 0, ...initial];
+        if (!expected.every((byte, i) => image[at - 2 + i] === byte)) throw Error('memory layout');
+        const end = at + 2 + initial.length;
+        moduleBytes = new Uint8Array(image.length + 2);
+        moduleBytes.set(image.subarray(0, end));
+        moduleBytes[at - 1] += 2;
+        moduleBytes[at + 1] = 1;
+        moduleBytes.set([128, 12], end); // 1536 pages = 96 MiB
+        moduleBytes.set(image.subarray(end), end + 2);
+    }
     const module = await WebAssembly.compile(moduleBytes);
     const ascii = s => Uint8Array.from(s, c => c.charCodeAt(0));
-    const args = (python ? ['python', '-I', '-S', '-c'] : ['qjs', '-e']).map(ascii).concat([source]);
+    const args = compiled ? [ascii('main')] : (python ? ['python', '-I', '-S', '-c'] : ['qjs', '-e']).map(ascii).concat([source]);
     const output = new Uint8Array(16384);
     let used = 0, pos = 0, entropy = 0, memory;
     const stop = {}, overflow = {};

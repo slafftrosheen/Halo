@@ -17,13 +17,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.halo.sdk.runtime.multimodal.ImageInputLimits
 
 @Composable
-fun VisualAttachmentThumbnail(attachment: VisualAttachment, modifier: Modifier = Modifier) {
+fun VisualAttachmentThumbnail(attachment: VisualAttachment, modifier: Modifier = Modifier, large: Boolean = false) {
     var loaded by remember(attachment.ref.id) { mutableStateOf(false) }
     val thumbnail by produceState<android.graphics.Bitmap?>(null, attachment.ref.id) {
         value = try {
             val content = com.halo.app.di.ManualDependencyGraph.mediaAssetResolver.open(attachment.ref)
             val prepared = AndroidImageInputPreparer().prepare(content, attachment.ref,
-                ImageInputLimits(maxWidth = 128, maxHeight = 128, maxPixels = 16_384, maxBytes = 64 * 1024))
+                if (large) ImageInputLimits(maxWidth = 768, maxHeight = 768, maxPixels = 589824, maxBytes = 512 * 1024)
+                else ImageInputLimits(maxWidth = 128, maxHeight = 128, maxPixels = 16_384, maxBytes = 64 * 1024))
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 android.graphics.BitmapFactory.decodeByteArray(prepared.content.bytes, 0, prepared.content.bytes.size)
             }

@@ -70,7 +70,7 @@ internal class ScriptReviewTools(private val owner: ScriptReviewOwner,
             check(lease()); owner.source(chat, turn).also { check(it.version == script.version) }
             check(lease())
             val result = JSONObject().put("schemaVersion", 1).put("conversationId", chat).put("turnId", turn)
-                .put("sourceVersion", script.version).put("state", state).put("qualified", script.language.bundled && sandboxAvailable())
+                .put("sourceVersion", script.version).put("state", state).put("qualified", owner.available(script.language))
             resultingReview?.let { result.put("reviewId", it.id).put("editVersion", it.editVersion) }
             output?.let { result.put("outputId", it.objectId.value).put("fileVersion", it.version).put("bytes", it.sizeBytes) }
             return ToolExecutionResult.Success(toolCall.id, name, result.toString(), if (changed) ActionTruth.CONFIRMED else ActionTruth.ACKNOWLEDGED)

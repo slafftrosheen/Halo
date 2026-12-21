@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatVisualizationHintTest {
+    @Test fun deckAndMapGuidanceRemainSeparateFromCode() {
+        assertTrue(chatVisualizationHint("Make three slides")!!.contains("halo-slides"))
+        assertTrue(chatVisualizationHint("Map of Latvia")!!.contains("halo-map"))
+        assertTrue(chatVisualizationHint("Write a Rust function for a map")!!.contains("labelled rust"))
+        assertTrue(chatVisualizationHint("Python slide deck")!!.contains("labelled python"))
+    }
+
     @Test fun compiledExamplesUseUnambiguousFences() {
         for ((language, tag) in mapOf("C" to "c", "C++" to "cpp", "Rust" to "rust", "Go" to "go")) {
             assertTrue(chatVisualizationHint("Write a $language program")!!.contains("labelled $tag."))

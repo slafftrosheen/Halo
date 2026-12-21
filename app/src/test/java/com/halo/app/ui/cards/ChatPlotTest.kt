@@ -65,6 +65,18 @@ class ChatPlotTest {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w360dp-h800dp")
 class VisualChatPlotTest {
+    @Test fun deckAndMapOnPhone() = captureRoboImage {
+        HostlessHaloTheme {
+            androidx.compose.material3.Surface {
+                Column(Modifier.width(328.dp).padding(10.dp)) {
+                    ChatDeck(listOf(ChatSlide("Baltic weekend", listOf("- Morning market", "- Walk the old town")),
+                        ChatSlide("Day two", listOf("Return by train"))))
+                    ChatMap(listOf(ChatPin(56.95f, 24.11f, "Riga"), ChatPin(59.44f, 24.75f, "Tallinn")))
+                }
+            }
+        }
+    }
+
     @Test fun multipleMetricsOnPhone() = captureRoboImage {
         HostlessHaloTheme {
             Column(Modifier.width(328.dp).padding(12.dp)) {

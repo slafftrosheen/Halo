@@ -8,5 +8,6 @@
     <string name="console_revise">Edit again</string>
     <string name="console_run">Run once</string>
     <string name="console_stop">Stop</string>
-    <string name="console_compiler">Review or export this program. Running it requires a compiler.</string>
+    <string name="console_compiler">Install the matching Halo Compiler APK and use a supported WebView to run locally.</string>
+    <string name="console_android_compiler">Run once sends only this source to Halo Compiler on this device. The compiled program runs offline in the sandbox. First build may take two minutes. Review expires in three minutes.</string>
 </resources>

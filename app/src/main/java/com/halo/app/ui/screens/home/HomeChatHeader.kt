@@ -68,6 +68,7 @@ internal fun HomeChatActions(
     canFindSaved: Boolean = true,
     onChooseProvider: (() -> Unit)? = null,
     onPlot: (() -> Unit)? = null,
+    onConnections: (() -> Unit)? = null,
 ) {
     if (titleModifier != null || onLocalActions != null) {
         var options by remember { mutableStateOf(false) }
@@ -118,7 +119,7 @@ internal fun HomeChatActions(
                             HaloIcon(R.drawable.halo_ic_more, stringResource(R.string.home_chat_options), Modifier.size(24.dp))
                         }
                         DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                            ChatExtras(onChooseProvider, onPlot) { options = false }
+                            ChatExtras(onChooseProvider, onPlot, onConnections) { options = false }
                             if (!showNew) DropdownMenuItem(text = { Text(stringResource(R.string.zone5_new_chat)) },
                                 leadingIcon = { HaloIcon(R.drawable.halo_ic_new_chat, null) },
                                 enabled = canStartNew, onClick = { options = false; onNew() })
@@ -175,9 +176,11 @@ internal fun HomeChatActions(
 
 /** Conversation navigation stays above the thread; processing privacy stays in its existing shell owner. */
 @Composable
-private fun ChatExtras(choose: (() -> Unit)?, plot: (() -> Unit)?, close: () -> Unit) {
+private fun ChatExtras(choose: (() -> Unit)?, plot: (() -> Unit)?, connections: (() -> Unit)?, close: () -> Unit) {
     if (choose != null) DropdownMenuItem(text = { Text(stringResource(R.string.chat_choose_provider)) },
         leadingIcon = { HaloIcon(HaloGlyph.MODEL, null) }, onClick = { close(); choose() })
+    if (connections != null) DropdownMenuItem(text = { Text(uiText("Apps & services")) },
+        leadingIcon = { HaloIcon(HaloGlyph.TOOL, null) }, onClick = { close(); connections() })
     if (plot != null) DropdownMenuItem(text = { Text(stringResource(R.string.plot_title)) },
         leadingIcon = { Icon(painterResource(R.drawable.halo_chat_plot), null) }, onClick = { close(); plot() })
 }
@@ -190,7 +193,7 @@ internal fun HomeChatHeader(mode: String, modeEnabled: Boolean, onMode: () -> Un
     surfaceSwitcher: (@Composable () -> Unit)? = null, onMakePrivate: (() -> Unit)? = null,
     chatActionsEnabled: Boolean = true, clearEnabled: Boolean = true, onLocalActions: (() -> Unit)? = null,
     onFindSaved: (() -> Unit)? = null, canFindSaved: Boolean = true,
-    onChooseProvider: (() -> Unit)? = null, onPlot: (() -> Unit)? = null) {
+    onChooseProvider: (() -> Unit)? = null, onPlot: (() -> Unit)? = null, onConnections: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     val shortScreen = LocalConfiguration.current.screenHeightDp < 480
     @Composable fun ModeControl() {
@@ -225,7 +228,7 @@ internal fun HomeChatHeader(mode: String, modeEnabled: Boolean, onMode: () -> Un
                     HaloIcon(R.drawable.halo_ic_more, stringResource(R.string.home_chat_options), Modifier.size(24.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    ChatExtras(onChooseProvider, onPlot) { menu = false }
+                    ChatExtras(onChooseProvider, onPlot, onConnections) { menu = false }
                     if (shortScreen && surfaceSwitcher != null) Box(Modifier.padding(8.dp)) { surfaceSwitcher() }
                     DropdownMenuItem(text = { Text(uiText("Updates")) }, onClick = { menu = false; onUpdates() })
                     onToday?.let { action ->

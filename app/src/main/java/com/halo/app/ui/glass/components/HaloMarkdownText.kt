@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.res.stringResource
+import com.halo.app.R
+import com.halo.app.ui.cards.ChatDeck
+import com.halo.app.ui.cards.ChatMap
+import com.halo.app.ui.cards.parseChatSlides
+import com.halo.app.ui.cards.parseChatMap
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -48,14 +53,26 @@ fun HaloMarkdownText(
         val inChat = LocalChatTableOwner.current != null
         var index = 0
         var tableIndex = 0
-        var plotCount = 0
+        var visualCount = 0
         while (index < blocks.size) {
             val block = blocks[index++]
             if (block.language != null) {
-                if (interactivePlots && inChat && plotCount < 3 && block.isPlot()) {
-                    plotCount++
-                    key(index) { com.halo.app.ui.cards.ChatPlot(block.text) }
-                } else CodeBlock(block.text, block.language, allowWebContent)
+                val ready = block.closed && (!inChat || interactivePlots)
+                val rich = ready && inChat && visualCount < 3
+                val deck = if (rich && block.language.lowercase() in setOf("halo-slides", "slides"))
+                    remember(block) { parseChatSlides(block.text) } else null
+                val pins = if (rich && block.language.equals("halo-map", true))
+                    remember(block) { parseChatMap(block.text) } else null
+                val plot = rich && block.isPlot()
+                if (deck != null || pins != null || plot) visualCount++
+                key(LocalChatTableOwner.current, index, block.language) {
+                    when {
+                        deck != null -> ChatDeck(deck)
+                        pins != null -> ChatMap(pins)
+                        plot -> com.halo.app.ui.cards.ChatPlot(block.text)
+                        else -> CodeBlock(block.text, block.language, allowWebContent && ready)
+                    }
+                }
                 continue
             }
             val header = if (inChat) pipeCells(block.text) else null
@@ -186,6 +203,9 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) 
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var showPreview by remember(code) { mutableStateOf(false) }
+    var wrap by remember { mutableStateOf(false) }
+    var expanded by remember(code) { mutableStateOf(false) }
+    val excerpt = remember(code) { code.lineSequence().take(16).joinToString("\n").take(2048) }
     val canPreview = allowWebContent && language.lowercase() in setOf("html", "svg") && code.length in 1..65_536
     Column(
         modifier = Modifier
@@ -193,24 +213,21 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) 
             .padding(vertical = 4.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(language.ifBlank { uiText("Code") }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            if (canPreview) TextButton(onClick = { showPreview = true }) { Text(uiText("Preview")) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(language.ifBlank { uiText("Code") }, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium)
+            if (canPreview) TextButton(onClick = { showPreview = !showPreview }) {
+                Text(if (showPreview) uiText("Code") else uiText("Preview"))
+            }
             TextButton(onClick = {
                 scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("Code", code))) }
             }) { Text(uiText("Copy")) }
+            if (!showPreview) TextButton({ wrap = !wrap }) {
+                Text(stringResource(if (wrap) R.string.preview_unwrap else R.string.preview_wrap))
+            }
         }
         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            text = code,
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-            softWrap = false,
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-    if (showPreview) AlertDialog(onDismissRequest = { showPreview = false }, title = { Text(uiText("Web preview")) },
-        text = {
+        if (showPreview && canPreview) {
             AndroidView(factory = { context ->
                 android.webkit.WebView(context).apply {
                     settings.javaScriptEnabled = false
@@ -226,8 +243,19 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) 
                         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
                     """.trimIndent() + code, "text/html", "UTF-8", null)
                 }
-            }, modifier = Modifier.fillMaxWidth().height(360.dp), onRelease = { it.destroy() })
-        }, confirmButton = { TextButton(onClick = { showPreview = false }) { Text(uiText("Close")) } })
+            }, modifier = Modifier.fillMaxWidth().height(300.dp), onRelease = { it.stopLoading(); it.destroy() })
+        } else {
+            val scroll = rememberScrollState()
+            Text(text = if (expanded) code else excerpt,
+                modifier = Modifier.fillMaxWidth().then(if (wrap) Modifier else Modifier.horizontalScroll(scroll)).padding(12.dp),
+                softWrap = wrap,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurface)
+            if (code != excerpt) TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+                Text(stringResource(if (expanded) R.string.preview_less else R.string.preview_all))
+            }
+        }
+    }
 }
 
 @Composable

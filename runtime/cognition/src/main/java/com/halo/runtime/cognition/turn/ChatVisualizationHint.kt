@@ -8,6 +8,11 @@ private val programIntent = Regex("""(?iu)\b(code|script|write|program|example|c
 private val compiledLanguage = Regex("""(?<![\p{L}\p{N}_])(?i:c\+\+|cpp|rust|golang|C|go)(?![\p{L}\p{N}_+])""")
 private val scriptRequest = Regex("""(?iu)\b(python|javascript|quickjs|питон|пайтон)\b""")
 
+private val explicitCode = Regex("""(?iu)\b(code|script|compile|program|function|golang|cpp|код|программ\p{L}*|kod\p{L}*)\b|(?i:\bin (go|c|rust)\b)""")
+private val htmlRequest = Regex("""(?iu)\b(html|svg)\b""")
+private val deckRequest = Regex("""(?iu)\b(slides?|slide deck|presentation|powerpoint|слайд\p{L}*|презентаци\p{L}*|prezentācij\p{L}*|slaid\p{L}*|slajd\p{L}*|prezentacj\p{L}*)\b""")
+private val mapRequest = Regex("""(?iu)\b(maps?|карта|карте|карту|kartē|karti|karte|mapa|mapie|mapę)\b""")
+
 private val quizRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(quiz|quick check|викторин\p{L}*|pārbaudi mani|viktorīn\p{L}*|sprawdź mnie)(?![\p{L}\p{N}_])""")
 private val listRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(checklist|чек[- ]?лист|kontrolsarakst\p{L}*|lista kontrolna)(?![\p{L}\p{N}_])""")
 private val flipRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(flash ?cards?|fiszki|fiszka|mācību kartīt\p{L}*|учебную карточку)(?![\p{L}\p{N}_])""")
@@ -15,6 +20,17 @@ private val flipRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(flash ?cards?|fiszki|
 /** Shared reply format, independent of provider, credentials and native tool support. */
 internal fun chatVisualizationHint(request: String): String? {
     val text = request.take(4096)
+    if (!scriptRequest.containsMatchIn(text) && !explicitCode.containsMatchIn(text)) {
+        if (htmlRequest.containsMatchIn(text) && programIntent.containsMatchIn(text))
+            return "Use a closed html or svg Markdown fence for the requested static preview. " +
+                "Use inline CSS only. Scripts, navigation, external resources and network access are disabled."
+        if (deckRequest.containsMatchIn(text)) return "For a requested slide deck, use one closed Markdown fence labelled halo-slides. " +
+            "Start each slide with # Title then up to 8 short lines using - for bullets. Separate slides with --- alone on a line. " +
+            "Use at most 24 slides in the user's language. This renders in chat only."
+        if (mapRequest.containsMatchIn(text)) return "For a requested geographic overview use one closed Markdown fence labelled halo-map. " +
+            "Write 1 to 16 lines of decimal latitude|longitude|name like 56.95|24.11|Riga. No header. " +
+            "Use known coordinates only, ask if unsure. This offline map cannot navigate or read device location."
+    }
     if (programIntent.containsMatchIn(text)) {
         val label = when (compiledLanguage.find(text)?.value?.lowercase()) {
             "rust" -> "rust"
@@ -23,7 +39,9 @@ internal fun chatVisualizationHint(request: String): String? {
             "c" -> "c"
             else -> null
         }
-        if (label != null && !scriptRequest.containsMatchIn(text)) return "If asked for $label code, supply one complete " +
+        val ambiguous = label in setOf("go", "c") && !explicitCode.containsMatchIn(text) &&
+            !Regex("""\b(Go|C)\b""").containsMatchIn(text)
+        if (!ambiguous && label != null && !scriptRequest.containsMatchIn(text)) return "If asked for $label code, supply one complete " +
             "single-file example in one closed Markdown fence labelled $label. Use standard input and output. " +
             "Keep build instructions outside the fence. Never claim that the code was compiled or run."
     }

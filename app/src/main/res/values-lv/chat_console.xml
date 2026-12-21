@@ -8,5 +8,6 @@
     <string name="console_revise">Rediģēt vēlreiz</string>
     <string name="console_run">Palaist vienreiz</string>
     <string name="console_stop">Apturēt</string>
-    <string name="console_compiler">Pārskatiet vai eksportējiet programmu. Palaišanai vajadzīgs kompilators.</string>
+    <string name="console_compiler">Lai palaistu lokāli, instalē atbilstošo Halo Compiler APK un izmanto atbalstītu WebView.</string>
+    <string name="console_android_compiler">Avota kodu saņems tikai Halo Compiler šajā ierīcē. Programma darbosies izolēti bez tīkla. Pirmā kompilācija var ilgt divas minūtes. Pārskata laiks ir trīs minūtes.</string>
 </resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="preview_previous">Previous</string>
+    <string name="preview_next">Next</string>
+    <string name="preview_map_credit">Overview · Natural Earth</string>
+    <string name="preview_wrap">Wrap lines</string>
+    <string name="preview_unwrap">No wrap</string>
+    <string name="preview_less">Show less</string>
+    <string name="preview_all">Show more</string>
+    <string name="preview_plain">Slide text only</string>
+    <string name="preview_truncated">Preview limited to 16,384 characters</string>
+    <string name="preview_draft">Tap an action to draft a message. Review it before sending.</string>
+    <string name="preview_access">App permissions</string>
+    <string name="preview_services">MCP services</string>
+    <string name="preview_empty">Connect a server to discover its tools.</string>
+    <string name="preview_manage">Add or manage servers</string>
+    <string name="preview_tool">What does the MCP tool “%1$s” do and what input does it need?</string>
+    <string name="preview_no_text">No slide text</string>
+    <string name="preview_zoom_in">Zoom in</string>
+    <string name="preview_zoom_out">Zoom out</string>
+</resources>

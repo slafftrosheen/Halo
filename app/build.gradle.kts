@@ -33,7 +33,7 @@ val verifyOfflineCommands by tasks.registering {
     inputs.dir(assets)
     doLast {
         val pins = mapOf(
-            "command.js" to "c89acf0ba79190ad32165956de85266780aa844d04ad0179ea8d0d3bf28e9cdc",
+            "command.js" to "ebf11fea271afbfda6a98d4694633997b934674fbe6dfc78b3e18735ba2f4f01",
             "python-3.12.0.wasm" to "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763",
             "qjs-wasi.wasm" to "2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa",
         )

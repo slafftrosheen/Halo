@@ -56,6 +56,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     private val host = OfflineCommandHost(context) { draft -> synchronized(this) {
         draft === admitted && mutable.value?.let { it.allowed() && current(it.script) } == true
     } }
+    fun available(language: CommandLanguage) = host.available(language)
     suspend fun source(chat: String, turn: String): TurnScript {
         val lease = requireNotNull(captureAuthority()); check(lease())
         return requireNotNull(TurnScript.from(resolve(chat, turn))).also { check(lease() && current(it)) }
@@ -65,7 +66,8 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         val lease = requireNotNull(captureAuthority()); check(lease())
         check(running == null)
         val openedAt = android.os.SystemClock.elapsedRealtime()
-        val allowed = { lease() && routeAllowed() && android.os.SystemClock.elapsedRealtime() - openedAt in 0L until 60_000L }
+        val lifetime = if (script.language.bundled) 60_000L else 180_000L
+        val allowed = { lease() && routeAllowed() && android.os.SystemClock.elapsedRealtime() - openedAt in 0L until lifetime }
         check(allowed())
         return Review(script, UUID.randomUUID().toString(), allowed).also { mutable.value = it }
     }

@@ -31,7 +31,25 @@ import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
 
-@Composable fun GroundedWebSearchDialog(initialQuery: String, onOpenWorkspace: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
+@Composable
+private fun SearchFrame(inline: Boolean, onDismissRequest: () -> Unit, title: @Composable () -> Unit,
+    text: @Composable () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable () -> Unit) {
+    if (!inline) AlertDialog(onDismissRequest = onDismissRequest, title = title, text = text,
+        confirmButton = confirmButton, dismissButton = dismissButton)
+    else Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProvideTextStyle(MaterialTheme.typography.titleMedium) { title() }
+            text()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                dismissButton()
+                confirmButton()
+            }
+        }
+    }
+}
+
+@Composable fun GroundedWebSearchDialog(initialQuery: String, onOpenWorkspace: ((String) -> Unit)? = null, inline: Boolean = false, onDismiss: () -> Unit) {
     val service = rememberOnlineSearchService()
     val context = LocalContext.current
     val language by com.halo.app.di.ManualDependencyGraph.appLanguagePreferences.language.collectAsStateWithLifecycle()
@@ -63,9 +81,9 @@ import java.util.Date
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); cancel() }
     }
-    AlertDialog(onDismissRequest = { cancel(); onDismiss() }, title = { Text(stringResource(R.string.online_title)) },
+    SearchFrame(inline, onDismissRequest = { cancel(); onDismiss() }, title = { Text(stringResource(R.string.online_title)) },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(if (inline) Modifier.fillMaxWidth() else Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HaloTextField(query, { service.discard(prepared?.challenge); prepared = null; query = it.take(2000); result = null; savedToScreen = false; saveError = false },
                     enabled = !busy, label = { Text(stringResource(R.string.online_query)) }, kind = VoiceFieldKind.SEARCH,
                     modifier = Modifier.fillMaxWidth(), minLines = 2)

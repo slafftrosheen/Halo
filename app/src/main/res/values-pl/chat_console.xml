@@ -8,5 +8,6 @@
     <string name="console_revise">Edytuj ponownie</string>
     <string name="console_run">Uruchom raz</string>
     <string name="console_stop">Zatrzymaj</string>
-    <string name="console_compiler">Przejrzyj lub wyeksportuj program. Uruchomienie wymaga kompilatora.</string>
+    <string name="console_compiler">Zainstaluj odpowiedni pakiet Halo Compiler i użyj obsługiwanego WebView.</string>
+    <string name="console_android_compiler">Tylko kod źródłowy trafi do Halo Compiler na tym urządzeniu. Program działa w izolacji bez sieci. Pierwsza kompilacja może trwać dwie minuty. Przegląd wygasa po trzech minutach.</string>
 </resources>

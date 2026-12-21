@@ -1,6 +1,7 @@
 package com.halo.app.ui.screens.home
 
 import android.app.Application
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
@@ -218,9 +219,14 @@ class HomeToolsSheetTest {
     @Test fun importedPdfOnlyOffersStudyAndNeverAttachesOnOpen() {
         var attached = 0; var study = 0
         compose.setContent { HostlessHaloTheme(fontScale = 2f) {
-            HomeImportedSourceDialog(HomeImportedSource("id", "Reading.pdf", HomeImportedSourceKind.PDF),
-                { attached++ }, { study++ }, {}, {})
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(
+                androidx.compose.foundation.rememberScrollState())) {
+                HomeImportedSourceDialog(HomeImportedSource("id", "Reading.pdf", HomeImportedSourceKind.PDF),
+                    { attached++ }, { study++ }, {}, {}, preview = { androidx.compose.material3.Text("Page one") })
+            }
         } }
+        compose.onNodeWithText("Page one").assertExists()
+        compose.onNode(isDialog()).assertDoesNotExist()
         assertEquals(0, attached); assertEquals(0, study)
         compose.onNodeWithText("Attach to this chat").assertDoesNotExist()
         compose.onNodeWithText("Open Study").performScrollTo().performClick()
