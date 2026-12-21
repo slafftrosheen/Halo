@@ -20,4 +20,7 @@
     <string name="chat_provider_network">Lokālais tīkls</string>
     <string name="chat_provider_cloud">Mākonī</string>
     <string name="chat_provider_setup">Iestatīt</string>
+    <string name="plot_scenario">Uzkrājumi</string>
+    <string name="plot_example" translatable="true">// x 0 24 Mēneši\n// a 0 500 100 Iemaksa mēnesī\n// b 0 1000 0 Sākuma summa\n// y Kopā\nfunction plot(x, a, b) {\n  return a * x + b;\n}</string>
+    <string name="plot_ranges">Sākumā var norādīt parametrus\n// x min maks nosaukums\n// a min maks sākums nosaukums</string>
 </resources>

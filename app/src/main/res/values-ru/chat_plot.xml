@@ -20,4 +20,7 @@
     <string name="chat_provider_network">Локальная сеть</string>
     <string name="chat_provider_cloud">Облако</string>
     <string name="chat_provider_setup">Настроить</string>
+    <string name="plot_scenario">Накопления</string>
+    <string name="plot_example" translatable="true">// x 0 24 Месяцы\n// a 0 500 100 Взнос в месяц\n// b 0 1000 0 Начальная сумма\n// y Итого\nfunction plot(x, a, b) {\n  return a * x + b;\n}</string>
+    <string name="plot_ranges">В начале можно задать параметры\n// x мин макс название\n// a мин макс начало название</string>
 </resources>

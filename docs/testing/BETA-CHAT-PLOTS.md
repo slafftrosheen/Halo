@@ -2,7 +2,7 @@
 
 ## How to try it
 
-In Chat, open the three-dot menu and select **Chat provider**. Configured rows change the default for all chats and restore the last model through `ProviderControlRepository.useDefault` and `AiProviderRouter.selectProvider`. Other rows open setup. The picker groups on-device, local-network and cloud services. Selection alone does not establish a successful inference, authorize data disclosure, or change Private/Power mode.
+In Chat, open the three-dot menu and select **Chat provider**. Configured rows change the default for all chats and restore the last model through `ProviderControlRepository.useDefault` and `AiProviderRouter.selectProvider`. The Models button opens the Chat model browser filtered to that provider without changing selection. Unconfigured rows open setup. The picker groups on-device, local-network and cloud services. Selection alone does not establish a successful inference, authorize data disclosure, or change Private/Power mode.
 
 Choose **Interactive plot** in that same menu to work offline. On an empty chat the suggestion with that label instead prepares a prompt for the selected model. Review the draft before sending it.
 
@@ -22,7 +22,19 @@ function plot(x, a, b) {
 }
 ```
 
-The compiler accepts a single JavaScript function named `plot`, with arguments `x`, `x, a` or `x, a, b`. It compiles the returned arithmetic expression to a bounded list of stack instructions. Supported operations include decimal numbers, parentheses, unary minus, arithmetic operators (+, -, *, /), Math.PI and Math functions sin, cos, abs, sqrt, exp, log, min, max and pow. Parameters range from −5 to 5. The graph samples 161 points per update. It is an approximation and may miss discontinuities between samples.
+The offline editor also includes a savings example. These optional header lines give the preview a domain, named sliders and an output label.
+
+```halo-plot
+// x 0 24 Months
+// a 0 500 100 Monthly deposit
+// b 0 1000 0 Starting balance
+// y Total
+function plot(x, a, b) { return a * x + b; }
+```
+
+The x header takes a minimum, maximum and label. Each parameter header takes a minimum, maximum, initial value and label. The y header names the result. All are optional and unique. Labels are limited to 36 characters. Bounds are finite decimal values between −1,000,000 and 1,000,000, with a span of at least 0.001. The slider starts within the range and supports 100 intervals.
+
+The compiler accepts a single JavaScript function named `plot`, with arguments `x`, `x, a` or `x, a, b`. It compiles the returned arithmetic expression to a bounded list of stack instructions. Supported operations include decimal numbers, parentheses, unary minus, arithmetic operators (+, -, *, /), Math.PI and Math functions sin, cos, abs, sqrt, exp, log, min, max and pow. Parameters default to 1 with a range of −5 to 5. The graph samples 161 points per update. It is an approximation and may miss discontinuities between samples.
 
 At most three closed plot blocks per committed reply qualify, each with a maximum of 1,024 UTF-16 code units, 128 instructions and 24 levels of expression parsing. A JavaScript fence beginning with `function plot(` also qualifies. Other languages, incomplete fences and excess blocks retain the normal code display. Non-finite results and magnitudes above 10¹⁰⁰ become missing samples. There is no host access, variable assignment, network call, loop, eval or general script execution. The separate [offline command qualification gate](B2-OFFLINE-COMMAND.md) stays closed.
 

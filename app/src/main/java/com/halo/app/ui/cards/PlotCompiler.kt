@@ -13,12 +13,16 @@ private data class Instruction(val op: Op, val value: Double = 0.0)
 internal class PlotProgram private constructor(
     private val code: List<Instruction>,
     val parameters: Int,
+    val spec: PlotSpec,
 ) {
     companion object {
         fun compile(source: String): PlotProgram {
-            val compiler = Compiler(source)
+            if (source.length > MAX_PLOT_SOURCE) throw PlotError(MAX_PLOT_SOURCE)
+            val spec = PlotSpec.parse(source)
+            val compiler = Compiler(source, spec.start)
             val instructions = compiler.compile()
-            return PlotProgram(instructions, compiler.parameters)
+            if (compiler.parameters < spec.requiredParameters) throw PlotError(spec.start)
+            return PlotProgram(instructions, compiler.parameters, spec)
         }
     }
 
@@ -65,9 +69,8 @@ private val token = Regex("""[A-Za-z_$][A-Za-z_0-9$]*|(?:0|[1-9]\d*)(?:\.\d+)?(?
 private val functions = mapOf("sin" to Op.SIN, "cos" to Op.COS, "abs" to Op.ABS, "sqrt" to Op.SQRT,
     "exp" to Op.EXP, "log" to Op.LOG, "pow" to Op.POW, "min" to Op.MIN, "max" to Op.MAX)
 
-private class Compiler(private val source: String) {
+private class Compiler(private val source: String, private var cursor: Int) {
     private val code = mutableListOf<Instruction>()
-    private var cursor = 0
     private var next = ""
     var parameters = 0
         private set
@@ -90,7 +93,6 @@ private class Compiler(private val source: String) {
     }
 
     fun compile(): List<Instruction> {
-        if (source.length > MAX_PLOT_SOURCE) fail()
         advance()
         expect("function"); expect("plot"); expect("("); expect("x")
         if (take(",")) {

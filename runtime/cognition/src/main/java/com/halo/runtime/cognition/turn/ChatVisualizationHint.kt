@@ -1,7 +1,7 @@
 package com.halo.runtime.cognition.turn
 
 private val chartRequest = Regex(
-    """(?iu)(?<![\p{L}\p{N}_])(charts?|graphs?|plots?|visuali[sz]\p{L}*|график\p{L}*|диаграмм\p{L}*|визуализ\p{L}*|grafik\p{L}*|diagramm\p{L}*|vizualiz\p{L}*|wykres\p{L}*|wizualiz\p{L}*)(?![\p{L}\p{N}_])"""
+    """(?iu)(?<![\p{L}\p{N}_])(charts?|graphs?|plots?|interactive calculator|interactive card|visuali[sz]\p{L}*|график\p{L}*|диаграмм\p{L}*|визуализ\p{L}*|grafik\p{L}*|diagramm\p{L}*|vizualiz\p{L}*|wykres\p{L}*|wizualiz\p{L}*)(?![\p{L}\p{N}_])"""
 )
 
 private val quizRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(quiz|quick check|викторин\p{L}*|pārbaudi mani|viktorīn\p{L}*|sprawdź mnie)(?![\p{L}\p{N}_])""")
@@ -23,5 +23,9 @@ internal fun chatVisualizationHint(request: String): String? {
         "```halo-plot\nfunction plot(x, a) { return a * Math.sin(x); }\n```\n" +
         "Use x and optionally a, b (sliders -5 to 5, initially 1). Only numbers, + - * /, parentheses, " +
         "Math.PI and functions sin/cos/abs/sqrt/log/exp/pow/min/max prefixed with Math. No other code. " +
+        "For a calculator with named controls, place comments before the function, one per line:\n" +
+        "// x 0 24 Months\n// a 0 500 100 Monthly deposit\n// b 0 1000 0 Starting balance\n// y Total\n" +
+        "function plot(x, a, b) { return a * x + b; }\n" +
+        "x takes min max label. a and b take min max initial label. Use only declared sliders. " +
         "Describe assumptions in the user's language outside the fence. This is a local preview only."
 }

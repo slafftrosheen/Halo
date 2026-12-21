@@ -108,6 +108,7 @@ fun HomeScreen(
     surfaceSwitcher: (@Composable () -> Unit)? = null,
     onOpenZone6HomeDestination: ((String) -> Unit)? = null,
     onStartNote: (() -> Unit)? = null,
+    onChatModels: ((String) -> Unit)? = null,
 ) {
     val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
     val daily by viewModel.dailyAssistant.collectAsStateWithLifecycle()
@@ -540,7 +541,8 @@ fun HomeScreen(
     var plotting by remember(draftKey) { mutableStateOf(false) }
     val chooseProvider: (() -> Unit)? = if (canChoose) ({ choosing = true }) else null
     if (choosing) ChatProviderPicker(providerRows, chatProviderId, viewModel::chooseChatProvider,
-        onSettings = { choosing = false; onOpenProvider(it) }, onDismiss = { choosing = false })
+        onSettings = { choosing = false; onOpenProvider(it) }, onDismiss = { choosing = false },
+        onModels = onChatModels?.let { open -> { id -> choosing = false; open(id) } })
     if (plotting) com.halo.app.ui.cards.PlotDialog { plotting = false }
     var quickAction by remember { mutableStateOf<String?>(null) }
     var quickValue by remember { mutableStateOf("") }

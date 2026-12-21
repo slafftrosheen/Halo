@@ -20,4 +20,7 @@
     <string name="chat_provider_network">Local network</string>
     <string name="chat_provider_cloud">Cloud</string>
     <string name="chat_provider_setup">Set up</string>
+    <string name="plot_scenario">Savings</string>
+    <string name="plot_example" translatable="true">// x 0 24 Months\n// a 0 500 100 Monthly deposit\n// b 0 1000 0 Starting balance\n// y Total\nfunction plot(x, a, b) {\n  return a * x + b;\n}</string>
+    <string name="plot_ranges">Optional first lines for named controls\n// x min max label\n// a min max initial label</string>
 </resources>

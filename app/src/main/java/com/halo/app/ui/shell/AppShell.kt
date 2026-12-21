@@ -950,7 +950,9 @@ fun AppShell(
                         onOpenActivity = { navigateSafely(Screen.Activity.route) },
                         onContextPrivacy = { navigateSafely("settings/intelligence/context") },
                         onAssistantSetup = { navigateSafely("android_assistant") },
-                        onOpenProvider = { navigateSafely("settings/intelligence/providers/${android.net.Uri.encode(it)}") },
+                        onOpenProvider = { navigateSafely(if (it == com.halo.providers.litert.LiteRtLocalProvider.ProviderIds.LITERT)
+                            "settings/intelligence/on-device" else "settings/intelligence/providers/${android.net.Uri.encode(it)}") },
+                        onChatModels = { navigateSafely("settings/intelligence/models?providerId=${android.net.Uri.encode(it)}&role=CHAT") },
                         onRequestMicrophonePermission = onRequestPermissions,
                         onOpenZone6HomeDestination = ::navigateSafely,
                         onStartNote = if (makingNote) null else ({

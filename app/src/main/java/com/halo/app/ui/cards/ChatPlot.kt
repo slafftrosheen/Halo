@@ -19,6 +19,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,7 +32,15 @@ import kotlin.math.*
 @Composable
 internal fun PlotDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) { ChatPlot(SAMPLE_PLOT) }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            var calculator by rememberSaveable { mutableStateOf(false) }
+            val example = stringResource(R.string.plot_example)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!calculator, { calculator = false }, { Text("sin(x)") })
+                FilterChip(calculator, { calculator = true }, { Text(stringResource(R.string.plot_scenario)) })
+            }
+            if (calculator) ChatPlot(example) else ChatPlot(SAMPLE_PLOT)
+        }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text(uiText("Close")) } })
 }
 
@@ -65,6 +74,7 @@ internal fun ChatPlot(source: String) = key(LocalChatTableOwner.current, source)
             }
             if (editing) {
                 Text(stringResource(R.string.plot_hint), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.plot_ranges), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(draft, {
                     if (it.length <= MAX_PLOT_SOURCE) { draft = it; error = null }
                 }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
@@ -102,39 +112,42 @@ internal fun ChatPlot(source: String) = key(LocalChatTableOwner.current, source)
 
 @Composable
 private fun FunctionView(program: PlotProgram) {
-    var a by rememberSaveable { mutableFloatStateOf(1f) }
-    var b by rememberSaveable { mutableFloatStateOf(1f) }
-    var span by rememberSaveable { mutableDoubleStateOf(10.0) }
-    val domain = remember(span) { List(161) { i -> span * (i - 80) / 80 } }
-    val labels = remember(domain) { domain.map { "x = " + number(it) } }
-    val data = remember(program, a, b, domain) {
-        domain.mapIndexed { i, x ->
-            labels[i] to program.sample(x, a.toDouble(), b.toDouble())
-        }
+    val spec = program.spec
+    var a by rememberSaveable { mutableDoubleStateOf(spec.a.initial) }
+    var b by rememberSaveable { mutableDoubleStateOf(spec.b.initial) }
+    var zoom by rememberSaveable { mutableDoubleStateOf(1.0) }
+    val domain = remember(spec.x, zoom) {
+        List(161) { i -> spec.x.initial + (spec.x.at(i / 160.0) - spec.x.initial) * zoom }
     }
-    if (data.any { it.second != null }) PlotCanvas(data, bars = false, function = true)
+    val labels = remember(domain) { domain.map(::number) }
+    val data = remember(program, a, b, domain) {
+        domain.mapIndexed { i, x -> labels[i] to program.sample(x, a, b) }
+    }
+    if (data.any { it.second != null }) PlotCanvas(data, bars = false, function = spec)
     else Text(stringResource(R.string.plot_undefined))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("x ±" + number(span), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        IconButton(onClick = { span *= 2 }, enabled = span < 80) { Text("−", Modifier.semantics {
-            contentDescription = "x ±" + (span * 2)
+        Text(spec.x.label + "   " + labels.first() + " … " + labels.last(), Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge)
+        IconButton(onClick = { zoom *= 2 }, enabled = zoom < 8) { Text("−", Modifier.semantics {
+            contentDescription = "×" + number(0.5 / zoom)
         }, style = MaterialTheme.typography.titleLarge) }
-        IconButton(onClick = { span /= 2 }, enabled = span > 1.25) { Text("+", Modifier.semantics {
-            contentDescription = "x ±" + (span / 2)
+        IconButton(onClick = { zoom /= 2 }, enabled = zoom > 0.125) { Text("+", Modifier.semantics {
+            contentDescription = "×" + number(2 / zoom)
         }, style = MaterialTheme.typography.titleLarge) }
     }
-    if (program.parameters > 0) Parameter("a", a) { a = it }
-    if (program.parameters > 1) Parameter("b", b) { b = it }
+    if (program.parameters > 0) Parameter(spec.a, a) { a = it }
+    if (program.parameters > 1) Parameter(spec.b, b) { b = it }
 }
 
 @Composable
-private fun Parameter(name: String, value: Float, onChange: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$name = " + String.format(Locale.getDefault(), "%.1f", value), Modifier.widthIn(min = 70.dp),
-            style = MaterialTheme.typography.labelLarge)
-        Slider(value, { onChange((it * 10).roundToInt() / 10f) },
-            Modifier.weight(1f).semantics { contentDescription = name }, valueRange = -5f..5f)
+private fun Parameter(range: PlotRange, value: Double, onChange: (Double) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(range.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Text(number(value), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     }
+    val current = number(value)
+    Slider(range.fraction(value), { onChange(range.fromSlider(it)) },
+        Modifier.fillMaxWidth().semantics { contentDescription = range.label; stateDescription = current })
 }
 
 @Composable
@@ -150,7 +163,7 @@ internal fun TablePlot(points: List<Pair<String, Double>>) {
 }
 
 @Composable
-private fun PlotCanvas(data: List<Pair<String, Double?>>, bars: Boolean, function: Boolean = false) {
+private fun PlotCanvas(data: List<Pair<String, Double?>>, bars: Boolean, function: PlotSpec? = null) {
     val ink = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     var selected by rememberSaveable(data.size) { mutableIntStateOf(data.lastIndex / 2) }
@@ -160,7 +173,8 @@ private fun PlotCanvas(data: List<Pair<String, Double?>>, bars: Boolean, functio
     val high = max(0.0, values.max() / scale)
     val range = (high - low).takeIf { it > 0 } ?: 1.0
     val (label, value) = data[selected.coerceIn(data.indices)]
-    val readout = label + (if (function) "    y = " else "   →   ") + (value?.let(::number) ?: "—")
+    val readout = (if (function != null) function.x.label + " = " + label + "    " + function.output + " = "
+        else label + "   →   ") + (value?.let(::number) ?: "—")
     Text(readout, style = MaterialTheme.typography.titleMedium, color = ink)
     Canvas(Modifier.fillMaxWidth().height(144.dp).padding(horizontal = 6.dp, vertical = 8.dp)
         .pointerInput(data.size, bars) {
@@ -191,7 +205,7 @@ private fun PlotCanvas(data: List<Pair<String, Double?>>, bars: Boolean, functio
         }
         value?.let { drawCircle(ink, 5.dp.toPx(), Offset(focus, y(it))) }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    if (function == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(data.first().first, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(data.last().first, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,

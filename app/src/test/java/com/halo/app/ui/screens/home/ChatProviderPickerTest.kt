@@ -27,13 +27,16 @@ class ChatProviderPickerTest {
                 ProviderConnectionState.CONFIGURED, ProviderCatalogueState.CACHED, 1,
                 fields = mapOf("endpoint" to "hidden"))
         }
+        var models = ""
         var setup = ""
         var closed = false
         val chosen = mutableListOf<String>()
         compose.setContent { HostlessHaloTheme {
-            ChatProviderPicker(rows, null, { chosen += it; it == "ON_DEVICE" }, { setup = it }, { closed = true })
+            ChatProviderPicker(rows, null, { chosen += it; it == "ON_DEVICE" }, { setup = it }, { closed = true }, onModels = { models = it })
         } }
         compose.onNodeWithText("hidden", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Models · Test ON_DEVICE").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("ON_DEVICE", models); assertTrue(chosen.isEmpty()) }
         compose.onNodeWithText("Test LOCAL_NETWORK").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(chosen.isEmpty()); assertEquals("LOCAL_NETWORK", setup) }
         compose.onNodeWithText("Test REMOTE").performScrollTo().performClick()

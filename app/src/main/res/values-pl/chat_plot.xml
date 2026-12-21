@@ -20,4 +20,7 @@
     <string name="chat_provider_network">Sieć lokalna</string>
     <string name="chat_provider_cloud">Chmura</string>
     <string name="chat_provider_setup">Skonfiguruj</string>
+    <string name="plot_scenario">Oszczędności</string>
+    <string name="plot_example" translatable="true">// x 0 24 Miesiące\n// a 0 500 100 Wpłata miesięczna\n// b 0 1000 0 Kwota początkowa\n// y Suma\nfunction plot(x, a, b) {\n  return a * x + b;\n}</string>
+    <string name="plot_ranges">Opcjonalne wiersze z parametrami\n// x min maks nazwa\n// a min maks start nazwa</string>
 </resources>
