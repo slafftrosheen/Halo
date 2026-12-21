@@ -1,13 +1,14 @@
 package com.halo.app.wasm
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Build
-import android.os.IBinder
 import android.os.SystemClock
-import kotlinx.coroutines.CompletableDeferred
+import androidx.concurrent.futures.await
+import androidx.javascriptengine.IsolateStartupParameters
+import androidx.javascriptengine.JavaScriptSandbox
+import java.io.DataInputStream
+import java.security.MessageDigest
+import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -36,54 +37,83 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
 
     suspend fun execute(id: UUID, current: CommandDraft): CommandReceipt = withContext(Dispatchers.Main.immediate) {
         val reviewed = admission.consume(id, current) ?: return@withContext CommandReceipt(CommandOutcome.REVIEW_REQUIRED)
-        if (!CommandQualification.enabled) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
-        if (Build.VERSION.SDK_INT < 29) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
+        if (!sandboxAvailable()) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
         if (!active.compareAndSet(false, true)) return@withContext CommandReceipt(CommandOutcome.BUSY)
-        val result = CompletableDeferred<CommandReceipt>()
-        var bound = false
-        var sent = false
-        var worker: IOfflineCommand? = null
-        val cb = object : ICommandReceipt.Stub() {
-            override fun complete(status: Int, output: ByteArray) {
-                val outcome = when (status) {
-                    0 -> CommandOutcome.FINISHED
-                    1 -> CommandOutcome.FAILED
-                    2 -> CommandOutcome.OUTPUT_LIMIT
-                    3 -> CommandOutcome.UNAVAILABLE
-                    4 -> CommandOutcome.REVIEW_REQUIRED
-                    5 -> CommandOutcome.TIME_LIMIT
-                    else -> CommandOutcome.LOST
-                }
-                result.complete(if (output.size > 16384) CommandReceipt(CommandOutcome.LOST)
-                    else CommandReceipt(outcome, output.decodeToString()))
-            }
-        }
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                if (sent || result.isCompleted) return // Android reconnect is never authorization to replay.
-                sent = true
-                try {
-                    if (!allows(reviewed)) { result.complete(CommandReceipt(CommandOutcome.POLICY_DENIED)); return }
-                    worker = IOfflineCommand.Stub.asInterface(service)
-                    worker!!.execute(reviewed.language.wire, reviewed.source.encodeToByteArray(), reviewed.stdin.encodeToByteArray(), cb)
-                } catch (_: Exception) { result.complete(CommandReceipt(CommandOutcome.LOST)) }
-            }
-            override fun onServiceDisconnected(name: ComponentName) { result.complete(CommandReceipt(CommandOutcome.LOST)) }
-            override fun onBindingDied(name: ComponentName) { result.complete(CommandReceipt(CommandOutcome.LOST)) }
-            override fun onNullBinding(name: ComponentName) { result.complete(CommandReceipt(CommandOutcome.UNAVAILABLE)) }
-        }
+        var dispatched = false
         try {
-            bound = app.bindIsolatedService(Intent(app, OfflineCommandService::class.java), Context.BIND_AUTO_CREATE,
-                "b2" + id.toString().replace("-", ""), app.mainExecutor, connection)
-            if (!bound) CommandReceipt(CommandOutcome.UNAVAILABLE)
-            else withTimeoutOrNull(12_000) { result.await() } ?: CommandReceipt(CommandOutcome.TIME_LIMIT)
+            withTimeoutOrNull(12_000) {
+                if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
+                val assets = withContext(Dispatchers.IO) { loadAssets(reviewed.language) }
+                JavaScriptSandbox.createConnectedInstanceAsync(app).await().use { sandbox ->
+                    if (!supportsCommands(sandbox)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.UNAVAILABLE)
+                    val limits = IsolateStartupParameters().apply {
+                        setMaxHeapSizeBytes(192L * 1024 * 1024)
+                        setMaxEvaluationReturnSizeBytes(32769)
+                    }
+                    sandbox.createIsolate(limits).use { isolate ->
+                        if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
+                        isolate.provideNamedData("image", assets.image)
+                        isolate.provideNamedData("random", assets.entropy)
+                        isolate.provideNamedData("source", reviewed.source.encodeToByteArray())
+                        isolate.provideNamedData("stdin", reviewed.stdin.encodeToByteArray())
+                        val result = withTimeoutOrNull(8_000) {
+                            dispatched = true
+                            decodeCommandFrame(isolate.evaluateJavaScriptAsync(assets.adapter).await())
+                        } ?: CommandReceipt(CommandOutcome.TIME_LIMIT)
+                        if (allows(reviewed)) result else CommandReceipt(CommandOutcome.POLICY_DENIED)
+                    }
+                }
+            } ?: CommandReceipt(CommandOutcome.TIME_LIMIT)
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-          catch (_: Exception) { CommandReceipt(CommandOutcome.UNAVAILABLE) }
-        finally {
-            result.cancel()
-            try { worker?.cancel() } catch (_: android.os.RemoteException) { }
-            finally { try { if (bound) app.unbindService(connection) } finally { active.set(false) } }
-        }
+          catch (_: Exception) { CommandReceipt(if (dispatched) CommandOutcome.LOST else CommandOutcome.UNAVAILABLE) }
+          finally { active.set(false) }
     }
+
+    private class Assets(val image: ByteArray, val adapter: String, val entropy: ByteArray)
+
+    private fun loadAssets(language: CommandLanguage): Assets {
+        fun read(name: String, length: Int, expected: String): ByteArray {
+            val bytes = ByteArray(length)
+            DataInputStream(app.assets.open("b2/$name")).use { it.readFully(bytes); check(it.read() == -1) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            check(digest == expected)
+            return bytes
+        }
+        val adapter = read("command.js", 5277, "c89acf0ba79190ad32165956de85266780aa844d04ad0179ea8d0d3bf28e9cdc")
+        return Assets(read(language.asset, language.bytes, language.sha256), adapter.decodeToString(),
+            ByteArray(16384).also { SecureRandom().nextBytes(it) })
+    }
+
+    private fun supportsCommands(sandbox: JavaScriptSandbox): Boolean = listOf(
+        JavaScriptSandbox.JS_FEATURE_ISOLATE_TERMINATION,
+        JavaScriptSandbox.JS_FEATURE_PROMISE_RETURN,
+        JavaScriptSandbox.JS_FEATURE_PROVIDE_CONSUME_ARRAY_BUFFER,
+        JavaScriptSandbox.JS_FEATURE_WASM_COMPILATION,
+        JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE,
+        JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT,
+    ).all(sandbox::isFeatureSupported)
+
     private companion object { val active = AtomicBoolean() }
+}
+
+// Beta only. The native worker has a separate, closed qualification gate.
+internal fun sandboxAvailable(): Boolean = com.halo.app.BuildConfig.DEBUG && Build.VERSION.SDK_INT >= 29 &&
+    runCatching { JavaScriptSandbox.isSupported() }.getOrDefault(false)
+
+internal fun decodeCommandFrame(frame: String): CommandReceipt {
+    val invalid = CommandReceipt(CommandOutcome.LOST)
+    if (frame.length !in 1..32769 || frame.length % 2 == 0) return invalid
+    val outcome = when (frame.first()) {
+        '0' -> CommandOutcome.FINISHED
+        '1' -> CommandOutcome.FAILED
+        '2' -> CommandOutcome.OUTPUT_LIMIT
+        else -> return invalid
+    }
+    val bytes = ByteArray(frame.length / 2)
+    for (i in bytes.indices) {
+        val high = frame[2 * i + 1].digitToIntOrNull(16) ?: return invalid
+        val low = frame[2 * i + 2].digitToIntOrNull(16) ?: return invalid
+        bytes[i] = (high * 16 + low).toByte()
+    }
+    return CommandReceipt(outcome, bytes.decodeToString())
 }

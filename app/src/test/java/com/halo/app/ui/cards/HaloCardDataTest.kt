@@ -95,6 +95,17 @@ class HaloCardDataTest {
         }
     }
 
+    @Test fun multiColumnChartKeepsOriginalTableAndRejectsPartialNumericSeries() {
+        val text = "|Day|Sales|Costs|\n|---|---|---|\n|A|2|1|\n|B|3|0.25|"
+        val body = cards(text).single().body as HaloCardBody.Chart
+        assertEquals("", cardPlainReply(text, "Compare"))
+        assertEquals("B" to 0.25, body.sourceTable.series(2).last())
+        assertTrue(cards(text + "\n|C|4|?|").single().body is HaloCardBody.Compare)
+        assertEquals(body.sourceTable, consoleChart("Day,Sales,Costs\r\nA,2,1\r\nB,3,0.25\r\n"))
+        for (invalid in listOf("A,1\nB,2\nC,3", "x,y\na,1\nb,NaN", "x,y\na,1\nb,2\nextra",
+            "x,y\na,1\nb,1e999", "x,y\n" + "a,1\n".repeat(23))) assertEquals(null, consoleChart(invalid))
+    }
+
     @Test fun clippedReplyDoesNotAdvertiseAPartialTableAsComplete() {
         val text = "|a|b|\n|---|---|\n" + "|left|right|\n".repeat(1000)
         assertTrue(cards(text).isEmpty())

@@ -1,0 +1,11 @@
+<resources>
+    <string name="console_output">Результат</string>
+    <string name="console_notice">Код выполнится один раз офлайн с указанными данными, без сети и файлов телефона. При закрытии результат исчезнет.</string>
+    <string name="console_unavailable">Для запуска нужны бета-версия Halo и актуальная поддерживаемая версия Android System WebView.</string>
+    <string name="console_invalid">Нужны данные UTF-8, до 32 КиБ кода и 16 КиБ ввода. Код не может быть пустым или содержать NUL.</string>
+    <string name="console_input">Ввод (необязательно)</string>
+    <string name="console_export">Экспорт кода</string>
+    <string name="console_revise">Изменить</string>
+    <string name="console_run">Запустить</string>
+    <string name="console_stop">Остановить</string>
+</resources>

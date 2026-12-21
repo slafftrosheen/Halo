@@ -33,6 +33,7 @@ val verifyOfflineCommands by tasks.registering {
     inputs.dir(assets)
     doLast {
         val pins = mapOf(
+            "command.js" to "c89acf0ba79190ad32165956de85266780aa844d04ad0179ea8d0d3bf28e9cdc",
             "python-3.12.0.wasm" to "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763",
             "qjs-wasi.wasm" to "2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa",
         )
@@ -194,6 +195,8 @@ secrets {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  implementation("androidx.javascriptengine:javascriptengine:1.1.1")
+  implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
   // Pin the published Android package for the Organic Maps engine. Maps use a separate data licence.
   implementation("io.github.fred-apina:organicmaps-sdk:0.3.1") {

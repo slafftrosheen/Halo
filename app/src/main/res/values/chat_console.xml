@@ -1,0 +1,11 @@
+<resources>
+    <string name="console_output">Output</string>
+    <string name="console_notice">Runs offline once with the input below. No network or phone files. Results disappear when you close this review.</string>
+    <string name="console_unavailable">Execution needs the Halo beta and a supported, up-to-date Android System WebView.</string>
+    <string name="console_invalid">Use valid UTF-8, up to 32 KiB of code and 16 KiB of input. Code cannot be empty or contain NUL.</string>
+    <string name="console_input">Input (optional)</string>
+    <string name="console_export">Export source</string>
+    <string name="console_revise">Edit again</string>
+    <string name="console_run">Run once</string>
+    <string name="console_stop">Stop</string>
+</resources>

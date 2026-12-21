@@ -1,0 +1,11 @@
+<resources>
+    <string name="console_output">Rezultāts</string>
+    <string name="console_notice">Kods darbosies vienu reizi bezsaistē ar ievadītajiem datiem, bez piekļuves tīklam un tālruņa failiem. Aizverot rezultāts pazudīs.</string>
+    <string name="console_unavailable">Nepieciešama Halo beta versija un atbalstīta, atjaunināta Android System WebView versija.</string>
+    <string name="console_invalid">Izmantojiet UTF-8, līdz 32 KiB kodam un 16 KiB ievadei. Kods nedrīkst būt tukšs vai saturēt NUL.</string>
+    <string name="console_input">Ievade (neobligāta)</string>
+    <string name="console_export">Eksportēt kodu</string>
+    <string name="console_revise">Rediģēt vēlreiz</string>
+    <string name="console_run">Palaist vienreiz</string>
+    <string name="console_stop">Apturēt</string>
+</resources>

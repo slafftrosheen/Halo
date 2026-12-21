@@ -29,6 +29,15 @@ class CommandAdmissionTest {
         try { assertEquals(1, pool.invokeAll(List(12) { Callable { gate.consume(id, draft()) === snapshot } }).count { it.get() }) }
         finally { pool.shutdownNow() }
     }
+    @Test fun onlyBoundedCompleteFramesCanReportSuccess() {
+        assertEquals("Hé", decodeCommandFrame("048c3a9").output)
+        assertEquals(CommandOutcome.FAILED, decodeCommandFrame("1").outcome)
+        assertEquals(CommandOutcome.OUTPUT_LIMIT, decodeCommandFrame("2").outcome)
+        for (bad in listOf("", "00", "0gg", "3", "0" + "ff".repeat(16385))) {
+            assertEquals(CommandOutcome.LOST, decodeCommandFrame(bad).outcome)
+        }
+    }
+
     @Test fun noNulTruncationLossyEncodingOrOversizeFrames() {
         for (d in listOf(draft(source="x\u0000y"), draft(source="\uD800"), draft(input="\uDC00"),
             draft(source="é".repeat(16385)), draft(input="é".repeat(8193)), draft(session=""))) assertNull(gate.confirmed(d))

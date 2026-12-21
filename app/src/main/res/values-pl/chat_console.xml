@@ -1,0 +1,11 @@
+<resources>
+    <string name="console_output">Wynik</string>
+    <string name="console_notice">Kod uruchomi się raz offline z podanymi danymi, bez sieci ani plików telefonu. Wynik zniknie po zamknięciu.</string>
+    <string name="console_unavailable">Potrzebujesz wersji beta Halo i aktualnej, obsługiwanej wersji Android System WebView.</string>
+    <string name="console_invalid">Użyj UTF-8, do 32 KiB kodu i 16 KiB danych. Kod nie może być pusty ani zawierać NUL.</string>
+    <string name="console_input">Dane wejściowe</string>
+    <string name="console_export">Eksportuj kod</string>
+    <string name="console_revise">Edytuj ponownie</string>
+    <string name="console_run">Uruchom raz</string>
+    <string name="console_stop">Zatrzymaj</string>
+</resources>

@@ -14,13 +14,13 @@ class OfflineCommandDeviceTest {
     private val app: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val host by lazy { OfflineCommandHost(app) { true } }
     private suspend fun command(lang: CommandLanguage, src: String, stdin: String = ""): CommandReceipt {
-        org.junit.Assume.assumeTrue("Requires a separately reviewed qualification build", CommandQualification.enabled)
+        assertTrue("An updated WebView with sandbox support is required", sandboxAvailable())
         val draft = CommandDraft("test-session", "rev1", lang, src, stdin)
         val ticket = host.confirmed(draft)!!
         return host.execute(ticket, draft).also { assertEquals(CommandOutcome.REVIEW_REQUIRED, host.execute(ticket, draft).outcome) }
     }
     @Test fun unqualifiedInstallationConsumesConsentWithoutExecution() = runBlocking {
-        org.junit.Assume.assumeFalse(CommandQualification.enabled)
+        org.junit.Assume.assumeFalse(sandboxAvailable())
         val draft = CommandDraft("active", "exact", CommandLanguage.JAVASCRIPT, "42", "")
         val id = requireNotNull(host.confirmed(draft))
         assertEquals(CommandOutcome.UNAVAILABLE, host.execute(id, draft).outcome)
@@ -45,10 +45,21 @@ class OfflineCommandDeviceTest {
     @Test fun outputDeadlineAndMemoryAreBounded() = runBlocking {
         val flood = command(CommandLanguage.JAVASCRIPT, "console.log('x'.repeat(20000))")
         assertEquals(CommandOutcome.OUTPUT_LIMIT, flood.outcome); assertTrue(flood.output.length <= 16384)
-        // Kernel CPU kill can sever Binder before an acknowledgement; never invent TIME_LIMIT from loss.
-        assertTrue(command(CommandLanguage.JAVASCRIPT, "while(true){}").outcome in setOf(CommandOutcome.TIME_LIMIT, CommandOutcome.LOST))
+        // Deadline closes the complete sandbox.
+        assertEquals(CommandOutcome.TIME_LIMIT, command(CommandLanguage.JAVASCRIPT, "while(true){}").outcome)
         val memory = command(CommandLanguage.PYTHON, "try:\n bytearray(150*1024*1024)\nexcept MemoryError:\n print('bounded')")
         assertEquals(CommandOutcome.FINISHED, memory.outcome); assertEquals("bounded", memory.output.trim())
+    }
+    @Test fun noHostBridgeOrNetworkAndNoReplay() = runBlocking {
+        val js = command(CommandLanguage.JAVASCRIPT, "console.log(typeof android,typeof fetch,typeof process)")
+        assertEquals(CommandOutcome.FINISHED, js.outcome)
+        assertEquals("undefined undefined undefined", js.output.trim())
+        val py = command(CommandLanguage.PYTHON, "try:\n import socket\n socket.socket()\nexcept (ImportError,OSError,AttributeError):\n print('denied')")
+        assertEquals(CommandOutcome.FINISHED, py.outcome)
+        assertEquals("denied", py.output.trim())
+        val denied = OfflineCommandHost(app) { false }
+        val draft = CommandDraft("session", "rev", CommandLanguage.PYTHON, "print(2)", "")
+        assertEquals(CommandOutcome.POLICY_DENIED, denied.execute(requireNotNull(denied.confirmed(draft)), draft).outcome)
     }
     @Test fun cancellationConsumesReviewAndNextCommandUsesFreshProcess() = runBlocking {
         val d = CommandDraft("session", "v1", CommandLanguage.JAVASCRIPT, "while(true){}", "")

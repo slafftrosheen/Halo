@@ -90,8 +90,9 @@ internal fun cardPlainReply(text: String, question: String? = null): String {
     // and larger tables in Markdown so the source never gets clipped by the card preview.
     if (headings.isEmpty()) {
         val lines = text.trim().lines()
-        if (lines.size !in 4..24 || !isTableSeparator(lines[1], 2) ||
-            lines.any { pipeCells(it)?.size != 2 }) return text
+        val width = pipeCells(lines.first())?.size ?: return text
+        if (lines.size !in 4..24 || width !in 2..4 || !isTableSeparator(lines[1], width) ||
+            lines.any { pipeCells(it)?.size != width }) return text
         val body = homeHaloCards("prose", question, text, null, HaloCardSource("")).singleOrNull()?.body
         return if (body is HaloCardBody.Chart && body.points.size == lines.size - 2) "" else text
     }
@@ -173,9 +174,10 @@ private fun chooseCard(text: String, heading: String?, question: String): Pair<H
             .takeWhile { it?.size == columns.size }.filterNotNull().toList()
         if (rows.isEmpty()) continue
         val table = HaloCardBody.Compare(columns, rows.take(22), rows.size)
-        fun value(row: List<String>) = row[1].replace(',', '.').toDoubleOrNull()?.takeIf(Double::isFinite)
-        if (columns.size == 2 && rows.size > 1 && rows.all { value(it) != null }) {
-            return HaloCardType.CHART to HaloCardBody.Chart(table.rows.map { it.first() to requireNotNull(value(it)) }, table)
+        if (columns.size in 2..4 && rows.size > 1 && rows.all { row ->
+                row.drop(1).all { it.chartNumber() != null }
+            }) {
+            return HaloCardType.CHART to HaloCardBody.Chart(table.series(1), table)
         }
         return HaloCardType.COMPARE to table
     }
@@ -268,7 +270,11 @@ internal fun cardSpeech(body: HaloCardBody): String = when (body) {
     is HaloCardBody.Compare -> body.rows.joinToString(". ") { row -> body.columns.zip(row).joinToString(", ") { (label, value) -> "$label — $value" } }
     is HaloCardBody.Pictures -> body.items.mapNotNull { it.caption }.joinToString(". ")
     is HaloCardBody.Flip -> body.front
-    is HaloCardBody.Chart -> body.points.joinToString(". ") { (label, value) -> "$label — $value" }
+    is HaloCardBody.Chart -> with(body.sourceTable) {
+        rows.joinToString(". ") { row ->
+            row.first() + " — " + (1 until columns.size).joinToString(", ") { i -> columns[i] + " " + row[i] }
+        }
+    }
     is HaloCardBody.Quiz -> body.options.joinToString(". ") { it.text }
     is HaloCardBody.Labels -> body.labels.joinToString(". ") { it.text }
 }

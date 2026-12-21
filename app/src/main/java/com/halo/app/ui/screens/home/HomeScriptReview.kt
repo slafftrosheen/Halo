@@ -1,7 +1,14 @@
 package com.halo.app.ui.screens.home
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import com.halo.app.R
+import com.halo.app.ui.cards.SeriesPlot
+import com.halo.app.ui.cards.consoleChart
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -16,7 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.di.ManualDependencyGraph
 import com.halo.app.language.uiText
-import com.halo.app.wasm.CommandQualification
+import com.halo.app.wasm.sandboxAvailable
 import com.halo.app.wasm.TurnScript
 import com.halo.runtime.cognition.conversation.ConversationTurn
 import kotlinx.coroutines.CancellationException
@@ -32,7 +39,11 @@ internal fun ScriptReviewAction(turn: ConversationTurn, enabled: Boolean) {
     TextButton(enabled = enabled, onClick = { scope.launch {
         try { owner.open(owner.source(script.chat, script.turn), script.version); unavailable = false }
         catch (c: CancellationException) { throw c } catch (_: Exception) { unavailable = true }
-    } }) { Text(uiText("Review script")) }
+    } }) {
+        Icon(painterResource(R.drawable.halo_chat_terminal), null)
+        Spacer(Modifier.width(8.dp))
+        Text(uiText("Review script"))
+    }
     if (unavailable) Text(uiText("This turn is no longer available for review."))
 }
 
@@ -65,29 +76,90 @@ internal fun HomeScriptReview(chat: String?) {
             catch (_: Exception) { receipt = "Could not confirm the operation. Check the review or Workspace before retrying." }
             finally { busy = false } }
     }
-    AlertDialog(onDismissRequest = { owner.dismiss(review.id) }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(uiText("Review offline script")) }, text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text("${script.language.name} · ${script.turn}\n${script.version}")
-                OutlinedTextField(workingText, { if (it.length <= 32768) workingText = it },
-                    enabled = !review.started && !busy, label = { Text(uiText("Script source (review copy)")) })
-                val clean = workingText == review.text && !busy && !review.started
-                TextButton(enabled = !clean && workingText.isNotEmpty() && !busy && !review.started, onClick = {
-                    perform { owner.edit(review, workingText); "Updated this review only." }
-                }) { Text(uiText("Apply source edit")) }
-                TextButton(enabled = clean, onClick = { perform { owner.copy(review); "Copied source to clipboard." } }) { Text(uiText("Copy source")) }
-                TextButton(enabled = clean, onClick = { perform { "Saved source in Workspace: ${owner.export(review).objectId.value}" } }) { Text(uiText("Export source to Workspace")) }
-                receipt?.let { Text(uiText(it)) }
-                OutlinedTextField(input, { if (script.draft(it).valid()) input = it }, enabled = !review.started,
-                    label = { Text(uiText("Local input (empty means end of input)")) })
-                if (!CommandQualification.enabled) Text(uiText("Execution is disabled pending security qualification."))
-                review.outcome?.let { Text(it.recovery) }
-                // No stdout/stderr in accessibility, screen context, saved state or conversation.
+    val supported = remember(review.id) { sandboxAvailable() }
+    val running = review.started && review.outcome == null
+    val clean = workingText == review.text && !busy && !review.started
+    val valid = remember(workingText, input) {
+        com.halo.app.wasm.CommandDraft(script.chat, review.editVersion, script.language, workingText, input).valid()
+    }
+    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    val scroll = rememberScrollState()
+    LaunchedEffect(review.outcome) { if (review.outcome != null) scroll.scrollTo(0) }
+    AlertDialog(onDismissRequest = { owner.dismiss(review.id) },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(painterResource(R.drawable.halo_chat_terminal), null, tint = MaterialTheme.colorScheme.primary)
+                Text(if (script.language == com.halo.app.wasm.CommandLanguage.PYTHON) "Python" else "JavaScript")
             }
-        }, confirmButton = { TextButton(enabled = CommandQualification.enabled && !review.started && !busy && workingText == review.text, onClick = {
-            val displayedInput = input
-            scope.launch { try { owner.confirm(review, displayedInput) } catch (c: CancellationException) { throw c }
-                catch (_: Exception) { owner.dismiss(review.id) } }
-        }) { Text(uiText("Run this revision with this input")) } },
-        dismissButton = { TextButton(onClick = { owner.dismiss(review.id) }) { Text(uiText("Close review")) } })
+        }, text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                review.outcome?.let { outcome ->
+                    Text(uiText(outcome.recovery), style = MaterialTheme.typography.titleSmall)
+                    if (review.output.isNotEmpty()) {
+                        Text(stringResource(R.string.console_output), style = MaterialTheme.typography.labelLarge)
+                        // No Markdown, links, automatic actions, screen context or transcript copies.
+                        Column(Modifier.clearAndSetSemantics { }) {
+                            val chart = remember(review) {
+                                if (outcome == com.halo.app.wasm.CommandOutcome.FINISHED) consoleChart(review.output) else null
+                            }
+                            if (chart != null) SeriesPlot(chart)
+                            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                Text(review.output, Modifier.padding(12.dp), style = mono)
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                Text(stringResource(if (supported) R.string.console_notice else R.string.console_unavailable),
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(workingText, { workingText = it.take(32769) },
+                    Modifier.fillMaxWidth(), minLines = 3, maxLines = 9, textStyle = mono,
+                    enabled = !review.started && !busy, isError = !valid,
+                    label = { Text(uiText("Script source (review copy)")) })
+                if (!valid) Text(stringResource(R.string.console_invalid), color = MaterialTheme.colorScheme.error)
+                if (!review.started) {
+                    if (workingText != review.text) {
+                        FilledTonalButton(enabled = valid && !busy, onClick = {
+                            perform { owner.edit(review, workingText); "Updated this review only." }
+                        }) { Text(uiText("Apply source edit")) }
+                    }
+                    OutlinedTextField(input, { input = it.take(16385) }, Modifier.fillMaxWidth(),
+                        minLines = 1, maxLines = 4, textStyle = mono, enabled = !busy,
+                        label = { Text(stringResource(R.string.console_input)) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(enabled = clean, onClick = { perform { owner.copy(review); "Copied source to clipboard." } }) {
+                            Text(uiText("Copy source"))
+                        }
+                        TextButton(enabled = clean, onClick = { perform { "Saved source in Workspace: ${owner.export(review).objectId.value}" } }) {
+                            Text(stringResource(R.string.console_export))
+                        }
+                    }
+                }
+                receipt?.let { Text(uiText(it)) }
+                Text(script.turn + " · " + script.version.take(12), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }, confirmButton = {
+            if (review.outcome != null) {
+                FilledTonalButton(onClick = { runCatching { owner.revise(review) }.onFailure { owner.dismiss(review.id) } }) {
+                    Text(stringResource(R.string.console_revise))
+                }
+            } else if (supported && !running) {
+                Button(enabled = clean && valid, onClick = {
+                    val displayedInput = input
+                    busy = true
+                    scope.launch {
+                        try { owner.confirm(review, displayedInput) }
+                        catch (c: CancellationException) { throw c }
+                        catch (_: Exception) { owner.dismiss(review.id) }
+                        finally { busy = false }
+                    }
+                }) { Text(stringResource(R.string.console_run)) }
+            }
+        }, dismissButton = { TextButton(onClick = { owner.dismiss(review.id) }) {
+            Text(if (running) stringResource(R.string.console_stop) else uiText("Close"))
+        } })
 }

@@ -50,7 +50,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     private val clipboard = com.halo.app.di.tools.host.ClipboardTools(context)
     internal class Review(val script: TurnScript, val id: String, val allowed: () -> Boolean,
         val outcome: CommandOutcome? = null, val started: Boolean = false, val text: String = script.source,
-        val editVersion: String = UUID.randomUUID().toString())
+        val editVersion: String = UUID.randomUUID().toString(), val output: String = "")
     private val mutable = MutableStateFlow<Review?>(null)
     val state = mutable.asStateFlow()
     private var running: Job? = null
@@ -86,6 +86,13 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         if (review.text == text) return review
         return Review(review.script, review.id, review.allowed, text = text).also { mutable.value = it }
     }
+    // A completed run never grants another execution. Keep the text, rotate the
+    // working version and require a new explicit gesture for the next run.
+    @Synchronized fun revise(review: Review) {
+        check(mutable.value === review && review.outcome != null && running == null)
+        check(review.allowed() && current(review.script))
+        mutable.value = Review(review.script, review.id, review.allowed, text = review.text)
+    }
     @Synchronized fun copy(review: Review) {
         verify(review)
         clipboard.copySensitiveSource(review.text)
@@ -109,7 +116,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         try {
             val result = host.execute(ticket, draft)
             synchronized(this) { if (mutable.value?.id == review.id) mutable.value = if (review.allowed() && current(source))
-                Review(source, review.id, review.allowed, result.outcome, true, review.text, review.editVersion) else null }
+                Review(source, review.id, review.allowed, result.outcome, true, review.text, review.editVersion, result.output) else null }
         } finally { synchronized(this) { if (running === job) { running = null; admitted = null; host.revoke() } } }
     }
 }

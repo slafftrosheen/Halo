@@ -21,6 +21,16 @@ import org.robolectric.annotation.Config
 class ChatScenarioTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun switchingMetricsShowsTheMatchingValue() {
+        compose.setContent { HostlessHaloTheme {
+            Column { SeriesPlot(requireNotNull(consoleChart("Day,Sales,Costs\nA,2,1\nB,3,4"))) }
+        } }
+        compose.onNodeWithText("Sales").assertIsSelected()
+        compose.onNodeWithText("A   →   2").assertExists()
+        compose.onNodeWithText("Costs").performClick().assertIsSelected()
+        compose.onNodeWithText("A   →   1").assertExists()
+    }
+
     @Test fun changingParametersRecalculatesTheSelectedPoint() {
         compose.setContent { HostlessHaloTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {

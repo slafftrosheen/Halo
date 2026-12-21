@@ -226,9 +226,9 @@ private fun CardBody(card: HaloCardData, still: Boolean, expanded: Boolean, flip
         }
         is HaloCardBody.Chart -> {
             val table = body.sourceTable
-            Text(table.columns.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-            TablePlot(body.points)
+            SeriesPlot(table)
             ChatTableDisclosure(card.id, table.totalRows, table.rows.size, chart = true) {
+                Text(table.columns.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
                 table.rows.forEach { row -> Text(row.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
             }
         }
