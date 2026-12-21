@@ -49,6 +49,7 @@ internal fun HaloComposer(
     draftRevision: Long? = null,
     readAcknowledgedDraft: (() -> ComposerDraftState?)? = null,
     dictation: (@Composable () -> Unit)? = null,
+    shellShowsStop: Boolean = false,
 ) {
     // The relocated child may recompose before its page's captured text updates.
     // Read text and revision together from the same canonical snapshot; accepting
@@ -150,7 +151,7 @@ internal fun HaloComposer(
             HomeComposerAction.SEND -> sendLabel
             else -> if (shellOwnsOrb || visibleText.isNotBlank()) sendLabel else voiceContentDescription
         }
-        if (!shellOwnsOrb || compact || visibleText.isNotBlank() || showStop) FilledIconButton(onClick = {
+        if (showComposerButton(primary, shellOwnsOrb, shellShowsStop, compact, visibleText)) FilledIconButton(onClick = {
             when (primary) {
                 HomeComposerAction.STOP -> onStop()
                 HomeComposerAction.SEND -> onSubmit()
@@ -200,6 +201,14 @@ internal fun HaloComposer(
 }
 
 internal enum class HomeComposerAction { NONE, VOICE, SEND, STOP }
+
+/** When the shell offers Finish or Interrupt instead, the composer still owns cancellation. */
+internal fun showComposerButton(primary: HomeComposerAction, hosted: Boolean, shellShowsStop: Boolean,
+    compact: Boolean, text: String): Boolean = when {
+    !hosted -> true
+    primary == HomeComposerAction.STOP -> !shellShowsStop
+    else -> compact || text.isNotBlank()
+}
 
 /** Presentation only. Runtime/submission owners continue to admit or reject operations. */
 internal fun homeComposerPrimaryAction(draft: String, canSend: Boolean, canSpeak: Boolean,

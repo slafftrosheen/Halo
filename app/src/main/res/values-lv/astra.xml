@@ -77,4 +77,7 @@
     <string name="quick_open">Rādīt tālruņa darbības</string>
     <string name="quick_hide">Paslēpt tālruņa darbības</string>
     <string name="quick_empty">Nav atbilstošu lietotņu vai rīku.</string>
+    <string name="quick_android_action">Android darbība</string>
+    <string name="quick_import_effect">Halo kopēs atlasītos failus iesūtnē.</string>
+    <string name="quick_bluetooth_settings">Atvērt Bluetooth iestatījumus, lai to izslēgtu manuāli.</string>
 </resources>

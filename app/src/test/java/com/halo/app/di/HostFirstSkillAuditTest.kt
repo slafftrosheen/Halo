@@ -29,6 +29,10 @@ class HostFirstSkillAuditTest {
         initializeUnitTestWorkManager(context)
         ManualDependencyGraph.init(context)
         val registry = ManualDependencyGraph.toolRegistry
+        val android = requireNotNull(registry.descriptor("halo_native_destination")?.presentation)
+        org.junit.Assert.assertEquals("Android action", android.title)
+        org.junit.Assert.assertEquals("destination", android.targetArgument)
+        assertTrue("destination" !in android.sensitiveArguments)
         val routes = listOf("settings", "settings/intelligence/context", "settings/intelligence/roles",
             "settings/voice/input", "memory_learning", "notification_settings", "device/{deviceId}",
             "automation?routineId={routineId}", "advanced/servers/{serverId}", "notebook/conversation/{conversationId}")

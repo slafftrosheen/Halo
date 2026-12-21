@@ -25,6 +25,7 @@ class ShellOrbConsolidationTest {
     @Test fun shellOwnsLaunchWhileComposerRetainsTypingSendAndStop() {
         val draft = mutableStateOf("")
         val busy = mutableStateOf(false)
+        val shellStop = mutableStateOf(false)
         var sends = 0
         var stops = 0
         var talks = 0
@@ -32,7 +33,7 @@ class ShellOrbConsolidationTest {
             HostlessHaloTheme {
                 CompositionLocalProvider(LocalShellHaloOrb provides true) {
                     HaloComposer(draft.value, { draft.value = it }, { sends++ }, { talks++ }, { stops++ },
-                        !busy.value, true, false, "Talk", busy.value)
+                        !busy.value, true, false, "Talk", busy.value, shellShowsStop = shellStop.value)
                 }
             }
         }
@@ -43,9 +44,23 @@ class ShellOrbConsolidationTest {
         assertEquals(1, sends)
         assertEquals(0, talks)
         compose.runOnIdle { busy.value = true }
+        compose.runOnIdle { shellStop.value = true }
+        compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send").assertDoesNotExist()
+        compose.runOnIdle { shellStop.value = false }
         compose.onNodeWithContentDescription("Stop").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         assertEquals("Keep this exact question", draft.value)
+    }
+
+    @Test fun approvalNamesTheReviewedPickerAndItsEffect() {
+        compose.setContent {
+            HostlessHaloTheme {
+                Text(com.halo.app.interaction.approvalDetailCopy("document_picker", "Android action"))
+            }
+        }
+        compose.onNodeWithText("Pick a document", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Inbox", substring = true).assertIsDisplayed()
     }
 
     @Test fun standaloneHostKeepsVoiceLauncherAndShellHidesOnlyHeaderOrb() {

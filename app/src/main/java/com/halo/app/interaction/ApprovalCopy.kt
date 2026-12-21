@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.halo.app.R
 import com.halo.app.language.uiText
+import com.halo.cognition.language.NativeDestination
 
 /** Exact app-authored metadata only. Never localize arbitrary source/target text.
  * The portable Confirmation currently retains flattened copy, not UiTargetPreview.
@@ -33,6 +34,7 @@ private val configurationApprovalTitles = setOf(
 
 @Composable
 internal fun approvalSubjectCopy(subject: String): String = when (subject) {
+    "Android action" -> stringResource(R.string.quick_android_action)
     "Save to Notebook" -> stringResource(R.string.note_review_destination)
     "Save to Memory" -> stringResource(R.string.memory_review_destination)
     "Read saved memory" -> stringResource(R.string.memory_read_title)
@@ -54,6 +56,19 @@ internal fun approvalRiskCopy(summary: String, subject: String): String =
 
 @Composable
 internal fun approvalDetailCopy(detail: String, subject: String): String {
+    if (subject == "Android action") {
+        // Use the reviewed, closed destination ID. The draft can change while approval is pending.
+        val destination = NativeDestination.fromWire(detail) ?: return detail
+        val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
+        val action = (destination.draftPhrase(language) ?: destination.phrases.first()).replaceFirstChar { it.titlecase() }
+        return when (destination) {
+            NativeDestination.DOCUMENT_PICKER, NativeDestination.DOCUMENTS_PICKER,
+            NativeDestination.CONTENT_PICKER, NativeDestination.PHOTO_PICKER ->
+                action + "\n" + stringResource(R.string.quick_import_effect)
+            NativeDestination.BLUETOOTH_DISABLE -> stringResource(R.string.quick_bluetooth_settings)
+            else -> action
+        }
+    }
     if (subject == "Read saved memory" && detail == "Read") return stringResource(R.string.memory_read_detail)
     if (subject != screenPrivacySubject && subject != screenPrivacyAction) return detail
     return when (detail) {

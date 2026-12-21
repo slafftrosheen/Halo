@@ -816,6 +816,10 @@ fun HomeScreen(
                 }),
                 showStop = !(canSendDraft && draftKind == HomeRequestKind.STOP_SPEECH) &&
                     (isActiveSession || submission.busy || isListening || isSpeechProcessing || isSpeaking),
+                shellShowsStop = shellOwnsOrb && com.halo.app.ui.presence.haloOrbInteraction(
+                    uiState.inputStatus.capturing, listeningRequested || uiState.speechActive, isSpeechProcessing,
+                    isSpeaking, isActiveSession || submission.busy, presentation.needsReview
+                ).primary == com.halo.app.ui.presence.HaloOrbPrimary.STOP,
                 onAttach = if (shellOwnsOrb && keyboardVisible) null
                     else ({ focusManager.clearFocus(); showContext = true }),
                 onTools = { openTools() },
