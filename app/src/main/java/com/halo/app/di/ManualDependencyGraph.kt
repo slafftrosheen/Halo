@@ -654,6 +654,15 @@ object ManualDependencyGraph {
     val wearableHost by lazy { RuntimeStartupTrace.measure("host.wearableHost") { hostGraph.wearableHost } }
     val audioPipeline get() = hostGraph.audioPipeline
     val audioPerceptionEngine get() = hostGraph.audioPerceptionEngine
+    private val glassesSamples = GlassesBatterySamples()
+    private fun glassesBatterySample(): Pair<String, Int>? {
+        if (isHaloPaused() || !kidsPreferences.loadedState.value || kidsPreferences.enabled.value) return null
+        val state = heyCyanDriver.deviceState.value
+        if (state.connection != com.halo.drivers.heycyan.protocol.HeyCyanConnectionState.READY ||
+            heyCyanDriver.activeDeviceId == null) return null
+        val sample = state.battery ?: return null
+        return glassesSamples.read(state.transportIdentity, sample.timestampMs, sample.level, System.currentTimeMillis())
+    }
     val heyCyanDriver by lazy { RuntimeStartupTrace.measure("host.heyCyanDriver") { hostGraph.heyCyanDriver } }
 
     val goalManager get() = engineGraph.goalManager
@@ -1539,7 +1548,7 @@ object ManualDependencyGraph {
                         wearNearbyChanged = { enabled -> if (enabled) wearEndpointBridge.start() else wearEndpointBridge.stop() }),
                     sourceRevision = { privacyModes.revision }),
                 appSemanticTools,
-                com.halo.app.di.tools.host.DeviceInsightTools(applicationContext),
+                com.halo.app.di.tools.host.DeviceInsightTools(applicationContext, ::glassesBatterySample),
                 com.halo.app.di.tools.host.WorkspaceExportTools(workspaceExternalExport, workspaceFileVersions,
                     allowed = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value }),
                 com.halo.app.di.tools.host.CaptureReviewTools({ contextualCapture },
@@ -2243,6 +2252,9 @@ object ManualDependencyGraph {
                     conversationStore.activeConversationId() == chat) conversationStore.turnsForConversation(chat).takeLast(65)
                 else emptyList()
             },
+            glassesSample = { glassesBatterySample()?.first },
+            activeSheetToken = { currentScreenContext.read()?.takeIf { it.metadata.activeTool == "sheets" }?.snapshot },
+            bindActiveSheet = SheetReviewBinding::active,
             bindSheetReview = SheetReviewBinding::bind,
             reviewedSheetResumeAllowed = { run, invocation -> SheetReviewBinding.allowed(run, invocation.toolId, invocation.argumentsJson) },
             discoveryFilter = { chat ->

@@ -92,6 +92,8 @@ open class MainActivity : ComponentActivity() {
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
             ManualDependencyGraph.platformStateMonitor.refreshMicrophonePermission()
+            if (!ManualDependencyGraph.platformStateMonitor.microphonePermissionGranted.value)
+                ManualDependencyGraph.homeViewModel.consumeVoiceModeStartRequest()
             refreshSkillPermissionTruth()
             RuntimeStartupTrace.mark(
                 "permissions.microphone.result granted=" +

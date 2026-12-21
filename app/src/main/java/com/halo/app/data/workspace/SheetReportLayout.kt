@@ -14,7 +14,7 @@ internal data class SheetReportLabels(val chartTitle: String? = null, val series
 }
 
 /** Editable print-safe plot and a separate, machine-readable CSV table. Missing values stay missing. */
-internal fun SheetChartData.reportBlocks(kind: SheetChartKind, labels: SheetReportLabels): List<NoteBlock> {
+internal fun SheetChartData.reportBlocks(kind: SheetChartKind, labels: SheetReportLabels, calculatedAt: Long = System.currentTimeMillis()): List<NoteBlock> {
     val col = sheetColumnName(selection.column)
     val values = points.associate { it.row to it.value }
     val series = labels.seriesName ?: "Column $col"
@@ -44,7 +44,17 @@ internal fun SheetChartData.reportBlocks(kind: SheetChartKind, labels: SheetRepo
     // This header may be opened in a spreadsheet: never promote a display label to a formula.
     val literalSeries = if (series.first() in "=+-@") "'$series" else series
     val table = WorkspaceCsv(listOf(listOf("Cell", literalSeries)) + selection.rows.map { listOf("$col${it + 1}", values[it]?.toPlainString().orEmpty()) })
-    return listOf(NoteBlockType.PARAGRAPH to "Source: ${selection.noteId} · revision ${selection.revision}",
+    val time = java.time.Instant.ofEpochMilli(calculatedAt).toString()
+    val address = selection.rows.let { if (it.last() - it.first() + 1 == it.size) "$col${it.first()+1}:$col${it.last()+1}"
+        else it.joinToString { row -> "$col${row+1}" } }
+    val total = points.sumOf { it.value }.stripTrailingZeros().toPlainString()
+    val snapshot = when (java.util.Locale.getDefault().language) {
+        "ru" -> "Снимок"
+        "lv" -> "Momentuzņēmums"
+        "pl" -> "Migawka"
+        else -> "Snapshot"
+    }
+    return listOf(NoteBlockType.PARAGRAPH to "$snapshot · ${selection.noteId} · v${selection.revision}\n$address · Σ $total · $time",
         NoteBlockType.HEADING_2 to "$series · ${kind.name}", NoteBlockType.CODE to plot,
         NoteBlockType.HEADING_2 to "Selected cells", NoteBlockType.CODE to table.encode()).mapIndexed { i, (type, text) ->
         NoteBlock(UUID.randomUUID().toString(), i, type, text, language = if (i == 4) "csv" else null)

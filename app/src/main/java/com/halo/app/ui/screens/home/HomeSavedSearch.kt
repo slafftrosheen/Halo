@@ -99,7 +99,7 @@ internal fun SavedSearchForm(initial: SavedSearchArea, sameTopic: Boolean = fals
     }
     val draft = when {
         sameTopic -> scope.sameTopicDraft(language)
-        topic.isBlank() -> scope.browseDraft(language)
+        topic.isBlank() -> null
         else -> scope.draft(topic, language)
     }
     val title = stringResource(R.string.home_search_saved)
@@ -141,6 +141,12 @@ internal fun SavedSearchForm(initial: SavedSearchArea, sameTopic: Boolean = fals
                     { Text(stringResource(if (scope == SavedSearchArea.RELATED) R.string.home_search_needs_topic
                         else R.string.home_search_browse_hint)) }
                 } else null)
+        }
+        if (!sameTopic && topic.isBlank()) scope.browseDraft(language)?.let { browse ->
+            TextButton(onClick = { focus.clearFocus(); onDraft(browse) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(browse)
+            }
         }
         if (draft != null) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

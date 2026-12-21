@@ -161,6 +161,7 @@ fun NoteEditorScreen(
     onReviewMemory: (String) -> Unit = {},
     onOpenStudio: ((String, String) -> Unit)? = null,
     onOpenOffice: ((String) -> Unit)? = null,
+    onSheetRoute: ((String, Long, Int, IntArray) -> Unit)? = null,
     onExportCopy: (suspend (String, Long, com.halo.app.data.workspace.WorkspaceTextFormat) -> com.halo.app.data.workspace.WorkspaceFile)? = null,
     onExportPaginatedNote: (suspend (String, Long, Boolean, Int?, Int?) -> com.halo.app.data.workspace.WorkspaceFile)? = null,
 ) {
@@ -999,6 +1000,9 @@ fun NoteEditorScreen(
             StatusBanner(error, MaterialTheme.colorScheme.errorContainer) { viewModel.clearNotice() }
         }
 
+        if (onSheetRoute != null && state.status == SaveStatus.SAVED && !state.sourceDirty && !state.isGenerating) {
+            ReportSourceBar(viewModel.noteId, state.revision, onSheetRoute)
+        }
         if (showFindBar && state.canFindInDocument) {
             NoteFindBar(state, viewModel::setFindQuery, viewModel::findPrevious, viewModel::findNext,
                 viewModel::setReplaceText, viewModel::replaceActiveMatch, viewModel::replaceAllMatches,

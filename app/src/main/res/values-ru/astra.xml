@@ -1,0 +1,32 @@
+<resources>
+    <string name="astra_voice">Голос</string>
+    <string name="astra_assistant">Помощник</string>
+    <string name="astra_work">Работа</string>
+    <string name="astra_devices">Устройства</string>
+    <string name="astra_everywhere">Поиск по всему Halo</string>
+    <string name="astra_document">В этом документе</string>
+    <string name="astra_chats">В беседах</string>
+    <string name="astra_profile">Профиль и настройки</string>
+    <string name="astra_route">Микрофон %1$s · Выход %2$s</string>
+    <string name="astra_reconnect">Проверьте звук или выберите телефон</string>
+    <string name="astra_requested">Запрос отправлен</string>
+    <string name="astra_clock">Уточните время (00–23 ч, 00–59 мин)</string>
+    <string name="astra_displayed">Учитываются видимые числа и результаты формул</string>
+    <string name="astra_skipped">Пропущенные ячейки · %1$s</string>
+    <string name="astra_total">Сумма на устройстве · %1$s</string>
+    <string name="astra_unavailable">Проверьте таблицу и доступ к ней в библиотеке</string>
+    <string name="astra_source">К таблице · снимок v%1$s</string>
+    <string name="astra_conflict">Перед обновлением проверьте таблицу и сохранённый отчёт</string>
+    <string name="astra_keep">Обновить числа и график? Ваш текст и прежние PDF останутся без изменений.</string>
+    <string name="astra_scan">Таблица по фото</string>
+    <string name="astra_manual">Введите строки вручную. Разделяйте ячейки запятыми.</string>
+    <string name="astra_verify">Сверьте строки с фото. Разделяйте ячейки запятыми. Формулы отключены.</string>
+    <string name="astra_rows">Строк к сохранению · %1$s</string>
+    <string name="astra_check_library">Проверьте библиотеку перед повторной попыткой</string>
+    <string name="astra_memory_hint">Память помогает в будущих ответах. В заметках сохраняется отдельная копия для редактирования.</string>
+    <string name="astra_scope">Область поиска · %1$s</string>
+    <string name="astra_skip_empty">Пусто</string>
+    <string name="astra_skip_text">Текст</string>
+    <string name="astra_skip_range">Вне диапазона чисел</string>
+    <string name="astra_skip_error">Ошибка формулы</string>
+</resources>

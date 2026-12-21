@@ -23,7 +23,7 @@ fun HomeOrbControl(home: HomeViewModel, onMicrophone: () -> Unit, onOpen: (Strin
     onNavigate: (String) -> Unit = onOpen,
     contextActions: List<HaloOrbContextAction> = emptyList(),
     onContextAction: (HaloOrbContextAction) -> Unit = {},
-    hint: String? = null, onDismissHint: () -> Unit = {}, leading: (@Composable () -> Unit)? = null) {
+    onTalk: (() -> Unit)? = null, hint: String? = null, onDismissHint: () -> Unit = {}, leading: (@Composable () -> Unit)? = null) {
     val ui by home.uiState.collectAsStateWithLifecycle()
     val activity = com.halo.app.ui.mini.miniHaloActivityOwner(androidx.compose.ui.platform.LocalContext.current)
     val lifecycle = com.halo.app.ui.shell.shellSpeechHostLifecycle(activity as? androidx.lifecycle.LifecycleOwner,
@@ -68,12 +68,14 @@ fun HomeOrbControl(home: HomeViewModel, onMicrophone: () -> Unit, onOpen: (Strin
     HaloOrbLauncher(signal, interaction, shortcuts, preferences::setOrbShortcuts,
         onPrimary = { primary -> when (primary) {
             HaloOrbPrimary.REVIEW -> onOpen("activity")
-            HaloOrbPrimary.FINISH -> home.stopListening()
+            HaloOrbPrimary.FINISH -> if (home.voiceModeActive.value) home.finishVoiceModeInput() else home.stopListening()
             HaloOrbPrimary.STOP -> home.stopOrbInteraction()
             HaloOrbPrimary.INTERRUPT -> home.stopSpeakingAndListen()
             HaloOrbPrimary.TALK -> {
                 val latest = home.uiState.value
                 when {
+                    onTalk != null && home.voiceModeActive.value -> home.toggleVoiceModeListening()
+                    onTalk != null -> onTalk()
                     !latest.microphonePermissionGranted -> onMicrophone()
                     !latest.speechReady -> onOpen("voice_settings")
                     else -> home.startListening()

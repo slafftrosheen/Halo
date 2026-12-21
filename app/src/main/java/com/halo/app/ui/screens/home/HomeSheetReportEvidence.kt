@@ -56,7 +56,7 @@ internal fun decodeSheetReceipt(result: AgentStep.ToolOutcomeRecorded, arguments
     require(payload.length in 2..4096 && ToolResultEnvelope.ensureEnveloped(payload, result.actionTruth) == result.output)
     val args = JSONObject(arguments)
     val selection = args.selection()
-    val kind = if (result.toolId == SHEET_CHART) null else SheetChartKind.valueOf(args.get("chartKind") as String)
+    val kind = if (result.toolId == SHEET_CHART && !args.has("chartKind")) null else SheetChartKind.valueOf(args.get("chartKind") as String)
     val labels = SheetReportLabels(if (args.has("chartTitle")) args.get("chartTitle") as String else null,
         if (args.has("seriesName")) args.get("seriesName") as String else null)
     val review = if (args.has("reviewTurnId")) setOf("reviewTurnId").also { require(WorkspaceActionIds.isValid(args.get("reviewTurnId") as String)) } else emptySet()

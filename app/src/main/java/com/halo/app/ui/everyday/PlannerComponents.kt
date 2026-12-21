@@ -401,7 +401,10 @@ internal fun PlannerSpeakSheet(selectedDay: LocalDate, onDismiss: () -> Unit, on
                     label = { Text(uiText("What would you like to remember?")) }, minLines = 2, maxLines = 4,
                     maxChars = 500, dictationRequest = request, onRequestConsumed = { request = 0 })
             }
-            Button({ onReview(plannerReminderCandidate(transcript, selectedDay)) }, enabled = transcript.isNotBlank(),
+            val schedule = com.halo.cognition.language.SpokenSchedule.parse(transcript)
+            val invalid = schedule != null && schedule.clock == null
+            if (invalid) Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.astra_clock), color = MaterialTheme.colorScheme.error)
+            Button({ onReview(plannerReminderCandidate(transcript, selectedDay)) }, enabled = transcript.isNotBlank() && !invalid,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Review reminder")) }
             TextButton(onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Cancel")) }
         }

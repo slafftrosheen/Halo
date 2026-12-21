@@ -292,9 +292,8 @@ fun NotebookScreen(viewModel: NotebookViewModel, onOpenStudy: () -> Unit, onSkil
     LaunchedEffect(requestLocalSearch) {
         if (requestLocalSearch) { workspaceView = "library"; showLocalSearch = true; onLocalSearchOpened() }
     }
-    val zoneTabs = shellHosted && com.halo.app.ui.presence.BindShellUtilityBand(ShellPageOwner("notebook", activeToolId = workspaceView)) {
-        WorkspaceSectionSwitcher(showLibrary, selectView)
-    }
+    // The shell header switches this same workspace between Library and Tools.
+    val zoneTabs = shellHosted
     if (!showLibrary) {
         LazyColumn(state = toolsList, modifier = Modifier.fillMaxSize()
             .then(workspaceBackdrop).padding(horizontal = 20.dp),

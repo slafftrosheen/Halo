@@ -218,10 +218,11 @@ fun HomeScreen(
     val voiceModeActive by viewModel.voiceModeActive.collectAsStateWithLifecycle()
     val voiceModeListeningPaused by viewModel.voiceModeListeningPaused.collectAsStateWithLifecycle()
     val speechOutputPaused by viewModel.speechOutputPaused.collectAsStateWithLifecycle()
+    val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
     val voiceModeStartRequested by viewModel.voiceModeStartRequested.collectAsStateWithLifecycle()
     val voiceModeStartRequestId by viewModel.voiceModeStartRequestId.collectAsStateWithLifecycle()
     LaunchedEffect(voiceModeStartRequested, voiceModeStartRequestId, uiState.microphonePermissionGranted, uiState.speechReady) {
-        if (!voiceModeStartRequested) return@LaunchedEffect
+        if (shellOwnsOrb || !voiceModeStartRequested) return@LaunchedEffect
         when {
             !uiState.microphonePermissionGranted -> onRequestMicrophonePermission()
             !uiState.speechReady -> if (viewModel.consumeVoiceModeStartRequest()) viewModel.navigateToVoice()
@@ -296,7 +297,6 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
 
-    val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
     val startPreferences = remember(context.applicationContext) { HomeStartPreferences(context) }
     val layoutKept = com.halo.app.ui.theme.rememberHaloLayoutLocked()
     var homeStartSnapshot by remember { mutableStateOf<HomeStartSnapshot?>(null) }
@@ -841,6 +841,9 @@ fun HomeScreen(
                 enabled = !changingConversation && !importingSource) { focusManager.clearFocus(); showContext = true })
             add(com.halo.app.ui.presence.ShellPageAction("new-chat", androidx.compose.ui.res.stringResource(com.halo.app.R.string.zone5_new_chat), HaloGlyph.NOTE,
                 enabled = !changingConversation, onInvoke = viewModel::newConversation))
+            add(com.halo.app.ui.presence.ShellPageAction("chat.find", uiText("Find"), HaloGlyph.SEARCH, enabled = !changingConversation) { showHistory = true })
+            add(com.halo.app.ui.presence.ShellPageAction("chat.saved", androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_search_saved),
+                HaloGlyph.SEARCH, enabled = canFindSaved, onInvoke = searchSaved))
             add(com.halo.app.ui.presence.ShellPageAction("history", "History", HaloGlyph.ACTIVITY) { showHistory = true })
             privateCurrentChat?.let { protect ->
                 add(com.halo.app.ui.presence.ShellPageAction("private-chat",
@@ -909,14 +912,12 @@ fun HomeScreen(
             Box(Modifier.padding(horizontal = 16.dp)) {
                 HomeChatActions(canStartNew = !changingConversation, canClear = canClearChat,
                     onChooseProvider = chooseProvider, onPlot = { plotting = true }, onConnections = connections,
-                    onFindSaved = searchSaved, canFindSaved = canFindSaved, onLocalActions = openLocalActions,
+                onLocalActions = openLocalActions,
                     titleModifier = if (showStarts) null else Modifier.padding(start = 4.dp).then(titleModifier),
                     onMakePrivate = privateCurrentChat,
                     onNew = viewModel::newConversation, onClear = ::requestClearChat,
                     onHistory = { showHistory = true },
-                    onVoiceMode = viewModel::requestVoiceModeStart
-                        .takeIf { !voiceModeActive && !changingConversation && !isActiveSession &&
-                            !isListening && !isSpeechProcessing && !presentation.needsReview })
+                    onVoiceMode = null)
             }
             if (layoutKept) Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.layout_kept),
                 Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall,
@@ -950,7 +951,12 @@ fun HomeScreen(
                 chatActionsEnabled = !changingConversation, clearEnabled = canClearChat)
 
         }
-        HomeTranscriptFeed(Modifier.weight(1f), feedScroll) {
+        // Opening a fresh conversation starts at the first shortcut. Only actual replies follow the tail.
+        val welcomeScroll = rememberScrollState()
+        val showingWelcome = currentTurns.isEmpty() && pendingQuestion == null && responseText.isBlank() &&
+            !isActiveSession && !presentation.needsReview && !submission.needsRecovery && !showConnections &&
+            importedSource == null && visualChip == null && webSearchDraft == null && uiState.rejectionNotice == null
+        HomeTranscriptFeed(Modifier.weight(1f), if (showingWelcome) welcomeScroll else feedScroll) {
             if (showStarts) {
                 HomeStartButtons(homeStartLayout, enabled = { start ->
                     when (start) {
@@ -1142,7 +1148,7 @@ fun HomeScreen(
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
                     answerCards = answerCards, photoReply = photoReply, voiceReadAlong = viewModel.voiceReadAlong)
             } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
-                !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && !keyboardVisible) {
+                !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && (!keyboardVisible || shellOwnsOrb)) {
                 HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })
             }
             uiState.rejectionNotice?.let { notice ->
@@ -1244,7 +1250,7 @@ fun HomeScreen(
                 draft = if (canFindSaved) ({ text -> showConnections = false; prepareEarlierQuestion(text) }) else null,
                 close = { showConnections = false })
         }
-        if (!followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        if (!showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {
@@ -1258,7 +1264,7 @@ fun HomeScreen(
                 Text(if (unseenReply) uiText("New reply ↓") else androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_return_to_current))
             }
         }
-        if (voiceModeActive && !keyboardVisible) HomeVoiceSessionBar(
+        if (!shellOwnsOrb && voiceModeActive) HomeVoiceSessionBar(
             viewModel = viewModel,
             conversationId = uiState.conversationId,
             listening = uiState.inputStatus.capturing,

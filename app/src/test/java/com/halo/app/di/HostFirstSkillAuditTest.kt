@@ -35,7 +35,8 @@ class HostFirstSkillAuditTest {
         val discovered = routes.flatMap { com.halo.app.ui.presence.shellChildCanonicalTools(it) }.toSet() +
             com.halo.app.di.tools.host.NotebookLibraryTools.NAMES +
             com.halo.app.di.tools.host.NotebookOrganizationTools.NAMES +
-            com.halo.app.di.tools.host.NotebookBatchTools.NAMES + com.halo.app.wasm.ScriptReviewTools.names + "halo_current_screen"
+            com.halo.app.di.tools.host.NotebookBatchTools.NAMES + com.halo.app.wasm.ScriptReviewTools.names + "halo_current_screen" +
+            setOf("halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status", "halo_battery_status")
         discovered.forEach { name -> assertTrue("Unregistered current-page tool: $name", registry.descriptor(name) != null) }
         val problems = registry.operabilityReport(listOf(com.halo.runtime.cognition.tools.ToolFeatureOperability("interface62", discovered)))
         assertTrue(problems.toString(), problems.isEmpty())

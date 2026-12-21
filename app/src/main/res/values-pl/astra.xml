@@ -1,0 +1,32 @@
+<resources>
+    <string name="astra_voice">Głos</string>
+    <string name="astra_assistant">Asystent</string>
+    <string name="astra_work">Praca</string>
+    <string name="astra_devices">Urządzenia</string>
+    <string name="astra_everywhere">Szukaj w całym Halo</string>
+    <string name="astra_document">W tym dokumencie</string>
+    <string name="astra_chats">W rozmowach</string>
+    <string name="astra_profile">Profil i ustawienia</string>
+    <string name="astra_route">Mikrofon %1$s · Wyjście %2$s</string>
+    <string name="astra_reconnect">Sprawdź dźwięk lub wybierz telefon</string>
+    <string name="astra_requested">Wysłano żądanie</string>
+    <string name="astra_clock">Sprawdź czas (00–23 godz., 00–59 min)</string>
+    <string name="astra_displayed">Uwzględnia widoczne liczby i wyniki formuł</string>
+    <string name="astra_skipped">Pominięte komórki · %1$s</string>
+    <string name="astra_total">Suma lokalna · %1$s</string>
+    <string name="astra_unavailable">Sprawdź tabelę i dostęp w bibliotece</string>
+    <string name="astra_source">Źródło · kopia v%1$s</string>
+    <string name="astra_conflict">Przed aktualizacją sprawdź tabelę i zapisany raport</string>
+    <string name="astra_keep">Zaktualizować liczby i wykres? Twoje notatki i istniejące pliki PDF pozostaną bez zmian.</string>
+    <string name="astra_scan">Tabela ze zdjęcia</string>
+    <string name="astra_manual">Wprowadź wiersze ręcznie. Oddziel komórki przecinkami.</string>
+    <string name="astra_verify">Porównaj wiersze ze zdjęciem. Oddziel komórki przecinkami. Formuły są wyłączone.</string>
+    <string name="astra_rows">Wiersze do zapisania · %1$s</string>
+    <string name="astra_check_library">Przed ponowieniem sprawdź bibliotekę</string>
+    <string name="astra_memory_hint">Pamięć pomaga w kolejnych odpowiedziach. Notatki zachowują osobną kopię do edycji.</string>
+    <string name="astra_scope">Zakres wyszukiwania · %1$s</string>
+    <string name="astra_skip_empty">Puste</string>
+    <string name="astra_skip_text">Tekst</string>
+    <string name="astra_skip_range">Poza zakresem liczb</string>
+    <string name="astra_skip_error">Błąd formuły</string>
+</resources>

@@ -678,6 +678,9 @@ fun HaloScanScreen(
                         ScanImportActions(importAllowed, ::pickPhoto, ::pickPdf)
                     }
                 }
+                if (frame != null && !kidsMode && !magnifier && busy == null) androidx.compose.runtime.key(frame) {
+                    ScanSheetReview(scanText, scanEnabled, onOpen)
+                }
                 if (frame != null) OutlinedButton(onClick = ::reviewScanInChat, enabled = scanEnabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Ask about this image")) }
                 if (!magnifier && frame != null && busy == null && (lines.isNotEmpty() || mode == HaloScanMode.IDENTIFY)) {

@@ -30,6 +30,12 @@ class WearableSpeechInputBridge(
     private val foregroundSource = ForegroundAudioSource(context, source, HaloAudioForegroundService.Kind.WEARABLE_INPUT)
     private val mutex = Mutex()
     private var captureId: String? = null
+    private var owner: Any? = null
+    private var ownerId: String? = null
+    private var lastActivation: Any? = null
+    private var startedAt = 0L
+    private fun stillConnected() = driver.activeDeviceId == ownerId &&
+        owner != null && driver.deviceState.value.transportIdentity === owner
     private var worker: Job? = null
     private var watchdog: Job? = null
 
@@ -47,10 +53,18 @@ class WearableSpeechInputBridge(
                 driver.heyCyanEvents.collect { event ->
                     mutex.withLock {
                         try {
+                            if (captureId != null && !stillConnected()) {
+                                abort("Wearable connection changed")
+                                return@withLock
+                            }
                             when (event) {
                                 HeyCyanEvent.VoiceActivationStarted -> {
                                     val deviceId = driver.activeDeviceId ?: return@withLock
-                                    if (captureId != null) return@withLock
+                                    val identity = driver.deviceState.value.transportIdentity ?: return@withLock
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (captureId != null || (identity === lastActivation && now - startedAt < 400L)) return@withLock
+                                    lastActivation = identity
+                                    startedAt = now
                                     // Physical voice activation is explicit barge-in; do not block the packet consumer on TTS cooldowns.
                                     // Explicit activation is evaluated by the shared interruption owner.
                                     // Start expensive local-model initialization while the user is still speaking.
@@ -70,6 +84,12 @@ class WearableSpeechInputBridge(
                                         CaptureBoundary.EXTERNAL, activation = SpeechActivationKind.EXPLICIT_USER)
                                     if (engine.acquireInput(turn, foregroundSource)) {
                                         captureId = turn.captureId
+                                        owner = identity
+                                        ownerId = deviceId
+                                        if (!stillConnected()) {
+                                            abort("Wearable disconnected while opening microphone")
+                                            return@withLock
+                                        }
                                         watchdog = launch {
                                             delay(90_000L)
                                             mutex.withLock {
@@ -87,9 +107,12 @@ class WearableSpeechInputBridge(
                                     watchdog?.cancel(); watchdog = null
                                     withTimeout(5_000L) {
                                         source.finish()
-                                        engine.finishExternalInput(id)
+                                        if (!stillConnected()) abort("Wearable connection changed")
+                                        else engine.finishExternalInput(id)
                                     }
                                     captureId = null
+                                    owner = null
+                                    ownerId = null
                                 }
                                 else -> Unit
                             }
@@ -111,6 +134,8 @@ class WearableSpeechInputBridge(
     private suspend fun abort(reason: String) {
         val id = captureId ?: return
         captureId = null
+        owner = null
+        ownerId = null
         watchdog?.cancel(); watchdog = null
         try { engine.cancelExternalInput(id) }
         finally {

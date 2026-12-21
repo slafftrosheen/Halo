@@ -99,7 +99,7 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
             if (answer != null && voiceReadAlong != null) HomeVoiceReadAlong(answer, voiceReadAlong)
             if (canAct && answer?.providerId == "native" && choices != null && onDraftRead != null) {
                 Spacer(Modifier.height(8.dp))
-                HomeReadActions(choices, onDraftRead)
+                key(identityKey) { HomeReadActions(choices, answer.turnId?.let(uiState.calculations::get), onDraftRead) }
             }
         }
     }
@@ -116,10 +116,11 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeReadActions(choices: HomeReadChoices, onDraft: (String) -> Unit) {
+internal fun HomeReadActions(choices: HomeReadChoices, source: com.halo.runtime.cognition.native.NativeCalculationCard? = null,
+    onDraft: (String) -> Unit) {
     var searchMode by remember(choices) { mutableStateOf<SearchMode?>(null) }
     var calculating by remember(choices) { mutableStateOf(false) }
-    if (choices.calculate && calculating) HomeCalculationSheet(onDismiss = { calculating = false }) {
+    if (choices.calculate && calculating && source != null) HomeCalculationSheet(source, onDismiss = { calculating = false }) {
         calculating = false
         onDraft(it)
     }
@@ -140,10 +141,12 @@ internal fun HomeReadActions(choices: HomeReadChoices, onDraft: (String) -> Unit
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (choices.keepResult) {
+            Text(stringResource(R.string.astra_memory_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             val toMemory = stringResource(R.string.home_result_memory_request)
             val toNotes = stringResource(R.string.home_result_note_request)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (choices.calculate) SuggestionChip(onClick = { calculating = true },
+                if (choices.calculate && source != null) SuggestionChip(onClick = { calculating = true },
                     label = { Text(stringResource(R.string.home_calculate_next)) },
                     icon = { HaloIcon(R.drawable.ic_workspace_calc, null, Modifier.size(20.dp)) }, modifier = target)
                 SuggestionChip(onClick = { onDraft(toMemory) },

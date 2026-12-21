@@ -123,8 +123,8 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     var dialog by remember { mutableStateOf<SheetDialog?>(null) }
     var cell by remember(document?.id) { mutableStateOf<SelectedCell?>(null) }
     var activeCell by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
-    var rangeAnchor by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
-    var rangeMode by rememberSaveable(document?.id) { mutableStateOf(false) }
+    var rangeAnchor by remember(document?.id, document?.revision) { mutableStateOf<HaloSheetCell?>(null) }
+    var rangeMode by rememberSaveable(document?.id, document?.revision) { mutableStateOf(false) }
     var visibleFilter by rememberSaveable(document?.id) { mutableStateOf("") }
     val numberFormat = HaloSheetNumberFormat.entries.firstOrNull { it.name == numberFields.getOrNull(0) } ?: HaloSheetNumberFormat.RAW
     val formatDecimals = numberFields.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 6) ?: 2
@@ -157,6 +157,21 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     var viewportHeight by remember { mutableIntStateOf(0) }
     val stickHeadings = viewportHeight == 0 || headingHeight < viewportHeight * .65f
     var jump by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
+    LaunchedEffect(document?.id, document?.revision) {
+        if (document == null || document.id != objectId || table == null) return@LaunchedEffect
+        val target = savedState.remove<LongArray>("report.cells") ?: return@LaunchedEffect
+        if (target.size != 4 || target[0] != document.revision) return@LaunchedEffect
+        val col = target[1].toInt()
+        val first = target[2].toInt()
+        val last = target[3].toInt()
+        if (col !in 0 until columnCount || first !in table.rows.indices || last !in first until table.rows.size ||
+            last - first >= SheetChartSelection.MAX_ROWS || (first..last).any { it !in visibleRows }) return@LaunchedEffect
+        column = col
+        rangeAnchor = HaloSheetCell(first, col)
+        activeCell = HaloSheetCell(last, col)
+        rangeMode = true
+        jump = rangeAnchor
+    }
     key(document?.id) {
         RevealRestoredCell(activeCell, table?.rows?.size ?: 0, columnCount, visibleRows) { jump = it }
     }
@@ -216,8 +231,10 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         cell = SelectedCell(document.revision, target.row, target.column)
         dialog = next
     }
-    val answer = remember(table, activeColumn, header, operation, rowFilter) {
-        if (table != null && operation != null) table.calculate(activeColumn, header, requireNotNull(operation), rowFilter)
+    val selectedData = if (reviewRows.isEmpty()) null else visibleRows.filter { it in reviewRows && (!header || it != 0) }.toSet()
+    val analysisColumn = if (reviewColumns.isEmpty()) activeColumn else reviewColumns.last
+    val answer = remember(table, analysisColumn, header, operation, rowFilter, selectedData) {
+        if (table != null && operation != null) table.calculate(analysisColumn, header, requireNotNull(operation), rowFilter, displayed = true, selected = selectedData)
         else null
     }
 
@@ -261,6 +278,9 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
             add(ShellPageAction("page.sheets.sum", stringResource(R.string.sheets_total), HaloGlyph.ACTION) {
                 rowFilter = ""; operation = SheetCalculation.TOTAL
             })
+            add(ShellPageAction("page.sheets.find", uiText("Find"), HaloGlyph.SEARCH, !state.busy) {
+                dialog = SheetDialog.FIND
+            })
             add(ShellPageAction("page.sheets.sort", stringResource(R.string.sheets_sort), HaloGlyph.TOOL, !state.busy) {
                 dialog = SheetDialog.SORT
             })
@@ -273,7 +293,11 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         })
         add(ShellPageAction("page.sheets.back", stringResource(R.string.sheets_back), HaloGlyph.PREVIOUS, !state.busy, goBack))
     }
-    BindShellPageActions(ShellPageOwner("sheets", sourceIdentity = document?.let { "${it.id}:${it.revision}" },
+    BindShellPageActions(ShellPageOwner("sheets", objectId = document?.id,
+        selectionIds = if (document == null || reviewColumns.isEmpty() || selectedData == null) emptyList()
+            else if (reviewColumns.first != reviewColumns.last) listOf("multi")
+            else selectedData.map { HaloSheetCell(it, analysisColumn).address },
+        sourceIdentity = document?.let { "${it.id}:${it.revision}" },
         canonicalSourceVersion = document?.revision?.toString(), activeToolId = "sheets",
         canonicalToolIds = listOf("halo_text_create", "halo_text_import", "halo_text_get", "halo_text_edit", "halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status", "halo_sheets_delete"),
         helpDescription = stringResource(R.string.sheets_help), guidanceBlocked = state.busy || dialog != null || cell != null), toolbar)
@@ -463,6 +487,15 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                                     SheetCalculation.LOWEST -> R.string.sheets_lowest_answer
                                 }, value), style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(R.string.sheets_count, answer.numbers.size))
+                            if (answer.skipped.isNotEmpty()) {
+                                val reasons = mapOf("EMPTY" to stringResource(R.string.astra_skip_empty),
+                                    "TEXT" to stringResource(R.string.astra_skip_text),
+                                    "PRECISION" to stringResource(R.string.astra_skip_range),
+                                    "#ERROR" to stringResource(R.string.astra_skip_error))
+                                Text(stringResource(R.string.astra_skipped, answer.skipped.entries.groupBy { it.value }
+                                    .entries.joinToString { group -> reasons[group.key].orEmpty() + " · " +
+                                        group.value.joinToString { it.key } }), style = MaterialTheme.typography.bodySmall)
+                            }
                             val bars = answer.numbers.take(8)
                             val range = bars.maxOfOrNull { it.value.abs().toDouble() }?.coerceAtLeast(1.0) ?: 1.0
                             if (answer.matchingRows.isNotEmpty()) bars.forEach { point ->
@@ -523,7 +556,7 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                 if (document != null) AskAboutSavedSheet(document, !state.busy)
                 OutlinedTextField(query, { query = it.take(120) }, modifier = Modifier.fillMaxWidth(),
                     singleLine = true, label = { Text(stringResource(R.string.sheets_filter)) })
-                Text(stringResource(R.string.sheet_literal_hint), style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.astra_displayed), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                 listOf(SheetCalculation.TOTAL to R.string.sheets_total, SheetCalculation.AVERAGE to R.string.sheet_find_average,
                     SheetCalculation.HIGHEST to R.string.sheets_highest, SheetCalculation.LOWEST to R.string.sheets_lowest)

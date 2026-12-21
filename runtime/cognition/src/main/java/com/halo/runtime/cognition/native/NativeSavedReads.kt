@@ -273,7 +273,7 @@ private fun ConversationTurn.verifiedResult(chat: String, run: AgentRun): ReadRe
 }
 
 /** Bounded, display-only calculator card. Do not turn a rounded display value back into an operand. */
-data class NativeCalculationCard(val expression: String, val displayValue: String)
+data class NativeCalculationCard(val expression: String, val displayValue: String, val decimal: String = displayValue)
 
 fun ConversationTurn.calculationCard(chat: String, run: AgentRun): NativeCalculationCard? {
     val request = metadata["requestId"]?.takeIf(String::isNotBlank) ?: return null
@@ -284,7 +284,7 @@ fun ConversationTurn.calculationCard(chat: String, run: AgentRun): NativeCalcula
     val page = parsePage(receipt.details) ?: return null
     val expression = page["expression"].label()?.takeIf { it.length in 1..180 } ?: return null
     val value = page["value"].decimalLabel() ?: return null
-    return NativeCalculationCard(expression, value)
+    return NativeCalculationCard(expression, value, page.key("value") ?: return null)
 }
 
 /** Use the full recorded decimal, never the displayed 14-digit approximation or an assistant expression. */
@@ -295,18 +295,7 @@ internal fun ConversationTurn.calculatePrevious(chat: String, run: AgentRun, spe
     val receipt = verifiedResult(chat, run)?.takeIf { it.tool == "halo_calc_evaluate" } ?: return null
     val page = parsePage(receipt.details) ?: return null
     val raw = page.key("value")?.takeIf { it.length <= 160 } ?: return null
-    val number = raw.toBigDecimalOrNull()?.takeIf { it.scale() in -160..160 } ?: return null
-    val lhs = number.stripTrailingZeros().toPlainString().let { if (it.startsWith('-')) "($it)" else it }
-    val expression = when (step) {
-        CalculationStep.ADD -> "$lhs + $rhs"
-        CalculationStep.SUBTRACT -> "$lhs - $rhs"
-        CalculationStep.MULTIPLY -> "$lhs * $rhs"
-        CalculationStep.DIVIDE -> "$lhs / $rhs"
-        CalculationStep.PORTION -> "$lhs * ($rhs / 100)"
-        CalculationStep.INCREASE -> "$lhs * (1 + $rhs / 100)"
-        CalculationStep.DISCOUNT -> "$lhs * (1 - $rhs / 100)"
-    }
-    if (expression.length > 140) return null
+    val expression = step.expression(raw, rhs) ?: return null
     return FollowUpRead(receipt.tool, NativeRead(HaloRequest.CALCULATE, receipt.tool, mapOf("expression" to expression)))
 }
 

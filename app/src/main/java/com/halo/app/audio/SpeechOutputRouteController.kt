@@ -111,7 +111,7 @@ class SpeechOutputRouteController(
 
                 // 1. Let the device adapter prepare its transport.
                 val btResult = wearableRouteAdapter.prepareAudioTransport()
-                if (btResult.isFailure) {
+                if (btResult.isFailure || wearableRouteAdapter.deviceId != targetDeviceId) {
                     Log.w("HaloAudio", "WEARABLE_AUDIO_PREPARE device=${targetDeviceId} result=failed", btResult.exceptionOrNull())
                     return SpeechRoutePreparation.Unavailable(target, SpeechRouteFailureReason.DEVICE_DISCONNECTED)
                 }
@@ -157,7 +157,9 @@ class SpeechOutputRouteController(
                     timeoutMs = 5_000L
                 )
 
-                if (endpoint == null) {
+                if (endpoint == null || wearableRouteAdapter.deviceId != targetDeviceId ||
+                    audioPairingCoordinator?.matchesEndpoint(targetDeviceId, endpoint) != true ||
+                    (target.platformEndpointId != null && target.platformEndpointId != endpoint.deviceId)) {
                     Log.i("HaloAudio", "AUDIO_ROUTE_FAILED target=wearable reason=AUDIO_TRANSPORT_NOT_CONNECTED")
                     return SpeechRoutePreparation.Unavailable(
                         target = target,

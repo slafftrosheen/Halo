@@ -22,6 +22,11 @@ internal object HaloCalcEngine {
         return Calculation(expression, Parser(expression, null, steps).parse(), steps)
     }
 
+    fun continueFrom(decimal: String, step: com.halo.cognition.language.CalculationStep, operand: String): Calculation? {
+        val expression = step.expression(decimal, operand) ?: return null
+        return try { calculate(expression) } catch (_: IllegalArgumentException) { null } catch (_: ArithmeticException) { null }
+    }
+
     fun graph(input: String, from: Double, through: Double, count: Int = 161): List<Sample> {
         require(from.isFinite() && through.isFinite() && abs(from) <= 1_000_000 && abs(through) <= 1_000_000)
         require(through - from >= 1e-6 && count in 2..241)

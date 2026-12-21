@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
  * state, and no field is invented when the platform will not answer: an unavailable
  * value is reported as `unknown` with the reason, never guessed.
  */
-class DeviceInsightTools(private val context: Context) : ToolExecutor {
+class DeviceInsightTools(private val context: Context, private val glasses: () -> Pair<String, Int>? = { null }) : ToolExecutor {
 
     override fun definitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
@@ -53,10 +53,10 @@ class DeviceInsightTools(private val context: Context) : ToolExecutor {
         ToolDefinition(
             id = "halo_battery_status",
             name = "halo_battery_status",
-            description = "Read the current battery level, charging state, power-save state and temperature.",
+            description = "Read phone battery, charging, power save and temperature. For glasses only use the host-bound current glassesSample. Never guess a sample.",
             parameters = mapOf(
                 "type" to "object",
-                "properties" to emptyMap<String, Any>(),
+                "properties" to mapOf("glassesSample" to mapOf("type" to "string", "maxLength" to 36, "minLength" to 1)),
                 "additionalProperties" to false,
             ),
         ),
@@ -77,6 +77,11 @@ class DeviceInsightTools(private val context: Context) : ToolExecutor {
         fun reject(reason: String, kind: com.halo.runtime.cognition.tools.ToolRejectionKind) =
             ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, reason, kind)
 
+        if (toolCall.functionName == "halo_battery_status" && toolCall.arguments.keys == setOf("glassesSample")) {
+            val sample = glasses()?.takeIf { it.first == toolCall.arguments["glassesSample"] && it.second in 0..100 }
+                ?: return reject("Reconnect glasses and refresh battery in Devices.", com.halo.runtime.cognition.tools.ToolRejectionKind.INVALID_ARGUMENTS)
+            return success(toolCall, "A2 ${sample.second}%")
+        }
         if (toolCall.arguments.isNotEmpty()) {
             return reject("This action takes no arguments", com.halo.runtime.cognition.tools.ToolRejectionKind.INVALID_ARGUMENTS)
         }
@@ -166,7 +171,7 @@ class DeviceInsightTools(private val context: Context) : ToolExecutor {
             appendLine("power_save_enabled=${powerManager?.isPowerSaveMode ?: "unknown"}")
             append("is_charging=${status == BatteryManager.BATTERY_STATUS_CHARGING || plugged != 0}")
         }
-        return success(toolCall, body)
+        return success(toolCall, body.take(1024))
     }
 
     private fun networkStatus(): String {

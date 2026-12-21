@@ -181,7 +181,7 @@ private fun dockOrder(family: String?): List<String> = when (family) {
     "canvas" -> listOf("done-connect", "cancel-connect", "add", "connect", "arrange")
     "study" -> listOf("next", "check", "hint", "listen", "practice", "new")
     "memory" -> listOf("add", "find", "sources", "view-suggestions")
-    "notebook" -> listOf("view-library", "view-tools", "new-note", "continue", "import")
+    "notebook" -> listOf("new-note", "new-canvas", "import", "continue")
     "activity" -> listOf("review", "running", "history")
     "devices" -> listOf("add", "audio", "phone")
     "settings" -> listOf("search", "look", "help", "brain")
@@ -224,6 +224,7 @@ internal fun Zone6ActionRow(
         val memoryActions = actions.filter { it.id.removePrefix("page:").startsWith("page.memory.") }
         val memoryDefaults = if (memoryActions.isEmpty()) emptyList() else zone5InstrumentOrbitActions(memoryActions)
         val preferred = actions.filterNot { it.glyph == HaloGlyph.TRASH || it.id in setOf("page-context", "type-message") ||
+            (family == "notebook" && it.id.substringAfterLast('.') in setOf("view-library", "view-tools")) ||
             (it in memoryActions && it !in memoryDefaults) }
             .let { candidates ->
                 if (kids) candidates.filter { it.id.contains("kids.type") || it.id.contains("kids.help") || it.id == "study" }

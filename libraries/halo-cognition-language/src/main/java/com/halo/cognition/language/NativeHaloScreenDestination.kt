@@ -10,6 +10,7 @@ enum class NativeHaloScreenDestination(val wireId: String, vararg val phrases: S
     WORKSPACE("notebook", "open workspace", "open my workspace", "open halo workspace", "open notebook", "open my notebook", "open halo notebook", "show my notebook", "open library", "open halo library", "открой рабочее пространство", "открой библиотеку halo", "atver darbvietu", "atver halo bibliotēku", "otwórz obszar roboczy", "otwórz bibliotekę halo"),
     STUDY("study", "open study", "open halo study", "open study page", "открой обучение", "atver mācības", "otwórz naukę"),
     STUDIO("studio", "open studio", "open halo studio", "открой студию", "atver studiju", "otwórz studio"),
+    CALCULATOR("calc", "open calculator", "open halo calculator", "открой калькулятор", "atver kalkulatoru", "otwórz kalkulator"),
     FILE_TOOLS("file_tools", "open file tools", "open halo file tools", "открой инструменты файлов", "atver failu rīkus", "otwórz narzędzia plików"),
     DEVICES("devices", "open halo devices", "open devices in halo", "открой устройства halo", "atver halo ierīces", "otwórz urządzenia halo"),
     SETTINGS("settings", "open halo settings", "open halo preferences", "открой настройки halo", "atver halo iestatījumus", "otwórz ustawienia halo"),

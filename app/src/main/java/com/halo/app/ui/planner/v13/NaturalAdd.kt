@@ -42,6 +42,11 @@ object NaturalAdd {
     }
 
     fun parse(text: String, today: LocalDate): Draft {
+        com.halo.cognition.language.SpokenSchedule.parse(text)?.let {
+            val label = if (it.clock != null) it.title else text.replace(schedulingWords, "").replace(Regex("""\s+"""), " ").trim()
+            return Draft(label.replaceFirstChar { c -> c.uppercase() }, if (it.tomorrow) today.plusDays(1) else today,
+                it.clock, null, false, FAMILY.containsMatchIn(text.lowercase()), if (it.clock == null) listOf(text) else emptyList())
+        }
         val t = text.lowercase(Locale.ROOT)
         val unsure = mutableListOf<String>()
         val day = weekdayWords.mapNotNull { (words, day) -> words.find(t)?.range?.first?.let { it to day } }

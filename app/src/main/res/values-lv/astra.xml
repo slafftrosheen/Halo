@@ -1,0 +1,32 @@
+<resources>
+    <string name="astra_voice">Balss</string>
+    <string name="astra_assistant">Palīgs</string>
+    <string name="astra_work">Darbs</string>
+    <string name="astra_devices">Ierīces</string>
+    <string name="astra_everywhere">Meklēt visā Halo</string>
+    <string name="astra_document">Šajā dokumentā</string>
+    <string name="astra_chats">Sarunās</string>
+    <string name="astra_profile">Profils un iestatījumi</string>
+    <string name="astra_route">Mikrofons %1$s · Izeja %2$s</string>
+    <string name="astra_reconnect">Pārbaudi skaņu vai izvēlies tālruni</string>
+    <string name="astra_requested">Pieprasījums nosūtīts</string>
+    <string name="astra_clock">Pārbaudi laiku (00–23 h, 00–59 min)</string>
+    <string name="astra_displayed">Izmanto redzamos skaitļus un formulu rezultātus</string>
+    <string name="astra_skipped">Izlaistās šūnas · %1$s</string>
+    <string name="astra_total">Vietējā summa · %1$s</string>
+    <string name="astra_unavailable">Pārbaudi tabulu un piekļuvi bibliotēkā</string>
+    <string name="astra_source">Avots · kopija v%1$s</string>
+    <string name="astra_conflict">Pirms atjaunināšanas pārbaudi tabulu un saglabāto pārskatu</string>
+    <string name="astra_keep">Atjaunināt skaitļus un diagrammu? Piezīmes un esošie PDF faili nemainīsies.</string>
+    <string name="astra_scan">Tabula no fotoattēla</string>
+    <string name="astra_manual">Ievadi rindas manuāli. Atdali šūnas ar komatiem.</string>
+    <string name="astra_verify">Pārbaudi rindas fotoattēlā. Atdali šūnas ar komatiem. Formulas ir atspējotas.</string>
+    <string name="astra_rows">Saglabājamās rindas · %1$s</string>
+    <string name="astra_check_library">Pirms atkārtošanas pārbaudi bibliotēku</string>
+    <string name="astra_memory_hint">Atmiņa palīdz turpmākajās atbildēs. Piezīmes saglabā atsevišķu rediģējamu kopiju.</string>
+    <string name="astra_scope">Meklēšanas apgabals · %1$s</string>
+    <string name="astra_skip_empty">Tukšs</string>
+    <string name="astra_skip_text">Teksts</string>
+    <string name="astra_skip_range">Ārpus skaitļu robežām</string>
+    <string name="astra_skip_error">Formulas kļūda</string>
+</resources>

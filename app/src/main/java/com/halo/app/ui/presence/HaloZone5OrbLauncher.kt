@@ -187,7 +187,7 @@ internal fun HaloZone5OrbLauncher(
     else if (recording) uiText("Recording")
     else if (routeFamily == "private_chat" && signal.state == HaloSignalState.IDLE) uiText("Private")
     else if (routeFamily == "focus" && signal.state == HaloSignalState.IDLE) stringResource(R.string.halo_focus_title)
-    else if (navigation.quietToday && signal.state == HaloSignalState.IDLE) "halo"
+    else if (navigation.zone6 && !navigation.kids && signal.state == HaloSignalState.IDLE) stringResource(R.string.astra_voice)
     else if (navigation.zone6) uiText(when (signal.state) {
         HaloSignalState.LISTENING, HaloSignalState.CAPTURING -> "Listening"
         HaloSignalState.THINKING, HaloSignalState.ACTING -> "Working"
@@ -359,8 +359,19 @@ internal fun HaloZone5OrbLauncher(
                 }
                 Row(Modifier.fillMaxWidth().zone6GuideOutline(Zone6GuideTarget.NAVIGATION), horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { tab("home") }
-                    if (!navigation.kids) Box(Modifier.weight(1f)) { tab("search") }
+                    val root = com.halo.app.ui.shell.haloDockRoot(navigation.route)
+                    @Composable fun section(route: String, title: Int, glyph: HaloGlyph, icon: String) {
+                        Box(Modifier.weight(1f)) {
+                            Zone6Tab(stringResource(title), glyph, icon, root == route,
+                                if (route == "devices" && navigation.devicesNeedAttention) 1 else 0,
+                                modifier = Modifier.fillMaxWidth(), onClick = { act { navigation.onNavigate(route) } })
+                        }
+                    }
+                    if (navigation.kids) Box(Modifier.weight(1f)) { tab("home") }
+                    else {
+                        section("home/today", R.string.halo11_home_today, HaloGlyph.CALENDAR, "screen_calendar")
+                        section("home", R.string.astra_assistant, HaloGlyph.CONVERSATION, "brand_halo")
+                    }
                     Box(contentAlignment = Alignment.Center) { face() }
                     if (navigation.kids) {
                         Box(Modifier.weight(1f)) {
@@ -368,8 +379,8 @@ internal fun HaloZone5OrbLauncher(
                                 modifier = Modifier.fillMaxWidth(), onClick = { act { navigation.onNavigate("settings") } })
                         }
                     } else {
-                        Box(Modifier.weight(1f)) { tab("devices") }
-                        Box(Modifier.weight(1f)) { tab("settings") }
+                        section("notebook", R.string.astra_work, HaloGlyph.NOTE, "nav_workspace")
+                        section("devices", R.string.astra_devices, HaloGlyph.DEVICE, "nav_devices")
                     }
                 }
             }

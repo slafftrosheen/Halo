@@ -18,6 +18,9 @@ object ReminderCommand {
     fun parse(text: String): ReminderEntity? {
         if ('\u001F' in text) return null // Reserved by the structured reminder payload.
         val input = text.trim().trimEnd('.', '!', '?', '…').replace(spaces, " ").replace(pause, " ")
+        SpokenSchedule.parse(input)?.takeIf { it.reminder && !input.startsWith("remind me", true) }?.let {
+            return ReminderEntity(it.title, it.canonical, 0.99f)
+        }
         val parsed = patterns.firstNotNullOfOrNull { it.matchEntire(input) } ?: return null
         val message = parsed.groups["message"]?.value?.trim(' ', ',', ':', ';')?.takeIf { it.isNotBlank() } ?: return null
         val time = parsed.groups["time"]?.value?.trim(' ', ',', ':', ';')?.takeIf { it.isNotBlank() }

@@ -63,14 +63,19 @@ private fun SheetReviewContent(response: PresentedAssistantResponse, enabled: Bo
             source.chart?.let { chart ->
                 if (chart.points.isEmpty()) Text(uiText("The selected range contains no numbers."))
                 else {
+                    Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.astra_total,
+                        chart.points.sumOf { it.value }.stripTrailingZeros().toPlainString()), style = MaterialTheme.typography.titleLarge)
+                    val skipped = source.selection.rows - chart.points.map { it.row }.toSet()
+                    if (skipped.isNotEmpty()) Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.astra_skipped,
+                        skipped.joinToString { "$col${it + 1}" }))
                     com.halo.app.ui.toolkit.SheetChartPlot(chart.points.map { it.value.toDouble() }, kind == SheetChartKind.LINE)
                     Text(chart.points.joinToString("\n") { "$col${it.row + 1}: ${it.value.toPlainString()}" })
                 }
             }
-            if (source.kind == null) SheetChartKind.entries.forEach { style ->
+            if (source.state == "PREVIEW") SheetChartKind.entries.forEach { style ->
                 FilterChip(kind == style, { kind = style }, enabled = enabled && !busy && !attempted,
                     label = { Text(uiText(if (style == SheetChartKind.LINE) "Line" else "Bar")) })
-            } else Text(source.kind.name)
+            } else source.kind?.let { Text(uiText(if (it == SheetChartKind.LINE) "Line" else "Bar")) }
             when (source.state) {
                 "SAVED" -> Text(uiText("Notebook report: %1\$s", source.reportId.orEmpty()))
                 "NO_RECEIPT" -> Text(uiText("No saved receipt was found. Do not repeat an uncertain save."))

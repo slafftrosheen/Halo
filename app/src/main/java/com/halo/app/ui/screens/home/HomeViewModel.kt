@@ -1280,7 +1280,7 @@ class HomeViewModel(
             verify()
             val tool = if (save) SHEET_SAVE else SHEET_STATUS
             check(!save || expected.state == "PREVIEW" && !expected.chart?.points.isNullOrEmpty())
-            check(expected.kind == null || kind == expected.kind)
+            check(expected.state == "PREVIEW" || expected.kind == null || kind == expected.kind)
             val global = graph.storage.readRuntimeAiContextPolicy()
             val policy = graph.conversationContextPolicies.get(response.conversationId)?.applyTo(global) ?: global
             val gate = com.halo.runtime.cognition.tools.ToolExposureContext(graph.toolExposurePlanner.enabledSkillIds(), policy,
@@ -1705,15 +1705,11 @@ class HomeViewModel(
     fun requestVoiceModeStart() {
         if (ManualDependencyGraph.isHaloPaused()) return
         if (_conversationChanging.value) return
-        _voiceModeStartRequested.value = true
+        if (_voiceModeActive.value || !_voiceModeStartRequested.compareAndSet(false, true)) return
         _voiceModeStartRequestId.value += 1
     }
 
-    fun consumeVoiceModeStartRequest(): Boolean {
-        if (!_voiceModeStartRequested.value) return false
-        _voiceModeStartRequested.value = false
-        return true
-    }
+    fun consumeVoiceModeStartRequest(): Boolean = _voiceModeStartRequested.compareAndSet(true, false)
 
     fun startVoiceMode() {
         if (!voiceStartAllowed() || _voiceModeActive.value || !speechAvailability.value || !microphonePermission.value) return

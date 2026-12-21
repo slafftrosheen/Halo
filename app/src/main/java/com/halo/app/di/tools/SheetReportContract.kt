@@ -15,6 +15,18 @@ internal object SheetReportContract {
     val labels = mapOf("chartTitle" to label, "seriesName" to label)
     val turn = mapOf("reviewTurnId" to id)
     val kind = mapOf("type" to "string", "enum" to SheetChartKind.entries.map { it.name })
+    private val boolean = mapOf("type" to "boolean")
+    private val count = integer(0, WorkspaceCsv.MAX_ROWS)
+    val analysis = obj(mapOf(
+        "noteId" to id, "revision" to revision, "format" to mapOf("type" to "string", "enum" to listOf("CSV")),
+        "title" to mapOf("type" to "string"), "canUndo" to boolean, "canRedo" to boolean,
+        "calculation" to mapOf("type" to "string", "enum" to SheetCalculation.entries.map { it.name }),
+        "value" to mapOf("type" to listOf("string", "null"), "maxLength" to 80),
+        "displayed" to boolean, "numbersCount" to count, "skippedCount" to count,
+        "skipped" to mapOf("type" to "object", "maxProperties" to 40, "additionalProperties" to
+            mapOf("type" to "string", "enum" to listOf("EMPTY", "TEXT", "FORMULA", "#ERROR", "PRECISION"))),
+        "skippedTruncated" to boolean, "matchingRowsTruncated" to boolean,
+        "matchingRows" to mapOf("type" to "array", "maxItems" to 100, "items" to row)))
     val chart = obj(source + ("points" to mapOf("type" to "array", "maxItems" to SheetChartSelection.MAX_ROWS,
         "items" to obj(mapOf("row" to row, "value" to mapOf("type" to "string", "maxLength" to 52))))))
     val status = mapOf("type" to "object", "additionalProperties" to false, "required" to listOf("state"),

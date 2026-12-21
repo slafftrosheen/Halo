@@ -61,6 +61,77 @@ internal enum class HaloHomeTab(val route: String, val title: Int, val icon: Hal
     }
 }
 
+internal fun haloDockRoot(route: String?): String = when (val page = route?.substringBefore('?')) {
+    "home/today", "home/reads", "home/pages", "planner", "screen", "notifications" -> "home/today"
+    "home/tools", "notebook", "canvases", "file_tools" -> "notebook"
+    else -> when {
+        page?.startsWith("screen/") == true -> "home/today"
+        primaryNavigationRoute(page) == "devices" -> "devices"
+        primaryNavigationRoute(page) == "notebook" || HaloToolkit.tool(page.orEmpty()) != null -> "notebook"
+        else -> "home"
+    }
+}
+
+@Composable
+internal fun HaloWorkspaceHeader(route: String?, destinations: List<com.halo.app.ui.presence.HaloOrbDestination>,
+    page: com.halo.app.ui.presence.ShellPageProjection?, open: (String) -> Unit) {
+    var menu by remember(route) { mutableStateOf("") }
+    val localFind = page?.actions?.firstOrNull { it.id in setOf("chat.find", "page.canvas.find", "page.note.find", "page.sheets.find") }
+    val root = haloDockRoot(route)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            TextButton({ menu = "places" }, Modifier.heightIn(min = 48.dp)) {
+                HaloIcon(HaloGlyph.OPEN_APP, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(uiText("Places"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            DropdownMenu(expanded = menu == "places", onDismissRequest = { menu = "" }) {
+                destinations.forEach { destination ->
+                    DropdownMenuItem(text = { Text(when (destination.route) {
+                        "home" -> stringResource(R.string.astra_assistant)
+                        "notebook" -> stringResource(R.string.astra_work)
+                        else -> uiText(destination.title)
+                    }) },
+                        onClick = { menu = ""; open(destination.route) })
+                }
+            }
+        }
+        if (root == "home/today") IconButton({ open("home/reads") }) {
+            HaloIcon(HaloGlyph.READ_MODE, stringResource(R.string.halo11_home_reads))
+        }
+        if (root == "notebook") {
+            val switch = page?.actions?.firstOrNull { it.enabled && it.id in setOf("page.notebook.view-library", "page.notebook.view-tools") }
+            if (switch == null) IconButton({ open("home/tools") }) {
+                HaloIcon(HaloGlyph.TOOL, stringResource(R.string.halo11_home_tools))
+            } else TextButton({ page?.invoke(switch.id) }, Modifier.heightIn(min = 48.dp).widthIn(max = 132.dp)) {
+                HaloIcon(switch.glyph, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(uiText(switch.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box {
+            IconButton({ menu = "search" }) { HaloIcon(HaloGlyph.SEARCH, uiText("Search")) }
+            DropdownMenu(expanded = menu == "search", onDismissRequest = { menu = "" }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.astra_everywhere)) },
+                    onClick = { menu = ""; open("search") })
+                page?.actions?.firstOrNull { it.id == "chat.saved" }?.let { saved ->
+                    DropdownMenuItem(text = { Text(saved.title) }, enabled = saved.enabled,
+                        onClick = { menu = ""; page?.invoke(saved.id) })
+                }
+                if (localFind != null) DropdownMenuItem(text = {
+                    Text(stringResource(if (localFind.id == "chat.find") R.string.astra_chats else R.string.astra_document))
+                }, enabled = localFind.enabled, onClick = { menu = ""; page?.invoke(localFind.id) })
+            }
+        }
+        IconButton({ menu = "profile" }) { HaloIcon(HaloGlyph.SETTINGS, stringResource(R.string.astra_profile)) }
+        DropdownMenu(expanded = menu == "profile", onDismissRequest = { menu = "" }) {
+            listOf("settings" to "Settings", "voice_settings" to "Voice", "ai_settings" to "Intelligence").forEach { (target, title) ->
+                DropdownMenuItem(text = { Text(uiText(title)) }, onClick = { menu = ""; open(target) })
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloHomeTabs(active: HaloHomeTab, onOpen: (String) -> Unit) {
@@ -331,6 +402,7 @@ internal fun HaloLibrarySearch(
         val noMatches = !current.loading && !current.failed && normalized.isNotEmpty() &&
             current.hits.isEmpty() && current.receipts == null && tools.isEmpty() && settings.isEmpty()
         if (noMatches) item {
+            Text(stringResource(R.string.astra_scope, stringResource(area.label)), style = MaterialTheme.typography.labelLarge)
             Text(stringResource(when (area) {
                 SearchArea.TOOLS -> R.string.toolkit_empty_search
                 SearchArea.LIBRARY -> R.string.find_no_library

@@ -4,7 +4,7 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.util.Locale
 
-/** A literal, source-versioned table calculation. Values are never executed as formulas. */
+/** Legacy callers read literals. Explicit display mode uses the bounded spreadsheet evaluator. */
 internal enum class SheetCalculation { TOTAL, HIGHEST, LOWEST, AVERAGE }
 
 internal fun sheetAverage(sum: BigDecimal, count: Int): BigDecimal? =
@@ -16,6 +16,7 @@ internal data class SheetAnswer(
     val value: BigDecimal?,
     val matchingRows: List<Int>,
     val numbers: List<SheetNumber>,
+    val skipped: Map<String, String> = emptyMap(),
 )
 
 private val decimal = Regex("[+-]?(?:[0-9]{1,36}(?:[.,][0-9]{1,12})?|[.,][0-9]{1,12})")
@@ -28,14 +29,28 @@ internal fun sheetNumber(text: String?): BigDecimal? {
 
 internal fun WorkspaceCsv.calculate(
     column: Int, header: Boolean, operation: SheetCalculation, rowText: String = "",
+    displayed: Boolean = false, selected: Set<Int>? = null,
 ): SheetAnswer {
     require(column in 0 until rows.maxOf { it.size })
     require(rowText.length <= 120)
     val normalized = rowText.lowercase(Locale.ROOT).trim()
+    require(selected == null || selected.all { it in rows.indices })
+    val grid = if (displayed) HaloSheetFormulas(this) else null
+    val skipped = linkedMapOf<String, String>()
     val numbers = rows.mapIndexedNotNull { index, row ->
-        if ((header && index == 0) || (normalized.isNotEmpty() &&
-                row.none { it.lowercase(Locale.ROOT).contains(normalized) })) null
-        else sheetNumber(row.getOrNull(column))?.let { SheetNumber(index, it) }
+        if ((header && index == 0) || (selected != null && index !in selected) || (normalized.isNotEmpty() &&
+                row.none { it.lowercase(Locale.ROOT).contains(normalized) })) return@mapIndexedNotNull null
+        val raw = row.getOrNull(column).orEmpty()
+        val shown = grid?.display(index, column) ?: raw
+        val amount = sheetNumber(shown)
+        if (amount == null) skipped[HaloSheetCell(index, column).address] = when {
+            raw.isBlank() -> "EMPTY"
+            raw.startsWith('=') && !displayed -> "FORMULA"
+            shown == "#ERROR" -> "#ERROR"
+            raw.startsWith('=') -> "PRECISION"
+            else -> "TEXT"
+        }
+        amount?.let { SheetNumber(index, it) }
     }
     val value = when (operation) {
         SheetCalculation.TOTAL -> numbers.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO) { sum, item -> sum + item.value }
@@ -45,7 +60,7 @@ internal fun WorkspaceCsv.calculate(
     }
     val matches = if (operation == SheetCalculation.TOTAL || operation == SheetCalculation.AVERAGE || value == null) emptyList()
         else numbers.filter { it.value.compareTo(value) == 0 }.map { it.row }
-    return SheetAnswer(operation, value, matches, numbers)
+    return SheetAnswer(operation, value, matches, numbers, skipped)
 }
 
 internal fun WorkspaceCsv.sortRows(column: Int, header: Boolean, descending: Boolean): WorkspaceCsv {

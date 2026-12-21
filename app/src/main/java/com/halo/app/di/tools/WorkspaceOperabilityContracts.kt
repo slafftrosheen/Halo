@@ -64,6 +64,12 @@ object WorkspaceOperabilityContracts {
         group("WorkspaceContextStore", ToolOperation.SELECT, "halo_add_to_working_set", "halo_remove_from_working_set", encoding = ToolResultEncoding.TEXT)
     }
     fun forDefinition(definition: ToolDefinition): ToolOperability? {
+        if (definition.name == "halo_battery_status") return ToolOperability(
+            capabilityId = CapabilityId("host.battery.read"), owner = "DeviceInsightTools",
+            operation = ToolOperation.QUERY, resultEncoding = ToolResultEncoding.TEXT,
+            resultSchema = mapOf("type" to "string", "maxLength" to 1024),
+            sourceVersionArguments = setOf("glassesSample"),
+            limitations = setOf("Glasses require a fresh reading from the same connected transport. No BLE discovery."))
         val operation = operations[definition.name] ?: return null
         val fields = definition.parameters["properties"] as? Map<*, *> ?: emptyMap<Any, Any>()
         val resultFields = when (operation.owner) {
@@ -122,6 +128,7 @@ object WorkspaceOperabilityContracts {
         return ToolOperability(capabilityId = CapabilityId(if (operation.operation in setOf(ToolOperation.QUERY, ToolOperation.PRESENT)) "workspace.read" else "workspace.write"), owner = operation.owner,
             operation = operation.operation, resultEncoding = operation.encoding,
             resultSchema = StudioArtworkReceipts.schema(definition.name) ?: if (definition.name == "halo_sheets_chart") SheetReportContract.chart
+                else if (definition.name == "halo_sheets_analyze") SheetReportContract.analysis
                 else if (definition.name == "halo_sheets_report_status") SheetReportContract.status
                 else if (definition.name == "halo_sheets_save_report") SheetReportContract.receipt
                 else if (definition.name == "halo_text_export") mapOf("type" to "object", "additionalProperties" to false,

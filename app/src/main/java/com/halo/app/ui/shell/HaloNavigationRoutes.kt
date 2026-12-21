@@ -48,7 +48,7 @@ fun NavHostController.navigateToPrimary(route: String, restoreSavedState: Boolea
     navigate(route) {
         if (!guidedSetupActive) {
             val start = graph.findStartDestination()
-            val home = runCatching { getBackStackEntry(HaloHomeTab.TODAY.route) }.getOrNull()
+            val home = runCatching { getBackStackEntry(Screen.Home.route) }.getOrNull()
             popUpTo(home?.destination?.id ?: start.id) { saveState = true }
         }
         launchSingleTop = true

@@ -53,6 +53,10 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
     var audioChoices by remember(deviceId) { mutableStateOf<List<com.halo.app.audio.BondedAudioChoice>?>(null) }
     val device = state.devices.find { it.id == deviceId }
     val captureReady = device?.sessionState == SessionState.READY && device.hasLiveGlasses
+    val session by com.halo.app.di.ManualDependencyGraph.haloSpeechOutputCoordinator.session.state.collectAsStateWithLifecycle()
+    val wifi by (viewModel.mediaCoordinator()?.fileWifiState ?: remember {
+        MutableStateFlow(com.halo.drivers.heycyan.wifi.WifiConnectionState.DISCONNECTED)
+    }).collectAsStateWithLifecycle()
     val scopedMedia = media.takeIf { it.deviceId == deviceId } ?: WearableCaptureStatus()
     val shellHosted = BindShellChildPage(device?.name ?: uiText("My glasses"), onBack, objectId = deviceId.takeIf { it.matches(Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")) }, titleIsSource = true,
         sourceIdentity = "$deviceId:${device?.sessionState}:$reviewing:${scopedMedia.busy}",
@@ -72,6 +76,9 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
             DeviceFilesPanel(deviceId, captureReady) { chooseOriginal = false }
         } else GlassesControlsContent(device, pairing,
             media.takeIf { it.deviceId == deviceId } ?: WearableCaptureStatus(),
+            channels = {
+                GlassesChannels(deviceId, captureReady, session, wifi, scopedMedia, reviewing, reviewFailed)
+            },
             onConnect = {
                 if (device?.sessionState in setOf(SessionState.READY, SessionState.CONNECTED,
                         SessionState.HANDSHAKE, SessionState.CAPABILITY_SYNC, SessionState.STATE_SYNC,
@@ -151,6 +158,7 @@ internal fun GlassesControlsContent(
     reviewing: Boolean = false, reviewFailed: Boolean = false, controls: @Composable () -> Unit = {}, files: @Composable () -> Unit = {},
     onQuickPreview: (() -> Unit)? = null,
     onRefreshInfo: (() -> Unit)? = null,
+    channels: @Composable () -> Unit = {},
     previewSettings: @Composable () -> Unit = {},
 ) {
     val ready = device?.sessionState == SessionState.READY && device.hasLiveGlasses
@@ -170,6 +178,7 @@ internal fun GlassesControlsContent(
             }), style = MaterialTheme.typography.titleMedium)
             Text(uiText(if (ready) "Sound is checked separately below." else
                 "Connect your glasses before taking photos or recording."))
+            channels()
             if (ready) FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassesFact("Battery", device?.battery ?: "Unknown")
@@ -257,6 +266,36 @@ internal fun GlassesControlsContent(
         text = { Text(uiText("The saved connection will be removed. Photos already copied to this phone stay in Notebook.")) },
         confirmButton = { TextButton(onClick = { forget = false; onForget() }) { Text(uiText("Forget device")) } },
         dismissButton = { TextButton(onClick = { forget = false }) { Text(uiText("Cancel")) } })
+}
+
+@Composable
+private fun GlassesChannels(
+    id: String, ready: Boolean, state: com.halo.app.audio.HaloAudioSessionState,
+    wifi: com.halo.drivers.heycyan.wifi.WifiConnectionState, media: WearableCaptureStatus,
+    reviewing: Boolean, failed: Boolean,
+) {
+    val input = (state as? com.halo.app.audio.HaloAudioSessionState.Listening)?.source as? com.halo.sdk.runtime.SpeechInputRoute.Device
+    val output = (state as? com.halo.app.audio.HaloAudioSessionState.Speaking)?.target as? com.halo.sdk.runtime.SpeechOutputTarget.Device
+    val unknown = uiText(if (ready) "Not checked yet" else "Disconnected")
+    val rows = listOf(
+        "Bluetooth LE" to if (ready) uiText("Ready") else uiText("Disconnected"),
+        uiText("Microphone") to if (ready && input?.deviceId == id) uiText("Listening") else unknown,
+        uiText("Audio output") to if (ready && output?.deviceId == id) uiText("Halo is speaking") else unknown,
+        uiText("Camera") to when {
+            reviewing -> uiText("Working on your request")
+            failed -> uiText("Try again")
+            media.captureRequested -> androidx.compose.ui.res.stringResource(com.halo.app.R.string.astra_requested)
+            else -> unknown
+        },
+        "Wi-Fi" to if (ready && media.deviceId == id && wifi == com.halo.drivers.heycyan.wifi.WifiConnectionState.CONNECTED)
+            uiText("Connected") else unknown
+    )
+    rows.forEach { (name, value) ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 @Composable

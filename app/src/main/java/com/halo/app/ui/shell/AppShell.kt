@@ -156,7 +156,7 @@ fun AppShell(
         wasInKidsMode = kidsMode
         if (kidsMode || returningToAdultHome) {
             navController.awaitNavigationReady()
-            navController.navigateToPrimary(if (kidsMode) Screen.Home.route else todayRoute, restoreSavedState = false)
+            navController.navigateToPrimary(Screen.Home.route, restoreSavedState = false)
         }
     }
     val shellScope = rememberCoroutineScope()
@@ -189,7 +189,6 @@ fun AppShell(
     var workspaceRootRequest by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(0L) }
     var requestedKidsEntry by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var requestedKidsHomeworkPhoto by remember { mutableStateOf<String?>(null) }
-    var lastHomeTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(todayRoute) }
     fun performNavigation(requested: String) {
         val route = if (ManualDependencyGraph.kidsPreferences.enabled.value && requested == "mini_halo") "home" else requested
         if (com.halo.app.ui.screens.settings.isDeveloperDestination(route) &&
@@ -224,7 +223,7 @@ fun AppShell(
         if (navController.currentDestination?.route != route) {
             if (route == "guided_setup") { navController.navigateToGuidedSetup(); return }
             if (route == Screen.Home.route && !ManualDependencyGraph.kidsPreferences.enabled.value)
-                navController.navigateToInstrument(route)
+                navController.navigateToPrimary(route, restoreSavedState = false)
             else if (bottomNavItems.any { it.route == route } || HaloHomeTab.at(route) != null || route.substringBefore('?') == "search")
                 navController.navigateToPrimary(route, restoreSavedState = route == "home/tools" || route == "home/reads" || route == "search")
             else navController.navigateToInstrument(route)
@@ -341,7 +340,7 @@ fun AppShell(
         val route = when (target) {
             "planner" -> EverydayRoutes.ORGANIZER
             "routines" -> "automation"
-            Screen.Home.route -> if (external && !ManualDependencyGraph.kidsPreferences.enabled.value) todayRoute else target
+            Screen.Home.route -> Screen.Home.route
             else -> target
         }
         if (route in setOf("kids_scan", "kids_day") && !ManualDependencyGraph.kidsPreferences.enabled.value) return
@@ -367,24 +366,14 @@ fun AppShell(
         }
     }
     fun navigateDock(route: String) {
-        val mini = com.halo.app.ui.mini.miniHaloActivityOwner(studyContext) is com.halo.app.ui.mini.MiniHaloActivity
-        if (mini || ManualDependencyGraph.kidsPreferences.enabled.value || route !in setOf("home", "search", "devices", "settings")) {
+        val family = ManualDependencyGraph.kidsPreferences
+        if (!family.loadedState.value || family.enabled.value ||
+            com.halo.app.ui.mini.miniHaloActivityOwner(studyContext) is com.halo.app.ui.mini.MiniHaloActivity ||
+            route !in setOf("home", todayRoute, "notebook", "devices")) {
             navigateSafely(route)
             return
         }
-        val current = navController.currentDestination?.route
-        val previous = primaryNavigationRoute(current)
-        if (route == "home") {
-            val active = previous in setOf("home", "notebook")
-            if (active) performNavigation(todayRoute)
-            else navController.navigateToPrimary(HaloHomeTab.at(lastHomeTab)?.route ?: todayRoute)
-        } else if (previous == route) {
-            if (navController.currentDestination?.route?.substringBefore('?') != route &&
-                !navController.popBackStack(route, inclusive = false)) performNavigation(route)
-            if (route == "settings") settingsRootRequest++
-        } else {
-            navController.navigateToPrimary(route, restoreSavedState = true)
-        }
+        navController.navigateToPrimary(route, restoreSavedState = route != "home")
     }
     suspend fun openWorkspaceFile(id: String) {
         val route = try {
@@ -394,19 +383,9 @@ fun AppShell(
         catch (_: Exception) { "notebook/file/${android.net.Uri.encode(id)}" }
         navigateSafely(route)
     }
+    // The existing NavBackStackEntry keeps the editor, cursor and selection alive during speech.
     val requestVoiceModeFromSurface: () -> Unit = {
-        val current = homeViewModel.uiState.value
-        when {
-            !current.microphonePermissionGranted -> {
-                homeViewModel.requestVoiceModeStart()
-                navController.navigateToPrimary("home")
-            }
-            !current.speechReady -> navigateSafely("voice_settings")
-            else -> {
-                homeViewModel.requestVoiceModeStart()
-                navController.navigateToPrimary("home")
-            }
-        }
+        if (!ManualDependencyGraph.kidsPreferences.enabled.value) homeViewModel.requestVoiceModeStart()
     }
     if (parentUnavailable) androidx.compose.material3.AlertDialog(onDismissRequest = { parentUnavailable = false },
         title = { Text(uiText("Grown-up space")) },
@@ -427,7 +406,7 @@ fun AppShell(
         val kids = ManualDependencyGraph.kidsPreferences.getEnabled()
         fun startingOnHome() = !ManualDependencyGraph.kidsPreferences.enabled.value &&
             !ManualDependencyGraph.explicitHaloScreenRequested && ManualDependencyGraph.requestedHaloScreen.value == null &&
-            navController.currentDestination?.route == todayRoute
+            navController.currentDestination?.route == Screen.Home.route
         if (!kids && startingOnHome()) {
             if (screen != "home") navigateSafely(screen)
             else if (!startupCarModeChecked && !setupSession && shellActivity is com.halo.app.MainActivity) {
@@ -523,9 +502,6 @@ fun AppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val homeTab = HaloHomeTab.at(currentRoute)
-    LaunchedEffect(currentRoute, kidsMode) {
-        if (!kidsMode) HaloHomeTab.at(currentRoute)?.let { lastHomeTab = it.route }
-    }
     var lastWorkingRoot by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("home") }
     val bellOpen = currentRoute?.startsWith("activity") == true || currentRoute?.startsWith("notifications") == true
     LaunchedEffect(currentRoute) {
@@ -726,6 +702,7 @@ fun AppShell(
                     contextActions = orbContext, onContextAction = dispatchContext, size = zoneOrbSize)
                 else com.halo.app.ui.presence.HomeOrbControl(homeViewModel, onRequestPermissions, ::navigateSafely,
                     size = zoneOrbSize, destinations = orbDestinations, onNavigate = ::navigateDock,
+                    onTalk = if (!kidsMode && !privateShell && !paused.paused) requestVoiceModeFromSurface else null,
                     contextActions = orbContext, onContextAction = dispatchContext, hint = null, onDismissHint = ::dismissOrbHint)
                 }, destinations = orbDestinations,
                     entryId = backStackEntry?.id,
@@ -746,11 +723,9 @@ fun AppShell(
             com.halo.app.ui.components.HaloReadAloudBar(onVoiceSettings = { navigateSafely("settings/voice/output") })
             contextNotice?.let { Text(uiText(it), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall) }
         }
-        if (kidsReady && !kidsMode && homeTab != null) HaloHomeTabs(homeTab) { route ->
-            val family = ManualDependencyGraph.kidsPreferences
-            if (route != HaloHomeTab.CHAT.route) navigateSafely(route)
-            else if (family.loadedState.value && !family.enabled.value)
-                navController.navigateToPrimary(route, restoreSavedState = false)
+        if (shellOrbVisible && !kidsMode && !privateShell && !paused.paused) {
+            HaloWorkspaceHeader(contextualRoute, orbDestinations, livePageActions, ::navigateSafely)
+            com.halo.app.ui.screens.home.ShellVoiceSession(homeViewModel, onRequestPermissions, ::navigateSafely)
         }
         kidsLoadError?.let { Text(uiText(it), Modifier.padding(16.dp)) }
         if (setupSession && backStackEntry?.destination?.route != "guided_setup") TextButton(onClick = { navigateSafely("guided_setup") }) { Text(uiText("Return to guided setup")) }
@@ -763,7 +738,7 @@ fun AppShell(
             ) {
             if (!developerRouteBlocked) NavHost(
                 navController = navController,
-                startDestination = if (initialSetupNeeded && !kidsMode) welcomeRoute else todayRoute,
+                startDestination = if (initialSetupNeeded && !kidsMode) welcomeRoute else Screen.Home.route,
                 modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
                 enterTransition = { if (reducedMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(com.halo.app.ui.design.HaloMotion.pageEnterMs)) },
                 exitTransition = { if (reducedMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(com.halo.app.ui.design.HaloMotion.pageExitMs)) },
@@ -793,7 +768,7 @@ fun AppShell(
                             } else if (!navController.popBackStack()) {
                                 // In-app Mini is a destination, not a new window:
                                 // closing it returns to Home instead of hiding Halo.
-                                navController.navigateToPrimary(if (kidsMode) Screen.Home.route else todayRoute)
+                                navController.navigateToPrimary(Screen.Home.route)
                             }
                         })
                 }
@@ -802,7 +777,7 @@ fun AppShell(
                         onBackup = { navigateSafely("storage_backup") },
                         onFinish = { completed ->
                             setupStore.finishWelcome13(completed)
-                            navController.navigate(todayRoute) {
+                            navController.navigate(Screen.Home.route) {
                                 popUpTo(welcomeRoute) { inclusive = true }
                                 launchSingleTop = true
                             }
@@ -814,7 +789,7 @@ fun AppShell(
                     com.halo.app.ui.onboarding.HaloSetupScreen(setupStore, onOpen = ::navigateSafely, onExit = {
                         setupStore.dismissAutomaticLaunch()
                         setupSession = false
-                        navController.navigate(if (kidsMode) Screen.Home.route else todayRoute) {
+                        navController.navigate(Screen.Home.route) {
                             popUpTo("guided_setup") { inclusive = true }
                             launchSingleTop = true
                         }
@@ -1271,6 +1246,14 @@ fun AppShell(
                             },
                             onReviewMemory = { id -> navigateSafely("notebook/memory?noteId=${android.net.Uri.encode(id)}") },
                             onOpenStudio = { id, attachment -> navigateSafely("studio?sourceId=${android.net.Uri.encode(id)}&attachmentId=${android.net.Uri.encode(attachment)}") },
+                            onSheetRoute = if (kidsMode) null else { route, revision, column, rows ->
+                                navigateSafely(route)
+                                val target = navController.currentBackStackEntry
+                                if (rows.isNotEmpty() && target?.destination?.route?.substringBefore('?') == "sheets") {
+                                    target.savedStateHandle["report.cells"] = longArrayOf(revision, column.toLong(),
+                                        rows.first().toLong(), rows.last().toLong())
+                                }
+                            },
                             onOpenOffice = if (kidsMode) null else { id -> navigateSafely("file_tools?objectId=${android.net.Uri.encode(id)}") },
                             onExportCopy = if (kidsMode) null else { id, revision, format ->
                                 check(ManualDependencyGraph.kidsPreferences.loadedState.value && !ManualDependencyGraph.kidsPreferences.enabled.value)
@@ -2007,6 +1990,10 @@ fun AppShell(
             }
             } // Lab boundary
             } // SharedTransitionLayout; external Activity cannot share across windows
+            val sessionActive by homeViewModel.voiceModeActive.collectAsStateWithLifecycle()
+            androidx.activity.compose.BackHandler(sessionActive && !kidsMode && shellOrbVisible) {
+                homeViewModel.stopVoiceMode()
+            }
             if (shellOrbVisible) Zone6SheetLayer(zone6Sheets)
         }
         }

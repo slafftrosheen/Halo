@@ -37,7 +37,7 @@ internal fun homeActionDescription(operation: String): String? = when (operation
 internal fun homeRequestKind(text: String): HomeRequestKind {
     // The local composer commands are short and contain no control characters. Bound work while editing a draft.
     val command = text.trim().takeIf { it.length in 1..384 && it.none(Char::isISOControl) } ?: return HomeRequestKind.ANSWER
-    if (LocalClockQuery.parse(command) != null) return HomeRequestKind.LOCAL_ACTION
+    if (com.halo.runtime.cognition.native.parseSheetReview(command) != null || LocalClockQuery.parse(command) != null) return HomeRequestKind.LOCAL_ACTION
     if (AlarmCommand.parse(command) != null || ReminderCommand.parse(command) != null ||
         com.halo.cognition.language.LiteralNote.parse(command) != null ||
         PersonalRecallLanguage.fact(command) != null ||
@@ -50,7 +50,7 @@ internal fun homeRequestKind(text: String): HomeRequestKind {
         NativeRepeatReplyIntent -> HomeRequestKind.REPEAT_REPLY
         is NativeHaloScreenIntent, is NativeTodayWidgetIntent, NativePhotoResultIntent,
         is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
-        is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
+        is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
         is NativeDestinationIntent -> when (intent.destination) {
             NativeDestination.PHOTO_CAPTURE, NativeDestination.PHOTO_PICKER -> HomeRequestKind.LOCAL_ACTION
             else -> HomeRequestKind.ANSWER

@@ -44,12 +44,13 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
         definition("halo_text_import", "Create an editable copy from an exact imported UTF-8 TXT/Markdown/CSV version. Pin the source; preserve original bytes and permissions. Unsupported encodings are rejected.", mapOf("objectId" to id, "version" to version)),
         definition("halo_text_get", "Read a bounded chunk of a local literal file document, its exact revision/format and total length. Chunk offsets are UTF-16 code units; truncated output is not the whole document.",
             mapOf("noteId" to id, "offset" to integer(0, 200000), "length" to integer(1, 4000)), listOf("noteId")),
-        definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.labels + SheetReportContract.turn, SheetReportContract.source.keys.toList()),
+        definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.labels + SheetReportContract.turn + ("chartKind" to SheetReportContract.kind), SheetReportContract.source.keys.toList()),
         definition("halo_sheets_report_status", "Read the existing Notebook report ID/current revision for an original sheet selection and chart kind. Use after an uncertain save even if the sheet has changed. NO_RECEIPT is not permission to retry. Never creates a report.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
         definition("halo_sheets_save_report", "Save the exact chart selection as a paged Notebook chart and CSV table. Requires a verified committed chart review turn; never guess reviewTurnId. Read the sheet revision and preview the selected rows first; ask which rows/column if unclear. Supply BAR or LINE. The owner recomputes values locally. Returns the saved report ID and revision, not an exported chart image or file. Never repeat an uncertain write.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
-        definition("halo_sheets_analyze", "Calculate the total, average, highest or lowest of literal numbers in one CSV column at its exact source revision. Skip blanks, text and formulas. Optional rowText filters rows. Only highest and lowest return matching zero-based indices. No edits.",
+        definition("halo_sheets_analyze", "Calculate the total, average, highest or lowest of literal numbers in one CSV column at its exact source revision. By default skip blanks, text and formulas. Set displayed=true for locally evaluated visible cells. Optional rows are 1–40 absolute zero-based indices. Optional rowText filters rows. Only highest and lowest return matching zero-based indices. No edits.",
             mapOf("noteId" to id, "revision" to revision, "column" to integer(0, 63), "header" to mapOf("type" to "boolean"),
-                "calculation" to enumeration(SheetCalculation.entries.map { it.name }), "rowText" to text(120)),
+                "calculation" to enumeration(SheetCalculation.entries.map { it.name }), "rowText" to text(120),
+                "displayed" to mapOf("type" to "boolean"), "rows" to SheetReportContract.source.getValue("rows")),
             listOf("noteId", "revision", "column", "header", "calculation")),
         definition("halo_sheets_delete", "Delete one row or column from the exact current CSV revision. This is a hard stop and always requires user approval. Indices are zero-based.",
             mapOf("noteId" to id, "revision" to revision, "axis" to enumeration(listOf("ROW", "COLUMN")), "index" to integer(0, 999))),
@@ -120,7 +121,8 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                 "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status" -> {
                     val save = toolCall.functionName == "halo_sheets_save_report"
                     val status = toolCall.functionName == "halo_sheets_report_status"
-                    exact(SheetReportContract.source.keys + (if (save || status) setOf("chartKind", "reviewTurnId") else emptySet()), SheetReportContract.labels.keys + "reviewTurnId")
+                    exact(SheetReportContract.source.keys + (if (save || status) setOf("chartKind", "reviewTurnId") else emptySet()), SheetReportContract.labels.keys + "reviewTurnId" + "chartKind")
+                    if ("chartKind" in args) SheetChartKind.valueOf(string("chartKind"))
                     val labels = SheetReportLabels(args["chartTitle"]?.let { string("chartTitle") }, args["seriesName"]?.let { string("seriesName") })
                     if ("reviewTurnId" in args && (!WorkspaceActionIds.isValid(string("reviewTurnId")) || !reviewAllowed(toolCall)))
                         return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Reopen the original chart review.", ToolRejectionKind.PERMISSION_REQUIRED)
@@ -137,14 +139,20 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                     else success(tools.text.sheetReports.preview(selection).json())
                 }
                 "halo_sheets_analyze" -> {
-                    exact(setOf("noteId", "revision", "column", "header", "calculation"), setOf("rowText"))
+                    exact(setOf("noteId", "revision", "column", "header", "calculation"), setOf("rowText", "displayed", "rows"))
                     val current = tools.text.current(id("noteId"), number("revision").toLong())
                     require(current.format == WorkspaceTextFormat.CSV)
+                    val selected = if ("rows" in args) (args["rows"] as List<*>).map {
+                        (it as Number).toString().toBigDecimal().intValueExact()
+                    }.also { require(it.size in 1..SheetChartSelection.MAX_ROWS && it.zipWithNext().all { (a,b) -> a < b }) }.toSet() else null
+                    val displayed = if ("displayed" in args) args["displayed"] as Boolean else false
                     val answer = WorkspaceCsv.parse(current.text).calculate(number("column", 0, 63),
                         args["header"] as Boolean, SheetCalculation.valueOf(string("calculation")),
-                        if ("rowText" in args) string("rowText") else "")
+                        if ("rowText" in args) string("rowText") else "", displayed, selected)
                     success(document(current).put("calculation", answer.operation.name)
                         .put("value", answer.value?.stripTrailingZeros()?.toPlainString() ?: JSONObject.NULL)
+                        .put("displayed", displayed).put("skipped", JSONObject(answer.skipped.entries.take(40).associate { it.toPair() }))
+                        .put("skippedCount", answer.skipped.size).put("skippedTruncated", answer.skipped.size > 40)
                         .put("matchingRows", JSONArray(answer.matchingRows.take(100)))
                         .put("matchingRowsTruncated", answer.matchingRows.size > 100)
                         .put("numbersCount", answer.numbers.size))

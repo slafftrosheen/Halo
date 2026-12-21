@@ -51,7 +51,6 @@ internal fun HaloZone(
         val primaryUtility = header?.takeIf { it.owner.routeFamily in setOf("notebook", "activity") &&
             (!singleRow || maxWidth >= 418.dp) }
         val dockHeight = availableHeight * Zone6DockTokens.fraction
-        val bounded = !fallback && !quietToday && dockHeight >= if (primaryUtility != null) 188.dp else 176.dp
         val dockUtility: (@Composable () -> Unit)? = if (primaryUtility == null) null else {
             { RenderShellUtilityBand(primaryUtility) }
         }
@@ -88,6 +87,9 @@ internal fun HaloZone(
         val guideTarget = Zone6DockGuide(owner?.routeFamily, session,
             eligible = !kids && coachAvailable && coach?.open != true && (manualTour || !singleRow && visual.guideLight),
             kids = kids, route = route, actions = actions, compact = singleRow)
+        val showLocation = kids || guide != null || guideTarget == Zone6GuideTarget.PLACE ||
+            (owner ?: header?.owner)?.statusLabel != null || (!composer && route?.substringBefore('?') !in setOf("notebook", "devices"))
+        val bounded = showLocation && !fallback && !quietToday && dockHeight >= if (primaryUtility != null) 188.dp else 176.dp
         HaloPageCoach(route, actions, available = !kids && coachAvailable && !manualTour,
             automatic = !kids && visual.guideLight &&
                 visual.guidanceAmount == com.halo.app.ui.theme.HaloGuidanceAmount.EXPLANATIONS,
@@ -119,7 +121,7 @@ internal fun HaloZone(
                                 singleRow = singleRow,
                                 bounded = bounded,
                                 place = {
-                                    if (!singleRow) Zone6PlaceRow(route, owner ?: header?.owner, guide) {
+                                    if (!singleRow && showLocation) Zone6PlaceRow(route, owner ?: header?.owner, guide) {
                                         guide?.let { session?.dismiss(it.id) }
                                         session?.pause()
                                         visibleGuide = null
@@ -131,7 +133,7 @@ internal fun HaloZone(
                         } else {
                             Column((if (bounded) Modifier.weight(1f) else Modifier).fillMaxWidth()
                                 .then(if (bounded) Modifier.verticalScroll(utilityScroll) else Modifier)) {
-                                if (!singleRow && !quietToday) Zone6PlaceRow(route, owner ?: header?.owner, guide) {
+                                if (!singleRow && !quietToday && showLocation) Zone6PlaceRow(route, owner ?: header?.owner, guide) {
                                     guide?.let { session?.dismiss(it.id) }
                                     session?.pause()
                                     visibleGuide = null

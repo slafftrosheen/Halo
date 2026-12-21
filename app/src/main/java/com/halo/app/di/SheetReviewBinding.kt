@@ -15,6 +15,23 @@ internal fun sheetPlanPrefix(turn: String, args: Map<String, Any>) = "sheet-revi
 /** Used at dispatch and approval continuation, never authenticated by a model-supplied turn ID. */
 internal object SheetReviewBinding {
     private val graph get() = ManualDependencyGraph
+    suspend fun active(chat: String, token: String, range: String): BoundSheetReview? {
+        if (graph.isHaloPaused() || graph.conversationStore.activeConversationId() != chat) return null
+        val screen = graph.currentScreenContext.read(token)?.metadata ?: return null
+        if (screen.activeTool != "sheets" || screen.selectionTruncated || SHEET_CHART !in screen.canonicalToolIds) return null
+        val id = screen.objectId ?: return null
+        val version = screen.sourceVersion?.toLongOrNull() ?: return null
+        val global = graph.storage.readRuntimeAiContextPolicy()
+        val policy = graph.conversationContextPolicies.get(chat)?.applyTo(global) ?: global
+        if (!policy.includeConversation || !policy.includeWorkspace || !policy.includeAvailableTools ||
+            !graph.workspaceMediaAiPolicy.permitsObject(id, true)) return null
+        val gate = ToolExposureContext(graph.toolExposurePlanner.enabledSkillIds(), policy, graph.cognitiveModeRepository.mode.value, isLocalTarget = true)
+        val descriptor = graph.toolRegistry.descriptor(SHEET_CHART) ?: return null
+        if (graph.toolExposureGate.evaluate(descriptor, gate) != ToolExposureDecision.Allow) return null
+        val selection = sheetRange(id, version, range, screen.selectionIds) ?: return null
+        if (graph.currentScreenContext.read(token) == null) return null
+        return BoundSheetReview(selection.arguments(), "sheet-preview:$token")
+    }
     private suspend fun evidence(turn: ConversationTurn, tool: String): HomeSheetEvidence? {
         if (graph.isHaloPaused() || graph.conversationStore.activeConversationId() != turn.conversationId) return null
         val original = turn.metadata["runId"]?.let { graph.agentRunStore.get(AgentRunId(it)) } ?: return null
@@ -33,10 +50,15 @@ internal object SheetReviewBinding {
         val e = evidence(turn, cmd.tool) ?: return null
         if (cmd.tool != SHEET_STATUS && (e.state != "PREVIEW" || e.chart?.points.isNullOrEmpty())) return null
         val kind = cmd.kind?.let { SheetChartKind.valueOf(it) } ?: e.kind ?: SheetChartKind.BAR
-        if (e.kind != null && kind != e.kind) return null
+        if (e.state != "PREVIEW" && e.kind != null && kind != e.kind) return null
+        val current = graph.currentScreenContext.read()?.metadata
+        if (current?.activeTool == "sheets" && cmd.tool != SHEET_STATUS &&
+            (current.objectId != e.selection.noteId || current.sourceVersion != e.selection.revision.toString() ||
+                current.selectionTruncated || (current.selectionIds.isNotEmpty() &&
+                    current.selectionIds != e.selection.rows.map { HaloSheetCell(it, e.selection.column).address }))) return null
         val labels = SheetReportLabels(cmd.title ?: e.labels.chartTitle, cmd.series ?: e.labels.seriesName)
         val args = e.selection.arguments() + labels.fields() + ("reviewTurnId" to turn.id) +
-            (if (cmd.tool == SHEET_CHART) emptyMap() else mapOf("chartKind" to kind.name))
+            (if (cmd.tool == SHEET_CHART && cmd.kind == null && e.kind == null) emptyMap() else mapOf("chartKind" to kind.name))
         val prefix = sheetPlanPrefix(turn.id, args)
         if (cmd.tool == SHEET_SAVE && graph.agentRunStore.observeRuns().first().any { prior ->
             RunContinuityResolver.conversationId(prior) == turn.conversationId && prior.steps.filterIsInstance<AgentStep.PlanCreated>().any {
@@ -58,13 +80,33 @@ internal object SheetReviewBinding {
         val e = evidence(turn, tool) ?: return false
         if (tool != SHEET_STATUS && (e.state != "PREVIEW" || e.chart?.points.isNullOrEmpty())) return false
         val kind = fields["chartKind"]
-        if (tool != SHEET_CHART && (SheetChartKind.entries.none { it.name == kind } || e.kind?.let { it.name != kind } == true)) return false
+        if ((tool != SHEET_CHART || kind != null) && SheetChartKind.entries.none { it.name == kind }) return false
+        if (e.state != "PREVIEW" && e.kind != null && e.kind.name != kind) return false
         val labels = SheetReportLabels(fields["chartTitle"] as? String, fields["seriesName"] as? String)
-        if (e.kind != null && labels != e.labels) return false
+        if (e.state != "PREVIEW" && labels != e.labels) return false
         val expected = e.selection.arguments() + labels.fields() + ("reviewTurnId" to turnId) +
-            (if (tool == SHEET_CHART) emptyMap() else mapOf("chartKind" to requireNotNull(kind)))
+            (if (tool == SHEET_CHART && kind == null) emptyMap() else mapOf("chartKind" to requireNotNull(kind)))
         if (ToolArgumentCanonicalizer.canonicalize(expected) != canonical) return false
         if (runCatching { graph.kidsPreferences.requireAdultAction(family) }.isFailure) return false
         return graph.conversationStore.activeConversationId() == chat
     }
+}
+
+internal fun sheetRange(id: String, revision: Long, range: String, visible: List<String>): SheetChartSelection? {
+    fun cell(name: String): HaloSheetCell? {
+        val col = name.takeWhile { it in 'A'..'Z' }
+        val index = (0 until WorkspaceCsv.MAX_COLUMNS).firstOrNull { sheetColumnName(it) == col } ?: return null
+        val row = name.drop(col.length).toIntOrNull()?.takeIf { it in 1..WorkspaceCsv.MAX_ROWS } ?: return null
+        return HaloSheetCell(row - 1, index)
+    }
+    val cells = if (range == "selection") visible.map { cell(it) ?: return null } else {
+        val pair = range.split(':').takeIf { it.size == 2 } ?: return null
+        val first = cell(pair.first()) ?: return null
+        val last = cell(pair.last()) ?: return null
+        if (first.column != last.column || last.row - first.row !in 0 until SheetChartSelection.MAX_ROWS) return null
+        (first.row..last.row).map { HaloSheetCell(it, first.column) }
+    }
+    val column = cells.firstOrNull()?.column ?: return null
+    if (cells.any { it.column != column } || visible.isNotEmpty() && visible != cells.map { it.address }) return null
+    return runCatching { SheetChartSelection(id, revision, column, cells.map { it.row }) }.getOrNull()
 }

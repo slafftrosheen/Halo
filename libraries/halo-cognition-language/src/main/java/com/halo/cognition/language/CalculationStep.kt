@@ -16,6 +16,23 @@ enum class CalculationStep(private val en: String, private val lv: String, priva
         return phrase.replace("#", if (language in setOf("lv", "pl", "ru")) number.replace('.', ',') else number)
     }
 
+    fun expression(source: String, input: String): String? {
+        val rhs = operand(input.trim()) ?: return null
+        val number = source.takeIf { it.length <= 160 }?.toBigDecimalOrNull()?.takeIf { it.scale() in -160..160 } ?: return null
+        val lhs = number.stripTrailingZeros().toPlainString().let { if (it.startsWith('-')) "($it)" else it }
+        val expression = when (this) {
+            CalculationStep.ADD -> "$lhs + $rhs"
+            CalculationStep.SUBTRACT -> "$lhs - $rhs"
+            CalculationStep.MULTIPLY -> "$lhs * $rhs"
+            CalculationStep.DIVIDE -> "$lhs / $rhs"
+            CalculationStep.PORTION -> "$lhs * ($rhs / 100)"
+            CalculationStep.INCREASE -> "$lhs * (1 + $rhs / 100)"
+            CalculationStep.DISCOUNT -> "$lhs * (1 - $rhs / 100)"
+        }
+        if (expression.length > 140) return null
+        return expression
+    }
+
     private fun operand(raw: String): String? {
         if (!number.matches(raw)) return null
         val value = raw.replace(',', '.')
@@ -29,6 +46,10 @@ enum class CalculationStep(private val en: String, private val lv: String, priva
         private const val PC = """ ?(?:%|percent|per cent)"""
         private val number = Regex(N)
         private val patterns = buildList {
+            add(Regex("""[+] ?($N) ?%""") to INCREASE)
+            add(Regex("""[-−] ?($N) ?%""") to DISCOUNT)
+            add(Regex("""[÷/] ?($N)""") to DIVIDE)
+            add(Regex("""[×*] ?($N)""") to MULTIPLY)
             for (step in entries) for (template in listOf(step.lv, step.pl, step.ru)) {
                 add(Regex(template.lowercase().replace("#", "($N)").replace("%", " ?%")) to step)
             }

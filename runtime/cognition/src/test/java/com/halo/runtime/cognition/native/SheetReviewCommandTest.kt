@@ -13,6 +13,10 @@ class SheetReviewCommandTest {
             assertEquals(SheetReviewCommand("halo_sheets_chart", series = "EUR"), command("Change chart series name to EUR"))
             assertEquals(SheetReviewCommand("halo_sheets_save_report", "LINE"), command("Save this line chart to Notebook."))
             assertEquals(SheetReviewCommand("halo_sheets_report_status"), command("Check chart report status?"))
+            assertEquals("B2:B4", command("Построй график B2:B4")?.range)
+            assertEquals("LINE", command("Сделай линейным")?.kind)
+            assertEquals("Расходы", command("Назови Расходы")?.title)
+            assertEquals("halo_sheets_save_report", command("Сохрани в отчёт")?.tool)
             assertNull(command("Save a chart from whichever reply"))
             assertNull(command("Set chart title to " + "x".repeat(81)))
         }

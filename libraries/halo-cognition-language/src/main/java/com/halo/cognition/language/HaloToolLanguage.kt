@@ -39,7 +39,7 @@ object HaloToolLanguage {
         Regex("""am i recording|is (?:halo |my )?recording (?:active|running)|check (?:my )?recording status""") to HaloRequest.RECORD,
         Regex("""(?:what (?:skills|tools|actions|instruments) (?:can you (?:use|run)|do you have|are available)|what can you do(?: here| in halo| in this app)?|$LIST $OWN(?:tools|skills|instruments|capabilities|actions))""") to HaloRequest.SKILLS,
     )
-    private val arithmetic = Regex("""(?:calculate|compute|evaluate|work out|what is|what's|what’s|посчитай|aprēķini|oblicz) ([-+0-9. ()×÷*/^%]{1,120})""")
+    private val arithmetic = Regex("""(?:calculate|compute|evaluate|work out|what is|what's|what’s|посчитай|aprēķini|oblicz) ([-+0-9., ()×÷*/^%]{1,120})""")
     // A named selector refers to a position on the displayed page. Never filter
     // and renumber a mixed list to make a named position appear to match.
     private val savedLabels = mapOf(
@@ -85,7 +85,7 @@ object HaloToolLanguage {
     }
 
     fun localRead(text: String): HaloLocalRead? {
-        if (text.length !in 3..384 || text.any(Char::isISOControl) || ConversationSemantics.answerFromModel(text)) return null
+        if (text.length !in 2..384 || text.any(Char::isISOControl) || ConversationSemantics.answerFromModel(text)) return null
         HaloRequests.simpleSourceRequest(text)?.let { return HaloLocalRead(it) }
         return parse(ConversationSemantics.commandText(text).lowercase().replace(spaces, " "))
     }
@@ -109,7 +109,7 @@ object HaloToolLanguage {
 
     /** A continuation never supplies a value until a previous native receipt has been checked. */
     fun continuation(text: String): HaloLocalRead? {
-        if (text.length !in 4..180 || text.any(Char::isISOControl) || ConversationSemantics.answerFromModel(text)) return null
+        if (text.length !in 2..180 || text.any(Char::isISOControl) || ConversationSemantics.answerFromModel(text)) return null
         return parseContinuation(ConversationSemantics.commandText(text).lowercase().replace(spaces, " "))
     }
 
@@ -162,7 +162,7 @@ object HaloToolLanguage {
         }
         simpleDay.matchEntire(s)?.let { return HaloLocalRead(HaloRequest.PLANNER, day = it.groupValues[1].uppercase()) }
         arithmetic.matchEntire(s)?.groupValues?.get(1)?.takeIf { it.any(Char::isDigit) && it.any { c -> c in "+-×÷*/^%" } }?.let {
-            return HaloLocalRead(HaloRequest.CALCULATE, topic = it.replace('×','*').replace('÷','/'))
+            return HaloLocalRead(HaloRequest.CALCULATE, topic = it.replace(',', '.').replace('×','*').replace('÷','/'))
         }
         return null
     }

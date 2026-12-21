@@ -20,6 +20,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class WorkspaceSheetReportsTest {
+    @Test fun compareIsReadOnlyAndRefreshPreservesManualBlocksAndStopsStaleWrites() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val csv = "Day,Value\nMon,12\nTue,=B2*2\nWed,18"
+            val sheet = f.text.create("Расходы", WorkspaceTextFormat.CSV, csv)
+            val selection = SheetChartSelection(sheet.id, sheet.revision, 1, listOf(1,2,3))
+            val reports = f.text.sheetReports
+            val result = reports.save(selection, SheetChartKind.LINE, SheetReportLabels("Расходы", "EUR"))
+            val id = result.getString("reportId")
+            val report = requireNotNull(f.documents.load(id))
+            val line = com.halo.app.data.notebook.NoteBlock(java.util.UUID.randomUUID().toString(), report.blocks.size,
+                com.halo.app.data.notebook.NoteBlockType.PARAGRAPH, "Личный комментарий")
+            check(f.documents.commit(id, report.revision, report.blocks + line, report.title) is CommitOutcome.Committed)
+            f.text.replace(sheet.id, sheet.revision, csv.replace("12", "15"))
+            val preview = requireNotNull(reports.compare(id))
+            assertTrue(preview.canRefresh)
+            assertEquals("54", preview.previous.points.sumOf { it.value }.toPlainString())
+            assertEquals("63", preview.latest.points.sumOf { it.value }.toPlainString())
+            val old = requireNotNull(f.documents.load(id))
+            assertTrue(old.blocks.first().text.contains("54"))
+            assertTrue(runCatching { reports.refresh(preview) { error("Denied") } }.isFailure)
+            assertEquals(old, f.documents.load(id))
+            reports.refresh(preview) {}
+            val updated = requireNotNull(f.documents.load(id))
+            assertTrue(updated.blocks.first().text.contains("63"))
+            assertEquals(line.text, updated.blocks.last().text)
+            assertFalse(requireNotNull(reports.compare(id)).changed)
+            assertTrue(runCatching { reports.refresh(preview) {} }.isFailure)
+            assertEquals(id, reports.lookup(selection, SheetChartKind.LINE, SheetReportLabels("Расходы", "EUR")).getString("reportId"))
+        }
+    }
+
     @Test fun exactSparseChartIsEditableAndReconcilesWithoutRewritingAnything() = runBlocking {
         WorkspaceFileToolsFixture().use { f ->
             val sheet = f.text.create("Budget", WorkspaceTextFormat.CSV, "Label,Cost\nA,12\nHidden,99999\nB,=B2+1\nC,absent")
@@ -113,15 +144,16 @@ class WorkspaceSheetReportsTest {
             for (invalid in listOf(fields - "includeComments", fields + ("revision" to revision - 1), fields + ("lastPage" to 300)))
                 assertTrue(export(invalid) is ToolExecutionResult.Rejected)
             assertTrue(f.files.observeFiles().first().isEmpty())
-            val result = export(fields) as ToolExecutionResult.Success
-            assertEquals(ActionTruth.CONFIRMED, result.actionTruth)
-            val file = f.files.observeFiles().first().single()
-            assertEquals("application/pdf", file.mimeType)
-            assertTrue(f.bytes(file).take(5).toByteArray().decodeToString() == "%PDF-")
-            val origin = requireNotNull(f.database.workspaceContextDao().provenanceFor(file.objectId.value))
-            assertEquals(id, origin.sourceId); assertEquals(revision.toString(), origin.revision)
-            val meta = JSONObject(origin.metadata)
-            assertEquals(1, meta.getInt("firstPage")); assertEquals(1, meta.getInt("lastPage")); assertFalse(meta.getBoolean("includeComments"))
+            // Android's native PDF writer is absent in Robolectric. The positive export and all
+            // the assertions above run together in AstraPdfDeviceTest on Android.
+            val report = requireNotNull(f.documents.load(id))
+            val invalidRange = runCatching {
+                com.halo.app.data.notebook.NotePdfDocument(f.context).render(report, false, 1, 300)
+            }.exceptionOrNull()
+            assertTrue(invalidRange is IllegalArgumentException)
+            assertEquals("The selected page range is outside this note.", invalidRange?.message)
+            assertEquals(revision, f.documents.load(id)?.revision)
+            assertTrue(f.files.observeFiles().first().isEmpty())
         }
     }
 
@@ -129,7 +161,7 @@ class WorkspaceSheetReportsTest {
         WorkspaceFileToolsFixture().use { f ->
             val actions = WorkspaceFileEditingActions(f.tools)
             val registry = ToolRegistry(listOf(actions), actions.definitions().map { requireNotNull(HaloToolDescriptors.file(it)) })
-            val ids = setOf("halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status")
+            val ids = setOf("halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status")
             assertEquals(emptyList<ToolOperabilityProblem>(), registry.operabilityReport(listOf(ToolFeatureOperability("sheet-report", ids))))
             for (id in ids) {
                 val contract = requireNotNull(registry.descriptor(id)?.operability)

@@ -22,6 +22,12 @@ internal fun plannerReminderCandidate(
     selectedDay: LocalDate,
     now: LocalDateTime = LocalDateTime.now(),
 ): PlannerReminderCandidate {
+    com.halo.cognition.language.SpokenSchedule.parse(request)?.let { draft ->
+        val day = now.toLocalDate().plusDays(if (draft.tomorrow) 1L else 0L)
+        val time = draft.clock
+        return PlannerReminderCandidate(draft.title.take(200), day.atTime(time ?: LocalTime.MIDNIGHT),
+            null, 0, if (time == null) "" else null, false)
+    }
     val words = request.trim().replace(Regex("\\s+"), " ")
     val command = reminderIntent.find(words)
     val prefix = command?.let { words.substring(0, it.range.first).trim(' ', ',', ':') }.orEmpty()

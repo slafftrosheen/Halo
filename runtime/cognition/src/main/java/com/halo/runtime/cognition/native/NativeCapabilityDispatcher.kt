@@ -93,11 +93,17 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
             if (outcome == NativeActionOutcome.WAITING_FOR_INPUT) return "Review the request in Activity. No save is confirmed."
             if (outcome != NativeActionOutcome.CONFIRMED) return "Chart report outcome unverified. Check status from the original review."
             val data = runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(details) }.getOrNull()
-            if (request.operation == "halo_sheets_chart" && data?.get("points") is List<*>) return "Chart proposal updated. Review the chart or ask to save this chart to Notebook."
+            if (request.operation == "halo_sheets_chart" && data != null)
+                return sheetReply(data, request.arguments) ?: "Chart report outcome unverified. Check status from the original review."
             if (data?.get("state") == "NO_RECEIPT") return "No saved receipt was found. Do not repeat an uncertain save."
             if (data?.get("state") == "UNAVAILABLE") return "The report is no longer available."
             if (data?.get("reportId") is String && data["reportRevision"] is Number) return "Notebook report: ${data["reportId"]}, revision ${data["reportRevision"]}."
             return "No verified report receipt. Check status from the original review."
+        }
+        if (request.operation == "halo_battery_status" && "glassesSample" in request.arguments) {
+            val level = details.removePrefix("A2 ").removeSuffix("%").toIntOrNull()
+            return if (outcome == NativeActionOutcome.CONFIRMED && level != null && level in 0..100 && details == "A2 $level%")
+                details else "A2 · —"
         }
         if (request.operation == "halo_remember") return when (outcome) {
             NativeActionOutcome.CONFIRMED -> "Saved in Memory. Ask “What do you remember about…” to check it."
@@ -229,6 +235,9 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
     private val workspaceBlocked: (String?, String) -> String? = { _, _ -> "Workspace access is unavailable on this host." },
     private val readHistory: suspend (String) -> List<ConversationTurn> = { emptyList() },
     private val lastReadTurn: suspend (String) -> ConversationTurn? = { readHistory(it).lastOrNull() },
+    private val glassesSample: () -> String? = { null },
+    private val activeSheetToken: () -> String? = { null },
+    private val bindActiveSheet: suspend (String, String, String) -> BoundSheetReview? = { _, _, _ -> null },
     private val bindSheetReview: suspend (ConversationTurn, SheetReviewCommand) -> BoundSheetReview? = { _, _ -> null },
     private val reviewedSheetResumeAllowed: suspend (AgentRun, AgentStep.ToolInvocationPrepared) -> Boolean = { _, _ -> false },
     private val discoveryFilter: (String?) -> ((ToolDescriptor) -> Boolean) = { { false } },
@@ -406,7 +415,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         NativeStopSpeechIntent,
         is NativeTodayWidgetIntent,
         DeviceInfoIntent,
-        BatteryStatusIntent,
+        BatteryStatusIntent, GlassesBatteryIntent,
         NetworkStatusIntent,
         OpenIntent,
         SetAlarmIntent,
@@ -548,6 +557,10 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             is ClipboardWriteIntent -> { tool = "halo_clipboard_write"; capability = "host.clipboard.write"; args = mapOf("text" to intent.text) }
             ClipboardReadIntent -> { tool = "halo_clipboard_read"; capability = "host.clipboard.read"; args = emptyMap() }
             DeviceInfoIntent -> { tool = "halo_device_info"; capability = "host.device.inspect"; args = emptyMap() }
+            GlassesBatteryIntent -> {
+                tool = "halo_battery_status"; capability = "host.battery.read"
+                args = mapOf("glassesSample" to (glassesSample() ?: "unavailable"))
+            }
             BatteryStatusIntent -> { tool = "halo_battery_status"; capability = "host.battery.read"; args = emptyMap() }
             NetworkStatusIntent -> { tool = "halo_network_status"; capability = "host.network.read"; args = emptyMap() }
             OpenIntent -> { tool = "halo_open_app"; capability = "host.application.launch"; args = mapOf("appName" to (interpretation.entities.filterIsInstance<ApplicationEntity>().singleOrNull()?.name ?: return null)) }
@@ -583,7 +596,10 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
 
     internal suspend fun previousList(interpretation: Interpretation, chat: String?): String? {
         if (chat.isNullOrBlank()) return null
-        if (interpretation.sheetReviewCommand() != null) return lastReadTurn(chat)?.takeIf { it.conversationId == chat }?.id
+        interpretation.sheetReviewCommand()?.let {
+            if (it.range != null) return activeSheetToken()
+            return lastReadTurn(chat)?.takeIf { turn -> turn.conversationId == chat }?.id
+        }
         val followUp = interpretation.referencedRead()
         if (interpretation.keepResult() != null || followUp?.conversion != null || followUp?.calculation != null) return lastReadTurn(chat)?.takeIf {
             it.conversationId == chat && it.metadata["providerId"] == "native" && "haloResultTool" in it.metadata
@@ -759,7 +775,13 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         var sheetPlan: String? = null
         val request = if (sheet != null) {
             val turn = boundConversation?.let { lastReadTurn(it) }?.takeIf { it.id == interpretation.metadata["previousNativeList"] && it.conversationId == boundConversation }
-            val review = turn?.let { bindSheetReview(it, sheet) } ?: return clarification(interpretation, "Open or request a fresh chart review. After an uncertain save, check status from the original reply.")
+            val review = if (sheet.range != null) {
+                val token = interpretation.metadata["previousNativeList"]
+                if (token == null || boundConversation == null) null else bindActiveSheet(boundConversation, token, sheet.range)
+            } else turn?.let { bindSheetReview(it, sheet) }
+            if (review == null) return clarification(interpretation, if (sheet.range != null)
+                "Select one current sheet and up to 40 visible cells in one column." else
+                "Open or request a fresh chart review. After an uncertain save, check status from the original reply.")
             workspaceBlocked(boundConversation, sheet.tool)?.let { return clarification(interpretation, it) }
             sheetPlan = review.planId
             NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),

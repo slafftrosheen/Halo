@@ -108,6 +108,9 @@ internal class NotePdfDocument(context: Context) {
             var line = 0
             while (line < layout.lineCount) {
                 val lineTop = layout.getLineTop(line)
+                // Reserve the first body line with a heading whenever both fit on a fresh page.
+                if (line == 0 && (heading || block?.type?.isHeading == true) && y != geometry.bodyTop &&
+                    layout.height + 36 > geometry.bodyBottom - y && layout.height + 36 <= geometry.bodyBottom - geometry.bodyTop) advance()
                 val available = geometry.bodyBottom - y
                 var end = line
                 while (end < layout.lineCount && layout.getLineTop(end + 1) - lineTop <= available) end++

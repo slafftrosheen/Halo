@@ -321,7 +321,8 @@ class HaloSpeechOutputCoordinator(
             scope.launch { eventBus.publish(TtsFailed(transactionId = event.transactionId, target = event.target, reason = "Speech text is empty", interactionId = event.interactionId)) }
             return
         }
-        val fallback = event.fallback
+        val fallback = if ((event.target as? SpeechOutputTarget.Device)?.kind == com.halo.sdk.runtime.AudioDeviceKind.WEARABLE)
+            SpeechOutputFallback.DISALLOW_PHONE else event.fallback
 
         activeJob?.cancel()
         mutablePlaybackPaused.value = false
@@ -403,7 +404,7 @@ class HaloSpeechOutputCoordinator(
                     val handoff = interactionRoutePolicy.evaluateHandoff(continuity, listOf(
                         com.halo.runtime.cognition.device.RuntimeDevice("local_phone", "phone", "Phone",
                             capabilities = setOf(com.halo.runtime.cognition.device.DeviceCapability.AudioOutput()))))
-                    if (handoff is com.halo.runtime.cognition.device.HandoffDecision.Unavailable) {
+                    if (fallback == SpeechOutputFallback.DISALLOW_PHONE || handoff is com.halo.runtime.cognition.device.HandoffDecision.Unavailable) {
                         if (streamResponse != null) error(reason)
                         session.failed(event.transactionId, HaloAudioFailure.ROUTE_UNAVAILABLE)
                         Log.i(

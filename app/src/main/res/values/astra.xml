@@ -1,0 +1,32 @@
+<resources>
+    <string name="astra_voice">Voice</string>
+    <string name="astra_assistant">Assistant</string>
+    <string name="astra_work">Work</string>
+    <string name="astra_devices">Devices</string>
+    <string name="astra_everywhere">Search all of Halo</string>
+    <string name="astra_document">In this document</string>
+    <string name="astra_chats">In conversations</string>
+    <string name="astra_profile">Profile and settings</string>
+    <string name="astra_route">Mic %1$s · Output %2$s</string>
+    <string name="astra_reconnect">Check audio or select phone</string>
+    <string name="astra_requested">Request sent</string>
+    <string name="astra_clock">Check the time (00–23 h, 00–59 min)</string>
+    <string name="astra_displayed">Uses visible numbers and calculated formulas</string>
+    <string name="astra_skipped">Skipped cells · %1$s</string>
+    <string name="astra_total">Local total · %1$s</string>
+    <string name="astra_unavailable">Check the source table and access in Library</string>
+    <string name="astra_source">Source · snapshot v%1$s</string>
+    <string name="astra_conflict">Check the table and saved report before updating</string>
+    <string name="astra_keep">Update the figures and chart? Your notes and existing PDF files will stay as they are.</string>
+    <string name="astra_scan">Table from photo</string>
+    <string name="astra_manual">Enter rows manually. Separate cells with commas.</string>
+    <string name="astra_verify">Check each row against the photo. Separate cells with commas. Formulas are disabled.</string>
+    <string name="astra_rows">Rows to save · %1$s</string>
+    <string name="astra_check_library">Check Library before trying again</string>
+    <string name="astra_memory_hint">Memory helps with future replies. Notes keep a separate editable copy.</string>
+    <string name="astra_scope">Search area · %1$s</string>
+    <string name="astra_skip_empty">Empty</string>
+    <string name="astra_skip_text">Text</string>
+    <string name="astra_skip_range">Outside numeric limits</string>
+    <string name="astra_skip_error">Formula error</string>
+</resources>

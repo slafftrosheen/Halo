@@ -34,13 +34,19 @@ private val CalculationStep.label: Int get() = when (this) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeCalculationSheet(onDismiss: () -> Unit, onDraft: (String) -> Unit) {
+internal fun HomeCalculationSheet(source: com.halo.runtime.cognition.native.NativeCalculationCard, onDismiss: () -> Unit, onDraft: (String) -> Unit) {
     val language = LocalConfiguration.current.locales[0].language
     val focus = LocalFocusManager.current
     val title = stringResource(R.string.home_calculate_next)
     var step by remember { mutableStateOf(CalculationStep.DIVIDE) }
     var input by remember { mutableStateOf("") }
-    val draft = step.draft(input, language)
+    val calculation = remember(source, step, input) {
+        com.halo.app.data.toolkit.HaloCalcEngine.continueFrom(source.decimal, step, input)
+    }
+    fun local(value: String) = if (language in listOf("lv", "pl", "ru")) value.replace('.', ',') else value
+    val draft = calculation?.expression?.takeIf { it.length <= 120 }?.let {
+        when (language) { "ru" -> "Посчитай"; "lv" -> "Aprēķini"; "pl" -> "Oblicz"; else -> "Calculate" } + " " + it
+    }
     val percentage = step in setOf(CalculationStep.PORTION, CalculationStep.INCREASE, CalculationStep.DISCOUNT)
     val invalid = input.isNotEmpty() && draft == null
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -48,6 +54,7 @@ internal fun HomeCalculationSheet(onDismiss: () -> Unit, onDraft: (String) -> Un
             .semantics { paneTitle = title }.padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(local(source.expression + " = " + source.decimal), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.home_step_hint), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -70,7 +77,8 @@ internal fun HomeCalculationSheet(onDismiss: () -> Unit, onDraft: (String) -> Un
             if (draft != null) {
                 Text(stringResource(R.string.home_search_preview), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary)
-                Text(draft, style = MaterialTheme.typography.bodyLarge)
+                Text(local(draft + " = " + requireNotNull(calculation).result.stripTrailingZeros().toPlainString()),
+                    style = MaterialTheme.typography.bodyLarge)
             }
             Button(onClick = { draft?.let { focus.clearFocus(); onDraft(it) } }, enabled = draft != null,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

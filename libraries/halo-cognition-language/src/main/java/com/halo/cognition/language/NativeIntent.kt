@@ -22,6 +22,7 @@ data object ClipboardReadIntent : NativeControlIntent
 data class ClipboardWriteIntent(val text: String) : NativeControlIntent
 data object DeviceInfoIntent : NativeControlIntent
 data object BatteryStatusIntent : NativeControlIntent
+data object GlassesBatteryIntent : NativeControlIntent
 data object NetworkStatusIntent : NativeControlIntent
 sealed interface NativePlaybackControlIntent : NativeControlIntent
 
@@ -63,13 +64,15 @@ object NativeCommandParser {
         if (ConversationSemantics.answerFromModel(raw)) return null
         // These exact questions name a device read. Longer explanatory questions keep the chat route.
         when (command) {
+            "сколько заряда у очков", "what is the battery level of my glasses", "glasses battery",
+            "cik uzlādētas ir brilles", "ile baterii mają okulary" -> return GlassesBatteryIntent
             "repeat that", "repeat the reply", "repeat your last answer", "repeat your last reply", "say that again",
             "can you repeat that", "can you repeat your last answer",
-            "повтори ответ", "повтори последний ответ", "повтори свой ответ", "скажи ещё раз", "скажи еще раз",
+            "повтори", "повтори ответ", "повтори последний ответ", "повтори свой ответ", "скажи ещё раз", "скажи еще раз",
             "atkārto atbildi", "atkārto pēdējo atbildi", "pasaki vēlreiz",
             "powtórz odpowiedź", "powtórz ostatnią odpowiedź", "powiedz to jeszcze raz" -> return NativeRepeatReplyIntent
             "stop reading", "stop reading aloud", "stop speaking", "stop talking", "stop halo speech",
-            "перестань читать", "перестань говорить", "останови чтение", "останови озвучивание",
+            "стоп", "перестань читать", "перестань говорить", "останови чтение", "останови озвучивание",
             "pārtrauc lasīt", "pārtrauc runāt", "apturi lasīšanu",
             "przestań czytać", "przestań mówić", "zatrzymaj czytanie" -> return NativeStopSpeechIntent
             "what can i do here", "current app capabilities" -> return NativeAppActionIntent("inspect_capabilities")
@@ -81,6 +84,12 @@ object NativeCommandParser {
             "czy moje zdjęcie zostało zapisane", "czy zdjęcie się zapisało" -> return NativePhotoResultIntent
         }
         if (ConversationSemantics.isExplanation(raw)) return null
+        Regex("""(?:поставь|установи) таймер на (одну|две|три|четыре|пять|десять|[0-9]{1,4}) минут(?:у|ы)?""").matchEntire(command)?.let {
+            val value = it.groupValues[1]
+            val amount = value.toIntOrNull() ?: mapOf("одну" to 1, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5, "десять" to 10)[value]
+            return amount?.takeIf { minutes -> minutes in 1..1440 }?.let { minutes -> TimerIntent(minutes * 60) }
+                ?: NativeClarificationIntent("Specify a timer duration from 1 second to 24 hours.")
+        }
         if (raw.none(Char::isISOControl)) NativeTodayWidgetIntent.parse(command)?.let { return it }
         NativeDestination.parse(command)?.let { return NativeDestinationIntent(it) }
         NativeGlobalAction.entries.firstOrNull { command in it.phrases }?.let { return NativeGlobalIntent(it) }
