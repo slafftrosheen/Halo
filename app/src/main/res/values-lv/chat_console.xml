@@ -8,4 +8,5 @@
     <string name="console_revise">Rediģēt vēlreiz</string>
     <string name="console_run">Palaist vienreiz</string>
     <string name="console_stop">Apturēt</string>
+    <string name="console_compiler">Pārskatiet vai eksportējiet programmu. Palaišanai vajadzīgs kompilators.</string>
 </resources>

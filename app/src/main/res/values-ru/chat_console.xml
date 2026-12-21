@@ -8,4 +8,5 @@
     <string name="console_revise">Изменить</string>
     <string name="console_run">Запустить</string>
     <string name="console_stop">Остановить</string>
+    <string name="console_compiler">Можно просмотреть или экспортировать программу. Для запуска нужен компилятор.</string>
 </resources>

@@ -31,6 +31,17 @@ class ScriptReviewToolsTest {
         assertNull(TurnScript.from(turn.copy(metadata = emptyMap())))
     }
 
+    @Test fun compilerFencesAreExplicitAndNeverUseTheBundledJsInterpreter() {
+        for ((label, ext) in mapOf("C" to "c", "cpp" to "cpp", "c++" to "cpp", "rust" to "rs", "rs" to "rs", "Go" to "go", "golang" to "go")) {
+            val program = requireNotNull(TurnScript.from(turn.copy(assistantText = turn.assistantText.replace("```js", "```$label"))))
+            assertEquals(ext, program.language.extension)
+            assertFalse(program.language.bundled)
+            assertEquals("  private_value  \r\n", program.source)
+        }
+        assertNull(CommandLanguage.fromFence("c --flags"))
+        assertNull(CommandLanguage.fromFence("cargo"))
+    }
+
     @Test fun exportWritesTheAppliedUtf8RevisionNotTheTurnOrInput() = runTest {
         com.halo.app.data.workspace.WorkspaceFileToolsFixture().use { f ->
             var allowed = true

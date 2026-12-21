@@ -24,11 +24,9 @@ internal class TurnScript(val chat: String, val turn: String, val version: Strin
             if (answer.length > 65536) return null
             val marks = delimiter.findAll(answer).take(3).toList()
             if (marks.size != 2 || marks[1].groupValues[1] != "```") return null
-            val language = when (marks[0].groupValues[1]) {
-                "```python", "```py" -> CommandLanguage.PYTHON
-                "```javascript", "```js" -> CommandLanguage.JAVASCRIPT
-                else -> return null
-            }
+            val opening = marks[0].groupValues[1]
+            if (!opening.startsWith("```")) return null
+            val language = CommandLanguage.fromFence(opening.drop(3)) ?: return null
             val headerEnd = marks[0].range.first + marks[0].groupValues[1].length
             val start = when {
                 answer.startsWith("\r\n", headerEnd) -> headerEnd + 2

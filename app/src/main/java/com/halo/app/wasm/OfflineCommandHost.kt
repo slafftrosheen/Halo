@@ -37,7 +37,7 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
 
     suspend fun execute(id: UUID, current: CommandDraft): CommandReceipt = withContext(Dispatchers.Main.immediate) {
         val reviewed = admission.consume(id, current) ?: return@withContext CommandReceipt(CommandOutcome.REVIEW_REQUIRED)
-        if (!sandboxAvailable()) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
+        if (!reviewed.language.bundled || !sandboxAvailable()) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
         if (!active.compareAndSet(false, true)) return@withContext CommandReceipt(CommandOutcome.BUSY)
         var dispatched = false
         try {

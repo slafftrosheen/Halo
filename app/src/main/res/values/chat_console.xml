@@ -8,4 +8,5 @@
     <string name="console_revise">Edit again</string>
     <string name="console_run">Run once</string>
     <string name="console_stop">Stop</string>
+    <string name="console_compiler">Review or export this program. Running it requires a compiler.</string>
 </resources>

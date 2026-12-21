@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatVisualizationHintTest {
+    @Test fun compiledExamplesUseUnambiguousFences() {
+        for ((language, tag) in mapOf("C" to "c", "C++" to "cpp", "Rust" to "rust", "Go" to "go")) {
+            assertTrue(chatVisualizationHint("Write a $language program")!!.contains("labelled $tag."))
+        }
+        assertNull(chatVisualizationHint("Go home"))
+        assertNull(chatVisualizationHint("Explain rust on iron"))
+    }
+
     @Test fun visualizationGuidanceIsScopedAndDoesNotEmbedUserInput() {
         listOf("plot SECRET", "Chart sales", "построй график", "sinusa grafiku", "wykres funkcji").forEach {
             val hint = requireNotNull(chatVisualizationHint(it))

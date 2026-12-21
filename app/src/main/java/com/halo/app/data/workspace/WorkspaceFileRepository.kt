@@ -175,7 +175,7 @@ class RoomWorkspaceFileRepository(
         protect: (String) -> Unit): WorkspaceFile {
         authorize()
         val script = review.script
-        val name = if (script.language == com.halo.app.wasm.CommandLanguage.PYTHON) "script.py" else "script.js"
+        val name = "script.${script.language.extension}"
         return publishManaged(name, "text/plain", review.text.encodeToByteArray(), published = {
             protect(it.objectId.value); authorize()
         }) { id, digest ->

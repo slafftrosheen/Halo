@@ -25,7 +25,7 @@ class OfflineCommandService : Service() {
         override fun execute(language: Int, source: ByteArray, stdinBytes: ByteArray, result: ICommandReceipt) {
             authenticate()
             if (!CommandQualification.enabled) { result.complete(3, byteArrayOf()); stopWorker(); return }
-            val module = CommandLanguage.entries.find { it.wire == language }
+            val module = CommandLanguage.entries.find { it.bundled && it.wire == language }
             if (module == null || source.size !in 1..32768 || source.contains(0.toByte()) || stdinBytes.size > 16384 || !taken.compareAndSet(false, true)) {
                 result.complete(4, byteArrayOf()); return
             }

@@ -2,9 +2,30 @@ package com.halo.app.wasm
 
 import java.util.UUID
 
-internal enum class CommandLanguage(val wire: Int, val asset: String, val bytes: Int, val sha256: String) {
-    PYTHON(1, "python-3.12.0.wasm", 26267204, "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763"),
-    JAVASCRIPT(2, "qjs-wasi.wasm", 1571399, "2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa"),
+internal enum class CommandLanguage(
+    val title: String, val extension: String, val wire: Int,
+    val asset: String = "", val bytes: Int = 0, val sha256: String = "",
+) {
+    PYTHON("Python", "py", 1, "python-3.12.0.wasm", 26267204, "e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763"),
+    JAVASCRIPT("JavaScript", "js", 2, "qjs-wasi.wasm", 1571399, "2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa"),
+    C("C", "c", 3),
+    CPP("C++", "cpp", 4),
+    RUST("Rust", "rs", 5),
+    GO("Go", "go", 6);
+
+    val bundled: Boolean get() = asset.isNotEmpty()
+
+    companion object {
+        fun fromFence(label: String): CommandLanguage? = when (label.lowercase()) {
+            "python", "py", "python3" -> PYTHON
+            "javascript", "js" -> JAVASCRIPT
+            "c" -> C
+            "c++", "cpp", "cxx" -> CPP
+            "rust", "rs" -> RUST
+            "go", "golang" -> GO
+            else -> null
+        }
+    }
 }
 
 // Immutable strings: no trimming, normalization, lossy UTF-8, mutable maps or file handles.

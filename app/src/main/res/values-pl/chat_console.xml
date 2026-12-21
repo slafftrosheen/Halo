@@ -8,4 +8,5 @@
     <string name="console_revise">Edytuj ponownie</string>
     <string name="console_run">Uruchom raz</string>
     <string name="console_stop">Zatrzymaj</string>
+    <string name="console_compiler">Przejrzyj lub wyeksportuj program. Uruchomienie wymaga kompilatora.</string>
 </resources>

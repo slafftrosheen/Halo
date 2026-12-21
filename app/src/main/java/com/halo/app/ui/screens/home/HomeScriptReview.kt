@@ -76,7 +76,7 @@ internal fun HomeScriptReview(chat: String?) {
             catch (_: Exception) { receipt = "Could not confirm the operation. Check the review or Workspace before retrying." }
             finally { busy = false } }
     }
-    val supported = remember(review.id) { sandboxAvailable() }
+    val supported = remember(review.id) { script.language.bundled && sandboxAvailable() }
     val running = review.started && review.outcome == null
     val clean = workingText == review.text && !busy && !review.started
     val valid = remember(workingText, input) {
@@ -90,7 +90,7 @@ internal fun HomeScriptReview(chat: String?) {
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(painterResource(R.drawable.halo_chat_terminal), null, tint = MaterialTheme.colorScheme.primary)
-                Text(if (script.language == com.halo.app.wasm.CommandLanguage.PYTHON) "Python" else "JavaScript")
+                Text(script.language.title)
             }
         }, text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,7 +113,11 @@ internal fun HomeScriptReview(chat: String?) {
                     }
                     HorizontalDivider()
                 }
-                Text(stringResource(if (supported) R.string.console_notice else R.string.console_unavailable),
+                Text(stringResource(when {
+                    !script.language.bundled -> R.string.console_compiler
+                    supported -> R.string.console_notice
+                    else -> R.string.console_unavailable
+                }),
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(workingText, { workingText = it.take(32769) },
                     Modifier.fillMaxWidth(), minLines = 3, maxLines = 9, textStyle = mono,
@@ -126,7 +130,7 @@ internal fun HomeScriptReview(chat: String?) {
                             perform { owner.edit(review, workingText); "Updated this review only." }
                         }) { Text(uiText("Apply source edit")) }
                     }
-                    OutlinedTextField(input, { input = it.take(16385) }, Modifier.fillMaxWidth(),
+                    if (supported) OutlinedTextField(input, { input = it.take(16385) }, Modifier.fillMaxWidth(),
                         minLines = 1, maxLines = 4, textStyle = mono, enabled = !busy,
                         label = { Text(stringResource(R.string.console_input)) })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

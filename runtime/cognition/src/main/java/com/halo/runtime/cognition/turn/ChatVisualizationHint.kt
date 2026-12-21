@@ -4,6 +4,8 @@ private val chartRequest = Regex(
     """(?iu)(?<![\p{L}\p{N}_])(charts?|graphs?|plots?|interactive calculator|interactive card|visuali[sz]\p{L}*|график\p{L}*|диаграмм\p{L}*|визуализ\p{L}*|grafik\p{L}*|diagramm\p{L}*|vizualiz\p{L}*|wykres\p{L}*|wizualiz\p{L}*)(?![\p{L}\p{N}_])"""
 )
 
+private val programIntent = Regex("""(?iu)\b(code|script|write|program|example|compile|implement|function|snippet|напиши|программ\p{L}*|код|пример|uzraksti|kod\p{L}*|napisz|program\p{L}*)\b""")
+private val compiledLanguage = Regex("""(?<![\p{L}\p{N}_])(?i:c\+\+|cpp|rust|golang|C|go)(?![\p{L}\p{N}_+])""")
 private val scriptRequest = Regex("""(?iu)\b(python|javascript|quickjs|питон|пайтон)\b""")
 
 private val quizRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(quiz|quick check|викторин\p{L}*|pārbaudi mani|viktorīn\p{L}*|sprawdź mnie)(?![\p{L}\p{N}_])""")
@@ -13,6 +15,18 @@ private val flipRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(flash ?cards?|fiszki|
 /** Shared reply format, independent of provider, credentials and native tool support. */
 internal fun chatVisualizationHint(request: String): String? {
     val text = request.take(4096)
+    if (programIntent.containsMatchIn(text)) {
+        val label = when (compiledLanguage.find(text)?.value?.lowercase()) {
+            "rust" -> "rust"
+            "cpp", "c++" -> "cpp"
+            "go", "golang" -> "go"
+            "c" -> "c"
+            else -> null
+        }
+        if (label != null && !scriptRequest.containsMatchIn(text)) return "If asked for $label code, supply one complete " +
+            "single-file example in one closed Markdown fence labelled $label. Use standard input and output. " +
+            "Keep build instructions outside the fence. Never claim that the code was compiled or run."
+    }
     if (scriptRequest.containsMatchIn(text)) return "For a requested runnable script supply one closed fenced block " +
         "labelled python or javascript, with no other fences. Use Python print or JavaScript console.log. " +
         "The user reviews it before running locally. No network, packages, DOM or host files. Never claim execution. " +

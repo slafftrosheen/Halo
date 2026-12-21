@@ -21,7 +21,7 @@ internal class ScriptReviewTools(private val owner: ScriptReviewOwner,
             (if (name == EDIT) mapOf("text" to mapOf("type" to "string", "minLength" to 1, "maxLength" to 32768)) else emptyMap())
         ToolDefinition(name, name, when (name) {
             STATUS -> "Check script status for an exact answer turn in this conversation. Returns revision and review metadata only."
-            REVIEW -> "Prepare local review of the single fenced Python or JavaScript script in this exact answer. Use the version from script status. Does not run or confirm it."
+            REVIEW -> "Prepare local review of the single fenced Python, JavaScript, C, C++, Rust or Go program in this exact answer. Use the version from script status. Does not run or confirm it."
             EDIT -> "Replace the working source in the exact open review with explicitly requested literal text. Does not change chat history or run code."
             COPY -> "Copy the exact applied script review revision to the system clipboard. Replaces the clipboard; never copies input or output."
             EXPORT -> "Export the exact applied script review revision as one local Workspace source file. Not external sharing or execution."
@@ -70,7 +70,7 @@ internal class ScriptReviewTools(private val owner: ScriptReviewOwner,
             check(lease()); owner.source(chat, turn).also { check(it.version == script.version) }
             check(lease())
             val result = JSONObject().put("schemaVersion", 1).put("conversationId", chat).put("turnId", turn)
-                .put("sourceVersion", script.version).put("state", state).put("qualified", sandboxAvailable())
+                .put("sourceVersion", script.version).put("state", state).put("qualified", script.language.bundled && sandboxAvailable())
             resultingReview?.let { result.put("reviewId", it.id).put("editVersion", it.editVersion) }
             output?.let { result.put("outputId", it.objectId.value).put("fileVersion", it.version).put("bytes", it.sizeBytes) }
             return ToolExecutionResult.Success(toolCall.id, name, result.toString(), if (changed) ActionTruth.CONFIRMED else ActionTruth.ACKNOWLEDGED)
