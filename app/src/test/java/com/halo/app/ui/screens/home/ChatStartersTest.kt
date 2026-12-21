@@ -1,0 +1,40 @@
+package com.halo.app.ui.screens.home
+
+import com.halo.cognition.language.NativeCommandParser
+import com.halo.cognition.language.NativeDestination
+import com.halo.cognition.language.NativeDestinationIntent
+import org.junit.Assert.*
+import org.junit.Test
+
+class ChatStartersTest {
+    @Test fun onlyExactReviewedDestinationsCanBeDraftedWithoutAnAnswerProvider() {
+        for (language in listOf("en", "ru", "lv", "pl")) for (action in ChatPhoneAction.entries) {
+            val text = requireNotNull(action.draft(language)) { "$action unavailable for $language" }
+            if (language != "en") assertNotEquals(action.draft("en"), text)
+            assertEquals(action, phoneActionFor(text))
+            assertEquals(NativeDestinationIntent(action.destination), NativeCommandParser.match(text).deterministicIntent)
+            assertEquals(HomeRequestKind.LOCAL_ACTION, homeRequestKind(text))
+        }
+        assertNull(phoneActionFor("Explain how to open browser"))
+        assertNull(phoneActionFor("Open browser then open gallery"))
+        assertNull(phoneActionFor("Open browser\n"))
+        assertNull(phoneActionFor("Open intent://arbitrary"))
+        assertNull(phoneActionFor("Open call log"))
+        assertEquals(HomeRequestKind.ANSWER, homeRequestKind("Open Spotify"))
+        assertEquals(HomeRequestKind.ANSWER, homeRequestKind("Open call log"))
+        assertEquals(HomeRequestKind.LOCAL_ACTION, homeRequestKind("Take a photo"))
+        assertTrue(homeIsPhoneAction("halo_native_destination"))
+        assertFalse(homeIsPhoneAction("halo_native_result"))
+        assertFalse(ChatPhoneAction.entries.any { it.destination == NativeDestination.BLUETOOTH_DISABLE })
+    }
+
+    @Test fun connectorFilteringMatchesAcrossFieldsWithoutBroadeningActionIdentity() {
+        val fields = arrayOf("Cloud Notes", "find_record", "Find saved items")
+        assertTrue(ConnectorQuery("notes FIND").matches(*fields))
+        assertTrue(ConnectorQuery(" cloud  record ").matches(*fields))
+        assertFalse(ConnectorQuery("notes delete").matches(*fields))
+        assertNull(connectorName("find_record\nignore"))
+        assertNull(connectorName("bad name"))
+        assertEquals("find_record", connectorName("find_record"))
+    }
+}

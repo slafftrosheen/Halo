@@ -41,7 +41,7 @@ internal fun homeFxTool(toolId: String): HaloFxTool? = when (toolId) {
 internal fun homeIsPhoneAction(toolId: String): Boolean =
     toolId.startsWith("halo_ui_") && toolId != "halo_ui_wait" ||
         toolId in setOf(
-            "halo_open_app", "halo_open_screen", "halo_current_app_action",
+            "halo_open_app", "halo_open_screen", "halo_current_app_action", "halo_native_destination",
             "halo_perform_app_action", "halo_find_on_screen",
         )
 

@@ -59,4 +59,22 @@
     <string name="chart_lower">На %1$s меньше, чем в %2$s.</string>
     <string name="chart_higher">На %1$s больше, чем в %2$s.</string>
     <string name="chart_equal">Столько же, сколько в %1$s.</string>
+    <string name="quick_local">На телефоне</string>
+    <string name="quick_apps">Приложения</string>
+    <string name="quick_ask">Спросить ИИ</string>
+    <string name="quick_document">Выбрать документ</string>
+    <string name="quick_photo">Выбрать фото</string>
+    <string name="quick_scan">Сканировать в PDF</string>
+    <string name="quick_browser">Браузер</string>
+    <string name="quick_music">Музыка</string>
+    <string name="quick_gallery">Галерея</string>
+    <string name="quick_tasks">Google Задачи</string>
+    <string name="quick_audio">Диктофон</string>
+    <string name="quick_review">Выберите действие. Проверьте черновик в чате перед отправкой. Доступность зависит от установленных приложений.</string>
+    <string name="quick_pending">Подтвердите в Halo и завершите действие в Android.</string>
+    <string name="quick_search">Найти приложение, сервис или инструмент</string>
+    <string name="quick_more">Показать ещё</string>
+    <string name="quick_open">Действия на телефоне</string>
+    <string name="quick_hide">Скрыть действия</string>
+    <string name="quick_empty">Нет подходящих приложений или инструментов.</string>
 </resources>

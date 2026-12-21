@@ -59,4 +59,22 @@
     <string name="chart_lower">Down %1$s from %2$s.</string>
     <string name="chart_higher">Up %1$s from %2$s.</string>
     <string name="chart_equal">Unchanged from %1$s.</string>
+    <string name="quick_local">On device</string>
+    <string name="quick_apps">Apps</string>
+    <string name="quick_ask">Ask AI</string>
+    <string name="quick_document">Choose document</string>
+    <string name="quick_photo">Choose photo</string>
+    <string name="quick_scan">Scan to PDF</string>
+    <string name="quick_browser">Browser</string>
+    <string name="quick_music">Music</string>
+    <string name="quick_gallery">Gallery</string>
+    <string name="quick_tasks">Google Tasks</string>
+    <string name="quick_audio">Voice recorder</string>
+    <string name="quick_review">Choose an app action to draft a request. Review it in chat before sending. Availability depends on installed apps.</string>
+    <string name="quick_pending">Review in Halo, then finish in Android.</string>
+    <string name="quick_search">Find an app, service or tool</string>
+    <string name="quick_more">Show more</string>
+    <string name="quick_open">Show phone actions</string>
+    <string name="quick_hide">Hide phone actions</string>
+    <string name="quick_empty">No matching apps or tools.</string>
 </resources>

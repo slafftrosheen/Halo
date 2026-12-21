@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -106,6 +109,28 @@ internal fun HomeStartButtons(
     val visual = com.halo.app.ui.theme.rememberVisualPreferences()
     val easy = visual.viewMode == com.halo.app.ui.theme.HaloViewMode.EASY
     val colors = MaterialTheme.colorScheme
+    // Keep chat drafts in reach under four shortcuts. Easy mode and enlarged text retain full rows.
+    if (!easy && LocalConfiguration.current.fontScale <= 1.25f && layout.starts.size > 1) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            layout.starts.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { start ->
+                        Surface(onClick = { onOpen(start) }, enabled = enabled(start),
+                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
+                            shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, if (visual.higherContrast) colors.outline else colors.outlineVariant)) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Zone5Icon(start.iconId, start.glyph, Modifier.size(20.dp), tint = colors.primary)
+                                Text(stringResource(start.label), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         layout.starts.forEach { start ->
             Surface(onClick = { onOpen(start) }, enabled = enabled(start),

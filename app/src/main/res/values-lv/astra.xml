@@ -59,4 +59,22 @@
     <string name="chart_lower">Par %1$s mazāk nekā %2$s.</string>
     <string name="chart_higher">Par %1$s vairāk nekā %2$s.</string>
     <string name="chart_equal">Tāda pati vērtība kā %1$s.</string>
+    <string name="quick_local">Ierīcē</string>
+    <string name="quick_apps">Lietotnes</string>
+    <string name="quick_ask">Jautāt MI</string>
+    <string name="quick_document">Izvēlēties dokumentu</string>
+    <string name="quick_photo">Izvēlēties foto</string>
+    <string name="quick_scan">Skenēt PDF formātā</string>
+    <string name="quick_browser">Pārlūks</string>
+    <string name="quick_music">Mūzika</string>
+    <string name="quick_gallery">Galerija</string>
+    <string name="quick_tasks">Google uzdevumi</string>
+    <string name="quick_audio">Diktofons</string>
+    <string name="quick_review">Izvēlieties darbību un pirms nosūtīšanas pārskatiet melnrakstu tērzēšanā. Pieejamība ir atkarīga no instalētajām lietotnēm.</string>
+    <string name="quick_pending">Apstipriniet lietotnē Halo un pabeidziet darbību Android ierīcē.</string>
+    <string name="quick_search">Meklēt lietotni, pakalpojumu vai rīku</string>
+    <string name="quick_more">Rādīt vairāk</string>
+    <string name="quick_open">Rādīt tālruņa darbības</string>
+    <string name="quick_hide">Paslēpt tālruņa darbības</string>
+    <string name="quick_empty">Nav atbilstošu lietotņu vai rīku.</string>
 </resources>

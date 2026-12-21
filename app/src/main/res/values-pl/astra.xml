@@ -59,4 +59,22 @@
     <string name="chart_lower">O %1$s mniej niż w %2$s.</string>
     <string name="chart_higher">O %1$s więcej niż w %2$s.</string>
     <string name="chart_equal">Tyle samo co w %1$s.</string>
+    <string name="quick_local">Na urządzeniu</string>
+    <string name="quick_apps">Aplikacje</string>
+    <string name="quick_ask">Zapytaj AI</string>
+    <string name="quick_document">Wybierz dokument</string>
+    <string name="quick_photo">Wybierz zdjęcie</string>
+    <string name="quick_scan">Skanuj do PDF</string>
+    <string name="quick_browser">Przeglądarka</string>
+    <string name="quick_music">Muzyka</string>
+    <string name="quick_gallery">Galeria</string>
+    <string name="quick_tasks">Zadania Google</string>
+    <string name="quick_audio">Dyktafon</string>
+    <string name="quick_review">Wybierz działanie i sprawdź wersję roboczą na czacie przed wysłaniem. Dostępność zależy od zainstalowanych aplikacji.</string>
+    <string name="quick_pending">Potwierdź w Halo i dokończ w systemie Android.</string>
+    <string name="quick_search">Znajdź aplikację, usługę lub narzędzie</string>
+    <string name="quick_more">Pokaż więcej</string>
+    <string name="quick_open">Pokaż działania telefonu</string>
+    <string name="quick_hide">Ukryj działania telefonu</string>
+    <string name="quick_empty">Brak pasujących aplikacji lub narzędzi.</string>
 </resources>

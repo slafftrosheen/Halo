@@ -1,6 +1,12 @@
 package com.halo.app.wasm
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.halo.app.ui.screens.home.HomeStart
+import com.halo.app.ui.screens.home.HomeStartButtons
+import com.halo.app.ui.screens.home.HomeStartLayout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -43,6 +49,32 @@ class ConsoleChartDeviceTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("Code").performClick()
         compose.onNodeWithText("<h1>Local</h1>").assertIsDisplayed()
+    }
+
+    @Test fun freshChatPreparesEditableOfflineAndAndroidRequests() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val chosen = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.width(320.dp)) {
+                    HomeStartButtons(HomeStartLayout(), enabled = { it != HomeStart.NOTE }, onOpen = { chosen.add(it.name) })
+                    com.halo.app.ui.screens.home.ChatStarters(false, null) { chosen.add(it) }
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.home_start_note)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.home_start_camera)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.quick_ask)).assertDoesNotExist()
+        val calculation = app.getString(R.string.local_tools_percent)
+        compose.onNodeWithText(calculation).performClick()
+        compose.onNodeWithText(app.getString(R.string.quick_apps)).performClick()
+        compose.runOnIdle { assertEquals(listOf(calculation), chosen) }
+        compose.onNodeWithText(app.getString(R.string.quick_document)).performClick()
+        compose.runOnIdle {
+            assertEquals(2, chosen.size)
+            assertEquals(com.halo.app.ui.screens.home.ChatPhoneAction.DOCUMENT,
+                com.halo.app.ui.screens.home.phoneActionFor(chosen.last()))
+        }
     }
 
     @Test fun connectorPanelNavigatesToServerSetupWithoutSendingADraft() {

@@ -670,8 +670,9 @@ fun HomeScreen(
     val visualChip = contextChips.firstOrNull { it.mediaRef != null && it.focus.state !in setOf(
         com.halo.runtime.cognition.context.ContextReferenceState.EXPIRED,
         com.halo.runtime.cognition.context.ContextReferenceState.SOURCE_UNAVAILABLE) }
-    LaunchedEffect(importedSource?.objectId, webSearchDraft, showConnections, visualChip?.mediaRef?.id) {
-        if (importedSource != null || webSearchDraft != null || showConnections || visualChip != null) {
+    androidx.activity.compose.BackHandler(enabled = showConnections) { showConnections = false }
+    LaunchedEffect(importedSource?.objectId, webSearchDraft, visualChip?.mediaRef?.id) {
+        if (importedSource != null || webSearchDraft != null || visualChip != null) {
             androidx.compose.runtime.withFrameNanos { }
             feedScroll.scrollTo(feedScroll.maxValue)
         }
@@ -901,7 +902,7 @@ fun HomeScreen(
     }
     val wallpaperVisible = shellOwnsOrb && com.halo.app.wallpaper.hasHaloHomeWallpaper()
     HomeTranscriptFrame(wallpaperVisible, shellOwnsOrb, light, actingOnPhone && !lightStopped, presentation.needsReview) {
-        val showStarts = shellOwnsOrb && !keyboardVisible && currentTurns.isEmpty() &&
+        val showStarts = shellOwnsOrb && !keyboardVisible && !showConnections && textInput.isBlank() && currentTurns.isEmpty() &&
             pendingQuestion == null && responseText.isBlank() && !isActiveSession &&
             !isListening && !isSpeechProcessing && onOpenZone6HomeDestination != null
         if (shellOwnsOrb && !keyboardVisible) {
@@ -957,7 +958,15 @@ fun HomeScreen(
         val showingWelcome = currentTurns.isEmpty() && pendingQuestion == null && responseText.isBlank() &&
             !isActiveSession && !presentation.needsReview && !submission.needsRecovery && !showConnections &&
             importedSource == null && visualChip == null && webSearchDraft == null && uiState.rejectionNotice == null
-        HomeTranscriptFeed(Modifier.weight(1f), if (showingWelcome) welcomeScroll else feedScroll) {
+        // Keep the transcript's scroll position independent from search and pagination.
+        if (showConnections && onOpenZone6HomeDestination != null) {
+            HomeTranscriptFeed(Modifier.weight(1f), rememberScrollState()) {
+                ChatConnections(
+                    open = { route -> showConnections = false; onOpenZone6HomeDestination(route) },
+                    draft = if (canFindSaved) ({ text -> showConnections = false; prepareEarlierQuestion(text) }) else null,
+                    close = { showConnections = false })
+            }
+        } else HomeTranscriptFeed(Modifier.weight(1f), if (showingWelcome) welcomeScroll else feedScroll) {
             if (showStarts) {
                 HomeStartButtons(homeStartLayout, enabled = { start ->
                     when (start) {
@@ -967,7 +976,7 @@ fun HomeScreen(
                     }
                 }, onOpen = openHomeStart)
             }
-            if (answersNeedSetup && !presentation.needsReview) {
+            if (answersNeedSetup && !presentation.needsReview && !showingWelcome && !showConnections && currentTurns.isEmpty()) {
                 com.halo.app.ui.zone6.Zone6OfflineLine(androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_local_commands_available))
             }
             // Page earlier content without hiding turns based on equal answer text.
@@ -1148,9 +1157,11 @@ fun HomeScreen(
                     onEdit = if (canEditMessage) originalQuestion?.takeIf(String::isNotBlank)
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
                     answerCards = answerCards, photoReply = photoReply, voiceReadAlong = viewModel.voiceReadAlong)
-            } else if (currentTurns.isEmpty() && pendingQuestion == null && canSend && !presentation.needsReview &&
-                !submission.needsRecovery && textInput.isBlank() && !voiceModeActive && (!keyboardVisible || shellOwnsOrb)) {
-                HomeWelcome(onDraft = { updateDraft(it); composerFocusRequester.requestFocus() })
+            } else if (showingWelcome && canFindSaved && textInput.isBlank() && !voiceModeActive && (!keyboardVisible || shellOwnsOrb)) {
+                ChatStarters(answers = !answersNeedSetup, onConnections = connections) {
+                    prepareEarlierQuestion(it)
+                    composerFocusRequester.requestFocus()
+                }
             }
             uiState.rejectionNotice?.let { notice ->
                 val speechFailure = homeSpeechFailurePresentation(notice)
@@ -1246,12 +1257,12 @@ fun HomeScreen(
                 com.halo.app.ui.online.GroundedWebSearchDialog(query, onOpenWorkspace = onOpenZone6HomeDestination,
                     inline = true) { webSearchDraft = null }
             } }
-            if (showConnections && onOpenZone6HomeDestination != null) ChatConnections(
-                open = { route -> showConnections = false; onOpenZone6HomeDestination(route) },
-                draft = if (canFindSaved) ({ text -> showConnections = false; prepareEarlierQuestion(text) }) else null,
-                close = { showConnections = false })
         }
-        if (!showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        if (!showConnections && canFindSaved && !voiceModeActive && draftKind == HomeRequestKind.LOCAL_ACTION) {
+            val phone = remember(textInput) { phoneActionFor(textInput) }
+            if (phone != null) PhoneActionReview(phone)
+        }
+        if (!showConnections && !showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {

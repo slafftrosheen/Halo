@@ -30,6 +30,7 @@ internal fun homeActionDescription(operation: String): String? = when (operation
     "halo_page_list" -> "Find saved Today pages"
     "halo_discover_tools" -> "Check available skills"
     "halo_create_note" -> "Save a note in Notebook"
+    "halo_native_destination" -> "Review the Android action"
     else -> null
 }
 
@@ -52,8 +53,9 @@ internal fun homeRequestKind(text: String): HomeRequestKind {
         is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
         is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
         is NativeDestinationIntent -> when (intent.destination) {
-            NativeDestination.PHOTO_CAPTURE, NativeDestination.PHOTO_PICKER -> HomeRequestKind.LOCAL_ACTION
-            else -> HomeRequestKind.ANSWER
+            NativeDestination.PHOTO_CAPTURE -> HomeRequestKind.LOCAL_ACTION
+            else -> if (ChatPhoneAction.entries.any { it.destination == intent.destination })
+                HomeRequestKind.LOCAL_ACTION else HomeRequestKind.ANSWER
         }
         else -> HomeRequestKind.ANSWER
     }
