@@ -21,6 +21,9 @@ class CodeProjectTest {
     @Test fun exactlyApprovedSiblingsOnly() {
         for (language in CommandLanguage.entries) {
             val project = CodeProject.example(language)
+            val main = project.files.getValue(project.entry)
+            assertTrue(language.title, "total(" in main)
+            assertFalse(language.title, Regex("""\b(?:day|d)\s*\*\s*4\b""").containsMatchIn(main))
             val helper = "sales." + language.extension
             fun draft(p: CodeProject) = CommandDraft("chat", "v1", language, p.files.getValue(p.entry), "", p)
             val admission = CommandAdmission { 0 }

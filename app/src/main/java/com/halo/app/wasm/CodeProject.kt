@@ -88,18 +88,23 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
         fun example(language: CommandLanguage): CodeProject {
             val ext = language.extension
             val main = language.starterText()
+            fun withHelper(expression: String): String {
+                val calculation = Regex("""\b(?:day|d)\s*\*\s*4\b""")
+                check(calculation.findAll(main).count() == 1)
+                return main.replace(calculation, expression)
+            }
             val files = when (language) {
-                CommandLanguage.PYTHON -> mapOf("main.py" to "from sales import total\n" + main.replace("day * 4", "total(day)"),
+                CommandLanguage.PYTHON -> mapOf("main.py" to "from sales import total\n" + withHelper("total(day)"),
                     "sales.py" to "def total(day):\n    return day * 4\n")
-                CommandLanguage.JAVASCRIPT -> mapOf("main.js" to "const total = require('./sales');\n" + main.replace("d * 4", "total(d)"),
+                CommandLanguage.JAVASCRIPT -> mapOf("main.js" to "const total = require('./sales');\n" + withHelper("total(d)"),
                     "sales.js" to "module.exports = day => day * 4;\n")
                 CommandLanguage.C, CommandLanguage.CPP -> mapOf(
-                    "main.$ext" to "#include \"sales.h\"\n" + main.replace("d*4", "total(d)"),
+                    "main.$ext" to "#include \"sales.h\"\n" + withHelper("total(d)"),
                     "sales.h" to "int total(int day);\n",
                     "sales.$ext" to "#include \"sales.h\"\nint total(int day) { return day * 4; }\n")
-                CommandLanguage.RUST -> mapOf("main.rs" to "mod sales;\n" + main.replace("d*4", "sales::total(d)"),
+                CommandLanguage.RUST -> mapOf("main.rs" to "mod sales;\n" + withHelper("sales::total(d)"),
                     "sales.rs" to "pub fn total(day: i32) -> i32 { day * 4 }\n")
-                CommandLanguage.GO -> mapOf("main.go" to main.replace("d*4", "total(d)"),
+                CommandLanguage.GO -> mapOf("main.go" to withHelper("total(d)"),
                     "sales.go" to "package main\nfunc total(day int) int { return day * 4 }\n")
             }
             return CodeProject(language, "main.$ext", files)
