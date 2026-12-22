@@ -84,8 +84,9 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         check(allowed())
         desk.value = Desk(chat, allowed, folder, example, focus, packages)
     }
-    suspend fun inspect(chat: String, view: String, requests: List<PackageSpec>? = null) {
-        require(view in setOf("libraries", "changes", "downloads"))
+    suspend fun inspect(chat: String, view: String, requests: List<PackageSpec>? = null): PinReview? {
+        require(view in setOf("libraries", "changes", "source pins", "downloads"))
+        var verification: PinReview? = null
         var packages: ProjectPackages.Plan? = null
         val lease = requireNotNull(captureAuthority())
         check(lease())
@@ -94,22 +95,29 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
             val snapshot = LocalGit(selected.directory, lease).status()
             if (view == "downloads") packages = ProjectPackages(projects, selected).plan(requests, lease)
                 .also { check(it.snapshot == snapshot) }
+            if (view == "source pins") {
+                verification = projects.verifyPins(selected)
+                LocalGit(selected.directory, lease).checkCurrent(snapshot)
+            }
             if (view == "libraries" && projects.files(selected).any { it.startsWith("vendor/") })
                 projects.previewPins(selected)
             check(lease() && projects.list().first().directory == selected.directory && snapshot.head == selected.head)
             selected
         }
         check(lease())
-        present(chat, folder, focus = if (packages == null) view else "libraries", packages = packages)
+        present(chat, folder, focus = if (view == "changes") view else "libraries", packages = packages)
+        return verification
     }
 
-    suspend fun packagesFromAnswer(turn: ConversationTurn) {
+    suspend fun packagesFromAnswer(turn: ConversationTurn, selected: Set<PackageSpec>) {
         val lease = requireNotNull(captureAuthority())
         check(lease())
         val latest = resolve(turn.conversationId, turn.id)
         check(latest.assistantText == turn.assistantText && latest.metadata["commitId"] == turn.metadata["commitId"] &&
             latest.metadata["providerId"] == turn.metadata["providerId"] && lease())
-        inspect(turn.conversationId, "downloads", requireNotNull(packageAnswer(latest)))
+        val offered = requireNotNull(packageAnswer(latest))
+        require(selected.isNotEmpty() && offered.containsAll(selected))
+        inspect(turn.conversationId, "downloads", offered.filter { it in selected })
     }
     @Synchronized fun close(d: Desk) {
         if (desk.value !== d) return

@@ -11,9 +11,11 @@ internal enum class Registry(val title: String, val manifest: String, val sample
 
 internal data class PackageSpec(val registry: Registry, val name: String, val version: String) {
     init {
-        require(name.matches(Regex("[a-z][a-z0-9_-]{0,62}")))
+        val pattern = if (registry == Registry.NPM) "(@[a-z][a-z0-9_-]{0,62}/)?[a-z][a-z0-9_-]{0,62}"
+            else "[a-z][a-z0-9_-]{0,62}"
+        require(name.matches(Regex(pattern)) && version.length <= 90)
         require(version.isEmpty() || version.matches(Regex(
-            if (registry == Registry.PYPI) """\d{1,8}(\.\d{1,8}){0,3}"""
+            if (registry == Registry.PYPI) """(?:(?:[<>]=?|!=|==)?\d{1,8}(?:\.\d{1,8}){0,3})(?:,(?:[<>]=?|!=|==)\d{1,8}(?:\.\d{1,8}){0,3}){0,3}"""
             else """[~^]?\d{1,8}(\.\d{1,8}){2}""")))
     }
     val id get() = registry.title + " " + name
@@ -21,6 +23,23 @@ internal data class PackageSpec(val registry: Registry, val name: String, val ve
 
     fun accepts(value: String): Boolean {
         if (version.isEmpty()) return true
+        if (registry == Registry.PYPI) {
+            fun numeric(text: String) = text.split('.').map { it.toInt() } + List(4) { 0 }
+            val actual = numeric(value)
+            return version.split(',').all { part ->
+                val op = part.takeWhile { !it.isDigit() }
+                val limit = numeric(part.drop(op.length))
+                val cmp = (0..3).firstOrNull { actual[it] != limit[it] }?.let { actual[it].compareTo(limit[it]) } ?: 0
+                when (op) {
+                    ">" -> cmp > 0
+                    ">=" -> cmp >= 0
+                    "<" -> cmp < 0
+                    "<=" -> cmp <= 0
+                    "!=" -> cmp != 0
+                    else -> cmp == 0
+                }
+            }
+        }
         if (version.first() !in "^~") return version == value
         val base = version.drop(1).split('.').map { it.toInt() }
         val actual = value.split('.').map { it.toInt() }
@@ -35,17 +54,41 @@ internal data class PackageSpec(val registry: Registry, val name: String, val ve
 
     companion object {
         fun parse(registry: Registry, value: String): PackageSpec {
-            val text = value.trim().lowercase().let { if (registry == Registry.PYPI) it.replace("==", "@") else it }
-            val parts = text.split('@')
-            require(parts.size == 1 || parts.size == 2 && parts.last().isNotBlank())
-            return PackageSpec(registry, parts.first(), parts.getOrElse(1) { "" })
+            val text = value.trim().lowercase()
+            if (registry == Registry.PYPI && '@' !in text) {
+                val (name, spec) = requireNotNull(Regex("""([a-z][a-z0-9_-]{0,62})\s*((?:[<>=!].*)?)""")
+                    .matchEntire(text)).destructured
+                return PackageSpec(registry, name.replace('_', '-'), spec.replace(" ", "").removePrefix("=="))
+            }
+            val split = text.lastIndexOf('@')
+            if (split <= 0) return PackageSpec(registry, text, "")
+            require(split < text.lastIndex)
+            return PackageSpec(registry, text.take(split), text.substring(split + 1))
         }
 
-        fun fromCommand(line: String): PackageSpec? {
+        fun cargo(name: String, spec: String): PackageSpec {
+            require(spec.matches(Regex("""[=^~]?\d{1,8}(?:\.\d{1,8}){0,2}""")))
+            val version = spec.trimStart('=', '^', '~')
+            val partial = version.count { it == '.' }
+            require(partial == 2 || spec.first() !in "=~")
+            require(partial == 2 || version.substringBefore('.').toInt() > 0 ||
+                partial == 1 && version.substringAfter('.').toInt() > 0)
+            return PackageSpec(Registry.CARGO, name,
+                (if (spec.startsWith('=')) "" else if (spec.startsWith('~')) "~" else "^") +
+                    version + ".0".repeat(2 - partial))
+        }
+
+        fun fromCommand(line: String): PackageSpec? = commandPackages(line)?.singleOrNull()
+
+        fun commandPackages(line: String): List<PackageSpec>? {
             val value = line.trim().lowercase()
             for ((prefix, registry) in listOf("npm install " to Registry.NPM, "npm i " to Registry.NPM,
                 "pip install " to Registry.PYPI, "pip3 install " to Registry.PYPI, "cargo add " to Registry.CARGO)) {
-                if (value.startsWith(prefix)) return runCatching { parse(registry, value.removePrefix(prefix)) }.getOrNull()
+                if (value.startsWith(prefix)) return runCatching {
+                    val tokens = value.removePrefix(prefix).split(Regex("[ \\t]+"))
+                    require(tokens.size in 1..10)
+                    tokens.map { parse(registry, it) }
+                }.getOrNull()
             }
             return null
         }
@@ -59,13 +102,15 @@ internal data class PackageSpec(val registry: Registry, val name: String, val ve
                 Registry.PYPI -> lines.map { parse(registry, it) }
                 Registry.CARGO -> lines.dropWhile { it != "[dependencies]" }.drop(1)
                     .takeWhile { !it.startsWith("[") }.map {
-                        val (name, spec) = requireNotNull(Regex("""([a-z][a-z0-9_-]*)\s*=\s*["']([=^~]?\d+(?:\.\d+){0,2})["']""")
+                        val (name, literal) = requireNotNull(Regex("""([a-z][a-z0-9_-]*)\s*=\s*(.+)""")
                             .matchEntire(it)).destructured
-                        val version = spec.trimStart('=', '^', '~')
-                        val partial = version.count { c -> c == '.' }
-                        require(partial == 2 || spec.first() !in "=~")
-                        PackageSpec(registry, name, (if (spec.startsWith('=')) "" else if (spec.startsWith('~')) "~" else "^") +
-                            version + ".0".repeat(2 - partial))
+                        val field = if (literal.startsWith('{') && literal.endsWith('}'))
+                            literal.drop(1).dropLast(1).trim().removeSuffix(",").trim().let { item ->
+                                require(item.substringBefore('=').trim() == "version")
+                                item.substringAfter('=').trim()
+                            } else literal
+                        require(field.first() in "\"'" && field.last() == field.first())
+                        cargo(name, field.drop(1).dropLast(1))
                     }
             }
             require(result.size <= 10 && result.distinctBy { it.id }.size == result.size)

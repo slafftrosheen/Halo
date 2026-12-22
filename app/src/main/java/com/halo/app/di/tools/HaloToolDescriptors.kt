@@ -805,7 +805,7 @@ object HaloToolDescriptors {
             com.halo.app.di.tools.host.NotebookBatchTools.descriptor(definition)
         "halo_project_review" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("coding", "project", "git", "changes", "dependencies", "libraries", "npm", "pypi", "cargo"),
+            keywords = setOf("coding", "project", "git", "changes", "dependencies", "libraries", "npm", "pypi", "cargo", "verify", "pins"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))),
             presentation = ToolPresentation("Inspect latest local project", actionVerb = "Review", targetArgument = "view"))
             .copy(operability = com.halo.runtime.cognition.tools.ToolOperability(version = 1,

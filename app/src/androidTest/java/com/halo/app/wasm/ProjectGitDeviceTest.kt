@@ -18,6 +18,60 @@ import java.util.UUID
 class ProjectGitDeviceTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun scopedCommonJsNestedPythonAndLinkedRustOnAndroid() = runBlocking {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicPackages") == "true")
+        val root = File(app.cacheDir, "graph-" + UUID.randomUUID())
+        try {
+            val store = ProjectStore(root)
+            val owner = ScriptReviewOwner(app, { _, _ -> error("Local only") }, { it.starter }, { { true } })
+            val folder = store.create("Graph", { true }) {}
+            val scripts = mapOf(
+                "main.js" to """
+                    const check = require('@babel/helper-validator-identifier');
+                    console.log(check.isIdentifierName('halo') ? 'scoped-pass' : 'failed');
+                """.trimIndent(),
+                "main.py" to "from nested.sub.helper import get\nprint(get())",
+                "main.rs" to """fn main() { println!("rust-link-{}", instant::Duration::from_secs(7).as_secs()); }"""
+            )
+            for ((path, code) in scripts) store.save(folder, path, null, code) { true }
+            store.save(folder, "package.json", null, """{"dependencies":{"@babel/helper-validator-identifier":"7.25.9"}}""") { true }
+            store.save(folder, "requirements.txt", null, "peppercorn>=0.5,<1") { true }
+            store.save(folder, "Cargo.toml", null, "[dependencies]\ninstant = { version = \"=0.1.13\" }") { true }
+            for ((path, code) in mapOf(
+                "nested/__init__.py" to "# root",
+                "nested/sub/__init__.py" to "# sub",
+                "nested/sub/helper.py" to "from peppercorn import parse\ndef get(): return parse([('x','nested-pass')])['x']"
+            )) store.save(folder, "vendor/$path", null, code) { true }
+            store.pin(store.previewPins(folder)) { true }
+            val packages = ProjectPackages(store, folder)
+            val review = packages.download(packages.plan(null) { true }, { true }, {})
+            assertEquals(4, review.downloads.size)
+            assertTrue(review.downloads.any { it.spec.name == "cfg-if" })
+            packages.install(review) { true }
+            val pins = store.verifyPins(folder)
+            assertEquals(pins.paths.size, pins.matching)
+            val demo = CodeProject(CommandLanguage.JAVASCRIPT, "demo.js", mapOf(
+                "demo.js" to "console.log(require('config').n === 7 ? 'json-pass' : 'failed');",
+                "config/index.js" to "module.exports = require('./lib/demo.cjs')",
+                "config/lib/demo.cjs" to "module.exports = require('../value.json')",
+                "config/value.json" to """{"n":7}"""
+            ))
+            for ((path, expected) in mapOf("demo.js" to "json-pass", "main.js" to "scoped-pass", "main.py" to "nested-pass", "main.rs" to "rust-link-7")) {
+                owner.present("synthetic", folder)
+                val desk = requireNotNull(owner.workspace.value)
+                try {
+                    owner.reviewProject(desk, if (path == "demo.js") demo else store.build(store.open(folder, path)))
+                    val local = requireNotNull(owner.state.value)
+                    owner.confirm(local, "")
+                    val result = requireNotNull(owner.status(local.script))
+                    assertEquals(path + result.output.take(300), CommandOutcome.FINISHED, result.outcome)
+                    assertTrue(path + result.output.take(300), expected in result.output)
+                } finally { owner.close(desk) }
+            }
+        } finally { root.deleteRecursively() }
+        Unit
+    }
+
     @Test fun publicRegistryPackagesRunOfflineInAnIsolatedProject() = runBlocking {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicPackages") == "true")
         val root = File(app.cacheDir, "registries-" + UUID.randomUUID())

@@ -66,6 +66,18 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
     val dir = folder.directory
     var state by remember { mutableStateOf<LocalGit.State?>(null) }
     var pins by remember { mutableStateOf<ProjectStore.Pins?>(null) }
+    var audit by remember { mutableStateOf<PinReview?>(null) }
+    var invalid by remember { mutableStateOf(false) }
+    suspend fun reloadPins(project: ProjectStore.Folder) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching { store.verifyPins(project) to runCatching { store.previewPins(project) }.getOrNull() }
+        }
+        invalid = result.isFailure
+        audit = result.getOrNull()?.first
+        pins = result.getOrNull()?.second ?: if (invalid) withContext(Dispatchers.IO) {
+            runCatching { store.previewPins(project) }.getOrNull()
+        } else null
+    }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("") }
@@ -104,7 +116,7 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
                     message = ""
                     branch = ""
                     info = if (action.publish) R.string.git_pushed else R.string.git_done
-                    if (section == 2) pins = withContext(Dispatchers.IO) { store.previewPins(next.second) }
+                    if (section == 2) reloadPins(next.second)
                     refresh(next.second)
                 }
             } catch (e: CancellationException) { throw e }
@@ -123,7 +135,7 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
     LaunchedEffect(section, dir) {
         info = 0
         if (section == 1) perform(null)
-        else pins = withContext(Dispatchers.IO) { runCatching { store.previewPins(folder) }.getOrNull() }
+        else reloadPins(folder)
     }
     val current = state
     val pin = pins
@@ -133,27 +145,18 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
             MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         if (section == 2) {
             Text(stringResource(R.string.git_libraries), style = MaterialTheme.typography.titleLarge)
+            if (invalid) Text(stringResource(R.string.pkg_invalid), color = MaterialTheme.colorScheme.error)
+            audit?.let { SourceStatus(it) }
             PackagePanel(owner, desk, folder, busy, block) {
                 scope.launch {
-                    pins = withContext(Dispatchers.IO) { store.previewPins(folder) }
+                    reloadPins(folder)
                     refresh(it)
                 }
             }
-            HorizontalDivider()
-            Text(stringResource(R.string.pkg_sources), style = MaterialTheme.typography.titleMedium)
             if (pin == null || pin.after != pin.before)
                 Text(stringResource(R.string.git_deps_help), style = MaterialTheme.typography.bodyMedium)
-            if (pin != null) {
-                for (line in pin.after.trim().lines()) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(line.substringAfter("  "), style = mono)
-                            Text("SHA-256  " + line.take(12) + "…", style = mono, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-                if (pin.after == pin.before) Text(stringResource(R.string.git_locked))
-                else Button(enabled = !busy, onClick = {
+            if (pin != null && pin.after != pin.before) {
+                Button(enabled = !busy, onClick = {
                     review = GitAction(R.string.git_pin, pin.after, false, false) { allowed -> store.pin(pin, allowed) }
                 }) { Text(stringResource(R.string.git_pin)) }
             }

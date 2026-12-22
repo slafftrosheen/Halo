@@ -38,9 +38,25 @@ import org.junit.runner.RunWith
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun packageCardKeepsOnlySelectedRequests() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val turn = ConversationTurn("id", "q", "```bash\nnpm install is-odd is-number\n```", 1, "chat",
+            mapOf("commitId" to "version", "providerId" to "local"))
+        compose.setContent {
+            MaterialTheme { Column(Modifier.width(320.dp)) {
+                com.halo.app.ui.screens.home.PackageAnswerCard(turn, true)
+            } }
+        }
+        compose.onNodeWithText(app.getString(R.string.pkg_selected, 2)).assertIsEnabled()
+        compose.onAllNodes(isToggleable())[0].performClick()
+        compose.onNodeWithText(app.getString(R.string.pkg_selected, 1)).assertIsEnabled()
+        compose.onAllNodes(isToggleable())[1].performClick()
+        compose.onNodeWithText(app.getString(R.string.pkg_selected, 0)).assertIsNotEnabled()
+    }
+
     @Test fun patchCardSwitchesBetweenChangedLinesWithoutApplyingThem() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        val answer = "```diff\n--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-previous\n+updated\n```"
+        val answer = "```diff\n--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-previous\n+updated\n@@ -12 +12 @@\n-older\n+next\n```"
         val turn = ConversationTurn("id", "q", answer, 1, "chat", mapOf("commitId" to "version", "providerId" to "local"))
         compose.setContent {
             MaterialTheme { Column(Modifier.width(320.dp)) { com.halo.app.ui.screens.home.ChatPatch(turn) } }
@@ -52,6 +68,9 @@ class ConsoleChartDeviceTest {
         compose.onNodeWithText(app.getString(R.string.git_before)).performClick()
         compose.onNodeWithText("-previous", substring = true).assertExists()
         compose.onNodeWithText("+updated", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.pkg_next)).performClick()
+        compose.onNodeWithText("-older", substring = true).assertExists()
+        compose.onNodeWithText("-previous", substring = true).assertDoesNotExist()
     }
 
     @Test fun secureEditorSavesAndOpensTheExactBuildForReview() {

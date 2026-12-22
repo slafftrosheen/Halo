@@ -172,6 +172,31 @@ public final class CompileService extends Service {
         file.delete();
     }
 
+    // The dependency graph contains crate identifiers only. No path, option or command is accepted.
+    private void compileLibrary(String crate, java.util.Set<String> available,
+                                java.util.Set<String> visiting, java.util.Set<String> built) throws Exception {
+        if (built.contains(crate)) return;
+        if (!available.contains(crate) || !visiting.add(crate)) throw new IOException("Missing or circular Rust dependency");
+        java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(
+            "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
+            "--crate-type=rlib", "--crate-name", crate, "-Cdebuginfo=0", "-Ldependency=."));
+        File links = new File(work, crate + "/crate.deps");
+        if (links.isFile()) {
+            java.util.List<String> deps = java.nio.file.Files.readAllLines(links.toPath(), UTF_8);
+            if (deps.size() > 15) throw new IOException("Too many crate dependencies");
+            for (String dep : deps) {
+                if (!dep.matches("[a-z][a-z0-9_]{0,30}")) throw new IOException("Invalid crate name");
+                compileLibrary(dep, available, visiting, built);
+                args.add("--extern");
+                args.add(dep + "=lib" + dep + ".rlib");
+            }
+        }
+        args.addAll(Arrays.asList(crate + "/lib.rs", "-o", "lib" + crate + ".rlib"));
+        run("rustc", args.toArray(new String[0]));
+        visiting.remove(crate);
+        built.add(crate);
+    }
+
     // Bounded set of regular files. No command line, build scripts or linker options from the caller.
     private String[] writeProject(int language, byte[] payload) throws Exception {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
@@ -184,12 +209,14 @@ public final class CompileService extends Service {
             String name = in.readUTF();
             int size = in.readInt();
             boolean library = name.indexOf('/') >= 0;
-            if ((library && i == 0) || !name.matches("([a-z][a-z0-9_]{0,30}/)?[a-zA-Z][a-zA-Z0-9_]{0,62}\\.(c|cpp|h|hpp|go|rs)") ||
+            boolean edges = language == 5 && name.matches("[a-z][a-z0-9_]{0,30}/crate\\.deps");
+            boolean nestedRust = language == 5 && name.matches("[a-z][a-z0-9_]{0,30}/([a-zA-Z_][a-zA-Z0-9_]{0,40}/){0,3}[a-zA-Z_][a-zA-Z0-9_]{0,62}\\.rs");
+            if ((library && i == 0) || !edges && !nestedRust && !name.matches("([a-z][a-z0-9_]{0,30}/)?[a-zA-Z][a-zA-Z0-9_]{0,62}\\.(c|cpp|h|hpp|go|rs)") ||
                 size < 0 || size > 32768 || (total += size) > 131072) throw new IOException("Invalid project file");
             if (name.endsWith("." + ext)) {
                 if (language != 6 || !library) units.add(name);
             }
-            else if (i == 0 || language > 4 || !(name.endsWith(".h") || name.endsWith(".hpp")))
+            else if (!edges && (i == 0 || language > 4 || !(name.endsWith(".h") || name.endsWith(".hpp"))))
                 throw new IOException("Unexpected file type");
             byte[] data = new byte[size];
             in.readFully(data);
@@ -240,13 +267,15 @@ public final class CompileService extends Service {
                 java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(
                     "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
                     "-Clinker=" + sdk + "/wasm-ld", "-Cdebuginfo=0"));
-                for (String unit : units) if (unit.endsWith("/lib.rs")) {
-                    String crate = unit.substring(0, unit.indexOf('/'));
-                    String output = "lib" + crate + ".rlib";
-                    run("rustc", "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
-                        "--crate-type=rlib", "--crate-name", crate, "-Cdebuginfo=0", unit, "-o", output);
+                java.util.Set<String> available = new java.util.LinkedHashSet<>();
+                java.util.Set<String> built = new java.util.HashSet<>();
+                for (String unit : units) if (unit.matches("[a-z][a-z0-9_]{0,30}/lib\\.rs"))
+                    available.add(unit.substring(0, unit.indexOf('/')));
+                args.add("-Ldependency=.");
+                for (String crate : available) {
+                    compileLibrary(crate, available, new java.util.HashSet<>(), built);
                     args.add("--extern");
-                    args.add(crate + "=" + output);
+                    args.add(crate + "=lib" + crate + ".rlib");
                 }
                 args.addAll(Arrays.asList(file, "-o", "main.wasm"));
                 run("rustc", args.toArray(new String[0]));

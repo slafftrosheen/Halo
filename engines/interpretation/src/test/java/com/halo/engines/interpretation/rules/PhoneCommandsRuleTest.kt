@@ -166,6 +166,12 @@ class PhoneCommandsRuleTest {
             "Lejupielādē projekta atkarības", "Pobierz zależności projektu"))
             assertEquals(command, com.halo.cognition.language.NativeProjectReviewIntent("downloads"),
                 speechRule.match(createContext(command))?.intent)
+        for (command in listOf("Check installed packages", "Проверь зависимости проекта",
+            "Pārbaudi projekta atkarības", "Sprawdź zależności projektu"))
+            assertEquals(command, com.halo.cognition.language.NativeProjectReviewIntent("source pins"),
+                speechRule.match(createContext(command))?.intent)
+        assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("downloads", "npm install is-odd@3.0.1"),
+            speechRule.match(createContext("Install N P M is dash odd version three dot zero dot one"))?.intent)
         assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("downloads", "cargo add maplit"),
             speechRule.match(createContext("Add Cargo maplit"))?.intent)
         assertTrue(speechRule.match(createContext("Install npm thing and run it"))?.intent !is

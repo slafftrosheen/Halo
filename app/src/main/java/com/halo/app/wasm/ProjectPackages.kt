@@ -23,15 +23,16 @@ internal class ProjectPackages(private val store: ProjectStore, private val fold
         require(requests.size in 1..10)
         require(requests.distinctBy { it.id }.size == requests.size)
         git.checkCurrent(state)
-        Plan(folder, state, requests.toList())
+        val lock = records()
+        Plan(folder, state, requests.map { it.lockedBy(lock) })
     }
 
     fun download(plan: Plan, allowed: () -> Boolean, progress: (String) -> Unit,
                  client: PublicPackages = PublicPackages()): Plan {
         check(plan.folder.directory == folder.directory && plan.downloads.isEmpty())
         val git = LocalGit(folder.directory, allowed)
-        synchronized(store) { git.checkCurrent(plan.snapshot) }
-        val packages = client.resolve(plan.requests, allowed, progress)
+        val lock = synchronized(store) { git.checkCurrent(plan.snapshot); records() }
+        val packages = client.resolve(plan.requests, allowed, progress, lock)
         synchronized(store) { git.checkCurrent(plan.snapshot) }
         return Plan(folder, plan.snapshot, plan.requests, packages)
     }
@@ -45,11 +46,9 @@ internal class ProjectPackages(private val store: ProjectStore, private val fold
         val locked = File(folder.directory, "halo.deps").takeIf { it.exists() }?.let {
             store.open(folder, it.name).text.lines().filter(String::isNotBlank)
         }.orEmpty()
-        if (store.files(folder).any { it.startsWith("vendor/") &&
-                CommandLanguage.entries.any { lang -> CodeProject.libraryFile(lang, it.removePrefix("vendor/")) } }) {
-            val pins = store.previewPins(folder)
-            require(pins.before == pins.after)
-        } else require(locked.isEmpty())
+        val audit = store.verifyPins(folder)
+        // A missing file may only be restored with the bytes already in the reviewed lock.
+        require(audit.extra.isEmpty() && audit.changed.isEmpty())
         git.updateWorkingTree(review.snapshot) { stage ->
             val dest = ProjectStore.Folder(stage, folder.title, folder.head)
             fun insert(path: String, text: String) {

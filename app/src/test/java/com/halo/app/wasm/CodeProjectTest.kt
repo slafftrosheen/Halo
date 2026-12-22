@@ -9,6 +9,89 @@ import org.junit.rules.TemporaryFolder
 class CodeProjectTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun packageSelectionRangesAndSourceLocksAreBounded() {
+        val group = requireNotNull(PackageSpec.commandPackages("npm install @babel/helper-validator-identifier@7.25.9 is-odd"))
+        assertEquals("@babel/helper-validator-identifier", group[0].name)
+        assertEquals("7.25.9", group[0].version)
+        assertNull(PackageSpec.fromCommand("npm install a b"))
+        assertNull(PackageSpec.commandPackages("npm install @x/../y"))
+        assertNull(PackageSpec.commandPackages("npm install a --unsafe"))
+        assertNull(PackageSpec.commandPackages("pip install -r file"))
+        val range = PackageSpec.parse(Registry.PYPI, "peppercorn>=0.5, !=0.5.1, <1")
+        assertTrue(range.accepts("0.6"))
+        assertFalse(range.accepts("0.5.1"))
+        assertFalse(range.accepts("1.0"))
+        assertEquals("0.6", range.lockedBy(listOf("PyPI peppercorn@0.6 abc")).version)
+        assertTrue(runCatching { range.lockedBy(listOf("PyPI peppercorn@2.0 abc")) }.isFailure)
+        val cargo = PackageSpec.manifest(Registry.CARGO, "[dependencies]\ninstant = { version = \"0.1\" }").single()
+        assertTrue(cargo.accepts("0.1.13"))
+        assertFalse(cargo.accepts("0.2.0"))
+        assertTrue(runCatching { PackageSpec.manifest(Registry.CARGO, "[dependencies]\na = { path = \"../\" }") }.isFailure)
+        assertTrue(runCatching { CodeProject(CommandLanguage.RUST, "main.rs", mapOf(
+            "main.rs" to "fn main() {}", "a/lib.rs" to "", "b/lib.rs" to "",
+            "a/crate.deps" to "b\n", "b/crate.deps" to "a\n")) }.isFailure)
+        assertFalse(CodeProject.libraryFile(CommandLanguage.JAVASCRIPT, "@acme/pkg/../other.js"))
+        assertFalse(CodeProject.libraryFile(CommandLanguage.PYTHON, "demo/../bad.py"))
+    }
+
+    @Test fun pinReviewDetectsAndRecoversMissingSourceWithoutAcceptingDifferentBytes() {
+        val store = ProjectStore(temp.root)
+        val folder = store.createExample("Local", CodeProject.libraryExample(CommandLanguage.PYTHON)) { true }
+        val path = "sales/__init__.py"
+        val body = store.open(folder, "vendor/$path").text
+        assertEquals(1, store.verifyPins(folder).matching)
+        val packages = ProjectPackages(store, folder)
+        val spec = PackageSpec(Registry.PYPI, "sales", "1")
+        fun review(text: String) = packages.plan(listOf(spec)) { true }.let {
+            ProjectPackages.Plan(folder, it.snapshot, it.requests, listOf(PackageDownload(spec, "digest",
+                mapOf(path to text), emptyMap(), emptyList())))
+        }
+        assertTrue(java.io.File(folder.directory, "vendor/$path").delete())
+        assertEquals(setOf(path), store.verifyPins(folder).missing)
+        assertTrue(runCatching { packages.install(review("other")) { true } }.isFailure)
+        assertEquals(setOf(path), store.verifyPins(folder).missing)
+        packages.install(review(body)) { true }
+        assertEquals(1, store.verifyPins(folder).matching)
+        store.save(folder, "vendor/$path", body, "edited") { true }
+        store.save(folder, "vendor/sales/new.py", null, "new") { true }
+        assertEquals(listOf(path), store.verifyPins(folder).changed)
+        assertEquals(setOf("sales/new.py"), store.verifyPins(folder).extra)
+    }
+
+    @Test fun wheelMetadataResolvesRequiredLibrariesAndNestedModules() {
+        val archives = listOf("small", "child").associateWith { name ->
+            val bytes = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(bytes).use { archive ->
+                for (file in listOf("__init__.py", "sub/__init__.py", "sub/helper.py")) {
+                    archive.putNextEntry(java.util.zip.ZipEntry("$name/$file"))
+                    archive.write("n = 4".toByteArray())
+                    archive.closeEntry()
+                }
+            }
+            bytes.toByteArray()
+        }
+        val client = PublicPackages { url, _ ->
+            val name = if ("small" in url) "small" else "child"
+            val archive = archives.getValue(name)
+            when {
+                url.endsWith(".whl") -> archive
+                url.endsWith("/child/json") ->
+                    """{"releases":{"2.0":[{"filename":"child-2.0-py3-none-any.whl","yanked":false}],"1.5":[{"filename":"child-1.5-py3-none-any.whl","yanked":false}]}}""".toByteArray()
+                else -> {
+                    val v = if (name == "small") "1.0" else "1.5"
+                    val filename = "$name-$v-py3-none-any.whl"
+                    val sha = java.security.MessageDigest.getInstance("SHA-256").digest(archive).gitHex()
+                    val deps = if (name == "small") """["child (>=1.2,<2)", "other; extra == 'dev'"]""" else "[]"
+                    """{"info":{"name":"$name","version":"$v","requires_dist":$deps},"urls":[{"url":"https://files.pythonhosted.org/packages/aa/$filename","filename":"$filename","digests":{"sha256":"$sha"},"yanked":false}]}""".toByteArray()
+                }
+            }
+        }
+        val result = client.resolve(listOf(PackageSpec(Registry.PYPI, "small", "1.0")), { true })
+        assertEquals(listOf("small", "child"), result.map { it.spec.name })
+        assertEquals("1.5", result.last().spec.version)
+        assertTrue("child/sub/helper.py" in result.last().sources)
+    }
+
     @Test fun packageCommandsAndCardsAcceptOnlyDeclarativeInputs() {
         val chat = ConversationTurn("id", "q", "```bash\nnpm install is-odd@3.0.1\npip install peppercorn==0.6\ncargo add maplit@1.0.2\n```",
             1, "chat", mapOf("commitId" to "a", "providerId" to "local"))

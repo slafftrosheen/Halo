@@ -1,6 +1,10 @@
 # Halo Compiler for Android
 
-This optional Android companion builds console programs locally. Version 3 preserves the single-file Binder call and accepts reviewed projects with pinned dependency sources. In **Coding → Projects**, create a project, open the entry file and select **Review build**. Inspect the file tabs and choose **Run once**. Install the matching debug-signed APK alongside Halo, then open a saved code answer in **Review script** and choose **Run once**. There is no separate launcher. The first compilation extracts the standard libraries and needs additional storage. Allow about 1 GB of free space for installation and scratch files. The app can be removed separately.
+This optional Android companion builds console programs locally. Version 4 preserves the single-file Binder call and accepts reviewed projects with pinned dependency sources. In **Coding → Projects**, create a project, open the entry file and select **Review build**. Inspect the file tabs and choose **Run once**. Install the matching debug-signed APK alongside Halo, then open a saved code answer in **Review script** and choose **Run once**. There is no separate launcher. The first compilation extracts the standard libraries and needs additional storage. Allow about 1 GB of free space for installation and scratch files. The app can be removed separately.
+
+## Rust library graphs
+
+Version 4 reads the reviewed `crate.deps` file beside a library root. Each line contains a Rust crate identifier. The compiler checks that the referenced library exists and rejects cycles. It builds dependencies before their consumers, with a fixed set of rustc arguments. It allows up to three nested module directories under each crate. Registry access and source review stay in Halo. The compiler never runs Cargo or build scripts.
 
 ## Assemble locally on Windows
 

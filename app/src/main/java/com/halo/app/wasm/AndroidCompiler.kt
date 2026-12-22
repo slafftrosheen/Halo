@@ -15,13 +15,15 @@ internal object AndroidCompiler {
     fun installed(context: Context, project: Boolean = false): Boolean = com.halo.app.BuildConfig.DEBUG && runCatching {
         val pm = context.packageManager
         pm.checkSignatures(context.packageName, PACKAGE) == PackageManager.SIGNATURE_MATCH &&
-            pm.getServiceInfo(service, 0).enabled && pm.getPackageInfo(PACKAGE, 0).longVersionCode in (if (project) 3L..3L else 1L..3L)
+            pm.getServiceInfo(service, 0).enabled && pm.getPackageInfo(PACKAGE, 0).longVersionCode in (if (project) 3L..4L else 1L..4L)
     }.getOrDefault(false)
 
     class Result(val module: ByteArray?, val diagnostic: String = "")
 
     suspend fun compile(app: Context, draft: CommandDraft, allowed: () -> Boolean): Result {
         check(installed(app, draft.project != null) && !draft.language.bundled && draft.valid() && allowed())
+        if (draft.project?.files?.keys?.any { it.endsWith("/crate.deps") || it.count { c -> c == '/' } > 1 } == true)
+            check(app.packageManager.getPackageInfo(PACKAGE, 0).longVersionCode == 4L)
         val connected = CompletableDeferred<IBinder>()
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) { connected.complete(binder) }

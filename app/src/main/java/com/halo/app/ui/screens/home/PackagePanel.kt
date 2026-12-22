@@ -1,6 +1,9 @@
 package com.halo.app.ui.screens.home
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,21 +28,31 @@ internal fun PackageAnswerCard(turn: ConversationTurn, enabled: Boolean) {
     val scope = rememberCoroutineScope()
     var failed by remember(turn) { mutableStateOf(false) }
     var expanded by remember(turn) { mutableStateOf(false) }
+    var selected by remember(turn) { mutableStateOf(packages.toSet()) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.pkg_card, packages.size), style = MaterialTheme.typography.titleMedium)
-            packages.take(if (expanded) 10 else 3).forEach { PackageLine(it) }
+            packages.take(if (expanded) 10 else 3).forEach { spec ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(spec in selected, role = Role.Checkbox) {
+                        selected = if (it) selected + spec else selected - spec
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(spec in selected, null, Modifier.padding(end = 10.dp))
+                    PackageLine(spec)
+                }
+            }
             if (packages.size > 3) TextButton({ expanded = !expanded }) {
                 Text(stringResource(if (expanded) R.string.pkg_less else R.string.pkg_all))
             }
             Text(stringResource(R.string.pkg_latest), style = MaterialTheme.typography.bodySmall)
             FilledTonalButton(onClick = {
+                val subset = selected
                 scope.launch {
-                    try { ManualDependencyGraph.scriptReviews.packagesFromAnswer(turn); failed = false }
+                    try { ManualDependencyGraph.scriptReviews.packagesFromAnswer(turn, subset); failed = false }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { failed = true }
                 }
-            }, enabled = enabled) { Text(stringResource(R.string.pkg_review)) }
+            }, enabled = enabled && selected.isNotEmpty()) { Text(stringResource(R.string.pkg_selected, selected.size)) }
             if (failed) Text(stringResource(R.string.pkg_missing), color = MaterialTheme.colorScheme.error)
         }
     }
@@ -150,7 +163,7 @@ internal fun PackagePanel(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                 Text(stringResource(if (fetched) R.string.pkg_verified else R.string.pkg_review),
                     style = MaterialTheme.typography.titleMedium)
                 if (fetched) {
-                    PackageSources(pending.downloads)
+                    PackageSources(pending.downloads, pending.requests)
                     Text(stringResource(R.string.pkg_trust), style = MaterialTheme.typography.bodySmall)
                 } else {
                     pending.requests.forEach { PackageLine(it) }
@@ -174,14 +187,25 @@ internal fun PackagePanel(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
 }
 
 @Composable
-private fun PackageSources(downloads: List<PackageDownload>) {
+private fun PackageSources(downloads: List<PackageDownload>, requests: List<PackageSpec>) {
     var selected by remember(downloads) { mutableStateOf(downloads.first().spec.label) }
     val item = downloads.first { it.spec.label == selected }
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     if (downloads.size == 1) PackageLine(item.spec)
     else ProjectTabs(downloads.map { it.spec.label }, selected) { selected = it }
-    Text((if (item.integrity.startsWith("sha512-")) "SHA-512  " else "SHA-256  ") +
-        item.integrity.substringAfter("sha512-").take(16) + "…", style = mono, color = MaterialTheme.colorScheme.primary)
+    val parents = downloads.filter { pkg -> pkg.dependencies.any { it.id == item.spec.id } }
+    val direct = requests.any { it.id == item.spec.id }
+    if (direct) Text(stringResource(R.string.pkg_direct), style = MaterialTheme.typography.labelLarge)
+    if (parents.isNotEmpty()) Text(stringResource(R.string.pkg_required_by, parents.joinToString { it.spec.name }),
+        style = MaterialTheme.typography.bodySmall)
+    if (item.dependencies.isNotEmpty()) Text(stringResource(R.string.pkg_needs, item.dependencies.joinToString { it.label }),
+        style = MaterialTheme.typography.bodySmall)
+    var full by remember(item) { mutableStateOf(false) }
+    val digest = item.integrity.substringAfter("sha512-")
+    TextButton(onClick = { full = !full }) {
+        Text((if (item.integrity.startsWith("sha512-")) "SHA-512  " else "SHA-256  ") +
+            if (full) digest else digest.take(16) + "…", style = mono)
+    }
     val files = item.sources + item.notices
     var path by remember(item) { mutableStateOf(files.keys.first()) }
     ProjectTabs(files.keys.toList(), path) { path = it }
@@ -191,5 +215,6 @@ private fun PackageSources(downloads: List<PackageDownload>) {
                 .verticalScroll(rememberScrollState()).padding(10.dp), style = mono)
         }
     }
-    Text(downloads.joinToString("\n") { it.spec.label }, style = mono)
+    Text(stringResource(R.string.pkg_total, downloads.size, downloads.sumOf { it.sources.size }),
+        style = MaterialTheme.typography.labelLarge)
 }

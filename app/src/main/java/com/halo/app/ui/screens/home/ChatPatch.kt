@@ -1,6 +1,7 @@
 package com.halo.app.ui.screens.home
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -52,13 +53,25 @@ internal fun ChatPatch(turn: ConversationTurn) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.git_patch) + "   +$added   −$removed", style = MaterialTheme.typography.titleMedium)
             ProjectTabs(sections.keys.toList(), path) { path = it }
-            Row {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(R.string.git_changes, R.string.git_before, R.string.git_after).forEachIndexed { index, label ->
                     FilterChip(mode == index, onClick = { mode = index }, label = { Text(stringResource(label)) })
                 }
             }
-            key(path, mode) {
-                val visible = lines.filterNot { mode == 1 && it.startsWith('+') || mode == 2 && it.startsWith('-') }
+            val hunks = remember(lines) { patchHunks(lines) }
+            var hunk by remember(path, sections) { mutableIntStateOf(0) }
+            if (hunks.size > 1) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton({ hunk-- }, enabled = hunk > 0) { Text(stringResource(R.string.pkg_prev)) }
+                    Text("${hunk + 1} / ${hunks.size}", style = MaterialTheme.typography.labelLarge)
+                    TextButton({ hunk++ }, enabled = hunk < hunks.lastIndex) { Text(stringResource(R.string.pkg_next)) }
+                }
+            }
+            key(path, mode, hunk) {
+                val visible = hunks[hunk].filterNot { mode == 1 && it.startsWith('+') || mode == 2 && it.startsWith('-') }
                 val colors = MaterialTheme.colorScheme
                 val output = androidx.compose.ui.text.buildAnnotatedString {
                     visible.forEach { line ->
@@ -78,4 +91,10 @@ internal fun ChatPatch(turn: ConversationTurn) {
             }
         }
     }
+}
+
+internal fun patchHunks(lines: List<String>): List<List<String>> {
+    val starts = lines.indices.filter { lines[it].startsWith("@@ ") }
+    return starts.mapIndexed { i, start -> lines.subList(start, starts.getOrNull(i + 1) ?: lines.size) }
+        .ifEmpty { listOf(lines) }
 }
