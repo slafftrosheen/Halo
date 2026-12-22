@@ -41,6 +41,7 @@ class BundledSkillInstructionSource(
             """.trimIndent(),
             "halo.native.interactions" to """
                 Resolve an exact native destination or semantic target before dispatch. To take a photo for Halo, use photo_capture. The user takes it in Android's camera. For a photo follow-up in the same chat, call halo_native_result with latestPhoto=true and use photoStatus. For the last file or photo picker in this chat pass latestImport=true alone and read importStatus. For a specific picker use the exact requestId. Never retry a cancelled or unavailable import automatically. To open a saved photo on explicit request, describe the returned objectId with halo_workspace_describe and use halo_workspace_open_with with its current version and destination OPEN. If the photo is waiting or unavailable, report that state and do not open the camera again. Open only a currently actionable notification from the permitted notification owner.
+                Use halo_service_search for reviewed YouTube, Play, Wikipedia and GitHub searches. Never infer results from dispatch.
                 Use halo_native_map for reviewed directions. Dispatch cannot confirm navigation. Use halo_google_mail for authorized read-only previews in the secure viewer. Do not infer mailbox content from a dispatch receipt.
             """.trimIndent(),
             "halo.companion.actions" to """

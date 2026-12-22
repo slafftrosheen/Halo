@@ -13,7 +13,8 @@ import java.util.UUID
 /** Release-source decision only. No preference, intent, model argument or remote override. */
 internal object CommandQualification { const val enabled = false }
 
-internal class TurnScript(val chat: String, val turn: String, val version: String, val language: CommandLanguage, val source: String) {
+internal class TurnScript(val chat: String, val turn: String, val version: String, val language: CommandLanguage,
+    val source: String, val starter: Boolean = false) {
     fun draft(input: String) = CommandDraft(chat, version, language, source, input)
     companion object {
         private val delimiter = Regex("(?m)^([^\\r\\n]*(?:```|~~~)[^\\r\\n]*)\\r?$")
@@ -61,12 +62,24 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         val lease = requireNotNull(captureAuthority()); check(lease())
         return requireNotNull(TurnScript.from(resolve(chat, turn))).also { check(lease() && current(it)) }
     }
+    /** Scratch IDs cannot be addressed as saved conversation turns. */
+    @Synchronized fun start(chat: String, language: CommandLanguage): Review {
+        require(chat.isNotBlank() && chat.length <= 256)
+        check(mutable.value == null && running == null)
+        val source = language.starterText()
+        val id = "scratch-" + UUID.randomUUID()
+        val version = ToolArgumentCanonicalizer.sha256Hex("$id|$chat|$language|$source")
+        val script = TurnScript(chat, id, version, language, source, starter = true)
+        require(script.draft("").valid())
+        return open(script, version)
+    }
     @Synchronized fun open(script: TurnScript, expected: String, routeAllowed: () -> Boolean = { true }): Review {
         require(script.version == expected && current(script))
+        check(mutable.value?.script?.starter != true)
         val lease = requireNotNull(captureAuthority()); check(lease())
         check(running == null)
         val openedAt = android.os.SystemClock.elapsedRealtime()
-        val lifetime = if (script.language.bundled) 60_000L else 180_000L
+        val lifetime = if (script.starter) 900_000L else if (script.language.bundled) 60_000L else 180_000L
         val allowed = { lease() && routeAllowed() && android.os.SystemClock.elapsedRealtime() - openedAt in 0L until lifetime }
         check(allowed())
         return Review(script, UUID.randomUUID().toString(), allowed).also { mutable.value = it }
@@ -104,7 +117,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     }
     /** Only local UI calls this with its displayed review and literal input. */
     suspend fun confirm(review: Review, input: String) {
-        val source = source(review.script.chat, review.script.turn)
+        val source = if (review.script.starter) review.script else source(review.script.chat, review.script.turn)
         val job = currentCoroutineContext().job
         val draft = CommandDraft(source.chat, review.editVersion, source.language, review.text, input)
         val ticket = synchronized(this) {

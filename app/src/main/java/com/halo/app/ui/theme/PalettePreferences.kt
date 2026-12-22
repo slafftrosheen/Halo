@@ -9,7 +9,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
-enum class HaloAccent { MINT, BLUE, LILAC, CORAL, SAGE, ROSE }
+enum class HaloAccent {
+    MINT, BLUE, LILAC, CORAL, SAGE, ROSE, AMBER, TEAL, IRIS, BERRY, LIME, SKY;
+
+    // Launcher aliases and static artwork have fixed resources in the installed APK.
+    internal val artwork: HaloAccent get() = when (this) {
+        AMBER -> CORAL
+        TEAL -> MINT
+        IRIS -> LILAC
+        BERRY -> ROSE
+        LIME -> SAGE
+        SKY -> BLUE
+        else -> this
+    }
+}
 enum class HaloTone { NATURAL, WARM, COOL, PAPER, SLATE }
 enum class HaloBackgroundStyle { STILL, HALO, MIST }
 data class HaloPalette(val accent: HaloAccent = HaloAccent.MINT, val tone: HaloTone = HaloTone.NATURAL,

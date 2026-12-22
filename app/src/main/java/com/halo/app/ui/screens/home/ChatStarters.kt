@@ -61,7 +61,8 @@ internal fun PhoneDrafts(onDraft: ((String) -> Unit)?) {
 }
 
 @Composable
-internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, setup: (() -> Unit)? = null, onDraft: (String) -> Unit) {
+internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, setup: (() -> Unit)? = null,
+    onCoding: (() -> Unit)? = null, onDraft: (String) -> Unit) {
     var page by rememberSaveable(answers) { mutableIntStateOf(0) }
     val sections = listOf(R.string.quick_local, R.string.quick_apps) + if (answers) listOf(R.string.quick_ask) else emptyList()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -86,13 +87,13 @@ internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, setup:
                 }
             }
             2 -> if (answers) HomeWelcome(onDraft)
-            else -> LocalDrafts(onDraft)
+            else -> LocalDrafts(onDraft, onCoding)
         }
     }
 }
 
 @Composable
-private fun LocalDrafts(onDraft: (String) -> Unit) {
+private fun LocalDrafts(onDraft: (String) -> Unit, onCoding: (() -> Unit)?) {
     val choices = remember {
         listOf("work.calculate", "work.convert", "work.planner", "find.library", "find.places", "work.room")
             .map { id -> homeLocalActions.single { it.id == id } }
@@ -101,6 +102,9 @@ private fun LocalDrafts(onDraft: (String) -> Unit) {
     val owner = requireNotNull(choices[selected].examples)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (onCoding != null) AssistChip(onClick = onCoding, label = { Text(stringResource(R.string.coding_title)) },
+            leadingIcon = { Icon(painterResource(R.drawable.halo_chat_terminal), null, Modifier.size(16.dp)) },
+            modifier = Modifier.heightIn(min = 48.dp))
         choices.forEachIndexed { index, tool ->
             FilterChip(selected == index, { selected = index }, label = { Text(stringResource(tool.title)) },
                 leadingIcon = { Icon(painterResource(requireNotNull(tool.examples).icon), null, Modifier.size(16.dp)) },

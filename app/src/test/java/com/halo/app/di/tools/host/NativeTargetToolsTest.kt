@@ -14,6 +14,46 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class NativeTargetToolsTest {
+    @Test fun githubQueuesStayOnTheSearchEndpoint() {
+        val tools = ServiceSearchTools(context, { true }, { false })
+        for ((prefix, type) in mapOf("is:pr" to "pullrequests", "is:issue" to "issues", "language:C++" to "repositories")) {
+            val query = "$prefix repo:org/hello"
+            val uri = requireNotNull(tools.intentFor(com.halo.cognition.language.NativeServiceSearchIntent(
+                com.halo.cognition.language.SearchService.GITHUB, query)).data)
+            assertEquals("github.com", uri.host)
+            assertEquals("/search", uri.path)
+            assertEquals(type, uri.getQueryParameter("type"))
+            assertEquals(query, uri.getQueryParameter("q"))
+        }
+    }
+    @Test fun serviceSearchEncodesOneQueryAndRechecksAccess() = runTest {
+        var foreground = false
+        val tools = ServiceSearchTools(context, { foreground }, { false })
+        val value = "Rīga & C++ #1?next=https://example.org"
+        for (service in com.halo.cognition.language.SearchService.entries) {
+            val search = com.halo.cognition.language.NativeServiceSearchIntent(service, value)
+            val intent = tools.intentFor(search)
+            assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+            val uri = requireNotNull(intent.data)
+            assertEquals("https", uri.scheme)
+            assertNull(uri.fragment)
+            assertTrue(uri.host in setOf("www.youtube.com", "play.google.com", "en.wikipedia.org", "github.com"))
+            assertNull(uri.getQueryParameter("next"))
+            val name = when (service.wire) { "youtube" -> "search_query"; "wikipedia" -> "search"; else -> "q" }
+            assertEquals(value, uri.getQueryParameter(name))
+            val call = ToolCall("find", "halo_service_search", mapOf("service" to service.wire, "query" to value))
+            assertTrue(tools.grantSummary(call).endsWith("\n$value"))
+            foreground = false
+            assertEquals(ToolRejectionKind.CAPABILITY_UNAVAILABLE, (tools.execute(call) as ToolExecutionResult.Rejected).kind)
+            foreground = true
+            assertEquals(ToolRejectionKind.PERMISSION_REQUIRED, (tools.execute(call) as ToolExecutionResult.Rejected).kind)
+            for (extra in listOf("service" to "evil", "query" to "hide\u202e", "url" to "file:///x", "query" to " ")) {
+                val bad = call.copy(arguments = call.arguments + extra)
+                assertEquals("", tools.grantSummary(bad))
+                assertEquals(ToolRejectionKind.INVALID_ARGUMENTS, (tools.execute(bad) as ToolExecutionResult.Rejected).kind)
+            }
+        }
+    }
     @Test fun `map review identifies destination and fails closed before dispatch`() = runTest {
         val tool = NativeMapTools(context)
         val call = ToolCall("map", "halo_native_map", mapOf("action" to "directions", "mode" to "walking", "destination" to "Riga"))

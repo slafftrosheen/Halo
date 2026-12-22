@@ -78,7 +78,8 @@ internal class AppPreferencesActions(
                 val owner = requireNotNull(palettes); owner.awaitReady()
                 val dark = theme == "dark"
                 val old = if (dark) owner.state.value.dark else owner.state.value.light
-                val next = old.copy(accent = accent ?: old.accent, tone = tone ?: old.tone, background = background ?: old.background)
+                val next = old.copy(accent = accent ?: old.accent, tone = tone ?: old.tone, background = background ?: old.background,
+                    wallpaperSeed = if (accent != null) null else old.wallpaperSeed)
                 owner.selectPersisted(dark, next)
                 // Confirm the durable owner namespace before acknowledging the requested appearance.
                 val disk = context.getSharedPreferences("halo_palettes", Context.MODE_PRIVATE)

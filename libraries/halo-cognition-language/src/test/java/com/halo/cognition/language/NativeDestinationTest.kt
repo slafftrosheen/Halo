@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeDestinationTest {
+    @Test fun searchesRoundTripWithoutGenericWebRouting() {
+        for (locale in listOf("en", "ru", "pl", "lv")) for (service in SearchService.entries) {
+            val query = "Kotlin & C++ online #2"
+            val draft = requireNotNull(service.draft(query, locale))
+            val match = NativeCommandParser.match(draft)
+            assertNull(match.priorityToolAction)
+            assertEquals(NativeServiceSearchIntent(service, query), match.deterministicIntent)
+        }
+        assertEquals(NativeServiceSearchIntent(SearchService.YOUTUBE, "Рига"),
+            NativeCommandParser.parse("Найди на ютубе Рига"))
+        assertEquals(NativeServiceSearchIntent(SearchService.GITHUB, "Kotlin"),
+            NativeCommandParser.parse("Please find Kotlin on GitHub"))
+        for (text in listOf("How to search YouTube for Kotlin?", "Find my notes on GitHub",
+            "Search GitHubber for tools", "Explain how to search Google Play"))
+            assertFalse(text, NativeCommandParser.parse(text) is NativeServiceSearchIntent)
+        for (bad in listOf("", "a".repeat(241), "a\nb", "\u202eabc", "a\u2066b", "abc?"))
+            assertNull(SearchService.PLAY.draft(bad, "en"))
+        assertTrue(NativeCommandParser.match("Search Google Play for").deterministicIntent is NativeClarificationIntent)
+    }
     @Test fun serviceDraftsRetainArgumentsAndNeverTurnMailIntoWebSearch() {
         for (locale in listOf("en", "lv", "ru", "pl")) {
             for (service in ChatServiceCommand.entries) {

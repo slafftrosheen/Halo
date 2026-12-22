@@ -163,91 +163,8 @@ import kotlinx.coroutines.launch
             com.halo.app.ui.presence.ShellPageAction("page.look.undo", uiText("Undo"), HaloGlyph.PREVIOUS,
                 !saving && changed) { resetDraft() },
         ))
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text(stringResource(R.string.look_subtitle), style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = { guidedStart = draft to lookDraft }, enabled = !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            HaloIcon(HaloGlyph.QUESTION, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.alive_guide_appearance))
-        }
-        OutlinedButton(onClick = {
-            lookDraft = options.withViewMode(HaloViewMode.EASY)
-            careReading = true
-        }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.layout_setup_other))
-        }
-        careReading?.let { checked ->
-            com.halo.app.ui.workspace.HaloWorkspaceToggleRow(
-                title = stringResource(R.string.layout_read_replies), checked = checked,
-                onCheckedChange = { value -> if (!saving) careReading = value })
-        }
-        HaloLayoutLock.Controls(layoutLock, locked = false, enabled = !saving && !changed)
-        AppearanceLabel(stringResource(R.string.look_presets_label))
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HaloLookPreset.releaseLooks.forEach { preset ->
-                val scheme = haloColorScheme(preset.dark, preset.palette)
-                val name = stringResource(preset.label)
-                val selected = dark == preset.dark && palette == preset.palette
-                Surface(onClick = {
-                    draft = draft.editPalette(preset.dark, preset.palette).copy(
-                        mode = if (preset.dark) AppearanceMode.DARK else AppearanceMode.LIGHT)
-                    lookDraft = options.copy(motionLevel = preset.motion, lessMotion = preset.motion == HaloLookMotion.STILL,
-                        higherContrast = preset.clear || savedVisual.higherContrast)
-                    presetFontScale = if (preset.clear) maxOf(1.3f, assistantState.fontScale) else null
-                    tintPreview = 0
-                    tintUnavailable = false
-                }, enabled = !saving, shape = MaterialTheme.shapes.medium, color = scheme.surface,
-                    contentColor = scheme.onSurface,
-                    border = BorderStroke(1.dp, if (selected) scheme.primary else scheme.outlineVariant),
-                    modifier = Modifier.widthIn(min = 100.dp).heightIn(min = 64.dp).semantics { this.selected = selected }) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        HaloIcon(HaloGlyph.HALO, null, Modifier.size(24.dp), tint = scheme.primary)
-                        Text(name, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-        OutlinedButton(onClick = {
-            scope.launch {
-                save {
-                    val seed = wallpaperLookSeed(context)
-                    tintUnavailable = seed == null
-                    if (seed != null) {
-                        val match = HaloPalette(wallpaperSeed = seed)
-                        draft = draft.editPalette(false, match).editPalette(true, match)
-                        lookDraft = options.copy(motionLevel = HaloLookMotion.GENTLE, lessMotion = false)
-                        tintPreview++
-                    }
-                }
-            }
-        }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.f13_look_match))
-        }
-        if (tintUnavailable) Text(stringResource(R.string.f13_look_no_wallpaper), style = MaterialTheme.typography.bodySmall)
-        if (tintPreview > 0 && palette.wallpaperSeed != null) key(tintPreview) {
-            Halo13Animation(Halo13Motion.TINT_FROM_WALLPAPER, Modifier.fillMaxWidth().height(80.dp))
-        }
-        TextButton(onClick = {
-            customColour = palette.wallpaperSeed?.let { "%06X".format(java.util.Locale.ROOT, it and 0xFFFFFF) }.orEmpty()
-        }, enabled = !saving) { Text(uiText("Custom colour")) }
-        customColour?.let { value ->
-            val rgb = value.removePrefix("#").takeIf { it.length == 6 && it.all { digit -> digit in "0123456789abcdefABCDEF" } }
-                ?.toIntOrNull(16)
-            AlertDialog(onDismissRequest = { customColour = null }, title = { Text(uiText("Custom colour")) },
-                text = {
-                    OutlinedTextField(value, { customColour = it.take(7) }, singleLine = true,
-                        label = { Text(uiText("Hex colour")) }, placeholder = { Text("#397D8A") })
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        draft = draft.editPalette(dark, palette.copy(wallpaperSeed = requireNotNull(rgb) or 0xFF000000.toInt()))
-                        customColour = null
-                    }, enabled = rgb != null) { Text(uiText("Preview")) }
-                },
-                dismissButton = { TextButton(onClick = { customColour = null }) { Text(uiText("Cancel")) } })
-        }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LookSection.COLOURS) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppearanceLabel("Mode")
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
@@ -290,57 +207,7 @@ import kotlinx.coroutines.launch
                 }
             }
         }
-        AppearanceLabel("Accent")
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HaloAccent.entries.forEach { accent ->
-                val selected = accent == palette.accent
-                val fill = brandAccent(dark, accent)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 48.dp)
-                    .selectable(selected, enabled = !saving, role = Role.RadioButton,
-                        onClick = { draft = draft.editPalette(dark, palette.copy(accent = accent, wallpaperSeed = null)) })) {
-                    Surface(Modifier.size(52.dp), shape = CircleShape, color = Color.Transparent,
-                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface) else null) {
-                        Box(Modifier.padding(4.dp).background(fill.fill, CircleShape), contentAlignment = Alignment.Center) {
-                            if (selected) HaloIcon(HaloGlyph.SUCCESS, null, Modifier.size(24.dp), tint = fill.onFill)
-                        }
-                    }
-                    Text(appearanceAccentLabel(accent),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        AppearanceLabel("Tone")
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HaloTone.entries.forEach { tone ->
-                FilterChip(palette.tone == tone, { draft = draft.editPalette(dark, palette.copy(tone = tone)) }, enabled = !saving,
-                    label = { Text(appearanceToneLabel(tone)) },
-                    modifier = Modifier.heightIn(min = 48.dp), shape = com.halo.app.ui.design.HaloShapes.pill)
-            }
-        }
-        Text(stringResource(R.string.interface4_background), style = MaterialTheme.typography.labelMedium)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HaloBackgroundStyle.entries.forEach { background ->
-                FilterChip(palette.background == background, { draft = draft.editPalette(dark, palette.copy(background = background)) }, enabled = !saving,
-                    label = { Text(stringResource(when (background) {
-                        HaloBackgroundStyle.STILL -> R.string.interface4_background_still
-                        HaloBackgroundStyle.HALO -> R.string.interface4_background_halo
-                        HaloBackgroundStyle.MIST -> R.string.interface4_background_mist
-                    })) }, modifier = Modifier.heightIn(min = 48.dp))
-            }
-        }
-        AppearanceLabel("Preview")
         AppearancePreview(dark, palette)
-        com.halo.app.wallpaper.WallpaperControls()
-        Text(stringResource(R.string.alive_view_title), style = MaterialTheme.typography.labelLarge)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(HaloViewMode.EASY to R.string.alive_view_easy, HaloViewMode.STANDARD to R.string.alive_view_standard,
-                HaloViewMode.COMPACT to R.string.alive_view_compact).forEach { (viewMode, title) ->
-                FilterChip(options.viewMode == viewMode, { lookDraft = options.withViewMode(viewMode) },
-                    enabled = !saving, label = { Text(stringResource(title)) }, modifier = Modifier.heightIn(min = 48.dp))
-            }
-        }
-        Text(stringResource(R.string.interface4_appearance_preview), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { scope.launch { applyLook() } }, enabled = !saving && (changed || rollbackUncertain),
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(applyLabel) }
@@ -349,65 +216,218 @@ import kotlinx.coroutines.launch
             TextButton(onClick = { draft = draft.editPalette(dark, HaloPalette()) }, enabled = !saving,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.interface4_appearance_defaults)) }
         }
-        Text(stringResource(R.string.zone5_theme_colors),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(R.string.look_icons), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.look_app_icon), style = MaterialTheme.typography.labelLarge)
-        LookChoices(options.appIcon, listOf(
-            HaloAppIconMode.MATCH_LOOK to R.string.look_app_icon_match, HaloAppIconMode.CLASSIC to R.string.look_app_icon_classic,
-            HaloAppIconMode.LIGHT to R.string.look_app_icon_light, HaloAppIconMode.SYSTEM to R.string.look_app_icon_system),
-            !saving) { lookDraft = options.copy(appIcon = it) }
-        Text(stringResource(R.string.look_app_icon_note), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.look_icon_style), style = MaterialTheme.typography.labelLarge)
-        IconStyleChoices(options, dark, palette, enabled = !saving) {
-            lookDraft = options.copy(iconStyle = it)
-        }
-        Text(stringResource(R.string.look_motion), style = MaterialTheme.typography.titleMedium)
-        AppearanceMotionChoices(options, dark, palette, enabled = !saving) {
-            lookDraft = options.copy(motionLevel = it, lessMotion = it == HaloLookMotion.STILL)
-        }
-        com.halo.app.ui.workspace.HaloWorkspaceToggleRow(stringResource(R.string.look_haptics),
-            options.haptics, { lookDraft = options.copy(haptics = it) })
-        com.halo.app.ui.workspace.HaloWorkspaceToggleRow(stringResource(R.string.look_edge_light),
-            options.edgeLight, { lookDraft = options.copy(edgeLight = it) })
-        Text(stringResource(R.string.look_labels), style = MaterialTheme.typography.labelLarge)
-        LookChoices(options.buttonLabels, listOf(HaloButtonLabels.ALWAYS to R.string.look_labels_always,
-            HaloButtonLabels.SELECTED_ONLY to R.string.look_labels_selected), !saving) { lookDraft = options.copy(buttonLabels = it) }
-        AppearanceLabel("Text size")
-        Text(uiText("Follows Android. You can make it bigger here."), style = MaterialTheme.typography.bodyMedium)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0f to "Same as phone", 1.25f to "Large", 1.5f to "Larger", 2f to "Largest").forEach { (scale, title) ->
-                FilterChip(assistantState.fontScale == scale, { scope.launch { save { assistant.update(scale, null) } } },
-                    label = { Text(uiText(title)) }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp))
-            }
-        }
-        AppearanceLabel("Easier to see")
-        Surface(shape = com.halo.app.ui.design.HaloShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column {
-                com.halo.app.ui.workspace.HaloWorkspaceToggleRow(uiText("Higher contrast"),
-                    options.higherContrast, { value -> scope.launch { save { visual.update { it.copy(higherContrast = value) } } } })
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                com.halo.app.ui.workspace.HaloWorkspaceToggleRow(uiText("Guide light"),
-                    options.guideLight, { value -> scope.launch { save { visual.update { it.copy(guideLight = value) } } } })
-            }
-        }
-        Text(stringResource(R.string.zone5_help_amount), style = MaterialTheme.typography.titleSmall)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.halo.app.ui.theme.HaloGuidanceAmount.entries.forEach { amount ->
-                FilterChip(options.guidanceAmount == amount,
-                    { scope.launch { save { visual.update { it.copy(guidanceAmount = amount) } } } },
-                    label = { Text(stringResource(when (amount) {
-                        com.halo.app.ui.theme.HaloGuidanceAmount.OFF -> R.string.zone5_help_off
-                        com.halo.app.ui.theme.HaloGuidanceAmount.CUES -> R.string.zone5_help_cues
-                        com.halo.app.ui.theme.HaloGuidanceAmount.EXPLANATIONS -> R.string.zone5_help_explanations
-                    })) }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp))
-            }
-        }
-        TextButton(onClick = { com.halo.app.ui.zone6.Zone6GuideReplay.replay() },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Replay the dock guide")) }
         if (failure) Text(if (rollbackUncertain) stringResource(R.string.interface4_appearance_rollback_unknown)
             else uiText("Could not save your change. Try again."), color = MaterialTheme.colorScheme.error)
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LookSection.entries.forEach { item ->
+                FilterChip(section == item, { section = item }, enabled = !saving,
+                    label = { Text(stringResource(item.label)) }, modifier = Modifier.heightIn(min = 48.dp))
+            }
+        }
+        HorizontalDivider()
+        when (section) {
+            LookSection.COLOURS -> {
+                AppearanceLabel("Accent")
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HaloAccent.entries.forEach { accent ->
+                        val selected = palette.wallpaperSeed == null && accent == palette.accent
+                        val fill = brandAccent(dark, accent)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 48.dp)
+                            .selectable(selected, enabled = !saving, role = Role.RadioButton,
+                                onClick = { draft = draft.editPalette(dark, palette.copy(accent = accent, wallpaperSeed = null)) })) {
+                            Surface(Modifier.size(52.dp), shape = CircleShape, color = Color.Transparent,
+                                border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface) else null) {
+                                Box(Modifier.padding(4.dp).background(fill.fill, CircleShape), contentAlignment = Alignment.Center) {
+                                    if (selected) HaloIcon(HaloGlyph.SUCCESS, null, Modifier.size(24.dp), tint = fill.onFill)
+                                }
+                            }
+                            Text(appearanceAccentLabel(accent),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                TextButton(onClick = {
+                    customColour = palette.wallpaperSeed?.let { "%06X".format(java.util.Locale.ROOT, it and 0xFFFFFF) }.orEmpty()
+                }, enabled = !saving) { Text(uiText("Custom colour")) }
+                customColour?.let { value ->
+                    val rgb = value.removePrefix("#").takeIf { it.length == 6 && it.all { digit -> digit in "0123456789abcdefABCDEF" } }
+                        ?.toIntOrNull(16)
+                    AlertDialog(onDismissRequest = { customColour = null }, title = { Text(uiText("Custom colour")) },
+                        text = {
+                            OutlinedTextField(value, { customColour = it.take(7) }, singleLine = true,
+                                label = { Text(uiText("Hex colour")) }, placeholder = { Text("#397D8A") })
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                draft = draft.editPalette(dark, palette.copy(wallpaperSeed = requireNotNull(rgb) or 0xFF000000.toInt()))
+                                customColour = null
+                            }, enabled = rgb != null) { Text(uiText("Preview")) }
+                        },
+                        dismissButton = { TextButton(onClick = { customColour = null }) { Text(uiText("Cancel")) } })
+                }
+                AppearanceLabel("Tone")
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HaloTone.entries.forEach { tone ->
+                        FilterChip(palette.tone == tone, { draft = draft.editPalette(dark, palette.copy(tone = tone)) }, enabled = !saving,
+                            label = { Text(appearanceToneLabel(tone)) },
+                            modifier = Modifier.heightIn(min = 48.dp), shape = com.halo.app.ui.design.HaloShapes.pill)
+                    }
+                }
+                Text(stringResource(R.string.interface4_background), style = MaterialTheme.typography.labelMedium)
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HaloBackgroundStyle.entries.forEach { background ->
+                        FilterChip(palette.background == background, { draft = draft.editPalette(dark, palette.copy(background = background)) }, enabled = !saving,
+                            label = { Text(stringResource(when (background) {
+                                HaloBackgroundStyle.STILL -> R.string.interface4_background_still
+                                HaloBackgroundStyle.HALO -> R.string.interface4_background_halo
+                                HaloBackgroundStyle.MIST -> R.string.interface4_background_mist
+                            })) }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                Text(stringResource(R.string.zone5_theme_colors),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LookSection.THEMES -> {
+                AppearanceLabel(stringResource(R.string.look_presets_label))
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HaloLookPreset.releaseLooks.forEach { preset ->
+                        val scheme = haloColorScheme(preset.dark, preset.palette)
+                        val name = stringResource(preset.label)
+                        val selected = dark == preset.dark && palette == preset.palette
+                        Surface(onClick = {
+                            draft = draft.editPalette(preset.dark, preset.palette).copy(
+                                mode = if (preset.dark) AppearanceMode.DARK else AppearanceMode.LIGHT)
+                            lookDraft = options.copy(motionLevel = preset.motion, lessMotion = preset.motion == HaloLookMotion.STILL,
+                                higherContrast = preset.clear || savedVisual.higherContrast)
+                            presetFontScale = if (preset.clear) maxOf(1.3f, assistantState.fontScale) else null
+                            tintPreview = 0
+                            tintUnavailable = false
+                        }, enabled = !saving, shape = MaterialTheme.shapes.medium, color = scheme.surface,
+                            contentColor = scheme.onSurface,
+                            border = BorderStroke(1.dp, if (selected) scheme.primary else scheme.outlineVariant),
+                            modifier = Modifier.widthIn(min = 100.dp).heightIn(min = 64.dp).semantics { this.selected = selected }) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                HaloIcon(HaloGlyph.HALO, null, Modifier.size(24.dp), tint = scheme.primary)
+                                Text(name, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+                Text(stringResource(R.string.interface4_appearance_preview), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LookSection.LAYOUT -> {
+                Text(stringResource(R.string.alive_view_title), style = MaterialTheme.typography.labelLarge)
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(HaloViewMode.EASY to R.string.alive_view_easy, HaloViewMode.STANDARD to R.string.alive_view_standard,
+                        HaloViewMode.COMPACT to R.string.alive_view_compact).forEach { (viewMode, title) ->
+                        FilterChip(options.viewMode == viewMode, { lookDraft = options.withViewMode(viewMode) },
+                            enabled = !saving, label = { Text(stringResource(title)) }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                AppearanceLabel("Text size")
+                Text(uiText("Follows Android. You can make it bigger here."), style = MaterialTheme.typography.bodyMedium)
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0f to "Same as phone", 1.25f to "Large", 1.5f to "Larger", 2f to "Largest").forEach { (scale, title) ->
+                        FilterChip((presetFontScale ?: assistantState.fontScale) == scale, { presetFontScale = scale },
+                            label = { Text(uiText(title)) }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                AppearanceLabel("Easier to see")
+                Surface(shape = com.halo.app.ui.design.HaloShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column {
+                        com.halo.app.ui.workspace.HaloWorkspaceToggleRow(uiText("Higher contrast"),
+                            options.higherContrast, { value -> if (!saving) lookDraft = options.copy(higherContrast = value) })
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        com.halo.app.ui.workspace.HaloWorkspaceToggleRow(uiText("Guide light"),
+                            options.guideLight, { value -> if (!saving) lookDraft = options.copy(guideLight = value) })
+                    }
+                }
+                Text(stringResource(R.string.zone5_help_amount), style = MaterialTheme.typography.titleSmall)
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.halo.app.ui.theme.HaloGuidanceAmount.entries.forEach { amount ->
+                        FilterChip(options.guidanceAmount == amount,
+                            { if (!saving) lookDraft = options.copy(guidanceAmount = amount) },
+                            label = { Text(stringResource(when (amount) {
+                                com.halo.app.ui.theme.HaloGuidanceAmount.OFF -> R.string.zone5_help_off
+                                com.halo.app.ui.theme.HaloGuidanceAmount.CUES -> R.string.zone5_help_cues
+                                com.halo.app.ui.theme.HaloGuidanceAmount.EXPLANATIONS -> R.string.zone5_help_explanations
+                            })) }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                OutlinedButton(onClick = { guidedStart = draft to lookDraft }, enabled = !saving,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    HaloIcon(HaloGlyph.QUESTION, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.alive_guide_appearance))
+                }
+                OutlinedButton(onClick = {
+                    lookDraft = options.withViewMode(HaloViewMode.EASY)
+                    careReading = true
+                }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(R.string.layout_setup_other))
+                }
+                careReading?.let { checked ->
+                    com.halo.app.ui.workspace.HaloWorkspaceToggleRow(
+                        title = stringResource(R.string.layout_read_replies), checked = checked,
+                        onCheckedChange = { value -> if (!saving) careReading = value })
+                }
+                HaloLayoutLock.Controls(layoutLock, locked = false, enabled = !saving && !changed)
+                TextButton(onClick = { com.halo.app.ui.zone6.Zone6GuideReplay.replay() },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Replay the dock guide")) }
+            }
+            LookSection.ICONS -> {
+                Text(stringResource(R.string.look_icons), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.look_app_icon), style = MaterialTheme.typography.labelLarge)
+                LookChoices(options.appIcon, listOf(
+                    HaloAppIconMode.MATCH_LOOK to R.string.look_app_icon_match, HaloAppIconMode.CLASSIC to R.string.look_app_icon_classic,
+                    HaloAppIconMode.LIGHT to R.string.look_app_icon_light, HaloAppIconMode.SYSTEM to R.string.look_app_icon_system),
+                    !saving) { lookDraft = options.copy(appIcon = it) }
+                Text(stringResource(R.string.look_app_icon_note), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.look_icon_style), style = MaterialTheme.typography.labelLarge)
+                IconStyleChoices(options, dark, palette, enabled = !saving) {
+                    lookDraft = options.copy(iconStyle = it)
+                }
+                Text(stringResource(R.string.look_labels), style = MaterialTheme.typography.labelLarge)
+                LookChoices(options.buttonLabels, listOf(HaloButtonLabels.ALWAYS to R.string.look_labels_always,
+                    HaloButtonLabels.SELECTED_ONLY to R.string.look_labels_selected), !saving) { lookDraft = options.copy(buttonLabels = it) }
+            }
+            LookSection.MOTION -> {
+                Text(stringResource(R.string.look_motion), style = MaterialTheme.typography.titleMedium)
+                AppearanceMotionChoices(options, dark, palette, enabled = !saving) {
+                    lookDraft = options.copy(motionLevel = it, lessMotion = it == HaloLookMotion.STILL)
+                }
+                com.halo.app.ui.workspace.HaloWorkspaceToggleRow(stringResource(R.string.look_haptics),
+                    options.haptics, { lookDraft = options.copy(haptics = it) })
+                com.halo.app.ui.workspace.HaloWorkspaceToggleRow(stringResource(R.string.look_edge_light),
+                    options.edgeLight, { lookDraft = options.copy(edgeLight = it) })
+            }
+            LookSection.WALLPAPER -> {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        save {
+                            val seed = wallpaperLookSeed(context)
+                            tintUnavailable = seed == null
+                            if (seed != null) {
+                                val match = HaloPalette(wallpaperSeed = seed)
+                                draft = draft.editPalette(false, match).editPalette(true, match)
+                                lookDraft = options.copy(motionLevel = HaloLookMotion.GENTLE, lessMotion = false)
+                                tintPreview++
+                            }
+                        }
+                    }
+                }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(R.string.f13_look_match))
+                }
+                if (tintUnavailable) Text(stringResource(R.string.f13_look_no_wallpaper), style = MaterialTheme.typography.bodySmall)
+                if (tintPreview > 0 && palette.wallpaperSeed != null) key(tintPreview) {
+                    Halo13Animation(Halo13Motion.TINT_FROM_WALLPAPER, Modifier.fillMaxWidth().height(80.dp))
+                }
+                com.halo.app.wallpaper.WallpaperControls()
+            }
+        }
     }
 }
 
@@ -562,7 +582,18 @@ private fun <T> LookChoices(selected: T, choices: List<Pair<T, Int>>, enabled: B
     }, preferences, ownerUncertain = uncertain)
 }
 
+private enum class LookSection(val label: Int) {
+    COLOURS(R.string.look_tab_colours), THEMES(R.string.look_tab_themes), LAYOUT(R.string.look_tab_layout),
+    ICONS(R.string.look_tab_icons), MOTION(R.string.look_tab_motion), WALLPAPER(R.string.look_tab_wallpaper)
+}
+
 @Composable private fun appearanceAccentLabel(accent: HaloAccent): String = when (accent) {
+    HaloAccent.AMBER -> stringResource(R.string.look_color_amber)
+    HaloAccent.TEAL -> stringResource(R.string.look_color_teal)
+    HaloAccent.IRIS -> stringResource(R.string.look_color_iris)
+    HaloAccent.BERRY -> stringResource(R.string.look_color_berry)
+    HaloAccent.LIME -> stringResource(R.string.look_color_lime)
+    HaloAccent.SKY -> stringResource(R.string.look_color_sky)
     HaloAccent.SAGE -> stringResource(R.string.interface4_accent_sage)
     HaloAccent.ROSE -> stringResource(R.string.interface4_accent_rose)
     else -> uiText(accent.name.lowercase().replaceFirstChar { it.uppercase() })

@@ -32,6 +32,7 @@ internal fun localizeNativeReply(text: String): String {
     val point = pointReply.matchEntire(text)?.groupValues
     val resource = when (text) {
         "Directions requested. Check Maps to confirm the route." -> R.string.service_maps_sent
+        "Search requested. Check the app or browser for results." -> R.string.service_search_sent
         "Gmail review requested. Only the secure viewer shows mail." -> R.string.service_gmail_sent
         "File selection requested. Say check import status when you return." -> R.string.service_picker_sent
         "No matching point. Check the current chart or ask for the first point." -> R.string.chart_boundary

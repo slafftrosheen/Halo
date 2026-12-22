@@ -7,6 +7,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatStartersTest {
+    @Test fun codingFiltersRepositoriesAndOffersOnlyRealRuntimes() {
+        assertNull(codingQueue("org/..", true, "en"))
+        assertNull(codingQueue("org/repo#bad", false, "en"))
+        for (pulls in listOf(true, false)) {
+            val text = requireNotNull(codingQueue("android/compose-samples", pulls, "en"))
+            assertEquals(HomeRequestKind.LOCAL_ACTION, homeRequestKind(text))
+            assertTrue(text.contains(if (pulls) "is:pr is:open" else "is:issue is:open"))
+        }
+        for (language in com.halo.app.wasm.CommandLanguage.entries) {
+            val starter = com.halo.cognition.language.StarterLanguage.entries.single { it.wire == language.extension }
+            for (locale in listOf("en", "ru", "pl", "lv")) {
+                assertEquals(HomeRequestKind.LOCAL_ACTION, homeRequestKind(starter.draft(locale)))
+                val query = requireNotNull(codingSearch(language, "sample", locale))
+                assertEquals(com.halo.cognition.language.NativeServiceSearchIntent(
+                    com.halo.cognition.language.SearchService.GITHUB, "sample language:" + language.title),
+                    NativeCommandParser.match(query).deterministicIntent)
+            }
+        }
+    }
+    @Test fun serviceSearchUsesTheNativePathWithoutAConfiguredAnswerModel() {
+        for (text in listOf("Search Wikipedia for Riga online", "Find music on YouTube",
+            "Search Google Play for weather", "Найди на гитхабе Kotlin"))
+            assertEquals(text, HomeRequestKind.LOCAL_ACTION, homeRequestKind(text))
+        assertEquals(HomeRequestKind.ANSWER, homeRequestKind("How to search YouTube for music?"))
+    }
     @Test fun phoneServiceRequestsUseTheNativePathAndQuestionsStayInChat() {
         for (text in listOf("Search Gmail for flights online", "Show unread Gmail", "Walking directions to the airport",
             "Trasa rowerem do Gdańsk", "Did my import finish?", "Pick multiple documents"))

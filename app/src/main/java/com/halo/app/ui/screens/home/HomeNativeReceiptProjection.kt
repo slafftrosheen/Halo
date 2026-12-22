@@ -113,7 +113,7 @@ private fun projectNativeRun(turn: ConversationTurn, run: AgentRun): HomeNativeR
         if (requestId != null) return HomeNativeReceipt(photo = HomePhotoTarget(requestId, turn.conversationId,
             run.interactionId.value.takeIf { cameraDispatch }))
     }
-    if (invocation.toolId == "halo_google_mail" || (invocation.toolId == "halo_native_map" &&
+    if (invocation.toolId in setOf("halo_google_mail", "halo_service_search") || (invocation.toolId == "halo_native_map" &&
         runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(invocation.argumentsJson)["action"] }.getOrNull() == "directions"))
         return null
     if (invocation.toolId == "halo_native_result" || receipt.returnedReadData ||

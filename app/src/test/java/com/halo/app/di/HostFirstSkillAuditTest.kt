@@ -41,13 +41,13 @@ class HostFirstSkillAuditTest {
             com.halo.app.di.tools.host.NotebookOrganizationTools.NAMES +
             com.halo.app.di.tools.host.NotebookBatchTools.NAMES + com.halo.app.wasm.ScriptReviewTools.names + "halo_current_screen" +
             com.halo.app.di.tools.host.CaptureReviewTools.NAMES +
-            setOf("halo_native_destination", "halo_native_result", "halo_native_map", "halo_google_mail") +
+            setOf("halo_native_destination", "halo_native_result", "halo_native_map", "halo_code_starter", "halo_service_search", "halo_google_mail") +
             setOf("halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status", "halo_battery_status")
         discovered.forEach { name -> assertTrue("Unregistered current-page tool: $name", registry.descriptor(name) != null) }
         val problems = registry.operabilityReport(listOf(com.halo.runtime.cognition.tools.ToolFeatureOperability("interface62", discovered)))
         assertTrue(problems.toString(), problems.isEmpty())
         val protected = com.halo.app.di.tools.host.SavedChatTools.names + com.halo.app.wasm.ScriptReviewTools.names + setOf("halo_library_organize", "halo_library_apply_batch",
-            "halo_native_destination", "halo_native_map", "halo_google_mail", "halo_mcp_server_set_enabled",
+            "halo_native_destination", "halo_native_map", "halo_code_starter", "halo_service_search", "halo_google_mail", "halo_mcp_server_set_enabled",
             "halo_mcp_tool_set_enabled", "halo_mcp_refresh_tools", "halo_local_role_select")
         protected.forEach { name ->
             val descriptor = requireNotNull(registry.descriptor(name))

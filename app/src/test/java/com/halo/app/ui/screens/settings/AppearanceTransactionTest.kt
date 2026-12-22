@@ -90,7 +90,12 @@ class AppearanceTransactionTest {
         compose.onNodeWithText("Coral").performScrollTo().performClick()
         compose.onNode(hasText("Apply") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Large").performScrollTo().performClick()
+        compose.onNodeWithText("Layout & text").performScrollTo().performClick()
+        val savedScale = assistant.state.value.fontScale
+        compose.onNodeWithText("Large").performScrollTo().performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(savedScale, assistant.state.value.fontScale, 0f) }
+        // Simulate an independent save while the rollback warning is still outstanding.
+        runBlocking { assistant.update(1.25f, null) }
         compose.waitUntil(5_000) { assistant.state.value.fontScale == 1.25f }
         compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Undo").performScrollTo().performClick()

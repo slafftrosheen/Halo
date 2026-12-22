@@ -45,17 +45,26 @@ private fun RouteModes(mode: ChatServiceCommand, select: (ChatServiceCommand) ->
 internal fun ChatServiceDrafts(initialMap: Boolean = false, close: (() -> Unit)? = null, draft: (String) -> Unit) {
     val language = LocalConfiguration.current.locales[0].language
     var mode by remember { mutableStateOf(if (initialMap) ChatServiceCommand.WALK else null) }
+    var searching by remember { mutableStateOf(false) }
     val chosen = mode
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(chosen?.mode != null, {
+            searching = false
             if (chosen?.mode != null) { if (close == null) mode = null else close() }
             else mode = ChatServiceCommand.WALK
         }, label = { Text(stringResource(R.string.service_routes)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
         FilterChip(chosen == ChatServiceCommand.GMAIL, {
+            searching = false
             if (chosen == ChatServiceCommand.GMAIL) { if (close == null) mode = null else close() }
             else mode = ChatServiceCommand.GMAIL
         }, label = { Text("Gmail") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+    }
+    if (!initialMap) {
+        FilterChip(searching, { mode = null; searching = !searching }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            leadingIcon = { com.halo.app.ui.icons.HaloIcon(com.halo.app.ui.icons.HaloGlyph.SEARCH, null, Modifier.size(20.dp)) },
+            label = { Text(stringResource(R.string.search_service_open)) })
+        if (searching) SearchDraftEditor(draft)
     }
     if (chosen == null) return
     val mail = chosen == ChatServiceCommand.GMAIL
@@ -91,13 +100,16 @@ internal fun ChatServiceDrafts(initialMap: Boolean = false, close: (() -> Unit)?
 }
 
 @Composable
-internal fun ServiceDraftReview(text: String) {
-    val service = remember(text) {
-        when (val intent = NativeCommandParser.match(text).deterministicIntent) {
-            is NativeMapDirectionsIntent -> ChatServiceCommand.entries.find { it.mode == intent.mode }
-            is NativeGoogleMailIntent -> ChatServiceCommand.GMAIL
-            else -> null
-        }
+internal fun ServiceDraftReview(text: String, edit: (String) -> Unit) {
+    val intent = remember(text) { NativeCommandParser.match(text).deterministicIntent }
+    if (intent is NativeServiceSearchIntent) {
+        SearchDraftReview(intent, edit)
+        return
+    }
+    val service = when (intent) {
+        is NativeMapDirectionsIntent -> ChatServiceCommand.entries.find { it.mode == intent.mode }
+        is NativeGoogleMailIntent -> ChatServiceCommand.GMAIL
+        else -> null
     } ?: return
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.secondaryContainer) {

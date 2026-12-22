@@ -175,6 +175,8 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
             }
         }
         if (outcome == NativeActionOutcome.DISPATCHED) {
+            if (request.operation == "halo_service_search")
+                return "Search requested. Check the app or browser for results."
             if (request.operation == "halo_native_map" && request.arguments["action"] == "directions")
                 return "Directions requested. Check Maps to confirm the route."
             if (request.operation == "halo_google_mail")
@@ -525,6 +527,17 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 tool = "halo_native_map"
                 capability = "host.native.destination"
                 args = mapOf("action" to "directions", "destination" to intent.destination, "mode" to intent.mode)
+            }
+            is com.halo.cognition.language.NativeCodeStarterIntent -> {
+                tool = "halo_code_starter"
+                capability = "host.saved_chats"
+                args = mapOf("language" to intent.language.wire)
+            }
+            is com.halo.cognition.language.NativeServiceSearchIntent -> {
+                if (!com.halo.cognition.language.SearchService.valid(intent.query)) return null
+                tool = com.halo.cognition.language.SearchService.TOOL
+                capability = "host.native.destination"
+                args = mapOf("service" to intent.service.wire, "query" to intent.query)
             }
             is com.halo.cognition.language.NativeGoogleMailIntent -> {
                 tool = "halo_google_mail"

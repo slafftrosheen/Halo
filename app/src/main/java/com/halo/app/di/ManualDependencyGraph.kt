@@ -682,9 +682,9 @@ object ManualDependencyGraph {
     val conversationStore by lazy { com.halo.app.data.RoomConversationStore(appDatabase, infra.scope) }
     internal val scriptReviews by lazy {
         com.halo.app.wasm.ScriptReviewOwner(applicationContext, conversationStore::activeScriptTurn, { candidate ->
-            conversationStore.activeConversationId() == candidate.chat && conversationStore.turns.value
+            conversationStore.activeConversationId() == candidate.chat && (candidate.starter || conversationStore.turns.value
                 .singleOrNull { it.id == candidate.turn && it.conversationId == candidate.chat }
-                ?.let(com.halo.app.wasm.TurnScript::from)?.version == candidate.version
+                ?.let(com.halo.app.wasm.TurnScript::from)?.version == candidate.version)
         }, captureAuthority = {
             val modeRevision = privacyModes.revision
             captureSavedChatMutationAuthority()?.let { adult -> { adult() && privacyModes.revision == modeRevision } }
@@ -1506,6 +1506,7 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.NotebookLibraryTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookOrganizationTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookBatchTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
+                com.halo.app.wasm.CodeStarterTool(scriptReviews),
                 com.halo.app.wasm.ScriptReviewTools(scriptReviews, requestedOperation = { scope, context ->
                     val run = agentRunStore.get(scope.runId)
                     val prepared = run?.steps?.filterIsInstance<com.halo.runtime.cognition.agent.AgentStep.RunPrepared>()?.singleOrNull()
@@ -1617,7 +1618,7 @@ object ManualDependencyGraph {
                     it.route in setOf(com.halo.runtime.cognition.apps.AppOperationRoute.APP_FUNCTION, com.halo.runtime.cognition.apps.AppOperationRoute.DIRECT_ACTION) }
                 )
             },
-            allowMaps = { powerModeEnabled() && !kidsPreferences.enabled.value && !haloPause.isPaused() &&
+            allowConnectedServices = { powerModeEnabled() && !kidsPreferences.enabled.value && !haloPause.isPaused() &&
                 com.halo.app.ai.OnlineFeature.CONNECTED_SERVICES in privacyModes.activeProfile().onlineFeatures },
             recoverSavedPhonePhoto = recover@{ conversationId, requestId ->
                 val runs = agentRunStore.phonePhotoRuns(conversationId)

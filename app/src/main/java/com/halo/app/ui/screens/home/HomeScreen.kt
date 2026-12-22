@@ -584,6 +584,7 @@ fun HomeScreen(
     if (showInboxCapture) com.halo.app.ui.screens.notebook.InboxCaptureDialog { showInboxCapture = false }
     val researchPrompt = androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_tool_research_prompt)
     var mapsEditor by remember(draftKey, canFindSaved) { mutableStateOf(false) }
+    var coding by remember(draftKey, canFindSaved, voiceModeActive) { mutableStateOf(false) }
     if (showActions) {
         // Check availability on entry and after returning from Android settings, never on a hidden sheet.
         LaunchedEffect(lifecycleOwner, viewModel, localActionsOnly) {
@@ -603,6 +604,11 @@ fun HomeScreen(
                     HomeToolAction.WEB -> webSearchDraft = textInput
                     HomeToolAction.RESEARCH_DRAFT -> prepareEarlierQuestion(researchPrompt)
                     HomeToolAction.MAPS_DRAFT -> if (canFindSaved) mapsEditor = true
+                    HomeToolAction.CODING -> if (canFindSaved && !voiceModeActive) {
+                        mapsEditor = false
+                        showConnections = false
+                        coding = true
+                    }
                     HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY -> viewModel.openToolScreen(action)
                     HomeToolAction.CONNECTIONS -> connections?.invoke() ?: viewModel.openToolScreen(action)
                     HomeToolAction.TIMER -> { quickValue = "120"; quickAction = "Timer" }
@@ -721,7 +727,7 @@ fun HomeScreen(
         canonicalToolIds = listOf(com.halo.app.di.tools.host.SavedChatTools.LIST, com.halo.app.di.tools.host.SavedChatTools.SEARCH,
             com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN,
             com.halo.app.di.tools.host.SavedChatTools.RENAME, com.halo.app.di.tools.host.SavedChatTools.CARDS,
-            com.halo.app.di.tools.host.SavedChatTools.SELECT, "halo_calc_evaluate") + com.halo.app.wasm.ScriptReviewTools.names,
+            com.halo.app.di.tools.host.SavedChatTools.SELECT, "halo_calc_evaluate", "halo_code_starter") + com.halo.app.wasm.ScriptReviewTools.names,
         defaultDisabledActionReason = if (changingConversation) changingLabel else androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_wait),
         disabledActionReasons = mapOf("retry" to androidx.compose.ui.res.stringResource(when {
             answersNeedSetup && draftKind == HomeRequestKind.ANSWER -> com.halo.app.R.string.action_retry_answers
@@ -963,7 +969,15 @@ fun HomeScreen(
             !isActiveSession && !presentation.needsReview && !submission.needsRecovery && !showConnections &&
             importedSource == null && visualChip == null && webSearchDraft == null && uiState.rejectionNotice == null
         // Keep the transcript's scroll position independent from search and pagination.
-        if (mapsEditor && !showConnections && canFindSaved) {
+        if (coding && !mapsEditor && !showConnections && canFindSaved && !voiceModeActive) {
+            androidx.activity.compose.BackHandler { coding = false }
+            HomeTranscriptFeed(Modifier.weight(1f), rememberScrollState()) {
+                ChatCoding(draftKey, currentTurns, { coding = false }, viewModel::resolveToolAction) {
+                    coding = false
+                    prepareEarlierQuestion(it)
+                }
+            }
+        } else if (mapsEditor && !showConnections && canFindSaved) {
             androidx.activity.compose.BackHandler { mapsEditor = false }
             HomeTranscriptFeed(Modifier.weight(1f), rememberScrollState()) {
                 ChatServiceDrafts(initialMap = true, close = { mapsEditor = false }) {
@@ -1179,6 +1193,7 @@ fun HomeScreen(
                     answerCards = answerCards, photoReply = photoReply, voiceReadAlong = viewModel.voiceReadAlong)
             } else if (showingWelcome && canFindSaved && textInput.isBlank() && !voiceModeActive && (!keyboardVisible || shellOwnsOrb)) {
                 ChatStarters(answers = !answersNeedSetup, onConnections = connections,
+                    onCoding = { openTools(HomeToolGroup.WORK, "work.coding") },
                     setup = if (shellOwnsOrb) ({ chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() }) else null) {
                     prepareEarlierQuestion(it)
                     composerFocusRequester.requestFocus()
@@ -1280,11 +1295,13 @@ fun HomeScreen(
             } }
         }
         }
-        if (!showConnections && !mapsEditor && canFindSaved && !voiceModeActive && draftKind == HomeRequestKind.LOCAL_ACTION) {
+        if (!coding && !showConnections && !mapsEditor && canFindSaved && !voiceModeActive && draftKind == HomeRequestKind.LOCAL_ACTION) {
             val phone = remember(textInput) { phoneActionFor(textInput) }
-            if (phone != null) PhoneActionReview(phone) else ServiceDraftReview(textInput)
+            if (phone != null) PhoneActionReview(phone) else ServiceDraftReview(textInput) { value ->
+                if (viewModel.composerDrafts.value[draftKey]?.text == textInput) updateDraft(value)
+            }
         }
-        if (!showConnections && !mapsEditor && !showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        if (!coding && !showConnections && !mapsEditor && !showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {

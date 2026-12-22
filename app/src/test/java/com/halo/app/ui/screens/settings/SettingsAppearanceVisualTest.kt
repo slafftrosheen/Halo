@@ -56,6 +56,16 @@ class SettingsAppearanceVisualTest {
         compose.onNode(isRoot()).captureRoboImage()
     }
     @Test fun lightAppearance() = capture(false)
+    @Test fun draftColourSurvivesSectionChangesUntilUndo() {
+        capture(false)
+        compose.onNodeWithText("Amber").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Themes").performScrollTo().performClick()
+        compose.onNodeWithText("Amber").assertDoesNotExist()
+        compose.onNodeWithText("Colours").performScrollTo().performClick()
+        compose.onNodeWithText("Amber").assertIsSelected()
+        compose.onNodeWithText("Undo").performScrollTo().performClick()
+        compose.onNodeWithText("Amber").assertIsNotSelected()
+    }
     @Test fun darkAppearance() = capture(true)
     @Test @Config(qualifiers = "ru-rRU-w320dp-h800dp")
     fun russianLargeAppearance() = capture(false, 2f, AppLanguage.RUSSIAN)

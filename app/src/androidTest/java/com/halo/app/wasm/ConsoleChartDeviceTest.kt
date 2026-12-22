@@ -38,6 +38,62 @@ import org.junit.runner.RunWith
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun codingStartersRequireConsentAndProduceChartsOnDevice() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = ScriptReviewOwner(app, { _, _ -> error("Scratch is not a Room turn") },
+            { it.starter && it.chat == "scratch-chat" }, { { true } })
+        val tool = CodeStarterTool(owner)
+        val approval = com.halo.runtime.cognition.tools.ToolExecutionContext(conversationId = "scratch-chat", exactApproval = true)
+        for (language in CommandLanguage.entries) {
+            val call = com.halo.sdk.provider.ToolCall("new", "halo_code_starter", mapOf("language" to language.extension))
+            assertTrue(tool.execute(call) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            assertTrue(tool.execute(call.copy(arguments = call.arguments + ("source" to "other")), approval)
+                is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            assertNull(owner.state.value)
+            assertTrue(tool.execute(call, approval) is com.halo.runtime.cognition.tools.ToolExecutionResult.Success)
+            val review = requireNotNull(owner.state.value)
+            try {
+                assertFalse(review.started)
+                assertEquals(language, review.script.language)
+                assertTrue(runCatching { owner.start("scratch-chat", language) }.isFailure)
+                owner.confirm(review, "")
+                val result = requireNotNull(owner.status(review.script))
+                assertEquals(language.title + result.output.take(400), CommandOutcome.FINISHED, result.outcome)
+                assertTrue(result.output.contains("4,16,6"))
+                assertNotNull(consoleChart(result.output))
+                assertTrue(runCatching { owner.confirm(review, "") }.isFailure)
+            } finally { owner.dismiss(review.id) }
+        }
+    }
+
+    @Test fun serviceSearchKeepsOneQueryThroughReviewAndRetargeting() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val draft = androidx.compose.runtime.mutableStateOf("")
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.width(320.dp)) {
+                    if (draft.value.isEmpty()) ChatServiceDrafts { draft.value = it }
+                    else com.halo.app.ui.screens.home.ServiceDraftReview(draft.value) { draft.value = it }
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.search_service_open)).performClick()
+        compose.onNodeWithText(app.getString(R.string.service_draft)).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("Kotlin")
+        compose.onNodeWithText("GitHub").performClick()
+        compose.runOnIdle { assertTrue(draft.value.isEmpty()) }
+        compose.onNodeWithText(app.getString(R.string.service_draft)).performClick()
+        compose.runOnIdle {
+            assertEquals(com.halo.cognition.language.NativeServiceSearchIntent(
+                com.halo.cognition.language.SearchService.GITHUB, "Kotlin"), NativeCommandParser.parse(draft.value))
+        }
+        compose.onNodeWithText("YouTube").performClick()
+        compose.runOnIdle {
+            assertEquals(com.halo.cognition.language.NativeServiceSearchIntent(
+                com.halo.cognition.language.SearchService.YOUTUBE, "Kotlin"), NativeCommandParser.parse(draft.value))
+        }
+    }
+
     @Test fun directionsAndMailPrepareOnlyExplicitEditableDrafts() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val chosen = mutableListOf<String>()

@@ -10,7 +10,7 @@ enum class HomeToolGroup(val title: Int) {
 }
 
 enum class HomeToolAction {
-    NEW_NOTE, ATTACH, WEB, RESEARCH_DRAFT, MAPS_DRAFT, NOTEBOOK, STUDIO, FILE_TOOLS, STUDY,
+    NEW_NOTE, ATTACH, WEB, RESEARCH_DRAFT, MAPS_DRAFT, CODING, NOTEBOOK, STUDIO, FILE_TOOLS, STUDY,
     TIMER, OPEN_APP, CONNECTIONS, VOICE_MODE, START_VOICE, END_VOICE, INBOX, REPEAT_VOICE, LOCAL_DRAFT, PLANNED,
 }
 
@@ -64,7 +64,7 @@ data class HomeToolDescriptor(
         HomeToolAction.VOICE_MODE, HomeToolAction.START_VOICE, HomeToolAction.END_VOICE -> HaloGlyph.LISTEN
         HomeToolAction.REPEAT_VOICE -> HaloGlyph.SPEAK
         HomeToolAction.LOCAL_DRAFT -> HaloGlyph.ACTION
-        HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.PLANNED -> HaloGlyph.TOOL
+        HomeToolAction.CODING, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.PLANNED -> HaloGlyph.TOOL
     },
     val examples: HomeLocalExamples? = null,
 )
@@ -155,8 +155,9 @@ internal object HomeToolCatalog {
             HomeToolAction.VOICE_MODE, needsAnswers = true),
         HomeToolDescriptor("phone.repeat", HomeToolGroup.PHONE, R.string.home_tool_repeat, R.string.home_tool_repeat_detail,
             HomeToolAction.REPEAT_VOICE),
-    ) + homeLocalActions + HomeToolDescriptor("work.python", HomeToolGroup.WORK, R.string.home_tool_python,
-        R.string.home_tool_python_future, HomeToolAction.PLANNED)
+        HomeToolDescriptor("work.coding", HomeToolGroup.WORK, R.string.coding_title,
+            R.string.coding_detail, HomeToolAction.CODING, setOf("halo_code_starter"), editorOnly = true),
+    ) + homeLocalActions
 
     fun project(input: HomeToolCatalogInput, candidates: List<HomeToolDescriptor> = descriptors) = HomeToolCatalogSnapshot(
         candidates.filter { it.action != HomeToolAction.REPEAT_VOICE || input.repeatVoiceAvailable }

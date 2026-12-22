@@ -130,19 +130,19 @@ class HomeToolsSheetTest {
         assertEquals(1, resolved); assertEquals(HomeToolAction.NOTEBOOK, action)
     }
 
-    @Test fun browsingAndPlannedDetailsNeverResolveOrExecute() {
+    @Test fun browsingCodingDoesNotStartAScriptAndUseRechecksAvailability() {
         var resolved = 0; var actions = 0
         compose.setContent { HostlessHaloTheme {
-            HomeToolsSheet(snapshot("work.python", HomeToolStatus.IN_DEVELOPMENT, HomeToolReason.PYTHON), false,
-                {}, { resolved++; HomeToolAction.PLANNED }, { actions++ }, {}, {})
+            HomeToolsSheet(snapshot("work.coding"), false,
+                {}, { resolved++; HomeToolAction.CODING }, { actions++ }, {}, {})
         } }
         compose.onNodeWithText("Work").performClick()
-        compose.onNodeWithText("Python / data sandbox").performClick()
-        compose.onAllNodesWithText("In development. No Python code runs here. A future data sandbox must be isolated and require an explicit run action.")
-            .assertCountEquals(1)
-        compose.onNodeWithText("Prepare a message").assertDoesNotExist()
-        compose.onNodeWithText("Close").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Coding").performClick()
+        compose.onNodeWithText("Open Coding").assertExists()
         assertEquals(0, resolved); assertEquals(0, actions)
+        compose.onNodeWithText("Open Coding").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, resolved); assertEquals(1, actions)
     }
     @Test fun explicitUseRechecksAndDoesNotExecuteRevokedAction() {
         var resolved = 0; var actions = 0

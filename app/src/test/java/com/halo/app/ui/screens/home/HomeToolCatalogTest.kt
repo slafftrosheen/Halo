@@ -22,10 +22,11 @@ class HomeToolCatalogTest {
         assertEquals(HomeToolCatalog.descriptors.size, HomeToolCatalog.descriptors.map { it.id }.toSet().size)
         assertEquals(HomeToolGroup.entries.toSet(), HomeToolCatalog.descriptors.map { it.group }.toSet())
     }
-    @Test fun pythonStaysPlannedEvenWhenTheCalculatorIsAvailable() {
-        assertEquals(HomeToolStatus.IN_DEVELOPMENT, entry("work.python").status)
-        assertFalse(entry("work.python").canUse)
-        assertEquals(HomeToolRecovery.NONE, entry("work.python").recovery)
+    @Test fun codingRequiresItsOwnBindingAndWorksWithoutAnAnswerProvider() {
+        val local = HomeToolCatalogInput(runtimeTools = ready.runtimeTools)
+        assertEquals(HomeToolAction.CODING, entry("work.coding", local).descriptor.action)
+        assertTrue(entry("work.coding", local).canUse)
+        assertFalse(entry("work.coding", local.copy(runtimeTools = local.runtimeTools - "halo_code_starter")).canUse)
         assertEquals(HomeToolAction.LOCAL_DRAFT, entry("work.calculate").descriptor.action)
         assertTrue(entry("work.calculate").canUse)
     }

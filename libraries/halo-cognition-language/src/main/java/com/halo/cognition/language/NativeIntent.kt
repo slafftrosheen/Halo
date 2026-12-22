@@ -57,7 +57,9 @@ object NativeCommandParser {
         val command = ConversationSemantics.commandText(text)
         val intent = parse(command)
         // A search term such as "tickets online" is data for Gmail, never a generic web lookup.
-        if (intent is NativeGoogleMailIntent || intent is NativeMapDirectionsIntent) return Match(intent, null)
+        if (intent is NativeGoogleMailIntent || intent is NativeMapDirectionsIntent ||
+            intent is NativeServiceSearchIntent || (intent is NativeClarificationIntent && SearchService.parse(command) != null))
+            return Match(intent, null)
         return Match(intent, ConversationSemantics.actionReason(command))
     }
 
@@ -65,6 +67,8 @@ object NativeCommandParser {
         val raw = ConversationSemantics.commandText(text)
         val command = raw.replace(Regex("[\\s\\u00A0]+"), " ").lowercase(java.util.Locale.ROOT).removePrefix("please ")
         if (ConversationSemantics.answerFromModel(raw)) return null
+        SearchService.parse(raw)?.let { return it }
+        StarterLanguage.parse(command)?.let { return it }
         // These exact questions name a device read. Longer explanatory questions keep the chat route.
         when (command) {
             "сколько заряда у очков", "what is the battery level of my glasses", "glasses battery",

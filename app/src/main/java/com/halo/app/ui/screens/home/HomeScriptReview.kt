@@ -113,6 +113,7 @@ internal fun HomeScriptReview(chat: String?) {
                     HorizontalDivider()
                 }
                 Text(stringResource(when {
+                    script.starter && supported -> R.string.coding_expiry
                     !script.language.bundled && supported -> R.string.console_android_compiler
                     !script.language.bundled -> R.string.console_compiler
                     supported -> R.string.console_notice
@@ -143,7 +144,7 @@ internal fun HomeScriptReview(chat: String?) {
                     }
                 }
                 receipt?.let { Text(uiText(it)) }
-                Text(script.turn + " · " + script.version.take(12), style = MaterialTheme.typography.labelSmall,
+                Text((if (script.starter) "main." + script.language.extension else script.turn) + " · " + script.version.take(12), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }, confirmButton = {

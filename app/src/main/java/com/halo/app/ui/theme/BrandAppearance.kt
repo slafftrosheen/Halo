@@ -33,5 +33,11 @@ internal fun brandAccent(dark: Boolean, accent: HaloAccent): BrandAccent = when 
     !dark && accent == HaloAccent.SAGE -> BrandAccent(Color(0xFFBED5B1), Color(0xFF42643E), Color(0xFF182C20))
     dark && accent == HaloAccent.ROSE -> BrandAccent(Color(0xFFE5BDC9), Color(0xFFE5BDC9), Color(0xFF38202A))
     !dark && accent == HaloAccent.ROSE -> BrandAccent(Color(0xFFE5BDC9), Color(0xFF885066), Color(0xFF38202A))
+    accent == HaloAccent.AMBER -> BrandAccent(Color(0xFFFFD27A), Color(if (dark) 0xFFFFD27A else 0xFF885000), Color(0xFF302008))
+    accent == HaloAccent.TEAL -> BrandAccent(Color(0xFF60DFD5), Color(if (dark) 0xFF60DFD5 else 0xFF006862), Color(0xFF062D30))
+    accent == HaloAccent.IRIS -> BrandAccent(Color(0xFFA3AEFF), Color(if (dark) 0xFFA3AEFF else 0xFF414AAB), Color(0xFF12163A))
+    accent == HaloAccent.BERRY -> BrandAccent(Color(0xFFF4A8E5), Color(if (dark) 0xFFF4A8E5 else 0xFF8D327B), Color(0xFF380E31))
+    accent == HaloAccent.LIME -> BrandAccent(Color(0xFFC6E977), Color(if (dark) 0xFFC6E977 else 0xFF43600C), Color(0xFF1F2B06))
+    accent == HaloAccent.SKY -> BrandAccent(Color(0xFF88DEFF), Color(if (dark) 0xFF88DEFF else 0xFF005F86), Color(0xFF042637))
     else -> error("Unknown brand accent")
 }

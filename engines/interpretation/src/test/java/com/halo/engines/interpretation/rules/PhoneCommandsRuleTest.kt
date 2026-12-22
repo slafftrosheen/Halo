@@ -135,6 +135,31 @@ class PhoneCommandsRuleTest {
         }
     }
 
+    @Test fun codeEditorNeverAcceptsSourceOrExecutesThroughVoice() = runBlocking {
+        for (language in com.halo.cognition.language.StarterLanguage.entries) {
+            for (locale in listOf("en", "lv", "pl", "ru")) {
+                val text = language.draft(locale)
+                assertEquals(text, com.halo.cognition.language.NativeCodeStarterIntent(language),
+                    speechRule.match(createContext(text))?.intent)
+            }
+        }
+        assertTrue(speechRule.match(createContext("Open C plus plus editor"))?.intent is
+            com.halo.cognition.language.NativeCodeStarterIntent)
+        assertTrue(speechRule.match(createContext("Open Python editor and run this"))?.intent !is
+            com.halo.cognition.language.NativeCodeStarterIntent)
+    }
+
+    @Test
+    fun namedServiceSearchPreservesQueryThroughSpeechRule() = runBlocking {
+        for (service in com.halo.cognition.language.SearchService.entries) {
+            for (locale in listOf("en", "ru", "lv", "pl")) {
+                val command = requireNotNull(service.draft("Kotlin online", locale))
+                assertEquals(command, com.halo.cognition.language.NativeServiceSearchIntent(service, "Kotlin online"),
+                    speechRule.match(createContext(command))?.intent)
+            }
+        }
+    }
+
     @Test
     fun contactAndCalendarEditorsBypassModelAndNeedUserSave() = runBlocking {
         assertEquals(com.halo.cognition.language.NativeContactEditorIntent("create"),

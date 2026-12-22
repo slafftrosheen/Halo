@@ -54,7 +54,7 @@ internal val LocalHaloVisualOverride = staticCompositionLocalOf<HaloVisualOption
 
 internal object HaloAppIconSwitcher {
     private val names = listOf("Classic") + listOf("Night", "Cream").flatMap { side ->
-        HaloAccent.entries.map { side + it.name.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar) }
+        HaloAccent.entries.map { it.artwork }.distinct().map { side + it.name.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar) }
     }
 
     fun apply(context: Context, mode: HaloAppIconMode, dark: Boolean, accent: HaloAccent) {
@@ -62,7 +62,7 @@ internal object HaloAppIconSwitcher {
         val target = when (mode) {
             HaloAppIconMode.CLASSIC, HaloAppIconMode.SYSTEM -> "Classic"
             HaloAppIconMode.MATCH_LOOK, HaloAppIconMode.LIGHT ->
-                side + accent.name.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar)
+                side + accent.artwork.name.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar)
         }
         val manager = context.packageManager
         val changes = names.mapNotNull { alias ->
