@@ -388,24 +388,28 @@ internal fun plannerFreeTime(rows: List<OrganizerOccurrence>, now: Instant, unti
 }
 
 @Composable
-internal fun PlannerSpeakSheet(selectedDay: LocalDate, onDismiss: () -> Unit, onReview: (PlannerReminderCandidate) -> Unit) {
+internal fun PlannerSpeakSheet(selectedDay: LocalDate, onDismiss: () -> Unit, onCreate: (OrganizerDraft) -> Unit, onReview: (PlannerReminderCandidate) -> Unit) {
     var transcript by rememberSaveable { mutableStateOf("") }
     var request by rememberSaveable { mutableLongStateOf(1L) }
     EverydaySheet(onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(uiText("Add by talking"), style = MaterialTheme.typography.headlineSmall)
-            Text(uiText("Tell Halo what to remind you about and when. You can edit the reminder before you save it."))
-            Text(uiText("Every Thursday evening remind me to put the bins out."), style = MaterialTheme.typography.bodySmall)
+            val proposal = remember(transcript) { plannerVoiceDraft(transcript) }
+            Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.plan_dictation), style = MaterialTheme.typography.bodyMedium)
             CompositionLocalProvider(LocalPrivateSpeech provides true) {
                 HaloTextField(transcript, { transcript = it }, VoiceFieldKind.TEXT, Modifier.fillMaxWidth(),
-                    label = { Text(uiText("What would you like to remember?")) }, minLines = 2, maxLines = 4,
+                    label = { Text(uiText("Add item")) }, minLines = 2, maxLines = 4,
                     maxChars = 500, dictationRequest = request, onRequestConsumed = { request = 0 })
             }
             val schedule = com.halo.cognition.language.SpokenSchedule.parse(transcript)
-            val invalid = schedule != null && schedule.clock == null
+            val invalid = proposal == null && (schedule != null && schedule.clock == null ||
+                com.halo.cognition.language.AlarmCommand.parse(transcript) != null ||
+                com.halo.cognition.language.NativeCommandParser.parse(transcript) != null)
             if (invalid) Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.astra_clock), color = MaterialTheme.colorScheme.error)
-            Button({ onReview(plannerReminderCandidate(transcript, selectedDay)) }, enabled = transcript.isNotBlank() && !invalid,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Review reminder")) }
+            if (proposal != null) Text(androidx.compose.ui.res.stringResource(proposal.base.kind.plannerName()),
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Button({ if (proposal != null) onCreate(proposal) else onReview(plannerReminderCandidate(transcript, selectedDay)) }, enabled = transcript.isNotBlank() && !invalid,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.sp13_review_item)) }
             TextButton(onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Cancel")) }
         }
     }

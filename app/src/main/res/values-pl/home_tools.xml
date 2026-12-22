@@ -81,7 +81,7 @@
     <string name="home_tool_python">"Python / izolowane środowisko danych"</string>
     <string name="home_tool_python_future">"W przygotowaniu. Tutaj nie jest uruchamiany kod Python. Przyszłe środowisko danych musi być odizolowane i wymagać jawnego uruchomienia."</string>
     <string name="home_tool_timer">"Minutniki"</string>
-    <string name="home_tool_timer_detail">"Wybierz czas i przejrzyj żądanie, zanim uruchomisz je przez halo. Końcowym minutnikiem steruje aplikacja zegara Androida."</string>
+    <string name="home_tool_timer_detail">Wybierz czas i zatwierdź minutnik w planerze Halo.</string>
     <string name="home_tool_apps">"Otwórz aplikację"</string>
     <string name="home_tool_apps_detail">"Przygotuj żądanie otwarcia aplikacji z użyciem obecnej obsługi działań telefonu."</string>
     <string name="home_tool_connections">"Połączone usługi"</string>

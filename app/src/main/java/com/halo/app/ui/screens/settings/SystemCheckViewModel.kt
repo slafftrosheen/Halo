@@ -627,8 +627,7 @@ class SystemCheckViewModel(
         val PHONE_ABILITIES: List<Pair<String, String>> = listOf(
             "halo_open_app" to "App launcher",
             "halo_open_settings" to "Android settings",
-            "halo_set_alarm" to "Alarms",
-            "halo_timer" to "Timers",
+            "halo_organizer_create" to "Planner, alarms & timers",
             "halo_volume" to "Volume",
             "halo_ringer" to "Sound mode",
             "halo_brightness" to "Screen brightness",
@@ -954,7 +953,7 @@ class SystemCheckViewModel(
         "halo_media_control", "halo_media_status" -> HaloGlyph.PLAY
         "halo_read_screen", "halo_ui_click" -> HaloGlyph.SEE
         "halo_open_settings", "halo_brightness", "halo_ringer" -> HaloGlyph.SETTINGS
-        "halo_set_alarm", "halo_timer" -> HaloGlyph.AUTOMATION
+        "halo_organizer_create" -> HaloGlyph.AUTOMATION
         "halo_share_text", "halo_dial_contact", "halo_find_contact" -> HaloGlyph.SPEAK
         else -> HaloGlyph.PHONE
     }

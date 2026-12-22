@@ -66,7 +66,8 @@ class HomeToolCatalogTest {
         assertEquals(HomeToolReason.POWER, entry("find.maps", private).reason)
     }
     @Test fun staleRemoteAnswerInPrivateOffersLocalProviderRecovery() {
-        val e = entry("phone.timer", ready.copy(privateMode = true, answerOffDevice = true))
+        assertTrue(entry("phone.timer", ready.copy(privateMode = true, answerOffDevice = true, answerReadiness = HomeAnswerReadiness.NEEDS_SETUP)).canUse)
+        val e = entry("phone.apps", ready.copy(privateMode = true, answerOffDevice = true))
         assertFalse(e.canUse)
         assertEquals(HomeToolRecovery.ANSWERS, e.recovery)
     }
@@ -78,7 +79,8 @@ class HomeToolCatalogTest {
     }
     @Test fun localNetworkAnswerDoesNotRequireValidatedInternet() {
         assertTrue(entry("phone.timer", ready.copy(connected = false, answerOffDevice = true)).canUse)
-        assertFalse(entry("phone.timer", ready.copy(connected = false, answerOffDevice = true, answerRequiresInternet = true)).canUse)
+        assertTrue(entry("phone.timer", ready.copy(connected = false, answerOffDevice = true, answerRequiresInternet = true)).canUse)
+        assertFalse(entry("phone.apps", ready.copy(connected = false, answerOffDevice = true, answerRequiresInternet = true)).canUse)
         assertFalse(entry("find.web", ready.copy(connected = false)).canUse)
     }
     @Test fun unverifiedProviderIsLimitedAndNotAConnectionSuccess() {

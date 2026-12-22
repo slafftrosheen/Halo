@@ -2,7 +2,6 @@ package com.halo.app.di.tools
 
 import android.content.Context
 import com.halo.app.di.tools.host.AccessibilityTools
-import com.halo.app.di.tools.host.AlarmTools
 import com.halo.app.di.tools.host.ApplicationTools
 import com.halo.app.di.tools.host.MessagingTools
 import com.halo.app.di.tools.host.CommunicationTools
@@ -40,8 +39,6 @@ class HostTools(
             add(ApplicationTools(context, isForeground))
             add(MediaTools(context))
             add(DeviceTools(context))
-            add(AlarmTools(context))
-            add(com.halo.app.di.tools.host.CalendarTools(context))
             add(com.halo.app.di.tools.host.NotificationControlTools(context))
             add(CommunicationTools(context))
             add(MessagingTools(context))

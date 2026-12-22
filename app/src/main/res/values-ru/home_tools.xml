@@ -80,7 +80,7 @@
     <string name="home_tool_python">Python / среда данных</string>
     <string name="home_tool_python_future">В разработке. Код Python здесь не выполняется. Будущая среда данных должна быть изолирована и запускаться только явным действием.</string>
     <string name="home_tool_timer">Таймеры</string>
-    <string name="home_tool_timer_detail">Выберите длительность и проверьте запрос перед запуском через Halo. Итоговым таймером управляет приложение часов Android.</string>
+    <string name="home_tool_timer_detail">Выберите длительность и подтвердите таймер в планировщике Halo.</string>
     <string name="home_tool_apps">Открыть приложение</string>
     <string name="home_tool_apps_detail">Подготовить запрос через существующий механизм действий на телефоне.</string>
     <string name="home_tool_connections">Подключённые сервисы</string>

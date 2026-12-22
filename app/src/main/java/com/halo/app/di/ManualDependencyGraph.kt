@@ -1,5 +1,7 @@
 package com.halo.app.di
 
+import com.halo.app.everyday.organizer.voiceTarget
+
 import kotlinx.coroutines.withContext
 import com.halo.app.everyday.presentation.route
 import kotlinx.coroutines.flow.stateIn
@@ -1449,6 +1451,9 @@ object ManualDependencyGraph {
                     ready={(applicationContext as com.halo.app.HaloApplication).awaitOrganizerBootstrap();collectorBootstrap.ensureInitialized()},readState=::everydayDisclosureState,
                     articleContent = articleContentStore::read, knowledge = { offlineKnowledge },
                     settleReminder = organizerDelivery::reconcileCreatedReminder,
+                    phoneBusy = { date, days, zone ->
+                        com.halo.app.everyday.organizer.android.PlannerCalendarSync.read(applicationContext, date, days, zone)
+                    },
                     phoneCity = {
                         com.halo.app.everyday.collectors.android.PhoneCity.resolve(applicationContext, offlineCities)
                     },
@@ -2228,6 +2233,18 @@ object ManualDependencyGraph {
             },
             conversationId = { conversationStore.awaitReady(); conversationStore.activeConversationId() },
             onRunStarted = { interactionContinuity.restore(it) },
+            plannerTarget = { command ->
+                val family = kidsPreferences.presentationRevision()
+                val mode = privacyModes.revision
+                fun available() = isForegroundUnlocked() && !isHaloPaused() && kidsPreferences.loadedState.value &&
+                    !kidsPreferences.enabled.value && family == kidsPreferences.presentationRevision() && mode == privacyModes.revision
+                if (!available()) null else withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (applicationContext as com.halo.app.HaloApplication).awaitOrganizerBootstrap()
+                    if (!available()) null else organizerUseCases.voiceTarget(command, java.time.Instant.now(),
+                        com.halo.app.everyday.organizer.android.OrganizerAndroidClock.elapsedMs(),
+                        com.halo.app.everyday.organizer.android.OrganizerAndroidClock.bootId(applicationContext))?.takeIf { available() }
+                }
+            },
             workspaceBlocked = { chat, tool ->
                 val global = storage.readRuntimeAiContextPolicy()
                 val policy = chat?.let { conversationContextPolicies.get(it)?.applyTo(global) } ?: global
@@ -2399,7 +2416,7 @@ object ManualDependencyGraph {
                     { notificationInboxSource.refresh();
                         val active = com.halo.host.android.assistant.AssistantEligibilityInspector(applicationContext).inspect().activeVoiceInteractionService
                         val available = skillRegistry.skills.value.flatMap { skillExecutionService.check(it.id).entries }.filter { it.value == "Available" }.map { it.key }.toSet()
-                        com.halo.app.ui.screens.home.HomeDashboardState(assistantActive = active, quickTools = available, nativeReady = "halo_open_app" in available && "halo_timer" in available) },
+                        com.halo.app.ui.screens.home.HomeDashboardState(assistantActive = active, quickTools = available, nativeReady = "halo_open_app" in available && "halo_organizer_create" in available) },
                     chooseChatProvider = providerControlRepository::useDefault,
                     catalog = { request ->
                         hostGraph.capabilityPublisher.publishInto(capabilityCatalogue)

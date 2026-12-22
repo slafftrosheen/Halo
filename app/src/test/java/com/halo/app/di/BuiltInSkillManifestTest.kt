@@ -95,21 +95,17 @@ class BuiltInSkillManifestTest {
     fun mergingBuiltInsPreservesPerToolPermissions() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val loaded = BuiltInSkillManifestLoader(context).load()
-        val calendar = loaded.single { it.id.value == "halo.calendar" }
-        assertEquals(setOf(com.halo.sdk.runtime.skills.HostPermission.CALENDAR_READ),
-            calendar.toolDefinitions.single { it.toolId == "halo_calendar_upcoming" }.requiredPermissions)
-        assertEquals(setOf(com.halo.sdk.runtime.skills.HostPermission.CALENDAR_WRITE),
-            calendar.toolDefinitions.single { it.toolId == "halo_calendar_create" }.requiredPermissions)
-        assertEquals(emptySet<com.halo.sdk.runtime.skills.HostPermission>(),
-            calendar.toolDefinitions.single { it.toolId == "halo_calendar_editor" }.requiredPermissions)
+        assertTrue(loaded.none { it.id.value in setOf("halo.calendar", "halo.alarms") })
+        val phone = loaded.flatMap { it.toolDefinitions }.map { it.toolId }
+        assertTrue(phone.none { it in setOf("halo_set_alarm", "halo_timer", "halo_clock_view", "halo_clock_modify",
+            "halo_calendar_upcoming", "halo_calendar_create", "halo_calendar_editor") })
+        assertTrue(loaded.single { it.id.value == "halo.everyday" }.toolDefinitions.map { it.toolId }.containsAll(
+            setOf("halo_organizer_create", "halo_organizer_query", "halo_organizer_action", "halo_organizer_delivery")))
         val contacts = loaded.single { it.id.value == "halo.contacts" }
         assertEquals(setOf(com.halo.sdk.runtime.skills.HostPermission.CONTACTS),
             contacts.toolDefinitions.single { it.toolId == "halo_find_contact" }.requiredPermissions)
         assertEquals(emptySet<com.halo.sdk.runtime.skills.HostPermission>(),
             contacts.toolDefinitions.single { it.toolId == "halo_contact_editor" }.requiredPermissions)
-        val alarms = loaded.single { it.id.value == "halo.alarms" }
-        assertTrue(alarms.toolDefinitions.any { it.toolId == "halo_clock_view" })
-        assertTrue(alarms.toolDefinitions.any { it.toolId == "halo_clock_modify" })
         val notifications = loaded.single { it.id.value == "halo.notifications" }
         assertEquals(setOf(com.halo.sdk.runtime.skills.HostPermission.NOTIFICATION_ACCESS),
             notifications.toolDefinitions.single { it.toolId == "halo_dismiss_notification" }.requiredPermissions)

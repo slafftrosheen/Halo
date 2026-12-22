@@ -24,7 +24,7 @@ class NativeCapabilityDispatcherTest {
     @Test fun exactPersonalRequestsRunOnceThroughRegisteredOwnersWithoutModelOrPermissionShortcuts() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
-        val ids = setOf("halo_set_alarm", "halo_organizer_create", "halo_source_query", "halo_source_get",
+        val ids = setOf("halo_organizer_create", "halo_source_query", "halo_source_get",
             "halo_search_notebook", "halo_get_workspace_object", "halo_organizer_query",
             "halo_create_note", "halo_calc_convert", "halo_calc_evaluate", "halo_measure_outline", "halo_search_memory", "halo_read_memory", "halo_remember",
             "halo_maps_saved_places", "halo_study_sessions", "halo_routines_list", "halo_page_list")
@@ -34,7 +34,7 @@ class NativeCapabilityDispatcherTest {
             override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Expected context")
             override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
                 calls += toolCall
-                assertEquals(toolCall.functionName == "halo_set_alarm", context.directUserAuthority)
+                assertFalse(context.directUserAuthority)
                 return when (toolCall.functionName) {
                     "halo_source_query" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                         if (toolCall.arguments["query"] == "demo") {
@@ -83,7 +83,6 @@ class NativeCapabilityDispatcherTest {
                     "halo_read_memory" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                         """{"id":"memory-id","version":"${"a".repeat(64)}","kind":"FACT","scope":"GLOBAL","content":"Blue lantern. Read item 5.","truncated":false}""",
                         ActionTruth.CONFIRMED)
-                    "halo_set_alarm" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "Clock opened", ActionTruth.DISPATCHED)
                     else -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName, "{}", ActionTruth.CONFIRMED)
                 }
             }
@@ -120,9 +119,12 @@ class NativeCapabilityDispatcherTest {
             assertEquals("ARTICLES", priorReadMetadata(store.get(headlines.runId), "ARTICLES")["haloReadDomain"])
             val alarm = requireNotNull(dispatcher.dispatch(Interpretation("Set an alarm for 6;40 am,daily...",
                 intent = SetAlarmIntent, confidence = 1f, source = source)))
-            assertEquals("06:40", calls.last().arguments["timeExpression"])
-            assertEquals((1..7).toList(), calls.last().arguments["repeatDays"])
-            assertTrue(alarm.responseText(), alarm.responseText().contains("06:40 every day"))
+            assertEquals("halo_organizer_create", alarm.request.operation)
+            val record = calls.last().arguments["record"] as Map<*, *>
+            assertEquals("ALARM", record["kind"])
+            assertTrue(((record["time"] as Map<*, *>)["start"] as String).endsWith("T06:40"))
+            assertEquals(mapOf("frequency" to "DAILY"), record["repeat"])
+            assertTrue(alarm.responseText().contains("couldn’t verify"))
             val reminder = "remind me to call Mother ,tomorrow at 10 am..."
             val result = requireNotNull(dispatcher.dispatch(Interpretation(reminder, intent = ReminderIntent,
                 entities = listOf(requireNotNull(ReminderCommand.parse(reminder))), confidence = 1f, source = source)))
@@ -685,14 +687,14 @@ class NativeCapabilityDispatcherTest {
         }
     }
 
-    private val commands = linkedMapOf("Set a timer for two minutes" to "halo_timer", "Show my alarms" to "halo_clock_view",
+    private val commands = linkedMapOf("Set a timer for two minutes" to "halo_organizer_create", "Show my alarms" to "halo_organizer_query",
         "Transit directions to Riga" to "halo_native_map", "Show Gmail attachments" to "halo_google_mail",
         "Search GitHub for Kotlin" to "halo_service_search", "Find music on YouTube" to "halo_service_search",
         "Review project changes" to "halo_project_review", "Show project libraries" to "halo_project_review",
         "Verify project dependencies" to "halo_project_review", "Download project dependencies" to "halo_project_review", "Add Cargo maplit" to "halo_project_review",
         "Create a Go project with dependencies" to "halo_code_starter", "Create a Rust project" to "halo_code_starter", "Open Python editor" to "halo_code_starter", "Open Rust editor" to "halo_code_starter",
-        "Snooze the alarm" to "halo_clock_modify", "Create new contact" to "halo_contact_editor",
-        "Create a calendar event" to "halo_calendar_editor", "Open Halo Notebook" to "halo_open_screen", "Open Spotify" to "halo_open_app", "Lower volume" to "halo_volume",
+        "Snooze the alarm" to "halo_organizer_delivery", "Create new contact" to "halo_contact_editor",
+        "Create a calendar event" to "halo_everyday_open", "Open Halo Notebook" to "halo_open_screen", "Open Spotify" to "halo_open_app", "Lower volume" to "halo_volume",
         "Turn off the flashlight" to "halo_flashlight", "Mute the phone" to "halo_ringer",
         "Set brightness to forty percent" to "halo_brightness", "Open Bluetooth settings" to "halo_open_settings",
         "Share hello" to "halo_share_text", "Read clipboard" to "halo_clipboard_read",
@@ -743,7 +745,12 @@ class NativeCapabilityDispatcherTest {
                 "John Brown" -> MessageRecipientResolution.Found("+37120000002")
                 else -> MessageRecipientResolution.Missing
             }
-        }))
+        }), workspaceBlocked = { _, _ -> null }, plannerTarget = { change ->
+            assertEquals("SNOOZE", change.action)
+            assertEquals(10, change.minutes)
+            mapOf("id" to "alarm-1", "version" to 3L, "expectedTitle" to "Wake", "action" to "SNOOZE",
+                "occurrenceKey" to "alarm-1@first", "minutes" to 10)
+        })
         NativeHaloScreenDestination.entries.forEach { destination ->
             val intent = NativeHaloScreenIntent(destination.wireId)
             val typed = dispatcher.requestFor(Interpretation("navigation", intent = intent, confidence = 1f, source = Source.USER))
@@ -762,6 +769,10 @@ class NativeCapabilityDispatcherTest {
                 val entities = if (command == "Open Spotify") listOf(ApplicationEntity("Spotify", 1f)) else emptyList()
                 val result = requireNotNull(dispatcher.dispatch(Interpretation(command, intent = intent, entities = entities, confidence = 1f)))
                 assertEquals(expected, calls.last().functionName)
+                if (expected == "halo_organizer_delivery") {
+                    assertEquals("alarm-1@first", calls.last().arguments["occurrenceKey"])
+                    assertEquals(3L, calls.last().arguments["version"])
+                }
                 assertEquals(SpeechOutputTarget.HostDefault, store.get(result.runId)?.speechOutputTarget)
                 assertEquals(AgentRunState.COMPLETED, store.get(result.runId)?.state)
                 assertEquals(listOf(expected), store.get(result.runId)?.steps?.filterIsInstance<AgentStep.PlanCreated>()?.single()?.steps)

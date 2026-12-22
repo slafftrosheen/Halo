@@ -227,7 +227,7 @@ class DefaultSkillRegistry(
                 toolDefinitions = tools.map { com.halo.sdk.runtime.skills.SkillToolDefinition(it.first, it.second) },
                 risk = SkillRisk.DESTRUCTIVE)
         }
-        private val NATIVE_COMPATIBILITY_IDS = setOf("halo.contacts", "halo.media", "halo.sharing", "halo.alarms", "halo.settings")
+        private val NATIVE_COMPATIBILITY_IDS = setOf("halo.contacts", "halo.media", "halo.sharing", "halo.settings")
         private fun configurationSkill(id: String, name: String, description: String, tools: Set<String>, reads: Set<String>,
             sensitive: Set<String> = emptySet(), destructive: Set<String> = emptySet()): SkillDescriptor =
             SkillDescriptor(id = SkillId(id), name = name, description = description, category = SkillCategory.WORKSPACE,
@@ -317,7 +317,6 @@ class DefaultSkillRegistry(
             SkillDescriptor(id = SkillId("halo.context"), name = "Conversation & payload reading", description = "Read bounded local conversation history and tool payloads under context policy.", category = SkillCategory.WORKSPACE, tools = setOf("halo_read_payload", "halo_search_conversations"), toolDefinitions = listOf(com.halo.sdk.runtime.skills.SkillToolDefinition("halo_read_payload", SkillRisk.READ_ONLY), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_search_conversations", SkillRisk.READ_ONLY)), risk = SkillRisk.READ_ONLY),
             SkillDescriptor(id = SkillId("halo.automation"), name = "Routines & procedures", description = "Propose procedures and approve saving a procedure or scheduled routine.", category = SkillCategory.AUTOMATION, tools = setOf("halo_routine_snapshot", "halo_create_routine", "halo_propose_procedure", "halo_save_procedure", "halo_use_procedure") + com.halo.runtime.cognition.tools.PersonalConfigurationToolAccess.procedures + com.halo.runtime.cognition.tools.PersonalConfigurationToolAccess.routines, toolDefinitions = listOf(com.halo.sdk.runtime.skills.SkillToolDefinition("halo_routine_snapshot", SkillRisk.READ_ONLY), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_create_routine", SkillRisk.SENSITIVE), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_propose_procedure", SkillRisk.READ_ONLY), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_save_procedure", SkillRisk.SENSITIVE), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_use_procedure", SkillRisk.READ_ONLY), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_procedures_list", SkillRisk.READ_ONLY), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_procedure_set_enabled", SkillRisk.SENSITIVE), com.halo.sdk.runtime.skills.SkillToolDefinition("halo_procedure_delete", SkillRisk.DESTRUCTIVE)) + com.halo.runtime.cognition.tools.PersonalConfigurationToolAccess.routines.sorted().map { name -> com.halo.sdk.runtime.skills.SkillToolDefinition(name, when (name) { "halo_routines_list", "halo_routine_get", "halo_routine_run_status" -> SkillRisk.READ_ONLY; "halo_routine_delete" -> SkillRisk.DESTRUCTIVE; "halo_routine_run_now" -> SkillRisk.EXTERNAL_SIDE_EFFECT; else -> SkillRisk.SENSITIVE }) }, risk = SkillRisk.SENSITIVE),
             SkillDescriptor(id = SkillId("halo.followups"), name = "Follow-ups", description = "Durable event watches, condition notifications, and capability recovery.", category = SkillCategory.AUTOMATION, tools = setOf("halo_create_watch", "halo_list_watches", "halo_cancel_watch"), risk = SkillRisk.READ_ONLY, source = SkillSource.BUILT_IN),
-            SkillDescriptor(id = SkillId("halo.alarms"), name = "Alarms & timers", description = "Set an alarm or timer using Android.", category = SkillCategory.DEVICE, tools = setOf("halo_set_alarm", "halo_timer", "halo_clock_view", "halo_clock_modify"), risk = SkillRisk.EXTERNAL_SIDE_EFFECT),
             SkillDescriptor(id = SkillId("halo.models"), name = "Local model setup", description = "Inspect and explicitly download, pause or recover pinned local model files without selecting or qualifying them.", category = SkillCategory.DEVICE,
                 tools = setOf("halo_local_setup_status", "halo_local_setup_start", "halo_local_setup_pause", "halo_local_setup_rollback", "halo_local_setup_keep_files"),
                 toolDefinitions = listOf(com.halo.sdk.runtime.skills.SkillToolDefinition("halo_local_setup_status", SkillRisk.READ_ONLY),
@@ -337,8 +336,6 @@ class DefaultSkillRegistry(
                 category = SkillCategory.DEVICE, tools = setOf("halo_media_status", "halo_media_control"), risk = SkillRisk.REVERSIBLE),
             SkillDescriptor(id = SkillId("halo.sharing"), name = "Sharing", description = "Open the system share chooser.",
                 category = SkillCategory.DEVICE, tools = setOf("halo_share_text"), risk = SkillRisk.EXTERNAL_SIDE_EFFECT),
-            SkillDescriptor(id = SkillId("halo.calendar"), name = "Calendar", description = "Read upcoming events and create an approved event.",
-                category = SkillCategory.INFORMATION, tools = setOf("halo_calendar_upcoming", "halo_calendar_create", "halo_calendar_editor"), risk = SkillRisk.EXTERNAL_SIDE_EFFECT),
             SkillDescriptor(id = SkillId("halo.time"), name = "Date & time", description = "Read local time and time zone.",
                 category = SkillCategory.INFORMATION, tools = setOf("halo_current_time")),
             SkillDescriptor(id = SkillId("halo.storage"), name = "Storage status", description = "Read available storage.",
@@ -482,7 +479,6 @@ class DefaultSkillRegistry(
                 tools = setOf(
                     "halo_list_apps",
                     "halo_open_app",
-                    "halo_set_alarm",
                     "halo_volume",
                     "halo_flashlight",
                     "halo_find_contact",
@@ -496,11 +492,7 @@ class DefaultSkillRegistry(
                     "halo_media_control",
                     "halo_ringer",
                     "halo_brightness",
-                    "halo_timer",
-                    "halo_clock_view",
-                    "halo_clock_modify",
                     "halo_contact_editor",
-                    "halo_calendar_editor",
                 ),
                 risk = SkillRisk.EXTERNAL_SIDE_EFFECT,
                 source = SkillSource.BUILT_IN,
@@ -547,17 +539,15 @@ class DefaultSkillRegistry(
             ),
             SkillDescriptor(
                 id = SkillId("halo.reminders"),
-                name = "Alarms, timers & settings",
-                description = "Set clock alarms and countdown timers, open specific Android settings screens, and share text.",
+                name = "Settings & sharing",
+                description = "Open specific Android settings screens, and share text.",
                 category = SkillCategory.AUTOMATION,
                 // RUNTIME-056: this skill previously declared five tools, three of which
                 // (halo_create_reminder, halo_prepare_contact, halo_list_reminders) are not
                 // registered anywhere, so the Skills screen reported the skill as
                 // permanently partly-unavailable. It now names the registered actions.
-                tools = setOf("halo_set_alarm", "halo_timer", "halo_open_settings", "halo_share_text"),
+                tools = setOf("halo_open_settings", "halo_share_text"),
                 toolDefinitions = listOf(
-                    com.halo.sdk.runtime.skills.SkillToolDefinition("halo_set_alarm", SkillRisk.EXTERNAL_SIDE_EFFECT),
-                    com.halo.sdk.runtime.skills.SkillToolDefinition("halo_timer", SkillRisk.EXTERNAL_SIDE_EFFECT),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_open_settings", SkillRisk.REVERSIBLE),
                     com.halo.sdk.runtime.skills.SkillToolDefinition("halo_share_text", SkillRisk.EXTERNAL_SIDE_EFFECT),
                 ),

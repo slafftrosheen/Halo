@@ -119,8 +119,10 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
             NativeActionOutcome.CANCELLED -> "Note creation was canceled. Check Notebook before trying again."
             else -> "I couldn’t confirm the save. Check Notebook before trying again."
         }
-        if (request.operation == "halo_organizer_create" && request.arguments["record"] is Map<*, *>)
-            return reminderResponse(request, outcome, details)
+        if (request.operation in setOf("halo_organizer_create", "halo_organizer_action", "halo_organizer_delivery"))
+            return plannerResponse(request, outcome, details)
+        if (request.operation == "halo_organizer_query" && "freeMinutes" in request.arguments && outcome == NativeActionOutcome.CONFIRMED)
+            return availabilityResponse(request, details)
         if (request.operation in localReadTools && outcome == NativeActionOutcome.CONFIRMED)
             return nativeReadResponse(request, details)
         if (request.operation == "halo_read_memory" && outcome in setOf(NativeActionOutcome.FAILED, NativeActionOutcome.REJECTED))
@@ -160,20 +162,6 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
         }
         if (request.operation == "halo_open_settings" && outcome == NativeActionOutcome.DISPATCHED)
             return "I sent the request to open Android settings. Check the screen before changing a setting."
-        if (request.operation == "halo_set_alarm" && outcome == NativeActionOutcome.DISPATCHED) {
-            val days = request.arguments["repeatDays"]
-            val frequency = when (days) {
-                (1..7).toList() -> "every day"
-                (2..6).toList() -> "on weekdays"
-                listOf(1, 7) -> "on weekends"
-                else -> ""
-            }
-            val clock = request.arguments["timeExpression"] as? String
-            if (clock != null && clock.matches(Regex("(?:today at |tomorrow at )?[0-9]{2}:[0-9]{2}"))) {
-                val schedule = listOf(clock, frequency).filter(String::isNotEmpty).joinToString(" ")
-                return "I sent the alarm for $schedule to Clock. Check Clock to confirm it was saved."
-            }
-        }
         if (outcome == NativeActionOutcome.DISPATCHED) {
             if (request.operation == "halo_service_search")
                 return "Search requested. Check the app or browser for results."
@@ -256,6 +244,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
     private val stopSpeech: suspend () -> Unit = {},
     private val conversationId: suspend () -> String? = { null },
     private val onRunStarted: suspend (AgentRun) -> Unit = {},
+    private val plannerTarget: suspend (NativePlannerIntent) -> Map<String, Any>? = { null },
     private val workspaceBlocked: (String?, String) -> String? = { _, _ -> "Workspace access is unavailable on this host." },
     private val readHistory: suspend (String) -> List<ConversationTurn> = { emptyList() },
     private val lastReadTurn: suspend (String) -> ConversationTurn? = { readHistory(it).lastOrNull() },
@@ -423,13 +412,12 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
     private val references = com.halo.runtime.cognition.apps.InteractionReferenceResolver()
     fun foregroundChanged(packageName: String, label: String) { references.foregroundChanged(com.halo.runtime.cognition.apps.ApplicationReference(label, packageName)) }
     fun owns(intent: Intent): Boolean = intent is NativeControlIntent || intent in setOf(OpenIntent, CallIntent,
-        SetAlarmIntent, ReminderIntent, PlayIntent, PauseIntent, NavigateIntent, SearchIntent)
+        SetAlarmIntent, ShowAlarmsIntent, ReminderIntent, PlayIntent, PauseIntent, NavigateIntent, SearchIntent)
 
     private fun directUserAuthorityAllowed(intent: Intent): Boolean = when (intent) {
         is NativeTargetMediaIntent,
         is NativeOpenApplicationIntent,
         is NativeHaloScreenIntent,
-        is TimerIntent,
         is VolumeIntent,
         is FlashlightIntent,
         is BrightnessIntent,
@@ -442,7 +430,6 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         BatteryStatusIntent, GlassesBatteryIntent,
         NetworkStatusIntent,
         OpenIntent,
-        SetAlarmIntent,
         PlayIntent,
         PauseIntent,
         NavigateIntent,
@@ -506,17 +493,36 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 args = mapOf("mode" to intent.mode)
             }
             NativeCalendarEditorIntent -> {
-                tool = "halo_calendar_editor"
-                capability = "host.calendar.editor"
-                args = emptyMap()
+                tool = "halo_everyday_open"
+                capability = "workspace.write"
+                args = mapOf("instrument" to "ORGANIZER")
+            }
+            ShowAlarmsIntent -> {
+                tool = "halo_organizer_query"
+                capability = "workspace.read"
+                args = mapOf("compact" to true, "kind" to "ALARM", "limit" to 5)
             }
             is NativeClockIntent -> {
-                val view = intent.action in setOf("show_alarms", "show_timers")
-                val modify = intent.action in setOf("dismiss_next_alarm", "snooze_alarm", "dismiss_expired_timers")
-                if (!view && !modify) return null
-                tool = if (view) "halo_clock_view" else "halo_clock_modify"
-                capability = if (view) "host.clock.view" else "host.clock.modify"
-                args = mapOf("action" to intent.action)
+                val kind = when (intent.action) {
+                    "show_alarms" -> "ALARM"
+                    "show_timers" -> "TIMER"
+                    else -> return null
+                }
+                tool = "halo_organizer_query"
+                capability = "workspace.read"
+                args = mapOf("compact" to true, "kind" to kind, "limit" to 5)
+            }
+            is NativePlannerIntent -> {
+                if (intent.action == "FREE") {
+                    tool = "halo_organizer_query"
+                    capability = "workspace.read"
+                    args = mapOf("freeMinutes" to (intent.minutes ?: return null), "freeDays" to if (intent.tomorrow) 7 else 1,
+                        "zoneId" to java.time.ZoneId.systemDefault().id)
+                } else {
+                    tool = "halo_organizer_create"
+                    capability = "workspace.write"
+                    args = plannerCreate(interpretation) ?: return null
+                }
             }
             is com.halo.cognition.language.NativeTargetIntent -> {
                 tool = "halo_native_target"
@@ -595,7 +601,6 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 capability = NativeTodayWidgetIntent.CAPABILITY
                 args = mapOf("request" to intent.request)
             }
-            is TimerIntent -> { tool = "halo_timer"; capability = "host.timer.set"; args = mapOf("seconds" to intent.seconds) }
             is VolumeIntent -> { tool = "halo_volume"; capability = "host.volume.control"; args = intent.percent?.let { mapOf("percent" to it) } ?: mapOf("direction" to (intent.direction ?: return null)) }
             is FlashlightIntent -> { tool = "halo_flashlight"; capability = "host.flashlight.control"; args = mapOf("state" to if (intent.enabled) "on" else "off") }
             is BrightnessIntent -> { tool = "halo_brightness"; capability = "host.screen.brightness"; args = mapOf("level" to intent.percent) }
@@ -618,12 +623,10 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 capability = "workspace.write"
                 args = reminderArguments(interpretation) ?: return null
             }
-            SetAlarmIntent -> {
-                tool = "halo_set_alarm"
-                capability = "host.alarm.set"
-                val alarm = AlarmCommand.parse(interpretation.transcript) ?: return null
-                val time = interpretation.entities.filterIsInstance<TimeEntity>().singleOrNull()
-                args = alarm.arguments(time?.value as? TemporalValue.TimeOfDay) ?: return null
+            SetAlarmIntent, is TimerIntent -> {
+                tool = "halo_organizer_create"
+                capability = "workspace.write"
+                args = plannerCreate(interpretation) ?: return null
             }
             PlayIntent, PauseIntent -> {
                 // A named track must never silently become "resume whatever is playing".
@@ -821,7 +824,20 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         val followUp = interpretation.referencedRead()
         val sheet = interpretation.sheetReviewCommand()
         var sheetPlan: String? = null
-        val request = if (sheet != null) {
+        val change = plannerChange(intent)
+        if (intent is NativeClockIntent && intent.action == "dismiss_next_alarm")
+            return clarification(interpretation, "Open Halo Planner and select the alarm to cancel. Say “dismiss alarm” to silence a ringing alarm.")
+        val request = if (change != null) {
+            if (interpretation.source !in setOf(Source.USER, Source.MICROPHONE) || interpretation.confidence < 0.8f ||
+                interpretation.metadata["nativeSequence"] == "true") return clarification(interpretation, "Select a single item in Halo Planner.")
+            val op = if (change.action in setOf("SNOOZE", "DISMISS", "DISMISS_TIMER")) "halo_organizer_delivery" else "halo_organizer_action"
+            for (tool in listOf("halo_organizer_query", op))
+                workspaceBlocked(boundConversation, tool)?.let { return clarification(interpretation, it) }
+            val exact = plannerTarget(change) ?: return clarification(interpretation,
+                "I couldn’t match one active Halo item. Select it in Planner or say its exact title.")
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId("workspace.write"), op, exact, "NativePlannerIntent")
+        } else if (sheet != null) {
             val turn = boundConversation?.let { lastReadTurn(it) }?.takeIf { it.id == interpretation.metadata["previousNativeList"] && it.conversationId == boundConversation }
             val review = if (sheet.range != null) {
                 val token = interpretation.metadata["previousNativeList"]
@@ -912,8 +928,9 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             })
             NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
                 CapabilityId("workspace.read"), read.tool, read.args, "NativeSavedItem")
-        } else requestFor(interpretation) ?: return null
-        if (request.operation in setOf("halo_organizer_create", "halo_create_note", "halo_remember") || request.operation in localReadTools) {
+        } else requestFor(interpretation) ?: if (intent is NativePlannerIntent || intent == SetAlarmIntent)
+            return clarification(interpretation, "Choose a future time that exists in your time zone.") else return null
+        if (request.operation in setOf("halo_organizer_create", "halo_organizer_action", "halo_organizer_delivery", "halo_everyday_open", "halo_create_note", "halo_remember") || request.operation in localReadTools) {
             if (interpretation.source !in setOf(Source.USER, Source.MICROPHONE)) return null
             if (request.operation in setOf("halo_remember", "halo_search_memory") &&
                 com.halo.runtime.cognition.memory.MemorySensitivityClassifier.classify(
@@ -931,6 +948,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             interpretation.intent is NativeHaloScreenIntent -> "Open Halo page"
             interpretation.metadata["nativeSequence"] == "true" -> "Native phone script step"
             interpretation.intent == ReminderIntent -> "Create reminder"
+            request.operation.startsWith("halo_organizer_") -> "Halo Planner"
             request.operation == "halo_create_note" -> "Create a note"
             request.operation == "halo_remember" -> "Save a memory"
             request.operation == "halo_search_memory" -> "Check saved memories"
@@ -1109,7 +1127,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             coordinator.fail(runId, "Original chart review is no longer available")
             return clarification(Interpretation("Sheet report"), "Return to the original chart review and check report status. No action was repeated.")
         }
-        if (prepared.toolId in localReadTools || prepared.toolId in setOf("halo_organizer_create", "halo_create_note", "halo_remember",
+        if (prepared.toolId in localReadTools || prepared.toolId in setOf("halo_organizer_create", "halo_organizer_action", "halo_organizer_delivery", "halo_everyday_open", "halo_create_note", "halo_remember",
                 "halo_sheets_save_report", "halo_sheets_report_status")) {
             workspaceBlocked(RunContinuityResolver.conversationId(run), prepared.toolId)?.let { reason ->
                 coordinator.fail(runId, "Workspace access changed before approval")

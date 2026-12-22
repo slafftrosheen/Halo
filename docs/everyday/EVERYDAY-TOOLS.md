@@ -1,5 +1,31 @@
 # Everyday tools
 
+## Using Halo Planner
+
+Open Planner and choose Event, Task, Reminder, Alarm, Timer or Find time. Tap the microphone to dictate a new item, then check its date, time and repeat pattern. A timer starts when you save it. More options opens the detailed editor for time zones, recurrence limits, notes and links.
+
+**Alerts & calendar** shows notification access and exact timing. The two notification categories let you adjust alarms and timers separately from reminders. Android schedules delivery for Halo. Alarms already saved in the phone’s Clock app keep their own schedules. If you have the same alarm in both apps, choose which one to keep. Halo never cancels a Clock alarm.
+
+**Use phone calendar availability** adds a read-only view of busy periods from visible phone calendars. Planner refreshes the selected day on return and every minute while visible. Find time checks the latest availability each time it runs. The assistant receives candidate slots and a phoneBusyChecked flag for this operation. The existing Today view can show event titles when Android calendar access is granted. Switching off availability stops Planner’s queries. To revoke access for the entire app, use Android settings.
+
+Find time looks between 08:00 and 21:00, allows a 15-minute buffer and offers up to three options across the chosen days. Check the draft before saving. Phone events stay in their original calendars with their original notifications. Halo never writes to the calendar provider. Calendar file import and export remain manual.
+
+### Examples for chat and voice
+
+| Say or type | What to expect |
+| --- | --- |
+| Set an alarm for 7 am on weekdays | Review the next eligible date and repeat days. |
+| Schedule Design review tomorrow at 14:00 for 30 minutes | Check the start and end before saving. |
+| Add task Buy milk | Review a task without a due date. |
+| Complete task Buy milk | Match a single non-repeating task by title. |
+| Find 30 free minutes today | See the calendar coverage and available time. |
+| Pause timer called Tea | Match the current version of one named Halo timer. |
+| Snooze alarm for 5 minutes | Match one ringing Halo alarm. |
+
+The assistant uses the organizer tools in `halo.everyday`. Reads and edits follow workspace permissions. A saved record, a scheduled alert and a delivered notification are separate outcomes. If approval expires or the target has changed, open Planner to check the current item before trying again.
+
+## Implementation background
+
 Status: implemented and integrated; final verification is tracked in IMPLEMENTATION-LEDGER.md. Source implementation does not establish phone or participant acceptance. The current GitHub issue was reread on 2 November 2026 and is unchanged from ISSUE-63-SOURCE.md (updated 2026-11-01T17:12:43Z).
 
 `EverydayToolContracts` publishes strict nested schemas; `EverydayToolExecutor` adapts them to the existing Runtime `ToolExecutor`. `HostTools` registers that executor in the phone composition root. `HaloToolDescriptors` supplies capabilities, replay and approval policy. The built-in `halo.everyday` skill supplies discovery. This adds no agent, parser of conversational text, alternate database or independent network client.

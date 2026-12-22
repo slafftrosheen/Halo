@@ -45,7 +45,11 @@ object OrganizerIntents {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
 
-data class OrganizerAccess(val notifications: Boolean, val exact: Boolean, val fullScreen: Boolean)
+data class OrganizerAccess(val notifications: Boolean, val exact: Boolean, val fullScreen: Boolean,
+    val alarmChannel: Boolean, val reminderChannel: Boolean) {
+    fun allows(kind: OrganizerKind) = notifications &&
+        if (kind == OrganizerKind.ALARM || kind == OrganizerKind.TIMER) alarmChannel else reminderChannel
+}
 
 class OrganizerPermissionAccess(private val context: Context) {
     fun current(): OrganizerAccess {
@@ -53,9 +57,17 @@ class OrganizerPermissionAccess(private val context: Context) {
         return OrganizerAccess(notifications.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED),
             Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
-            Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())
+            Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent(),
+            notifications.getNotificationChannel(AndroidOrganizerDelivery.ALARMS)?.importance != NotificationManager.IMPORTANCE_NONE,
+            notifications.getNotificationChannel(AndroidOrganizerDelivery.REMINDERS)?.importance != NotificationManager.IMPORTANCE_NONE)
     }
     fun exactIntent() = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+    fun channelIntent(alarm: Boolean): Intent {
+        AndroidOrganizerDelivery(context).ensureChannels()
+        return Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, if (alarm) AndroidOrganizerDelivery.ALARMS else AndroidOrganizerDelivery.REMINDERS)
+    }
     fun notificationIntent() = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     fun fullScreenIntent(): Intent = if (Build.VERSION.SDK_INT >= 34)
         Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")) else notificationIntent()
@@ -72,7 +84,7 @@ class AndroidOrganizerDelivery(private val context: Context) : OrganizerDelivery
     override suspend fun schedule(record: OrganizerRecord, delivery: PlannedDelivery): DeliveryOutcome {
         val exact = OrganizerAlarmQueue(context).replace(record.id, delivery)
         val state = access.current()
-        return if (!state.notifications) DeliveryOutcome(DeliveryState.NOTIFICATIONS_BLOCKED,
+        return if (!state.allows(record.kind)) DeliveryOutcome(DeliveryState.NOTIFICATIONS_BLOCKED,
             "Notifications are off. The item is saved, but Android cannot alert you")
         else if (exact) DeliveryOutcome(DeliveryState.EXACT)
         else DeliveryOutcome(DeliveryState.APPROXIMATE, if (delivery.exactRequested)
@@ -117,7 +129,7 @@ class AndroidOrganizerDelivery(private val context: Context) : OrganizerDelivery
     override suspend fun dismiss(occurrenceKey: String, recordVersion: Long) {
         notifications.cancel(notificationTag(occurrenceKey, recordVersion), 0)
     }
-    private fun ensureChannels() {
+    internal fun ensureChannels() {
         notifications.createNotificationChannel(NotificationChannel(REMINDERS, context.getString(R.string.organizer_reminder_channel), NotificationManager.IMPORTANCE_HIGH))
         notifications.createNotificationChannel(NotificationChannel(ALARMS, context.getString(R.string.organizer_alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), AudioAttributes.Builder()

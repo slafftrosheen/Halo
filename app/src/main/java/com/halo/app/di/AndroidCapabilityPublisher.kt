@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.AlarmClock
 import androidx.core.app.NotificationManagerCompat
 import com.halo.host.android.accessibility.HaloAccessibilityService
 import com.halo.host.android.assistant.AssistantEligibilityInspector
@@ -79,9 +78,7 @@ class AndroidCapabilityPublisher(
         val canWebSearch = intentResolves(pm, Intent(Intent.ACTION_WEB_SEARCH))
         val canNavigate = intentResolves(pm, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=place")))
         val canDial = intentResolves(pm, Intent(Intent.ACTION_DIAL))
-        val canSetAlarm = intentResolves(pm, Intent(AlarmClock.ACTION_SET_ALARM))
         // RUNTIME-056 native abilities.
-        val canSetTimer = intentResolves(pm, Intent(AlarmClock.ACTION_SET_TIMER))
         val canOpenSettings = intentResolves(pm, Intent(android.provider.Settings.ACTION_SETTINGS))
         val canControlRinger = context.getSystemService(Context.AUDIO_SERVICE) != null
         val canWriteSystemSettings = android.provider.Settings.System.canWrite(context)
@@ -90,7 +87,6 @@ class AndroidCapabilityPublisher(
         return listOf(
             capability("host.native.destination", "Android user-mediated destinations", "Open a fixed destination or collect a user-selected result.", ToolCategory.HOST_CONTROL, true),
             capability("host.calendar.read", "Read calendar", "Read upcoming calendar events.", ToolCategory.INFORMATION, granted(context, Manifest.permission.READ_CALENDAR)),
-            capability("host.calendar.write", "Write calendar", "Create an approved calendar event.", ToolCategory.AUTOMATION, granted(context, Manifest.permission.WRITE_CALENDAR)),
             capability("host.application.launch", "Launch applications",
                 "Open an installed application on the host.", ToolCategory.HOST_CONTROL, canLaunchApps),
             capability("host.application.enumerate", "Enumerate applications",
@@ -106,8 +102,6 @@ class AndroidCapabilityPublisher(
             capability("host.contacts.read", "Read contacts",
                 "Resolve contact names to phone numbers or emails.", ToolCategory.COMMUNICATION,
                 granted(context, Manifest.permission.READ_CONTACTS)),
-            capability("host.alarm.set", "Set alarms",
-                "Create an alarm in the host alarm application.", ToolCategory.AUTOMATION, canSetAlarm),
             capability("host.notification.live", "Live notifications", "Connected notification listener.", ToolCategory.INFORMATION,
                 isListenerEnabled(context) && com.halo.app.notification.LiveNotificationOwner.connected()),
             capability("host.notification.read", "Read notifications",
@@ -227,9 +221,6 @@ class AndroidCapabilityPublisher(
             capability("host.web.fetch", "Read web pages",
                 "Read the readable text of a public web page on the user's behalf.",
                 ToolCategory.INFORMATION, granted(context, Manifest.permission.INTERNET)),
-            capability("host.timer.set", "Set timers",
-                "Start a countdown timer in the host clock app.",
-                ToolCategory.AUTOMATION, canSetTimer),
             capability("host.ringer.control", "Control sound mode",
                 "Switch the phone between ring, vibrate and silent.",
                 ToolCategory.DEVICE_CONTROL, canControlRinger),

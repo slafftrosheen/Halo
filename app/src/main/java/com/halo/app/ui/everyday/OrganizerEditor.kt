@@ -37,16 +37,27 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
     var discard by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable(draft.base.id) { mutableStateOf(false) }
     val change: (OrganizerDraft) -> Unit = { if (!state.busy) onDraft(it) }
+    val quick = !draft.spokenReview && !advanced && runCatching {
+        java.time.ZoneId.of(draft.zone)
+        java.time.LocalDate.parse(draft.date)
+        java.time.LocalTime.parse(draft.time)
+        java.time.LocalDate.parse(draft.endDate)
+        java.time.LocalTime.parse(draft.endTime)
+    }.isSuccess
+    val error = remember(draft) { draft.validation(java.time.Instant.now()) }
     EverydaySheet(onDismiss = { if (!state.busy) discard = true }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(uiText(if (draft.spokenReview) "Check your reminder" else if (draft.creating) "Add item" else if (draft.occurrence != null) "Edit this occurrence" else if (draft.base.repeat != null) "Edit entire series" else "Edit item"), style = MaterialTheme.typography.headlineSmall)
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (draft.creating && !draft.spokenReview) Text(stringResource(draft.base.kind.plannerName()), style = MaterialTheme.typography.headlineSmall)
+            else Text(uiText(if (draft.spokenReview) "Check your reminder" else if (draft.creating) "Add item" else if (draft.occurrence != null) "Edit this occurrence" else if (draft.base.repeat != null) "Edit entire series" else "Edit item"), style = MaterialTheme.typography.headlineSmall)
             state.error?.let { EverydayMessage(it, true) }
             if (!draft.spokenReview && draft.spokenTimeGuess != null) Text(
                 stringResource(R.string.sp13_time_guess, draft.spokenTimeGuess, draft.time),
                 color = MaterialTheme.colorScheme.tertiary,
             )
             if (!draft.spokenReview && draft.spokenDateGuess) Text(stringResource(R.string.sp13_date_guess, draft.date))
-            if (draft.spokenReview && !advanced) {
+            if (quick) {
+                PlannerQuickEditor(draft, locale, !state.busy, change)
+            } else if (draft.spokenReview && !advanced) {
                 PlannerReminderReview(draft, locale, !state.busy, change)
                 TextButton({ advanced = true }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(uiText("More reminder settings"))
@@ -160,8 +171,20 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
                 Text(uiText("Related items stay in their original instrument. Removing a link does not delete them."), style = MaterialTheme.typography.bodySmall)
             }
             }
-            Button(onSave, enabled = !state.busy && draft.title.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Save")) }
-            TextButton({ discard = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Cancel")) }
+        }
+        HorizontalDivider()
+        if (error != null) Text(stringResource(error), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton({ discard = true }, modifier = Modifier.weight(1f), enabled = !state.busy, contentPadding = PaddingValues(4.dp)) { Text(uiText("Cancel")) }
+            if (!draft.spokenReview) TextButton({ advanced = quick }, modifier = Modifier.weight(1.2f),
+                enabled = !state.busy && (quick || error == null), contentPadding = PaddingValues(4.dp)) {
+                Text(stringResource(if (quick) R.string.plan_more else R.string.plan_simple))
+            }
+            Button(onSave, enabled = !state.busy && draft.title.isNotBlank() && error == null,
+                modifier = Modifier.weight(1.2f).heightIn(min = 52.dp), contentPadding = PaddingValues(6.dp)) {
+                Text(if (draft.creating && draft.base.kind == OrganizerKind.TIMER) stringResource(R.string.plan_start) else uiText("Save"))
+            }
         }
     }
     if (discard) HaloAlertDialog(onDismissRequest = { discard = false }, title = { Text(uiText("Discard this edit?")) },

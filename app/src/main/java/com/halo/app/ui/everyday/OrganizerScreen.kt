@@ -30,6 +30,7 @@ import com.halo.app.everyday.organizer.android.*
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloAlertDialog
 import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.instruments.HaloInstrumentAction
 import com.halo.app.ui.instruments.HaloInstrumentBar
 import com.halo.app.ui.instruments.HaloInstrumentMotion
@@ -90,6 +91,9 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     var exportReview by rememberSaveable { mutableStateOf(false) }
     var exportVersions by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var dayInput by rememberSaveable(day) { mutableStateOf(day) }
+    var setup by rememberSaveable { mutableStateOf(false) }
+    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+    var syncRevision by remember { mutableIntStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var speaking by rememberSaveable { mutableStateOf(false) }
     var findingTime by rememberSaveable { mutableStateOf(false) }
@@ -178,7 +182,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     LaunchedEffect(calendarView) { model.calendarView(calendarView) }
     LaunchedEffect(kids) {
         if (kids) {
-            adding = false; speaking = false; findingTime = false; naturalText = ""; model.clearFreeTime()
+            setup = false; toolsExpanded = false; adding = false; speaking = false; findingTime = false; naturalText = ""; model.clearFreeTime()
             layoutDraft = null; reviewingDateFromEasy = false
             deleting = null; purging = null; occurrence = null
             instrumentCalendars = false; instrumentDrag = false
@@ -208,7 +212,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     val owner = ShellPageOwner("everyday_organizer", objectId = current?.id,
         sourceIdentity = "${current?.id}:${current?.version}:$kind:$day:${state.busy}:${state.draft != null}:$kids:${calendarView.key}",
         helpDescription = uiText("Choose a day to see its plan. Add by talking, then check the time and repeats before you save."),
-        guidanceBlocked = state.loading || state.busy || state.draft != null || state.leaveBy != null || speaking || adding || findingTime ||
+        guidanceBlocked = setup || state.loading || state.busy || state.draft != null || state.leaveBy != null || speaking || adding || findingTime ||
             layoutDraft != null || instrumentCalendars || reviewDay || instrumentSearch,
         disabledActionReasons = mapOf("page.organizer.leave" to uiText(if (leaveByEvent == null) "Open an upcoming timed event." else "Wait for the current action to finish.")),
         defaultDisabledActionReason = uiText(if (kids) "A parent manages the saved plan." else "Wait for the current action to finish."))
@@ -242,7 +246,26 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                 uiText(if (kids) "The plan shared with you." else "Your plans, on this phone."))
             if (!LocalShellHaloOrb.current) TextButton({ if (current != null || state.missing) model.open(null) else onBack() }, Modifier.heightIn(min = 56.dp)) { Text(uiText("Back")) }
         }
-        if (!kids) item {
+        if (!kids && current == null && !state.missing && canShow && kind != "TRASH" && layoutDraft == null) {
+            item("quick-create") {
+                PlannerQuickCreate(!state.busy && state.draft == null, { findingTime = true }) { type ->
+                    model.new(type, selectedDate = agendaDay)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton({ setup = true }, Modifier.weight(1f), enabled = !state.busy) {
+                        Text(stringResource(if (permission.notifications && permission.exact && permission.alarmChannel && permission.reminderChannel) R.string.plan_setup else R.string.plan_access))
+                    }
+                    IconButton(onClick = { speaking = true }, enabled = !state.busy) {
+                        HaloIcon(HaloGlyph.LISTEN, uiText("Add by talking"))
+                    }
+                    TextButton({ toolsExpanded = !toolsExpanded }, Modifier.weight(1f), enabled = !state.busy) {
+                        Text(stringResource(R.string.plan_tools))
+                        HaloIcon(R.drawable.halo_ic_chevron_down, null)
+                    }
+                }
+            }
+        }
+        if (!kids && (toolsExpanded || current != null || layoutDraft != null || kind == "TRASH")) item {
             val enabled = !state.busy && state.draft == null
             HaloInstrumentBar("planner", mapOf(
                 "planner.views" to HaloInstrumentAction({ layoutDraft = effectiveLayout }, enabled,
@@ -380,6 +403,11 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                             else permissions(access.notificationIntent()) }) { Text(uiText("Allow notifications")) }
                         TextButton({ permissions(access.notificationIntent()) }) { Text(uiText("Open notification settings")) }
                     }
+                    if (permission.notifications && !permission.allows(current.kind)) {
+                        TextButton({ permissions(access.channelIntent(current.kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER))) }) {
+                            Text(stringResource(R.string.plan_access))
+                        }
+                    }
                     if (!permission.exact) {
                         Text(uiText("Exact alarm access is off. Android may deliver this later; allow exact alarms for precise timing"))
                         TextButton({ permissions(access.exactIntent()) }) { Text(uiText("Allow exact alarms")) }
@@ -420,10 +448,8 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                     }
                 }
             }
-            if (!kids && kind != "TRASH" && layoutDraft == null) item("quick-create") {
-                PlannerQuickCreate(!state.busy && state.draft == null) { type ->
-                    model.new(type, selectedDate = agendaDay)
-                }
+            if (!kids && dateMode && layoutDraft == null && !setup) item("phone-busy") {
+                PlannerBusyTimes(agendaDay, zone, syncRevision) { setup = true }
             }
             if (dateMode || kids) item {
                 if (!easy && !kids && dateMode) {
@@ -568,7 +594,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         layout.Choose(defaultLayout, uiText("Planner view"), PlannerView.entries.map { it.key to uiText(it.label) },
             preview, { layoutDraft = it }, { layoutDraft = null })
     }
-    if (speaking && !kids) PlannerSpeakSheet(agendaDay, onDismiss = { speaking = false }) {
+    if (speaking && !kids) PlannerSpeakSheet(agendaDay, onDismiss = { speaking = false }, onCreate = { speaking = false; model.previewDictation(it) }) {
         speaking = false
         model.previewSpokenReminder(it)
     }
@@ -579,6 +605,10 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                 else { model.open(null); model.kind("TRASH") }
             })
     }
+    if (setup && !kids) PlannerSetup(access, permission, {
+        if (android.os.Build.VERSION.SDK_INT >= 33) requestNotification.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else permissions(access.notificationIntent())
+    }, ::permissions, permissionError, { syncRevision++; model.clearFreeTime() }, { setup = false })
     if (adding && !kids) EverydaySheet({ adding = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -595,13 +625,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             }, enabled = naturalText.isNotBlank() && !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.sp13_review_item))
             }
-            OutlinedButton({
-                adding = false
-                findingTime = true
-            }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.sp13_find_time))
-            }
-            OrganizerKind.entries.forEach { type -> TextButton({ adding = false; model.new(type, selectedDate = agendaDay) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(uiText(organizerKindLabel(type))) } }
+            PlannerQuickCreate(!state.busy, { adding = false; findingTime = true }) { adding = false; model.new(it, selectedDate = agendaDay) }
         }
     }
     if (findingTime && !kids) PlannerFindTimeSheet(state, locale, onFind = { minutes, days -> model.findFreeTime(minutes, days, zone) },

@@ -80,7 +80,7 @@
     <string name="home_tool_python">Python / datu smilškaste</string>
     <string name="home_tool_python_future">Izstrādē. Šeit netiek izpildīts Python kods. Nākotnes datu smilškastei jābūt izolētai un jāprasa apzināta palaišana.</string>
     <string name="home_tool_timer">Taimeri</string>
-    <string name="home_tool_timer_detail">Izvēlies ilgumu un pārbaudi pieprasījumu pirms palaišanas ar Halo. Gala taimeri pārvalda Android pulksteņa lietotne.</string>
+    <string name="home_tool_timer_detail">Izvēlieties ilgumu un apstipriniet taimeri Halo plānotājā.</string>
     <string name="home_tool_apps">Atvērt lietotni</string>
     <string name="home_tool_apps_detail">Sagatavo lietotnes atvēršanas pieprasījumu esošajai tālruņa darbību plūsmai.</string>
     <string name="home_tool_connections">Savienotie pakalpojumi</string>

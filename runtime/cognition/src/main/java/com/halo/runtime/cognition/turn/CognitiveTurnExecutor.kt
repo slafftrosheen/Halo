@@ -544,16 +544,7 @@ class CognitiveTurnExecutor(
                     agentRunStore.update(run.copy(pinnedProviderId = currentTarget.providerId,
                         pinnedModelId = currentTarget.modelId, pinnedTargetLocal = currentTarget.model.executionLocation == com.halo.sdk.provider.AiExecutionLocation.ON_DEVICE))
                 } }
-                val toolCalls = response.toolCalls.map { call ->
-                    if (call.functionName == "halo_set_alarm" &&
-                        (call.arguments["timeExpression"] as? String).isNullOrBlank() &&
-                        !turn.request.text.isNullOrBlank()
-                    ) {
-                        // Preserve the user's temporal expression when a model discovered the
-                        // alarm schema but omitted the required argument on its next turn.
-                        call.copy(arguments = call.arguments + ("timeExpression" to turn.request.text.orEmpty()))
-                    } else call
-                }
+                val toolCalls = response.toolCalls
                 val toolProvenance = com.halo.sdk.provider.RemoteDispatchProvenance(
                     currentContext.remoteDispatchCategories(prepared.providerRequest), prepared.remoteDispatchRevision ?: -1L)
                 val planner = toolExposurePlanner.takeIf { turn.delegatedInput == null }

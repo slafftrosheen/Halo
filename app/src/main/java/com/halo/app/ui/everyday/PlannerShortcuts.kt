@@ -10,17 +10,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
+import com.halo.app.ui.icons.HaloGlyph
+import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.language.uiText
 import com.halo.app.everyday.organizer.OrganizerKind
 
-@OptIn(ExperimentalLayoutApi::class)
+internal fun OrganizerKind.plannerName() = when (this) {
+    OrganizerKind.EVENT -> R.string.plan_event
+    OrganizerKind.TASK -> R.string.plan_task
+    OrganizerKind.REMINDER -> R.string.plan_reminder
+    OrganizerKind.ALARM -> R.string.plan_alarm
+    OrganizerKind.TIMER -> R.string.plan_timer
+}
+
 @Composable
-internal fun PlannerQuickCreate(enabled: Boolean, create: (OrganizerKind) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(OrganizerKind.EVENT to R.string.dailytool_add_event, OrganizerKind.TASK to R.string.dailytool_add_task,
-            OrganizerKind.REMINDER to R.string.dailytool_add_reminder).forEach { (kind, title) ->
-            FilledTonalButton(onClick = { create(kind) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(stringResource(title))
+internal fun PlannerQuickCreate(enabled: Boolean, find: () -> Unit, create: (OrganizerKind) -> Unit) {
+    val items = listOf(OrganizerKind.EVENT to HaloGlyph.CALENDAR, OrganizerKind.TASK to HaloGlyph.SUCCESS,
+        OrganizerKind.REMINDER to HaloGlyph.NOTIFICATIONS, OrganizerKind.ALARM to HaloGlyph.WATCH,
+        OrganizerKind.TIMER to HaloGlyph.PLAY, null to HaloGlyph.SEARCH)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 270.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) 2 else 3
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(columns).forEach { group ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                    group.forEach { (kind, glyph) ->
+                        Surface(onClick = { if (kind == null) find() else create(kind) }, enabled = enabled,
+                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 76.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = if (kind == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(Modifier.padding(horizontal = 4.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                                HaloIcon(glyph, null)
+                                Text(stringResource(kind?.plannerName() ?: R.string.plan_free), style = MaterialTheme.typography.labelLarge,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

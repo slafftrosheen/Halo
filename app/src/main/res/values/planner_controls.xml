@@ -1,0 +1,35 @@
+<resources>
+    <string name="plan_event">Event</string>
+    <string name="plan_task">Task</string>
+    <string name="plan_reminder">Reminder</string>
+    <string name="plan_alarm">Alarm</string>
+    <string name="plan_timer">Timer</string>
+    <string name="plan_free">Find time</string>
+    <string name="plan_setup">Alerts &amp; calendar</string>
+    <string name="plan_access">Set up alerts</string>
+    <string name="plan_owned">Halo schedules its own alerts. Alarms already in Clock still ring separately.</string>
+    <string name="plan_exact">Exact timing allowed</string>
+    <string name="plan_late">Alerts may arrive late</string>
+    <string name="plan_blocked">Halo notifications are off</string>
+    <string name="plan_sync">Use phone calendar availability</string>
+    <string name="plan_scope">Planner and assistant time suggestions use busy periods only. Calendar access also lets Today show event titles. No copies or extra alerts.</string>
+    <string name="plan_busy">Phone calendar · Busy</string>
+    <string name="plan_checked">Checked Halo and your phone calendar</string>
+    <string name="plan_unavailable">Phone calendar unavailable. Review access or turn off availability sync.</string>
+    <string name="plan_voice">Try saying</string>
+    <string name="plan_example">“Add task Buy milk” · “Pause timer” · “Find 30 free minutes today”</string>
+    <string name="plan_more">More options</string>
+    <string name="plan_simple">Quick setup</string>
+    <string name="plan_start">Start timer</string>
+    <string name="plan_minutes">%1$d min</string>
+    <string name="plan_seconds">Seconds</string>
+    <string name="plan_weekdays">Weekdays</string>
+    <string name="plan_weekend">Weekends</string>
+    <string name="plan_once">Once</string>
+    <string name="plan_future">Choose a future time.</string>
+    <string name="plan_invalid">Check the date, time and duration.</string>
+    <string name="plan_overlap">Overlaps a busy period in your phone calendar.</string>
+    <string name="plan_tools">Planner tools</string>
+    <string name="plan_alert">Halo alert</string>
+    <string name="plan_dictation">Try “Set an alarm for 7 am on weekdays”, “Set a timer for 10 minutes”, “Add task Buy milk” or “Remind me to call Sam tomorrow at 9 am”.</string>
+</resources>

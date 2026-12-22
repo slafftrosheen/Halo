@@ -12,7 +12,6 @@ internal fun guidedCapabilityInventory(sdk: Int): List<GuidedCapabilityRequest> 
     if (sdk >= 33) add(GuidedCapabilityRequest("notifications", setOf("android.permission.POST_NOTIFICATIONS")))
     add(GuidedCapabilityRequest("contacts", setOf("android.permission.READ_CONTACTS")))
     add(GuidedCapabilityRequest("calendar_read", setOf("android.permission.READ_CALENDAR")))
-    add(GuidedCapabilityRequest("calendar_write", setOf("android.permission.WRITE_CALENDAR")))
     add(GuidedCapabilityRequest("camera", setOf("android.permission.CAMERA")))
     // Android 12+ requires requesting coarse and fine together; approximate access remains valid.
     add(GuidedCapabilityRequest("location", if (sdk >= 31) setOf(

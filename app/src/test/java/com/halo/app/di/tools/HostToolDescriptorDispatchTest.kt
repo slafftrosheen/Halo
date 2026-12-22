@@ -165,6 +165,24 @@ class HostToolDescriptorDispatchTest {
 
     private val definedNames = hostExecutor.definitions().map { it.name }.toSet()
 
+    // Legacy adapters are still tested in isolation. They must never be selectable through HostTools.
+    private val legacy by lazy {
+        (DescriptorCatalog.descriptorsFor(HaloToolDescriptors.ExecutorKind.ALARM,
+            com.halo.app.di.tools.host.AlarmTools(context)) +
+            DescriptorCatalog.descriptorsFor(HaloToolDescriptors.ExecutorKind.CALENDAR,
+                com.halo.app.di.tools.host.CalendarTools(context))).associateBy { it.name }
+    }
+
+    @Test fun clockAndCalendarAreAbsentFromTheLiveHost() {
+        val expected = allowedNames.getValue(HaloToolDescriptors.ExecutorKind.ALARM) +
+            allowedNames.getValue(HaloToolDescriptors.ExecutorKind.CALENDAR)
+        assertEquals(expected, legacy.keys)
+        expected.forEach { name ->
+            assertTrue(name, name !in definedNames)
+            assertEquals(name, null, registry.descriptor(name))
+        }
+    }
+
     private fun descriptor(name: String): ToolDescriptor =
         registry.descriptor(name) ?: throw AssertionError("$name has no descriptor")
 
@@ -183,16 +201,16 @@ class HostToolDescriptorDispatchTest {
     @Test
     fun `expanded native handoffs retain mandatory approval and never replay`() {
         listOf("halo_clock_modify", "halo_contact_editor", "halo_calendar_editor").forEach { name ->
-            val owned = descriptor(name)
+            val owned = if (name == "halo_contact_editor") descriptor(name) else legacy.getValue(name)
             assertEquals(name, ConfirmationPolicy.ALWAYS, owned.security.confirmation)
             assertEquals(name, ReplaySafety.NEVER_REPLAY, owned.security.replaySafety)
             assertEquals(name, ToolRiskClass.EXTERNAL_SIDE_EFFECT, owned.security.risk)
         }
         assertEquals(ReplaySafety.RECONCILE_BEFORE_RETRY,
-            descriptor("halo_clock_view").security.replaySafety)
-        assertEquals(ToolCategory.HOST_CONTROL, descriptor("halo_clock_view").category)
+            legacy.getValue("halo_clock_view").security.replaySafety)
+        assertEquals(ToolCategory.HOST_CONTROL, legacy.getValue("halo_clock_view").category)
         assertEquals(ToolCategory.COMMUNICATION, descriptor("halo_contact_editor").category)
-        assertEquals(ToolCategory.AUTOMATION, descriptor("halo_calendar_editor").category)
+        assertEquals(ToolCategory.AUTOMATION, legacy.getValue("halo_calendar_editor").category)
     }
 
     @Test
@@ -200,8 +218,8 @@ class HostToolDescriptorDispatchTest {
         assertEquals(ToolCategory.DEVICE_CONTROL, descriptor("halo_volume").category)
         assertEquals(ToolRiskClass.REVERSIBLE, descriptor("halo_volume").security.risk)
         assertEquals(ToolCategory.MEDIA, descriptor("halo_media_control").category)
-        assertEquals(ToolCategory.AUTOMATION, descriptor("halo_set_alarm").category)
-        assertEquals(ToolCategory.AUTOMATION, descriptor("halo_timer").category)
+        assertEquals(ToolCategory.AUTOMATION, legacy.getValue("halo_set_alarm").category)
+        assertEquals(ToolCategory.AUTOMATION, legacy.getValue("halo_timer").category)
         assertEquals(ToolCategory.COMMUNICATION, descriptor("halo_dial_contact").category)
         assertEquals(ToolCategory.HOST_CONTROL, descriptor("halo_open_settings").category)
         assertEquals(ToolCategory.COMMUNICATION, descriptor("halo_share_text").category)
@@ -275,7 +293,8 @@ class HostToolDescriptorDispatchTest {
         assertEquals(setOf("host.clipboard.read"), capabilityIds("halo_clipboard_read"))
         assertEquals(setOf("host.clipboard.write"), capabilityIds("halo_clipboard_write"))
         assertEquals(setOf("host.web.fetch"), capabilityIds("halo_fetch_url"))
-        assertEquals(setOf("host.timer.set"), capabilityIds("halo_timer"))
+        assertEquals(setOf("host.timer.set"), legacy.getValue("halo_timer").requirements
+            .filterIsInstance<com.halo.runtime.cognition.tools.ToolRequirement.Capability>().map { it.id.value }.toSet())
         assertEquals(setOf("host.ringer.control"), capabilityIds("halo_ringer"))
         assertEquals(setOf("host.screen.brightness"), capabilityIds("halo_brightness"))
         assertEquals(setOf("host.settings.open"), capabilityIds("halo_open_settings"))
@@ -294,9 +313,9 @@ class HostToolDescriptorDispatchTest {
             descriptor("halo_fetch_url").security.confirmation,
         )
         assertEquals(
-            "following a page's link must never be an unattended default",
+            "legacy timer dispatch requires reconciliation before retry",
             ReplaySafety.RECONCILE_BEFORE_RETRY,
-            descriptor("halo_timer").security.replaySafety,
+            legacy.getValue("halo_timer").security.replaySafety,
         )
     }
 

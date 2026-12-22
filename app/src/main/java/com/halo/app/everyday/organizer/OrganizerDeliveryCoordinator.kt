@@ -62,8 +62,16 @@ class OrganizerDeliveryCoordinator(
     /** A worker may already have drained this outbox row. Read its receipt under the same lock
      * instead of cancelling and scheduling the alert a second time. Failures stay queued for retry. */
     suspend fun reconcileCreatedReminder(record: OrganizerRecord): DeliveryReceipt? = mutex.withLock {
-        if (record.kind != OrganizerKind.REMINDER || record.repeat != null ||
+        if (record.kind !in setOf(OrganizerKind.REMINDER, OrganizerKind.ALARM, OrganizerKind.TIMER) ||
+            record.kind == OrganizerKind.REMINDER && record.repeat != null ||
             repository.get(record.id)?.version != record.version) return@withLock null
+        if (record.kind != OrganizerKind.REMINDER) {
+            if (record.id in repository.pendingScheduleIds()) reconcileLocked(record.id)
+            return@withLock repository.receipts(record.id).singleOrNull {
+                it.recordId == record.id && it.recordVersion == record.version &&
+                    it.state in setOf(DeliveryState.EXACT, DeliveryState.APPROXIMATE, DeliveryState.NOTIFICATIONS_BLOCKED, DeliveryState.FAILED)
+            }?.takeIf { repository.get(record.id)?.version == record.version }
+        }
         val start = record.time?.instant(zone()) ?: return@withLock null
         val trigger = start.minusSeconds((record.notifyBeforeMinutes ?: 0) * 60L)
         suspend fun receipt() = repository.receipts(record.id).singleOrNull {

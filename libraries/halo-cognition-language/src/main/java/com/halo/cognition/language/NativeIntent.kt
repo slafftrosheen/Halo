@@ -94,6 +94,7 @@ object NativeCommandParser {
             "vai fails ir importēts", "sprawdź stan importu", "czy plik został zaimportowany" -> return NativeImportResultIntent
         }
         if (ConversationSemantics.isExplanation(raw)) return null
+        PlannerCommands.parse(raw)?.let { return it }
         Regex("""(?:поставь|установи) таймер на (одну|две|три|четыре|пять|десять|[0-9]{1,4}) минут(?:у|ы)?""").matchEntire(command)?.let {
             val value = it.groupValues[1]
             val amount = value.toIntOrNull() ?: mapOf("одну" to 1, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5, "десять" to 10)[value]

@@ -148,16 +148,18 @@ class DailyToolFlowsTest {
         var cleared = false
         compose.setContent { HostlessHaloTheme(fontScale = 1.6f) {
             Column(Modifier.fillMaxWidth()) {
-                PlannerQuickCreate(true) { requested += it }
+                PlannerQuickCreate(true, {}) { requested += it }
                 PlannerSearchStatus("tickets") { cleared = true }
             }
         } }
-        compose.onNodeWithText("New event").assertIsDisplayed().performClick()
-        compose.onNodeWithText("New task").performClick()
-        compose.onNodeWithText("New reminder").performClick()
+        compose.onNodeWithText("Event").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Task").performClick()
+        compose.onNodeWithText("Reminder").performClick()
+        compose.onNodeWithText("Alarm").performClick()
+        compose.onNodeWithText("Timer").performClick()
         assertFalse(cleared)
         compose.onNodeWithText("Clear search").performClick()
         assertTrue(cleared)
-        assertEquals(listOf(OrganizerKind.EVENT, OrganizerKind.TASK, OrganizerKind.REMINDER), requested)
+        assertEquals(listOf(OrganizerKind.EVENT, OrganizerKind.TASK, OrganizerKind.REMINDER, OrganizerKind.ALARM, OrganizerKind.TIMER), requested)
     }
 }

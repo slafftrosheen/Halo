@@ -145,8 +145,8 @@ internal object HomeToolCatalog {
             HomeToolAction.ATTACH),
         HomeToolDescriptor("work.files", HomeToolGroup.WORK, R.string.file52_title, R.string.file52_local_scope,
             HomeToolAction.FILE_TOOLS, setOf("halo_file_tool_capabilities", "halo_text_edit", "halo_image_transform", "halo_pdf_annotation_create")),
-        HomeToolDescriptor("phone.timer", HomeToolGroup.PHONE, R.string.home_tool_timer, R.string.home_tool_timer_detail,
-            HomeToolAction.TIMER, setOf("halo_timer"), needsAnswers = true),
+        HomeToolDescriptor("phone.timer", HomeToolGroup.WORK, R.string.home_tool_timer, R.string.home_tool_timer_detail,
+            HomeToolAction.TIMER, setOf("halo_organizer_create")),
         HomeToolDescriptor("phone.apps", HomeToolGroup.PHONE, R.string.home_tool_apps, R.string.home_tool_apps_detail,
             HomeToolAction.OPEN_APP, setOf("halo_open_app"), needsAnswers = true),
         HomeToolDescriptor("phone.connections", HomeToolGroup.PHONE, R.string.home_tool_connections, R.string.home_tool_connections_detail,
@@ -174,6 +174,7 @@ internal object HomeToolCatalog {
             if (!s.microphoneGranted) return setup(HomeToolReason.ACCESS, HomeToolRecovery.PERMISSIONS)
             if (!s.speechReady) return setup(HomeToolReason.VOICE, HomeToolRecovery.VOICE)
         }
+        if (d.action == HomeToolAction.TIMER && !s.onlineAllowedByFamily) return setup(HomeToolReason.CHILD, HomeToolRecovery.SETTINGS)
         if (d.needsAnswers && s.answerOffDevice && s.privateMode && !d.onlineOnly && !d.externalHandoff)
             return setup(HomeToolReason.ANSWERS, HomeToolRecovery.ANSWERS)
         if (d.onlineOnly || d.externalHandoff || (d.needsAnswers && s.answerOffDevice)) {

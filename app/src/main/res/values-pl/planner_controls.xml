@@ -1,0 +1,35 @@
+<resources>
+    <string name="plan_event">Wydarzenie</string>
+    <string name="plan_task">Zadanie</string>
+    <string name="plan_reminder">Przypomnij</string>
+    <string name="plan_alarm">Budzik</string>
+    <string name="plan_timer">Minutnik</string>
+    <string name="plan_free">Znajdź czas</string>
+    <string name="plan_setup">Alerty i kalendarz</string>
+    <string name="plan_access">Ustaw alerty</string>
+    <string name="plan_owned">Halo planuje własne alerty. Budziki z aplikacji Zegar nadal działają osobno.</string>
+    <string name="plan_exact">Dokładny czas dozwolony</string>
+    <string name="plan_late">Alerty mogą się opóźniać</string>
+    <string name="plan_blocked">Powiadomienia Halo są wyłączone</string>
+    <string name="plan_sync">Uwzględnij zajętość w telefonie</string>
+    <string name="plan_scope">Planer i asystent używają tylko godzin zajętości. Dostęp pozwala też pokazywać tytuły na ekranie Dzisiaj. Bez kopii i dodatkowych alertów.</string>
+    <string name="plan_busy">Kalendarz telefonu · Zajęte</string>
+    <string name="plan_checked">Sprawdzono Halo i kalendarz telefonu</string>
+    <string name="plan_unavailable">Kalendarz jest niedostępny. Sprawdź dostęp lub wyłącz synchronizację zajętości.</string>
+    <string name="plan_voice">Spróbuj powiedzieć</string>
+    <string name="plan_example">„Dodaj zadanie kup mleko” · „Wstrzymaj minutnik” · „Pokaż alarmy”</string>
+    <string name="plan_more">Więcej opcji</string>
+    <string name="plan_simple">Szybkie ustawienia</string>
+    <string name="plan_start">Uruchom</string>
+    <string name="plan_minutes">%1$d min</string>
+    <string name="plan_seconds">Sekundy</string>
+    <string name="plan_weekdays">Dni robocze</string>
+    <string name="plan_weekend">Weekendy</string>
+    <string name="plan_once">Raz</string>
+    <string name="plan_future">Wybierz przyszłą godzinę.</string>
+    <string name="plan_invalid">Sprawdź datę, godzinę i czas trwania.</string>
+    <string name="plan_overlap">Pokrywa się z zajętym terminem w telefonie.</string>
+    <string name="plan_tools">Narzędzia planera</string>
+    <string name="plan_alert">Alert Halo</string>
+    <string name="plan_dictation">Powiedz „Dodaj zadanie kup mleko” lub podyktuj przypomnienie.</string>
+</resources>

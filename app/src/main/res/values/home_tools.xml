@@ -80,7 +80,7 @@
     <string name="home_tool_python">Python / data sandbox</string>
     <string name="home_tool_python_future">In development. No Python code runs here. A future data sandbox must be isolated and require an explicit run action.</string>
     <string name="home_tool_timer">Timers</string>
-    <string name="home_tool_timer_detail">Choose a duration and review the request before running it through Halo. The Android clock app controls the final timer.</string>
+    <string name="home_tool_timer_detail">Choose a duration and approve the timer in Halo Planner.</string>
     <string name="home_tool_apps">Open an app</string>
     <string name="home_tool_apps_detail">Prepare an app-opening request through the existing phone action pipeline.</string>
     <string name="home_tool_connections">Connected services</string>

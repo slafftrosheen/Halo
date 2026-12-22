@@ -38,7 +38,7 @@ internal fun PlannerFindTimeSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.sp13_find_time), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.sp13_find_time_q))
-            Text(stringResource(R.string.sp13_free_time_scope), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.plan_scope), style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(title, { title = it.take(200) }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(uiText("Title")) }, singleLine = true, enabled = !state.busy)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -60,6 +60,7 @@ internal fun PlannerFindTimeSheet(
             state.error?.let { EverydayMessage(it, true) }
             val slots = state.freeSlots.takeIf { requested == (minutes to days) && !state.busy && state.error == null }
             if (slots != null) {
+                Text(stringResource(if (state.phoneChecked) R.string.plan_checked else R.string.sp13_free_time_scope))
                 if (slots.isEmpty()) {
                     Text(stringResource(R.string.sp13_no_slots))
                 } else {

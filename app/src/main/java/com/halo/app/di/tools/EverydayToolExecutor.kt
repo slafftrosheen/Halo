@@ -54,6 +54,7 @@ class EverydayToolExecutor(
     private val knowledge: () -> OfflineKnowledge = { error("Offline knowledge is unavailable") },
     private val keepArticle: (suspend (SavedArticleIdentity) -> com.halo.app.data.workspace.WorkspaceContinuityItem)? = null,
     private val phoneCity: suspend () -> OfflineCity? = { null },
+    private val phoneBusy: suspend (LocalDate, Int, ZoneId) -> List<com.halo.app.ui.planner.v13.Busy>? = { _, _, _ -> null },
     private val settleReminder: (suspend (OrganizerRecord) -> DeliveryReceipt?)? = null,
 ) : ToolExecutor, ToolPreflightProvider {
     override fun definitions() = EverydayToolContracts.definitions.filter { it.name != "halo_source_keep_article" || keepArticle != null }
@@ -187,8 +188,12 @@ class EverydayToolExecutor(
                 if (a.keys.any { it in setOf("freeMinutes", "freeDays", "zoneId") }) {
                     require(a.keys == setOf("freeMinutes", "freeDays", "zoneId"))
                     val zone = ZoneId.of(a.string("zoneId"))
-                    val slots = organizer.freeTimes(a.long("freeMinutes"), a.long("freeDays").toInt(), zone)
-                    return JSONObject().put("zoneId", zone.id).put("availableSlots", JSONArray(slots.map {
+                    require(!child)
+                    val asOf = clock.instant()
+                    val days = a.long("freeDays").toInt()
+                    val busy = phoneBusy(asOf.atZone(zone).toLocalDate(), days, zone)
+                    val slots = organizer.freeTimes(a.long("freeMinutes"), days, zone, busy.orEmpty(), asOf)
+                    return JSONObject().put("phoneBusyChecked", busy != null).put("zoneId", zone.id).put("availableSlots", JSONArray(slots.map {
                         JSONObject().put("start", it.start.toString()).put("end", it.end.toString())
                     }))
                 }
@@ -238,7 +243,8 @@ class EverydayToolExecutor(
                 val p=a.map("record");val kind=OrganizerKind.valueOf(p.string("kind"))
                 val start = p.optionalMap("time")?.let(::time)
                 // Approval may arrive after the exact proposed instant. Never roll it to the next day.
-                if (kind == OrganizerKind.REMINDER && "repeat" !in p) {
+                if (kind == OrganizerKind.ALARM || kind == OrganizerKind.REMINDER && "repeat" !in p ||
+                    kind == OrganizerKind.EVENT && start?.startOffset != null && "repeat" !in p) {
                     require(requireNotNull(start).instant(ZoneId.systemDefault()) > clock.instant())
                 }
                 val examDate = p.optionalString("examDate")?.let(LocalDate::parse)
@@ -254,10 +260,7 @@ class EverydayToolExecutor(
                     p.optionalString("location").orEmpty(),p.optionalLong("leaveBeforeMinutes")?.toInt(),
                     p.optionalString("calendar")?.let(OrganizerCalendar::valueOf) ?: OrganizerCalendar.PERSONAL, studyExam = plan?.first)
                 val result = saved(value)
-                if (kind == OrganizerKind.REMINDER) {
-                    result.getJSONObject("record").put("startOffset", value.time?.startOffset?.toString())
-                }
-                if (kind == OrganizerKind.REMINDER && value.repeat == null && settleReminder != null) {
+                if ((kind == OrganizerKind.REMINDER && value.repeat == null || kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER)) && settleReminder != null) {
                     EverydayWriteAuthority.requireCurrent()
                     val receipt = try {
                         settleReminder.invoke(value)
@@ -287,6 +290,7 @@ class EverydayToolExecutor(
                 saved(organizer.repository.save(next,value.version,a["resetOccurrences"]==true))
             }
             "halo_organizer_action" -> {
+                a.optionalString("expectedTitle")?.let { require(organizer.requireCurrent(id(), version()).title == it) }
                 val at=a.optionalString("originalStart")?.let(Instant::parse)
                 val value=when(a.string("action")) {
                     "COMPLETE" -> organizer.completeTask(id(),version(),at)
@@ -316,9 +320,10 @@ class EverydayToolExecutor(
                 }
             }
             "halo_organizer_delivery" -> {
-                organizer.requireCurrent(id(),version())
+                val target = organizer.requireCurrent(id(),version())
+                a.optionalString("expectedTitle")?.let { require(target.title == it) }
                 val receipt=requireNotNull(organizer.repository.receipts(id()).find {it.occurrenceKey==a.string("occurrenceKey") && it.recordVersion==version()})
-                if(a.string("action")=="SNOOZE") saved(organizer.repository.snoozeDelivery(receipt.occurrenceKey,version(),Duration.ofMinutes(a.long("minutes")),elapsedMs(),bootId()))
+                if(a.string("action")=="SNOOZE") saved(organizer.repository.snoozeDelivery(receipt.occurrenceKey,version(),Duration.ofMinutes(a.long("minutes")),elapsedMs(),bootId())).put("snoozed", receipt.occurrenceKey)
                 else JSONObject().put("dismissed",organizer.repository.dismissDelivery(receipt.occurrenceKey,version())).put("occurrenceKey",receipt.occurrenceKey)
             }
             "halo_planner_reschedule" -> saved(organizer.rescheduleEvent(id(), version(), Instant.parse(a.string("originalStart")),
@@ -522,7 +527,11 @@ class EverydayToolExecutor(
             val appearance = settings.appearance(calendar)
             JSONObject().put("calendar",calendar.name).put("visible",appearance.visible).put("color",appearance.color.name)
         }))
-    private fun saved(r: OrganizerRecord)=JSONObject().put("record",summary(r)).put("saved",true).put("deliveryConfirmed",false)
+    private fun saved(r: OrganizerRecord)=JSONObject().put("record",summary(r)
+        .put("startOffset", r.time?.startOffset?.toString()).put("end", r.time?.end?.toString())
+        .put("endOffset", r.time?.endOffset?.toString()).put("timerDurationMs", r.timer?.durationMs)
+        .put("timerRunning", r.timer?.let { it.startedAt != null }).put("frequency", r.repeat?.frequency?.name)
+        .put("weekdays", r.repeat?.weekdays?.takeIf { it.isNotEmpty() }?.let { JSONArray(it.sorted().map { day -> day.name }) })).put("saved",true).put("deliveryConfirmed",false)
     private fun occurrence(o: OrganizerOccurrence)=summary(o.record).put("originalStart",o.originalStart.toString()).put("startInstant",o.start.toString()).put("endInstant",o.end?.toString()).put("completed",o.completed)
         .put("examLessonIds", JSONArray(o.examLessons.map { it.sessionId }))
     private fun receipt(r: DeliveryReceipt)=JSONObject().put("occurrenceKey",r.occurrenceKey).put("recordVersion",r.recordVersion).put("triggerAt",r.triggerAt.toString()).put("state",r.state.name).put("updatedAt",r.updatedAt.toString()).put("snoozedUntil",r.snoozedUntil?.toString())

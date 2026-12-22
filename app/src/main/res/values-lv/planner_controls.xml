@@ -1,0 +1,35 @@
+<resources>
+    <string name="plan_event">Notikums</string>
+    <string name="plan_task">Uzdevums</string>
+    <string name="plan_reminder">Atgādināt</string>
+    <string name="plan_alarm">Modinātājs</string>
+    <string name="plan_timer">Taimeris</string>
+    <string name="plan_free">Atrast laiku</string>
+    <string name="plan_setup">Brīdinājumi un kalendārs</string>
+    <string name="plan_access">Iestatīt brīdinājumus</string>
+    <string name="plan_owned">Halo plāno savus brīdinājumus. Pulksteņa modinātāji joprojām darbojas atsevišķi.</string>
+    <string name="plan_exact">Precīzs laiks atļauts</string>
+    <string name="plan_late">Brīdinājumi var kavēties</string>
+    <string name="plan_blocked">Halo paziņojumi izslēgti</string>
+    <string name="plan_sync">Ņemt vērā tālruņa kalendāru</string>
+    <string name="plan_scope">Plānotājs un asistents izmanto tikai aizņemtos laikus. Piekļuve ļauj arī skatā Šodien rādīt nosaukumus. Bez kopijām vai papildu brīdinājumiem.</string>
+    <string name="plan_busy">Tālruņa kalendārs · Aizņemts</string>
+    <string name="plan_checked">Pārbaudīts Halo un tālruņa kalendārs</string>
+    <string name="plan_unavailable">Kalendārs nav pieejams. Pārbaudiet piekļuvi vai atslēdziet sinhronizāciju.</string>
+    <string name="plan_voice">Mēģiniet teikt</string>
+    <string name="plan_example">“Pievieno uzdevumu pirkt pienu” · “Pauzē taimeri” · “Rādi modinātājus”</string>
+    <string name="plan_more">Vairāk iespēju</string>
+    <string name="plan_simple">Ātrā iestatīšana</string>
+    <string name="plan_start">Sākt</string>
+    <string name="plan_minutes">%1$d min</string>
+    <string name="plan_seconds">Sekundes</string>
+    <string name="plan_weekdays">Darbdienās</string>
+    <string name="plan_weekend">Brīvdienās</string>
+    <string name="plan_once">Vienreiz</string>
+    <string name="plan_future">Izvēlieties laiku nākotnē.</string>
+    <string name="plan_invalid">Pārbaudiet datumu, laiku un ilgumu.</string>
+    <string name="plan_overlap">Pārklājas ar aizņemtu laiku tālruņa kalendārā.</string>
+    <string name="plan_tools">Plānotāja rīki</string>
+    <string name="plan_alert">Halo brīdinājums</string>
+    <string name="plan_dictation">Izmēģiniet “Pievieno uzdevumu pirkt pienu” vai diktējiet atgādinājumu.</string>
+</resources>

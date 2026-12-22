@@ -7,7 +7,12 @@ import org.junit.Test
 class HomeRequestRoutingTest {
     @Test fun recordedActionsHaveReadablePlanLabelsWithoutGuessingUnknownSteps() {
         assertEquals("Add an item to Planner", homeActionDescription("halo_organizer_create"))
-        assertEquals("Send the alarm to Clock", homeActionDescription("halo_set_alarm"))
+        assertEquals(null, homeActionDescription("halo_set_alarm"))
+        assertEquals("Add an item to Planner", homeActionDescription("halo_organizer_create"))
+        listOf("Pause timer", "Open Planner", "Open calendar", "Create a calendar event", "Открой планировщик",
+            "Atver plānotāju", "Otwórz planer").forEach {
+            assertEquals(it, HomeRequestKind.LOCAL_ACTION, homeRequestKind(it))
+        }
         assertEquals("Check your sources and saved headlines", homeActionDescription("halo_source_query"))
         assertNull(homeActionDescription("unknown operation"))
     }

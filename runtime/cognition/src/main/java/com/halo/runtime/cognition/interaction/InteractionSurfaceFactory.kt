@@ -119,6 +119,15 @@ class DefaultInteractionSurfaceFactory : InteractionSurfaceFactory {
         return when (request) {
             is AgentInputRequest.Approval -> {
                 val reminder = reminderReview(request, run)
+                val planner = if (request.toolId.value in setOf("halo_organizer_create", "halo_organizer_action", "halo_organizer_delivery"))
+                    pendingArguments(request, run)?.let { args ->
+                        val record = args["record"] as? Map<*, *>
+                        if (record != null && record.keys.all { it in setOf("title", "kind", "time", "timerDurationMs", "repeat") })
+                            com.halo.runtime.cognition.native.plannerLabel(record)
+                        else (args["expectedTitle"] as? String)?.let { title ->
+                            "${args["action"]} · $title" + (args["minutes"]?.let { " · $it min" } ?: "")
+                        }
+                    } else null
                 val note = noteReview(request, run)
                 val memory = memoryReview(request, run)
                 val riskLevel = runCatching { InteractionRiskLevel.valueOf(request.risk) }
@@ -126,15 +135,17 @@ class DefaultInteractionSurfaceFactory : InteractionSurfaceFactory {
                 val content = InteractionContent.Confirmation(
                     subject = when {
                         reminder != null -> "Save reminder"
+                        planner != null -> "Review Halo Planner change"
                         note != null -> "Save to Notebook"
                         memory != null -> "Save to Memory"
                         else -> request.action
                     },
-                    detail = reminder ?: note ?: memory ?: request.detail,
+                    detail = reminder ?: planner ?: note ?: memory ?: request.detail,
                     risk = InteractionRiskPresentation(
                         level = riskLevel,
                         summary = when {
                             reminder != null -> "Adds one reminder to Planner. Alerts depend on Android notification settings."
+                            planner != null -> "Only Halo Planner will change. Alerts use Halo notification settings."
                             note != null -> "Adds one note. You can edit or delete it later."
                             memory != null -> "HALO can use this fact in future chats when Memory is enabled."
                             else -> request.detail

@@ -71,6 +71,37 @@ class EverydayToolExecutorTest {
         "kind" to "REMINDER", "title" to "call Mother",
         "time" to mapOf("start" to start, "zoneId" to "Europe/Riga", "startOffset" to "+02:00")))
 
+    @Test fun plannerVoice() = runBlocking {
+        val cmd = com.halo.cognition.language.NativePlannerIntent("PAUSE")
+        val timer = json(call("halo_organizer_create", mapOf("record" to mapOf("kind" to "TIMER",
+            "title" to "Tea", "timerDurationMs" to 60000L)))).getJSONObject("record")
+        assertTrue(timer.getBoolean("timerRunning"))
+        val args = requireNotNull(useCases.voiceTarget(cmd, now, 1000, "boot"))
+        assertEquals(timer.getString("id"), args["id"])
+        assertTrue(call("halo_organizer_action", args + ("expectedTitle" to "Wrong")) is ToolExecutionResult.Rejected)
+        assertFalse(json(call("halo_organizer_action", args)).getJSONObject("record").getBoolean("timerRunning"))
+        assertFalse(call("halo_organizer_action", args) is ToolExecutionResult.Success)
+        val resume = requireNotNull(useCases.voiceTarget(cmd.copy(action = "RESUME"), now, 1000, "boot"))
+        assertTrue(json(call("halo_organizer_action", resume)).getJSONObject("record").getBoolean("timerRunning"))
+        useCases.create(OrganizerKind.TIMER, "Coffee", timerDurationMs = 90000)
+        assertNull(useCases.voiceTarget(cmd, now, 1000, "boot"))
+        assertNotNull(useCases.voiceTarget(cmd.copy(title = "Coffee"), now, 1000, "boot"))
+        assertFalse(call("halo_organizer_create", mapOf("record" to mapOf("kind" to "ALARM", "title" to "Late",
+            "time" to mapOf("start" to "2026-11-03T11:00", "zoneId" to "UTC")))) is ToolExecutionResult.Success)
+    }
+
+    @Test fun phoneBusy() = runBlocking {
+        val day = now.atZone(ZoneOffset.UTC).toLocalDate()
+        val busy = com.halo.app.ui.planner.v13.Busy(day.atTime(12, 0), day.atTime(15, 0))
+        val slots = useCases.freeTimes(30, 1, ZoneOffset.UTC, listOf(busy))
+        assertEquals(day.atTime(15, 15), slots.first().start)
+        val allDay = com.halo.app.everyday.organizer.android.PlannerCalendarSync.busy(
+            Instant.parse("2026-11-03T00:00:00Z").toEpochMilli(), Instant.parse("2026-11-04T00:00:00Z").toEpochMilli(),
+            true, ZoneId.of("America/New_York"), day.atStartOfDay(), day.plusDays(1).atStartOfDay())
+        assertEquals(day.atStartOfDay(), requireNotNull(allDay).start)
+        assertTrue(useCases.freeTimes(30, 1, ZoneOffset.UTC, listOf(allDay)).isEmpty())
+    }
+
     @Test fun reminderReceipt() = runBlocking {
         var calls = 0
         val port = object : OrganizerDeliveryPort {

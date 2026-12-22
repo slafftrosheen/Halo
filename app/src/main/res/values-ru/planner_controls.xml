@@ -1,0 +1,35 @@
+<resources>
+    <string name="plan_event">Событие</string>
+    <string name="plan_task">Задача</string>
+    <string name="plan_reminder">Напомнить</string>
+    <string name="plan_alarm">Будильник</string>
+    <string name="plan_timer">Таймер</string>
+    <string name="plan_free">Найти время</string>
+    <string name="plan_setup">Оповещения и календарь</string>
+    <string name="plan_access">Настроить оповещения</string>
+    <string name="plan_owned">Halo управляет своими оповещениями. Будильники в «Часах» продолжают работать отдельно.</string>
+    <string name="plan_exact">Точное время разрешено</string>
+    <string name="plan_late">Оповещения могут опоздать</string>
+    <string name="plan_blocked">Уведомления Halo отключены</string>
+    <string name="plan_sync">Учитывать занятость в телефоне</string>
+    <string name="plan_scope">Планировщик и ассистент учитывают только занятость. Доступ также позволяет показывать названия событий на экране «Сегодня». Без копий и дополнительных сигналов.</string>
+    <string name="plan_busy">Календарь телефона · Занято</string>
+    <string name="plan_checked">Проверены Halo и календарь телефона</string>
+    <string name="plan_unavailable">Календарь недоступен. Проверьте доступ или отключите синхронизацию занятости.</string>
+    <string name="plan_voice">Попробуйте сказать</string>
+    <string name="plan_example">«Добавь задачу купить молоко» · «Приостанови таймер» · «Покажи будильники»</string>
+    <string name="plan_more">Другие настройки</string>
+    <string name="plan_simple">Быстрая настройка</string>
+    <string name="plan_start">Запустить</string>
+    <string name="plan_minutes">%1$d мин</string>
+    <string name="plan_seconds">Секунды</string>
+    <string name="plan_weekdays">По будням</string>
+    <string name="plan_weekend">По выходным</string>
+    <string name="plan_once">Один раз</string>
+    <string name="plan_future">Выберите время в будущем.</string>
+    <string name="plan_invalid">Проверьте дату, время и длительность.</string>
+    <string name="plan_overlap">Пересечение с событием в телефоне.</string>
+    <string name="plan_tools">Инструменты планировщика</string>
+    <string name="plan_alert">Оповещение Halo</string>
+    <string name="plan_dictation">Попробуйте «Поставь таймер на 10 минут», «Добавь задачу купить молоко» или «Напомни позвонить маме завтра в 9».</string>
+</resources>

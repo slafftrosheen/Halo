@@ -2,13 +2,12 @@
   "id": "halo.phone.actions",
   "schemaVersion": 2,
   "name": "Phone actions",
-  "description": "Deterministic Android phone actions: alarms, apps, volume, flashlight, contacts, dialing, settings, navigation, web and media. Prefer these over screen automation whenever a dedicated Android capability exists.",
+  "description": "Deterministic Android phone actions: apps, volume, flashlight, contacts, dialing, settings, navigation, web and media. Prefer these over screen automation whenever a dedicated Android capability exists.",
   "category": "DEVICE",
   "risk": "EXTERNAL_SIDE_EFFECT",
   "tools": [
     "halo_list_apps",
     "halo_open_app",
-    "halo_set_alarm",
     "halo_volume",
     "halo_flashlight",
     "halo_find_contact",
@@ -22,11 +21,7 @@
     "halo_media_control",
     "halo_ringer",
     "halo_brightness",
-    "halo_timer",
-    "halo_clock_view",
-    "halo_clock_modify",
-    "halo_contact_editor",
-    "halo_calendar_editor"
+    "halo_contact_editor"
   ],
   "toolDefinitions": [
     {
@@ -35,10 +30,6 @@
     },
     {
       "toolId": "halo_open_app",
-      "risk": "EXTERNAL_SIDE_EFFECT"
-    },
-    {
-      "toolId": "halo_set_alarm",
       "risk": "EXTERNAL_SIDE_EFFECT"
     },
     {
@@ -103,24 +94,7 @@
       ]
     },
     {
-      "toolId": "halo_timer",
-      "risk": "EXTERNAL_SIDE_EFFECT"
-    },
-    {
-      "toolId": "halo_clock_view",
-      "risk": "EXTERNAL_SIDE_EFFECT"
-    },
-    {
-      "toolId": "halo_clock_modify",
-      "risk": "EXTERNAL_SIDE_EFFECT"
-    },
-    {
       "toolId": "halo_contact_editor",
-      "risk": "EXTERNAL_SIDE_EFFECT",
-      "requiredPermissions": []
-    },
-    {
-      "toolId": "halo_calendar_editor",
       "risk": "EXTERNAL_SIDE_EFFECT",
       "requiredPermissions": []
     }

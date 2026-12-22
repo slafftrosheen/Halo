@@ -115,9 +115,11 @@ class OrganizerUseCases(
         minutes: Long,
         days: Int,
         displayZone: ZoneId,
+        phoneBusy: List<com.halo.app.ui.planner.v13.Busy> = emptyList(),
+        asOf: Instant = clock.instant(),
     ): List<com.halo.app.ui.planner.v13.Slot> {
         require(minutes in 15..240 && days in 1..7)
-        val now = clock.instant().atZone(displayZone).toLocalDateTime()
+        val now = asOf.atZone(displayZone).toLocalDateTime()
         val from = now.withSecond(0).withNano(0).plusMinutes(15L - now.minute % 15L)
         val until = now.toLocalDate().plusDays((days - 1).toLong()).atTime(21, 0)
         if (from >= until) return emptyList()
@@ -132,7 +134,7 @@ class OrganizerUseCases(
                 )
             }
         val remaining = java.time.temporal.ChronoUnit.DAYS.between(from.toLocalDate(), until.toLocalDate()).toInt() + 1
-        return com.halo.app.ui.planner.v13.FindTime.options(busy, from, remaining, Duration.ofMinutes(minutes))
+        return com.halo.app.ui.planner.v13.FindTime.options(busy + phoneBusy, from, remaining, Duration.ofMinutes(minutes))
     }
 }
 

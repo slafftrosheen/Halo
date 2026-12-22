@@ -1,20 +1,22 @@
 {
   "id": "halo.reminders",
   "schemaVersion": 2,
-  "name": "Alarms, timers & settings",
-  "description": "Set clock alarms and countdown timers, open specific Android settings screens, and share text through the Android share sheet.",
+  "name": "Settings & sharing",
+  "description": "Open specific Android settings screens, and share text through the Android share sheet.",
   "category": "AUTOMATION",
   "risk": "EXTERNAL_SIDE_EFFECT",
   "tools": [
-    "halo_set_alarm",
-    "halo_timer",
     "halo_open_settings",
     "halo_share_text"
   ],
   "toolDefinitions": [
-    { "toolId": "halo_set_alarm", "risk": "EXTERNAL_SIDE_EFFECT" },
-    { "toolId": "halo_timer", "risk": "EXTERNAL_SIDE_EFFECT" },
-    { "toolId": "halo_open_settings", "risk": "REVERSIBLE" },
-    { "toolId": "halo_share_text", "risk": "EXTERNAL_SIDE_EFFECT" }
+    {
+      "toolId": "halo_open_settings",
+      "risk": "REVERSIBLE"
+    },
+    {
+      "toolId": "halo_share_text",
+      "risk": "EXTERNAL_SIDE_EFFECT"
+    }
   ]
 }

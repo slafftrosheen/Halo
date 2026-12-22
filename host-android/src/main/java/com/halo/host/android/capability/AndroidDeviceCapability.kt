@@ -5,10 +5,7 @@ import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
-import android.content.Intent
-import android.provider.AlarmClock
 import android.text.format.DateFormat
-import com.halo.cognition.language.TemporalValue
 import com.halo.runtime.cognition.Capability
 import com.halo.runtime.cognition.DeviceTask
 import com.halo.runtime.cognition.Outcome
@@ -34,15 +31,8 @@ class AndroidDeviceCapability(private val context: Context) : Capability {
                     Outcome.Success("It's $formatted.")
                 }
 
-                action == "set_alarm" -> setSystemAlarm(task.parameters["target"] as? String ?: "", task.parameters)
-
-                action == "show_alarms" -> {
-                    context.startActivity(
-                        Intent(AlarmClock.ACTION_SHOW_ALARMS)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                    Outcome.Dispatched("Alarm list requested", "Android Clock")
-                }
+                action == "set_alarm" || action == "show_alarms" ->
+                    Outcome.PermanentFailure("Use Halo Planner to manage alarms.")
 
                 action.contains("flashlight_on") || action.contains("turn_on_flashlight") -> {
                     if (setFlashlightState(true)) {
@@ -105,15 +95,5 @@ class AndroidDeviceCapability(private val context: Context) : Capability {
     private fun adjustVolume(direction: Int) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
-    }
-
-    private val alarmAction = AndroidAlarmAction(context)
-
-    private fun setSystemAlarm(expression: String, parameters: Map<String, Any> = emptyMap()): Outcome {
-        return alarmAction.execute(
-            temporalValue = parameters["temporal_value"] as? TemporalValue,
-            timeExpression = expression,
-            skipUi = false,
-        )
     }
 }

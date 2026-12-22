@@ -60,6 +60,22 @@ class EverydayFormsRenderingTest {
     @Test @Config(qualifiers = "lv-rLV-w360dp-h800dp") fun latvianEditorAt200Percent() = editor(2f, false)
     @Test @Config(qualifiers = "pl-rPL-w360dp-h800dp") fun polishEditorAt200Percent() = editor(2f, true)
 
+    @Test fun dictationStartsTimerOnlyOnSaveAndKeepsEventLength() {
+        val clock = java.time.Clock.fixed(Instant.parse("2026-03-27T18:00:00Z"), java.time.ZoneId.of("Europe/Riga"))
+        val timer = requireNotNull(plannerVoiceDraft("Set a timer for 10 minutes", clock))
+        assertEquals(OrganizerKind.TIMER, timer.base.kind)
+        assertEquals(null, timer.base.timer?.startedAt)
+        val later = clock.instant().plusSeconds(120)
+        assertEquals(later, timer.record(later, 5000, "test").timer?.startedAt)
+        val alarm = requireNotNull(plannerVoiceDraft("set an alarm for 7 am on weekdays", clock))
+        assertEquals("2026-03-30", alarm.date)
+        assertEquals(5, alarm.weekdays.size)
+        val event = requireNotNull(plannerVoiceDraft("Schedule Check-in tomorrow at 14:00 for 30 minutes", clock))
+        val moved = event.shiftStart(LocalDateTime.parse("2026-03-28T23:45"))
+        assertEquals("2026-03-29", moved.endDate)
+        assertEquals("00:15", moved.endTime)
+    }
+
     private fun editor(scale: Float, dark: Boolean, restore: Boolean = false) {
         val original = OrganizerDraft(OrganizerRecord("fixture", OrganizerKind.EVENT, "Reviewed calendar event",
             time = OrganizerTime(LocalDateTime.parse("2026-11-03T09:00"), LocalDateTime.parse("2026-11-03T10:00"), "Europe/Riga"),
@@ -80,9 +96,9 @@ class EverydayFormsRenderingTest {
         compose.onNodeWithText(edit).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(scale, layouts.single().layoutInput.density.fontScale, .001f)
         compose.onAllNodes(isRoot()).onLast().captureRoboImage()
-        compose.onNodeWithText(cancel).performScrollTo().performClick()
+        compose.onNodeWithText(cancel).assertIsDisplayed().performClick()
         compose.onNodeWithText(keep).performClick()
-        compose.onNodeWithText(save).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(save).assertIsDisplayed()
         compose.onNodeWithText("Unsaved local edit").assertExists()
     }
 

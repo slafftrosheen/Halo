@@ -56,6 +56,7 @@ data class OrganizerPageState(
     val selectedOccurrence: OrganizerOccurrence? = null, val occurrenceMissing: Boolean = false,
     val linkChoices: List<OrganizerLinkChoice> = emptyList(),
     val leaveBy: PlannerLeaveByReview? = null,
+    val phoneChecked: Boolean = false,
     val freeSlots: List<com.halo.app.ui.planner.v13.Slot>? = null,
 )
 
@@ -217,7 +218,8 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
         val now = Instant.ofEpochMilli(System.currentTimeMillis())
         val localNow = LocalDateTime.now()
         val scannedStart = sourceTime?.let { time -> localNow.toLocalDate().atTime(time) }
-        val start = if (scannedStart == null) selectedDate?.takeIf { it != localNow.toLocalDate() }?.atTime(9, 0)
+        val start = if (scannedStart == null) selectedDate?.takeIf { it != localNow.toLocalDate() &&
+            (kind !in setOf(OrganizerKind.ALARM, OrganizerKind.REMINDER) || it > localNow.toLocalDate()) }?.atTime(9, 0)
             ?: localNow.plusHours(1).withSecond(0).withNano(0)
             else if (scannedStart > localNow) scannedStart else scannedStart.plusDays(1)
         val record = OrganizerRecord(java.util.UUID.randomUUID().toString(), kind, "New item", time =
@@ -225,8 +227,13 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
                 if (kind == OrganizerKind.EVENT) start.plusHours(1) else null, ZoneId.systemDefault().id),
             timer = if (kind == OrganizerKind.TIMER) TimerState(300_000, 300_000) else null,
             parentId = parentId, sourceUrl = sourceUrl, sourceLabel = sourceLabel, createdAt = now)
-        draft(OrganizerDraft(record, true, title = sourceTitle.orEmpty(),
+        draft(OrganizerDraft(record, true, title = sourceTitle ?: if (kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER)) app.getString(kind.plannerName()) else "",
             spokenReview = sourceTime != null, spokenDateGuess = sourceTime != null))
+    }
+    internal fun previewDictation(value: OrganizerDraft) {
+        if (state.value.kids || state.value.busy || state.value.draft != null || !value.creating) return
+        val kind = value.base.kind
+        draft(if (kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER)) value.copy(title = app.getString(kind.plannerName())) else value)
     }
     internal fun previewSpokenReminder(candidate: PlannerReminderCandidate) {
         if (state.value.kids || state.value.busy || state.value.draft != null) return
@@ -240,6 +247,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
 
     internal fun previewNaturalAdd(text: String, now: LocalDateTime = LocalDateTime.now()) {
         if (state.value.kids || state.value.busy || state.value.draft != null) return
+        plannerVoiceDraft(text)?.let { previewDictation(it); return }
         val proposed = com.halo.app.ui.planner.v13.NaturalAdd.parse(text, now.toLocalDate())
         val title = proposed.title.ifBlank { text.trim() }.take(200)
         if (title.isBlank()) return
@@ -262,8 +270,17 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
     internal fun findFreeTime(minutes: Long, days: Int, zone: ZoneId) {
         if (state.value.kids || minutes !in 15..240 || days !in 1..7) return
         work {
-            val slots = Graph.organizerUseCases.freeTimes(minutes, days, zone)
-            mutable.update { it.copy(freeSlots = slots) }
+            val asOf = Instant.now()
+            val busy = try {
+                com.halo.app.everyday.organizer.android.PlannerCalendarSync.read(app, asOf.atZone(zone).toLocalDate(), days, zone)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                mutable.update { it.copy(freeSlots = null, error = app.getString(com.halo.app.R.string.plan_unavailable)) }
+                return@work
+            }
+            val slots = Graph.organizerUseCases.freeTimes(minutes, days, zone, busy.orEmpty(), asOf)
+            com.halo.app.everyday.EverydayWriteAuthority.requireCurrent()
+            mutable.update { it.copy(freeSlots = slots, phoneChecked = busy != null) }
         }
     }
 
@@ -383,6 +400,9 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
             requireNotNull(resolveLink(id))
         }
         val record = draft.record(Instant.ofEpochMilli(System.currentTimeMillis()), OrganizerAndroidClock.elapsedMs(), OrganizerAndroidClock.bootId(app))
+        if (draft.creating && record.kind in setOf(OrganizerKind.ALARM, OrganizerKind.REMINDER)) {
+            require(requireNotNull(record.time).instant(ZoneId.systemDefault()) > Instant.now())
+        }
         val value = if (draft.occurrence != null) Graph.organizerRepository.saveOverride(
             (draft.originalOverride ?: OccurrenceOverride(record.id, draft.occurrence, OccurrenceDisposition.REPLACED, record.time))
                 .copy(disposition = if (draft.originalOverride?.disposition == OccurrenceDisposition.COMPLETED) OccurrenceDisposition.COMPLETED else OccurrenceDisposition.REPLACED,

@@ -8,7 +8,7 @@ internal enum class HomeRequestKind { ANSWER, LOCAL_ACTION, STOP_SPEECH, REPEAT_
 internal fun homeActionDescription(operation: String): String? = when (operation) {
     "halo_organizer_create" -> "Add an item to Planner"
     "halo_source_query" -> "Check your sources and saved headlines"
-    "halo_set_alarm" -> "Send the alarm to Clock"
+    "halo_organizer_action", "halo_organizer_delivery" -> "Review Planner change"
     "halo_search_notebook" -> "Search your saved work"
     "halo_search_memory" -> "Check your saved memories"
     "halo_remember" -> "Review a personal memory"
@@ -57,7 +57,7 @@ internal fun homeRequestKind(text: String): HomeRequestKind {
         NativeRepeatReplyIntent -> HomeRequestKind.REPEAT_REPLY
         is NativeCodeStarterIntent, is com.halo.cognition.language.NativeProjectReviewIntent, is NativeMapDirectionsIntent, is NativeGoogleMailIntent, is NativeServiceSearchIntent, NativeImportResultIntent,
         is NativeHaloScreenIntent, is NativeTodayWidgetIntent, NativePhotoResultIntent,
-        is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
+        NativeCalendarEditorIntent, is NativePlannerIntent, is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
         is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
         is NativeDestinationIntent -> when (intent.destination) {
             NativeDestination.PHOTO_CAPTURE -> HomeRequestKind.LOCAL_ACTION

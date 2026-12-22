@@ -13,7 +13,7 @@ class GuidedCapabilitySetupTest {
         )
 
         assertEquals(
-            listOf("microphone", "notifications", "contacts", "calendar_read", "calendar_write", "camera", "location", "bluetooth", "nearby_wifi"),
+            listOf("microphone", "notifications", "contacts", "calendar_read", "camera", "location", "bluetooth", "nearby_wifi"),
             plan.map { it.id },
         )
         assertEquals(setOf("android.permission.RECORD_AUDIO"), plan.first().permissions)
@@ -28,7 +28,7 @@ class GuidedCapabilitySetupTest {
         )
 
         assertEquals(
-            listOf("contacts", "calendar_read", "calendar_write", "bluetooth", "nearby_wifi"),
+            listOf("contacts", "calendar_read", "bluetooth", "nearby_wifi"),
             plan.map { it.id },
         )
     }
@@ -72,7 +72,7 @@ class GuidedCapabilitySetupTest {
     @Test fun sequenceSkipsGrantedAttemptedSkippedAndUnavailableIncludingInterruptedRequest() {
         val inventory = guidedCapabilityInventory(35)
         assertEquals("camera", nextGuidedCapability(inventory, "microphone", setOf("notifications"),
-            setOf("contacts"), setOf("calendar_read"), setOf("calendar_write")))
+            setOf("contacts"), setOf("calendar_read"), emptySet()))
         assertEquals("notifications", nextGuidedCapability(inventory, null, emptySet(), setOf("microphone"), emptySet(), emptySet()))
         assertEquals(null, nextGuidedCapability(inventory, "exact_alarm", emptySet(), emptySet(), emptySet(), emptySet()))
     }

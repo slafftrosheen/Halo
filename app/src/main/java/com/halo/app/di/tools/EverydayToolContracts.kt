@@ -56,7 +56,7 @@ object EverydayToolContracts {
         def("halo_organizer_query","Read saved Halo Planner records and agenda. Use compact=true and kind=REMINDER to list active reminders. " +
             "For a phone-local schedule use compact=true and day=TODAY or TOMORROW. Compact pages contain up to five active, " +
             "visible rows with versions, dates, local times and nextOffset. Standard queries return up to 50 records or occurrences. " +
-            "For free time provide only freeMinutes, freeDays and zoneId. Up to three suggestions check saved Halo events, " +
+            "For free time provide only freeMinutes, freeDays and zoneId. Up to three suggestions check saved Halo events and optionally phone busy periods (phoneBusyChecked), " +
             "with a 15-minute buffer between 08:00 and 21:00. No booking or network.",
             mapOf("query" to text(200),"kind" to choice(OrganizerKind.entries.map {it.name}),"from" to text(40),"until" to text(40),
                 "compact" to bool, "limit" to number(1,5), "day" to choice(listOf("TODAY","TOMORROW")),
@@ -68,7 +68,7 @@ object EverydayToolContracts {
             listOf("kind","title"))),listOf("record")),
         def("halo_organizer_edit","Edit the exact record version using a partial typed patch. kind/timerDurationMs cannot change on an existing item. Clear optional fields explicitly. Resetting a changed recurrence requires resetOccurrences=true.",
             recordRef+mapOf("patch" to obj(recordFields-"kind"-"timerDurationMs"),"clear" to array(choice(listOf("time","repeat","parentId","notifyBeforeMinutes","sourceUrl","sourceLabel","leaveBeforeMinutes")),7),"resetOccurrences" to bool),listOf("id","version","patch")),
-        def("halo_organizer_action","Complete/reopen an exact task occurrence, cancel, trash/undo, or pause/resume/stop a timer. Recurring task completion requires originalStart from query/get; a trash version is required for RESTORE.",recordRef+mapOf("action" to choice(listOf("COMPLETE","REOPEN","CANCEL","TRASH","RESTORE","PAUSE","RESUME","STOP")),"originalStart" to text(40)),listOf("id","version","action")),
+        def("halo_organizer_action","Complete/reopen an exact task occurrence, cancel, trash/undo, or pause/resume/stop a timer. Recurring task completion requires originalStart from query/get; a trash version is required for RESTORE.",recordRef+mapOf("expectedTitle" to text(200),"action" to choice(listOf("COMPLETE","REOPEN","CANCEL","TRASH","RESTORE","PAUSE","RESUME","STOP")),"originalStart" to text(40)),listOf("id","version","action")),
         def("halo_organizer_occurrence","Edit/cancel/complete or reset only the authored recurrence occurrence identified by originalStart. Replacement requires a full time; series edits belong to organizer_edit.",recordRef+mapOf("originalStart" to text(40),"action" to choice(listOf("REPLACE","CANCEL","COMPLETE","RESET")),"time" to time,"title" to text(200),"details" to text(16000),"location" to text(1000),"sourceUrl" to text(2048)),listOf("id","version","originalStart","action")),
         def("halo_planner_reschedule","Move or resize the exact active event occurrence returned by organizer_query. MOVE changes start and end; RESIZE changes the end. Steps are 15 minutes for timed events or local calendar days for all-day events, signed for earlier/later. Edits one recurrence occurrence only. Does not confirm Android alert delivery.",
             recordRef+mapOf("originalStart" to text(40),"operation" to choice(OrganizerScheduleEdit.entries.map { it.name }),
@@ -77,7 +77,7 @@ object EverydayToolContracts {
         def("halo_planner_calendar_appearance","Change visibility or color for one Planner calendar using the exact settings version. This only changes Planner presentation; alerts and sharing stay as set.",
             mapOf("version" to number(0,Long.MAX_VALUE),"calendar" to calendar,"visible" to bool,"color" to calendarColor),
             listOf("version","calendar")),
-        def("halo_organizer_delivery","Snooze/dismiss one observed delivery receipt. Supply record ID/version and the exact occurrenceKey from get; no inferred success or arbitrary Android alarm access.",recordRef+mapOf("occurrenceKey" to text(450),"action" to choice(listOf("SNOOZE","DISMISS")),"minutes" to number(1,1440)),listOf("id","version","occurrenceKey","action")),
+        def("halo_organizer_delivery","Snooze/dismiss one observed delivery receipt. Supply record ID/version and the exact occurrenceKey from get; no inferred success or arbitrary Android alarm access.",recordRef+mapOf("expectedTitle" to text(200),"occurrenceKey" to text(450),"action" to choice(listOf("SNOOZE","DISMISS")),"minutes" to number(1,1440)),listOf("id","version","occurrenceKey","action")),
         def("halo_clock_query","Use compact=true to list saved world clocks with local date, time and IANA zone. " +
             "Phone time is separate. Follow nextOffset for more clocks. In compact mode query filters saved clocks. " +
             "Omit compact to search bundled offline cities and list saved settings.",
@@ -225,6 +225,7 @@ object EverydayToolContracts {
                 "occurrences" to array(50, mapOf("type" to "object")),
                 "nextOffset" to nullableNumber,
                 "zoneId" to text(100),
+                "phoneBusyChecked" to flag,
                 "availableSlots" to array(3, obj(
                     mapOf("start" to text(40), "end" to text(40)), listOf("start", "end"))),
             ))
