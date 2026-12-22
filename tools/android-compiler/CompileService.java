@@ -137,6 +137,7 @@ public final class CompileService extends Service {
         env.put("GOENV", "off");
         env.put("GOWORK", "off");
         env.put("GO111MODULE", "off");
+        env.put("GOPATH", work.getPath());
         env.put("CGO_ENABLED", "0");
         env.put("GOTOOLCHAIN", "local");
         env.put("GOPROXY", "off");
@@ -171,7 +172,7 @@ public final class CompileService extends Service {
         file.delete();
     }
 
-    // Flat, bounded set of regular files. No command line, build scripts or linker options from the caller.
+    // Bounded set of regular files. No command line, build scripts or linker options from the caller.
     private String[] writeProject(int language, byte[] payload) throws Exception {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
         int count = in.readInt();
@@ -182,14 +183,19 @@ public final class CompileService extends Service {
         for (int i = 0; i < count; i++) {
             String name = in.readUTF();
             int size = in.readInt();
-            if (!name.matches("[a-zA-Z][a-zA-Z0-9_]{0,62}\\.(c|cpp|h|hpp|go|rs)") ||
+            boolean library = name.indexOf('/') >= 0;
+            if ((library && i == 0) || !name.matches("([a-z][a-z0-9_]{0,30}/)?[a-zA-Z][a-zA-Z0-9_]{0,62}\\.(c|cpp|h|hpp|go|rs)") ||
                 size < 0 || size > 32768 || (total += size) > 131072) throw new IOException("Invalid project file");
-            if (name.endsWith("." + ext)) units.add(name);
+            if (name.endsWith("." + ext)) {
+                if (language != 6 || !library) units.add(name);
+            }
             else if (i == 0 || language > 4 || !(name.endsWith(".h") || name.endsWith(".hpp")))
                 throw new IOException("Unexpected file type");
             byte[] data = new byte[size];
             in.readFully(data);
-            java.nio.file.Files.write(new File(work, name).toPath(), data, java.nio.file.StandardOpenOption.CREATE_NEW);
+            File target = new File(work, library && language == 6 ? "src/halo.local/" + name : name);
+            target.getParentFile().mkdirs();
+            java.nio.file.Files.write(target.toPath(), data, java.nio.file.StandardOpenOption.CREATE_NEW);
         }
         if (in.available() != 0) throw new IOException("Unexpected project data");
         return units.toArray(new String[0]);
@@ -221,7 +227,7 @@ public final class CompileService extends Service {
                     "-flavor", "wasm", "--threads=1", "-o", "main.wasm", lib + "crt1-command.o"));
                 for (int i = 0; i < units.length; i++) {
                     String object = "unit" + i + ".o";
-                run("clang", "--driver-mode=gcc", "--target=wasm32-wasip1", "-fintegrated-cc1", "-fno-exceptions",
+                    run("clang", "--driver-mode=gcc", "-I.", "--target=wasm32-wasip1", "-fintegrated-cc1", "-fno-exceptions",
                     "-std=" + (cpp ? "c++17" : "c17"), "-nostdinc", "-isystem", sys + (cpp ? "/include/c++/v1" : "/include/wasm32-wasip1"),
                     "-isystem", sys + "/include/wasm32-wasip1",
                     "-isystem", clang + "/include", "-isystem", sys + "/include",
@@ -231,8 +237,19 @@ public final class CompileService extends Service {
                 linkArgs.addAll(Arrays.asList("-L" + lib + "noeh", "-L" + lib, "-lc++", "-lc++abi", "-lc", builtins));
                 run("lld", linkArgs.toArray(new String[0]));
             } else if (language == 5) {
-                run("rustc", "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
-                    "-Clinker=" + sdk + "/wasm-ld", "-Cdebuginfo=0", file, "-o", "main.wasm");
+                java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(
+                    "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
+                    "-Clinker=" + sdk + "/wasm-ld", "-Cdebuginfo=0"));
+                for (String unit : units) if (unit.endsWith("/lib.rs")) {
+                    String crate = unit.substring(0, unit.indexOf('/'));
+                    String output = "lib" + crate + ".rlib";
+                    run("rustc", "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
+                        "--crate-type=rlib", "--crate-name", crate, "-Cdebuginfo=0", unit, "-o", output);
+                    args.add("--extern");
+                    args.add(crate + "=" + output);
+                }
+                args.addAll(Arrays.asList(file, "-o", "main.wasm"));
+                run("rustc", args.toArray(new String[0]));
             } else {
                 java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(
                     "build", "-p=2", "-trimpath", "-ldflags=-s -w", "-o", "main.wasm"));

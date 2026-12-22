@@ -11,13 +11,26 @@ internal class ProjectStore(private val root: File) {
     class Document(val folder: Folder, val path: String, val text: String)
 
     private fun folder(dir: File): Folder {
-        val head = File(dir, ".git/HEAD").takeIf { it.isFile }?.readText()?.trim()
+        val raw = File(dir, ".git/HEAD").takeIf { it.isFile }?.readText()?.trim()
+        val head = if (raw?.startsWith("ref: refs/heads/") == true) {
+            val name = raw.removePrefix("ref: refs/heads/")
+            require(validBranch(name))
+            File(dir, ".git/refs/heads/$name").readText().trim()
+        } else raw
         return Folder(dir, dir.name.substringBeforeLast('~'), head)
     }
 
-    fun list(): List<Folder> = root.listFiles().orEmpty().filter {
+    @Synchronized fun list(): List<Folder> {
+        // Recover an interrupted atomic checkout before listing any projects.
+        for (saved in root.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith(".restore-") }) {
+            val dest = File(root, saved.name.removePrefix(".restore-"))
+            if (!dest.exists()) Files.move(saved.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            else saved.deleteRecursively()
+        }
+        return root.listFiles().orEmpty().filter {
         !it.name.startsWith('.') && it.isDirectory && '~' in it.name
     }.sortedByDescending { it.lastModified() }.map(::folder)
+    }
 
     fun create(title: String, allowed: () -> Boolean, populate: (File) -> Unit): Folder {
         require(title.matches(Regex("[\\p{L}0-9][\\p{L}0-9._ -]{0,99}")))
@@ -46,7 +59,7 @@ internal class ProjectStore(private val root: File) {
     private fun editable(path: String) = path.substringAfterLast('/').lowercase() in
         setOf("readme", "license", "makefile", "dockerfile", "notice", "changelog", "authors") ||
         path.substringAfterLast('.').lowercase() in
-        setOf("py","js","c","cpp","h","hpp","go","rs","md","txt","kt","kts","java","json","toml","ts",
+        setOf("deps","py","js","c","cpp","h","hpp","go","rs","md","txt","kt","kts","java","json","toml","ts",
             "tsx","jsx","css","html","xml","yaml","yml","csv","sh","swift","dart","gradle","mod","sql","rb")
 
     private fun target(folder: Folder, path: String): File {
@@ -81,10 +94,42 @@ internal class ProjectStore(private val root: File) {
         try {
             temp.writeBytes(bytes)
             check(allowed())
+            if (before == null) file.parentFile!!.mkdirs()
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             folder.directory.setLastModified(System.currentTimeMillis())
             return Document(folder, path, text)
         } finally { temp.delete() }
+    }
+
+    fun createExample(title: String, example: CodeProject, allowed: () -> Boolean) = create(title, allowed) { stage ->
+        for ((name, value) in example.files) {
+            val path = if ('/' in name) "vendor/$name" else name
+            File(stage, path).apply { parentFile!!.mkdirs(); writeText(value) }
+        }
+        val library = example.files.filterKeys { '/' in it }
+        if (library.isNotEmpty()) File(stage, "halo.deps").writeText(manifest(library))
+    }
+
+    private fun manifest(libraries: Map<String, String>): String =
+        libraries.toSortedMap().entries.joinToString("") { (name, body) ->
+            java.security.MessageDigest.getInstance("SHA-256").digest(body.encodeToByteArray()).gitHex() + "  vendor/$name\n"
+        }
+
+    class Pins(val folder: Folder, val before: String?, val after: String)
+    fun previewPins(folder: Folder): Pins {
+        val paths = files(folder).filter { path ->
+            path.startsWith("vendor/") && CommandLanguage.entries.any { CodeProject.libraryFile(it, path.removePrefix("vendor/")) }
+        }
+        require(paths.size in 1..15)
+        val library = paths.associate { it.removePrefix("vendor/") to open(folder, it).text }
+        val before = if (target(folder, "halo.deps").exists()) open(folder, "halo.deps").text else null
+        return Pins(folder, before, manifest(library))
+    }
+
+    @Synchronized fun pin(review: Pins, allowed: () -> Boolean) {
+        val latest = previewPins(review.folder)
+        check(latest.after == review.after && latest.before == review.before)
+        save(review.folder, "halo.deps", review.before, review.after, allowed)
     }
 
     @Synchronized fun build(document: Document): CodeProject {
@@ -96,7 +141,20 @@ internal class ProjectStore(private val root: File) {
         val siblings = requireNotNull(target(folder, path).parentFile?.listFiles())
             .filter { it.isFile && CodeProject.accepts(language, it.name) }.map { it.name }.sorted()
         require(siblings.size in 1..16)
-        val contents = siblings.associateWith { open(folder, parent + it).text }
+        val contents = siblings.associateWith { open(folder, parent + it).text }.toMutableMap()
+        if (!path.startsWith("vendor/") && target(folder, "halo.deps").isFile) {
+            val lock = open(folder, "halo.deps").text
+            val rows = lock.lineSequence().filter { it.isNotBlank() }.toList()
+            require(rows.size in 1..15)
+            for (row in rows) {
+                val dep = row.substringAfter("  vendor/", "")
+                require(CommandLanguage.entries.any { CodeProject.libraryFile(it, dep) })
+                if (!CodeProject.libraryFile(language, dep)) continue
+                val body = open(folder, "vendor/$dep").text
+                require(manifest(mapOf(dep to body)) == row + "\n" && dep !in contents)
+                contents[dep] = body
+            }
+        }
         check(contents[name] == document.text)
         return CodeProject(language, name, contents)
     }

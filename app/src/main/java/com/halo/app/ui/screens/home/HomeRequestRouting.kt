@@ -33,7 +33,8 @@ internal fun homeActionDescription(operation: String): String? = when (operation
     "halo_native_destination" -> "Review the Android action"
     "halo_native_map" -> "Review directions in Maps"
     "halo_service_search" -> "Review external search"
-    "halo_code_starter" -> "Prepare a local script for review"
+    "halo_code_starter" -> "Prepare a local coding example"
+    "halo_project_review" -> "Review the most recently saved project"
     "halo_google_mail" -> "Review read-only Gmail access"
     "halo_native_result" -> "Check the Android result"
     else -> null
@@ -54,7 +55,7 @@ internal fun homeRequestKind(text: String): HomeRequestKind {
     return when (val intent = NativeCommandParser.match(command).deterministicIntent) {
         NativeStopSpeechIntent -> HomeRequestKind.STOP_SPEECH
         NativeRepeatReplyIntent -> HomeRequestKind.REPEAT_REPLY
-        is NativeCodeStarterIntent, is NativeMapDirectionsIntent, is NativeGoogleMailIntent, is NativeServiceSearchIntent, NativeImportResultIntent,
+        is NativeCodeStarterIntent, is com.halo.cognition.language.NativeProjectReviewIntent, is NativeMapDirectionsIntent, is NativeGoogleMailIntent, is NativeServiceSearchIntent, NativeImportResultIntent,
         is NativeHaloScreenIntent, is NativeTodayWidgetIntent, NativePhotoResultIntent,
         is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
         is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION

@@ -15,7 +15,7 @@ internal object AndroidCompiler {
     fun installed(context: Context, project: Boolean = false): Boolean = com.halo.app.BuildConfig.DEBUG && runCatching {
         val pm = context.packageManager
         pm.checkSignatures(context.packageName, PACKAGE) == PackageManager.SIGNATURE_MATCH &&
-            pm.getServiceInfo(service, 0).enabled && pm.getPackageInfo(PACKAGE, 0).longVersionCode in (if (project) 2L..2L else 1L..2L)
+            pm.getServiceInfo(service, 0).enabled && pm.getPackageInfo(PACKAGE, 0).longVersionCode in (if (project) 3L..3L else 1L..3L)
     }.getOrDefault(false)
 
     class Result(val module: ByteArray?, val diagnostic: String = "")

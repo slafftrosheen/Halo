@@ -139,6 +139,14 @@ class PhoneCommandsRuleTest {
         for (language in com.halo.cognition.language.StarterLanguage.entries) {
             for (locale in listOf("en", "lv", "pl", "ru")) {
                 val name = language.title
+                val dependency = when (locale) {
+                    "lv" -> "Izveido $name projektu ar atkarībām"
+                    "ru" -> "Создай проект $name с зависимостями"
+                    "pl" -> "Utwórz projekt $name z zależnościami"
+                    else -> "Create a $name project with dependencies"
+                }
+                assertEquals(dependency, com.halo.cognition.language.NativeCodeStarterIntent(language, project = true, library = true),
+                    speechRule.match(createContext(dependency))?.intent)
                 val project = when (locale) {
                     "lv" -> "Izveido $name projektu"
                     "ru" -> "Создай проект $name"
@@ -152,6 +160,8 @@ class PhoneCommandsRuleTest {
                     speechRule.match(createContext(text))?.intent)
             }
         }
+        assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("changes"), speechRule.match(createContext("Show Git status"))?.intent)
+        assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("libraries"), speechRule.match(createContext("Review project dependencies"))?.intent)
         assertTrue(speechRule.match(createContext("Open C plus plus editor"))?.intent is
             com.halo.cognition.language.NativeCodeStarterIntent)
         assertTrue(speechRule.match(createContext("Open Python editor and run this"))?.intent !is

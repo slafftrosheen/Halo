@@ -1,7 +1,10 @@
 package com.halo.cognition.language
 
 /** Editor selection only. No source, stdin or execution permission. */
-data class NativeCodeStarterIntent(val language: StarterLanguage, val project: Boolean = false) : NativeControlIntent
+data class NativeCodeStarterIntent(val language: StarterLanguage, val project: Boolean = false,
+    val library: Boolean = false) : NativeControlIntent
+
+data class NativeProjectReviewIntent(val view: String) : NativeControlIntent
 
 enum class StarterLanguage(val wire: String, val title: String, vararg val spoken: String) {
     PYTHON("py", "Python", "питон", "пайтон"),
@@ -29,9 +32,19 @@ enum class StarterLanguage(val wire: String, val title: String, vararg val spoke
                         "start a $word project", "создай проект $word", "новый проект $word",
                         "izveido $word projektu", "utwórz projekt $word"))
                         put(form.lowercase(), NativeCodeStarterIntent(language, project = true))
+                    for (form in listOf("create a $word project with dependencies", "new $word library project",
+                        "создай проект $word с зависимостями", "izveido $word projektu ar atkarībām",
+                        "utwórz projekt $word z zależnościami"))
+                        put(form.lowercase(), NativeCodeStarterIntent(language, project = true, library = true))
                 }
             }
         }
-        internal fun parse(command: String) = phrases[command]
+        internal fun parse(command: String): NativeControlIntent? = when (command) {
+            "review project changes", "show git status", "review git changes", "покажи изменения проекта",
+            "покажи статус гит", "rādi projekta izmaiņas", "pokaż zmiany projektu" -> NativeProjectReviewIntent("changes")
+            "review project dependencies", "show project libraries", "покажи зависимости проекта",
+            "rādi projekta atkarības", "pokaż zależności projektu" -> NativeProjectReviewIntent("libraries")
+            else -> phrases[command]
+        }
     }
 }

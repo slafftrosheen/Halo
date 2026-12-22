@@ -38,6 +38,22 @@ import org.junit.runner.RunWith
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun patchCardSwitchesBetweenChangedLinesWithoutApplyingThem() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val answer = "```diff\n--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-previous\n+updated\n```"
+        val turn = ConversationTurn("id", "q", answer, 1, "chat", mapOf("commitId" to "version", "providerId" to "local"))
+        compose.setContent {
+            MaterialTheme { Column(Modifier.width(320.dp)) { com.halo.app.ui.screens.home.ChatPatch(turn) } }
+        }
+        compose.onNodeWithText("main.py").assertExists()
+        compose.onNodeWithText(app.getString(R.string.git_after)).performClick()
+        compose.onNodeWithText("+updated", substring = true).assertExists()
+        compose.onNodeWithText("-previous", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.git_before)).performClick()
+        compose.onNodeWithText("-previous", substring = true).assertExists()
+        compose.onNodeWithText("+updated", substring = true).assertDoesNotExist()
+    }
+
     @Test fun secureEditorSavesAndOpensTheExactBuildForReview() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val owner = ScriptReviewOwner(app, { _, _ -> error("Local only") }, { true }, { { true } })

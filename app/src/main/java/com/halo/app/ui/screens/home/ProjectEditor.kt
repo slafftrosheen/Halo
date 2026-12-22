@@ -86,6 +86,8 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
     val example = desk.example
     var title by remember { mutableStateOf(example?.language?.title?.replace("++", "pp").orEmpty() + " Lab") }
     var files by remember { mutableStateOf(emptyList<String>()) }
+    var section by remember { mutableStateOf(if (desk.focus == "libraries") 2 else if (desk.focus == "files") 0 else 1) }
+    var reload by remember { mutableIntStateOf(0) }
     var doc by remember { mutableStateOf<ProjectStore.Document?>(null) }
     var edit by remember { mutableStateOf(TextFieldValue()) }
     val text = edit.text
@@ -113,14 +115,14 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
             finally { busy = false }
         }
     }
-    LaunchedEffect(folder) {
+    LaunchedEffect(folder, reload) {
         val dir = folder ?: return@LaunchedEffect
         launchIO {
             files = withContext(Dispatchers.IO) { store.files(dir) }
             val main = files.firstOrNull { it == example?.entry } ?: files.firstOrNull {
                 it.substringAfterLast('/') in CommandLanguage.entries.map { lang -> "main." + lang.extension }
             }
-            if (main != null) display(withContext(Dispatchers.IO) { store.open(dir, main) })
+            if (main != null && section == 0) display(withContext(Dispatchers.IO) { store.open(dir, main) })
         }
     }
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false,
@@ -141,7 +143,26 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                if (dir == null && example != null) {
+                if (dir != null) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.git_editor, R.string.git_changes, R.string.git_libraries).forEachIndexed { index, res ->
+                            FilterChip(selected = section == index, enabled = !busy && !dirty,
+                                onClick = {
+                                    if (section != index) {
+                                        section = index
+                                        display(null)
+                                        if (index == 0) reload++
+                                    }
+                                }, label = { Text(stringResource(res)) })
+                        }
+                    }
+                }
+                if (dir != null && section != 0) {
+                    ProjectControl(owner, desk, dir, section, { busy = it }) {
+                        folder = it
+                        display(null)
+                    }
+                } else if (dir == null && example != null) {
                     var tab by remember { mutableStateOf(example.entry) }
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -154,9 +175,7 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                         val name = title.trim()
                         launchIO {
                             folder = withContext(Dispatchers.IO) {
-                                store.create(name, desk.allowed) { stage ->
-                                    for ((path, source) in example.files) java.io.File(stage, path).writeText(source)
-                                }
+                                store.createExample(name, example, desk.allowed)
                             }
                         }
                     }) { Text(stringResource(R.string.project_save)) }

@@ -10,7 +10,14 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
 
     init {
         require(files.size in 1..16 && entry.endsWith("." + language.extension) && !files[entry].isNullOrEmpty())
-        require(files.keys.all { accepts(language, it) })
+        require('/' !in entry && files.keys.all { accepts(language, it) || libraryFile(language, it) })
+        for ((alias, paths) in files.keys.filter { '/' in it }.groupBy { it.substringBefore('/') }) {
+            when (language) {
+                CommandLanguage.PYTHON, CommandLanguage.JAVASCRIPT -> require(paths.size == 1 && "$alias." + language.extension !in files)
+                CommandLanguage.RUST -> require("$alias/lib.rs" in paths)
+                else -> Unit
+            }
+        }
         require(files.values.sumOf {
             require('\u0000' !in it && it.length <= 32768)
             it.encodeToByteArray(throwOnInvalidSequence = true).size.also { bytes -> require(bytes <= 32768) }
@@ -41,7 +48,8 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
         return if (language == CommandLanguage.PYTHON) {
             val table = modules.entries.joinToString { (name, body) ->
                 val quoted = body.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
-                "'${name.dropLast(3)}':'$quoted'"
+                val module = if ('/' in name) name.substringBefore('/') else name.dropLast(3)
+                "'$module':'$quoted'"
             }
             """
                 import sys, _frozen_importlib
@@ -58,7 +66,8 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
             """.trimIndent() + "\n" + main
         } else {
             val table = modules.entries.joinToString { (name, body) ->
-                "'./$name':function(module,exports,require){\n$body\n}"
+                val key = if ('/' in name) name.substringBefore('/') + ".js" else "./$name"
+                "'$key':function(module,exports,require){\n$body\n}"
             }
             """
                 const require = (() => {
@@ -84,6 +93,34 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
             (name.endsWith("." + language.extension) ||
                 (language == CommandLanguage.C || language == CommandLanguage.CPP) &&
                 name.substringAfterLast('.') in setOf("h", "hpp"))
+
+        fun libraryFile(language: CommandLanguage, path: String): Boolean {
+            val alias = path.substringBefore('/')
+            if (!alias.matches(Regex("[a-z][a-z0-9_]{0,30}")) || '/' !in path) return false
+            val name = path.substringAfter('/')
+            return when (language) {
+                CommandLanguage.PYTHON -> name == "__init__.py"
+                CommandLanguage.JAVASCRIPT -> name == "index.js"
+                else -> accepts(language, name)
+            }
+        }
+
+        fun libraryExample(language: CommandLanguage): CodeProject {
+            val base = example(language)
+            val main = base.files.getValue(base.entry)
+            val helper = base.files.getValue("sales." + language.extension)
+            val files = when (language) {
+                CommandLanguage.PYTHON -> mapOf(base.entry to main, "sales/__init__.py" to helper)
+                CommandLanguage.JAVASCRIPT -> mapOf(base.entry to main.replace("./sales", "sales"), "sales/index.js" to helper)
+                CommandLanguage.RUST -> mapOf(base.entry to main.removePrefix("mod sales;\n"), "sales/lib.rs" to helper)
+                CommandLanguage.GO -> mapOf(base.entry to main.replace("import \"fmt\"", "import \"fmt\"\nimport \"halo.local/sales\"")
+                    .replace("total(d)", "sales.Total(d)"), "sales/sales.go" to
+                    helper.replace("package main", "package sales").replace("total(", "Total("))
+                CommandLanguage.C, CommandLanguage.CPP -> mapOf(base.entry to main.replace("sales.h", "sales/sales.h"),
+                    "sales/sales.h" to base.files.getValue("sales.h"), "sales/sales." + language.extension to helper)
+            }
+            return CodeProject(language, base.entry, files)
+        }
 
         fun example(language: CommandLanguage): CodeProject {
             val ext = language.extension

@@ -528,10 +528,15 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 capability = "host.native.destination"
                 args = mapOf("action" to "directions", "destination" to intent.destination, "mode" to intent.mode)
             }
+            is com.halo.cognition.language.NativeProjectReviewIntent -> {
+                tool = "halo_project_review"
+                capability = "host.saved_chats"
+                args = mapOf("view" to intent.view)
+            }
             is com.halo.cognition.language.NativeCodeStarterIntent -> {
                 tool = "halo_code_starter"
                 capability = "host.saved_chats"
-                args = if (intent.project) mapOf("language" to intent.language.wire, "mode" to "project")
+                args = if (intent.project) mapOf("language" to intent.language.wire, "mode" to if (intent.library) "library" else "project")
                     else mapOf("language" to intent.language.wire)
             }
             is com.halo.cognition.language.NativeServiceSearchIntent -> {

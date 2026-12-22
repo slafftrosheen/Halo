@@ -3,6 +3,8 @@ package com.halo.app.ui.screens.home
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,13 +38,17 @@ internal fun ChatProjects(chat: String, language: CommandLanguage,
             }
         }
     }
-    fun open(folder: ProjectStore.Folder?) {
+    fun open(folder: ProjectStore.Folder?, library: Boolean = false) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 check(resolve("work.coding") == HomeToolAction.CODING)
-                owner.present(chat, folder, if (folder == null) CodeProject.example(language) else null)
+                owner.present(chat, folder, when {
+                    folder != null -> null
+                    library -> CodeProject.libraryExample(language)
+                    else -> CodeProject.example(language)
+                })
                 error = 0
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = R.string.home_tools_changed }
@@ -51,6 +57,9 @@ internal fun ChatProjects(chat: String, language: CommandLanguage,
     }
     Button(onClick = { open(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(stringResource(R.string.project_create, language.title))
+    }
+    FilledTonalButton(onClick = { open(null, true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.git_starter))
     }
     if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
     if (folders.isNotEmpty()) {
@@ -73,7 +82,12 @@ internal fun GitHubPanel(chat: String, resolve: suspend (String) -> HomeToolActi
     val api = remember { GitHubProjects() }
     var slug by remember(chat) { mutableStateOf("") }
     var client by remember(chat) { mutableStateOf(context.getSharedPreferences("project_setup", 0).getString("github_client", "").orEmpty()) }
-    var account by remember(chat) { mutableStateOf<GitHubProjects.Account?>(null) }
+    var account by remember(chat) { mutableStateOf(graph.scriptReviews.account(chat)) }
+    var branch by remember(slug) { mutableStateOf("") }
+    var branches by remember(slug) { mutableStateOf(emptyList<String>()) }
+    var repos by remember(account) { mutableStateOf(emptyList<GitHubProjects.Repository>()) }
+    var page by remember(account) { mutableIntStateOf(1) }
+    var tokenEntry by remember(chat) { mutableStateOf(false) }
     var challenge by remember(chat) { mutableStateOf<GitHubProjects.Challenge?>(null) }
     var setup by remember(chat) { mutableStateOf(false) }
     var busy by remember(chat) { mutableStateOf(false) }
@@ -104,12 +118,41 @@ internal fun GitHubPanel(chat: String, resolve: suspend (String) -> HomeToolActi
         }
     }
     val session = account
+    if (tokenEntry) TokenEntry(close = { tokenEntry = false }) { token ->
+        tokenEntry = false
+        request { allowed ->
+            val verified = withContext(Dispatchers.IO) { api.verify(token, 3600, allowed) }
+            check(allowed())
+            graph.scriptReviews.signIn(chat, verified)
+            account = verified
+            challenge = null
+        }
+    }
     val pending = challenge
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("GitHub", style = MaterialTheme.typography.titleMedium)
         if (session != null) {
             Text("@" + session.login)
-            TextButton(enabled = !busy, onClick = { account = null; status = 0; setup = false }) {
+            TextButton(enabled = !busy && page > 0, onClick = {
+                request { allowed ->
+                    val results = withContext(Dispatchers.IO) { api.repos(session, page, allowed) }
+                    check(allowed())
+                    repos = repos + results
+                    if (results.size == 30) page++ else page = 0
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.git_repositories))
+            }
+            if (repos.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    repos.forEach { repo ->
+                        TextButton(enabled = !busy, onClick = { slug = repo.slug; status = 0 }) {
+                            Text(repo.slug + if (repo.privateRepo) " · " + stringResource(R.string.git_private) else "")
+                        }
+                    }
+                }
+            }
+            TextButton(enabled = !busy, onClick = { graph.scriptReviews.disconnect(chat); account = null; status = 0; setup = false; slug = ""; branches = emptyList() }) {
                 Text(stringResource(R.string.project_logout))
             }
         } else if (pending != null) {
@@ -124,6 +167,7 @@ internal fun GitHubPanel(chat: String, resolve: suspend (String) -> HomeToolActi
                     val result = withContext(Dispatchers.IO) { api.finish(pending, allowed) }
                     check(allowed())
                     if (result == null) status = R.string.project_wait else {
+                        graph.scriptReviews.signIn(chat, result)
                         account = result
                         challenge = null
                         context.getSharedPreferences("project_setup", 0).edit().putString("github_client", pending.client).apply()
@@ -134,6 +178,7 @@ internal fun GitHubPanel(chat: String, resolve: suspend (String) -> HomeToolActi
         } else {
             TextButton(enabled = !busy, onClick = { setup = !setup }) { Text(stringResource(R.string.project_login)) }
             if (setup) {
+                OutlinedButton(enabled = !busy, onClick = { tokenEntry = true }) { Text(stringResource(R.string.git_token)) }
                 Text(stringResource(R.string.project_auth), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(client, { client = it.trim().take(40) }, Modifier.fillMaxWidth(), enabled = !busy,
                     label = { Text("GitHub App client ID") }, singleLine = true)
@@ -151,9 +196,21 @@ internal fun GitHubPanel(chat: String, resolve: suspend (String) -> HomeToolActi
                 singleLine = true, label = { Text("owner/repository") })
             Text(stringResource(R.string.project_clone_help), style = MaterialTheme.typography.bodySmall)
             val repo = slug.removePrefix("https://github.com/").trimEnd('/').removeSuffix(".git")
-            FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = !busy && validRepository(repo), onClick = {
+            if (validRepository(repo)) {
+                OutlinedTextField(branch, { branch = it.trim().take(120) }, Modifier.fillMaxWidth(), enabled = !busy,
+                    singleLine = true, label = { Text(stringResource(R.string.git_branch)) })
+                TextButton(enabled = !busy, onClick = {
+                    request { allowed ->
+                        val result = withContext(Dispatchers.IO) { api.branches(repo, session, allowed) }
+                        check(allowed())
+                        branches = result
+                    }
+                }) { Text(stringResource(R.string.git_list)) }
+                if (branches.isNotEmpty()) ProjectTabs(branches, branch) { if (!busy) branch = it }
+            }
+            FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = !busy && validRepository(repo) && (branch.isEmpty() || validBranch(branch)), onClick = {
                 request { allowed ->
-                    val dir = withContext(Dispatchers.IO) { api.clone(graph.scriptReviews.projects, repo, session, allowed) }
+                    val dir = withContext(Dispatchers.IO) { api.clone(graph.scriptReviews.projects, repo, session, branch.ifBlank { null }, allowed) }
                     check(allowed())
                     graph.scriptReviews.present(chat, dir)
                 }

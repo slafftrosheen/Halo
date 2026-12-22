@@ -727,7 +727,7 @@ fun HomeScreen(
         canonicalToolIds = listOf(com.halo.app.di.tools.host.SavedChatTools.LIST, com.halo.app.di.tools.host.SavedChatTools.SEARCH,
             com.halo.app.di.tools.host.SavedChatTools.GET, com.halo.app.di.tools.host.SavedChatTools.OPEN,
             com.halo.app.di.tools.host.SavedChatTools.RENAME, com.halo.app.di.tools.host.SavedChatTools.CARDS,
-            com.halo.app.di.tools.host.SavedChatTools.SELECT, "halo_calc_evaluate", "halo_code_starter") + com.halo.app.wasm.ScriptReviewTools.names,
+            com.halo.app.di.tools.host.SavedChatTools.SELECT, "halo_calc_evaluate", "halo_code_starter", "halo_project_review") + com.halo.app.wasm.ScriptReviewTools.names,
         defaultDisabledActionReason = if (changingConversation) changingLabel else androidx.compose.ui.res.stringResource(com.halo.app.R.string.action_wait),
         disabledActionReasons = mapOf("retry" to androidx.compose.ui.res.stringResource(when {
             answersNeedSetup && draftKind == HomeRequestKind.ANSWER -> com.halo.app.R.string.action_retry_answers

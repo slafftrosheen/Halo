@@ -10,6 +10,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.json.JSONArray
+import java.io.File
 
 /** All calls are foreground, user initiated, on IO. Credentials never enter intents, Git config or chat. */
 internal class GitHubProjects {
@@ -37,7 +39,7 @@ internal class GitHubProjects {
                 if (n < 0) break
                 require(output.size() + n <= limit)
                 output.write(buffer, 0, n)
-                if (headOnly && output.size() >= 128) break
+                if (headOnly && output.size() >= 1024) break
             }
             output.toByteArray()
         }
@@ -70,32 +72,127 @@ internal class GitHubProjects {
             else -> throw Problem(410)
         }
         val token = json.getString("access_token")
-        val user = JSONObject(get(Request.Builder().url("https://api.github.com/user")
-            .header("Authorization", "Bearer $token"), 65536, allowed).decodeToString())
-        return Account(user.getString("login"), token, now + json.optLong("expires_in", 3600).coerceIn(1, 28800) * 1000)
+        return verify(token, json.optLong("expires_in", 3600), allowed)
     }
 
-    fun clone(store: ProjectStore, slug: String, account: Account?, allowed: () -> Boolean): ProjectStore.Folder {
-        require(validRepository(slug))
-        fun git(path: String): Request.Builder {
-            val request = Request.Builder().url("https://github.com/$slug.git/$path")
-            if (account != null) {
-                if (!account.valid()) throw Problem(401)
-                request.header("Authorization", Credentials.basic("x-access-token", account.token))
-            }
-            return request
+    fun verify(token: String, lifetime: Long, allowed: () -> Boolean): Account {
+        require(token.length in 16..512 && token.all { it.isLetterOrDigit() || it == '_' })
+        val now = SystemClock.elapsedRealtime()
+        val user = JSONObject(get(Request.Builder().url("https://api.github.com/user")
+            .header("Authorization", "Bearer $token"), 65536, allowed).decodeToString())
+        return Account(user.getString("login"), token, now + lifetime.coerceIn(1, 28800) * 1000)
+    }
+
+    class Repository(val slug: String, val privateRepo: Boolean)
+    private fun api(path: String, account: Account?, allowed: () -> Boolean): String {
+        val request = Request.Builder().url("https://api.github.com/$path").header("Accept", "application/vnd.github+json")
+        if (account != null) {
+            if (!account.valid()) throw Problem(401)
+            request.header("Authorization", "Bearer " + account.token)
         }
-        val refs = get(git("info/refs?service=git-upload-pack"), 32768, allowed, headOnly = true)
-        val head = requireNotNull(Regex("^001e# service=git-upload-pack\n0000[0-9a-f]{4}([a-f0-9]{40}) HEAD\\x00")
-            .find(refs.decodeToString(0, minOf(128, refs.size)))).groupValues[1]
+        return get(request, 2097152, allowed).decodeToString()
+    }
+
+    fun repos(account: Account, page: Int, allowed: () -> Boolean): List<Repository> {
+        require(page in 1..100)
+        val items = JSONArray(api("user/repos?per_page=30&page=$page&sort=pushed&visibility=all", account, allowed))
+        return List(items.length()) {
+            val obj = items.getJSONObject(it)
+            Repository(obj.getString("full_name"), obj.getBoolean("private"))
+        }.filter { validRepository(it.slug) }
+    }
+
+    fun branches(slug: String, account: Account?, allowed: () -> Boolean): List<String> {
+        require(validRepository(slug))
+        val items = JSONArray(api("repos/$slug/branches?per_page=100", account, allowed))
+        return List(items.length()) { items.getJSONObject(it).getString("name") }.filter(::validBranch)
+    }
+
+    private fun git(slug: String, path: String, account: Account?): Request.Builder {
+        require(validRepository(slug))
+        val request = Request.Builder().url("https://github.com/$slug.git/$path")
+        if (account != null) {
+            if (!account.valid()) throw Problem(401)
+            request.header("Authorization", Credentials.basic("x-access-token", account.token))
+        }
+        return request
+    }
+
+    private fun remote(slug: String, branch: String, account: Account?, allowed: () -> Boolean): String {
+        require(validRepository(slug) && validBranch(branch))
+        val ref = JSONObject(api("repos/$slug/git/ref/heads/$branch", account, allowed))
+        require(ref.getString("ref") == "refs/heads/$branch")
+        return ref.getJSONObject("object").getString("sha").also { it.gitBytes() }
+    }
+
+    private fun fetch(slug: String, head: String, account: Account?, allowed: () -> Boolean): ByteArray {
+        head.gitBytes()
         val want = "want $head ofs-delta no-progress\n"
         val body = ((want.length + 4).toString(16).padStart(4, '0') + want + "000ddeepen 1\n00000009done\n")
-        val bytes = get(git("git-upload-pack").header("Accept", "application/x-git-upload-pack-result")
+        val bytes = get(git(slug, "git-upload-pack", account).header("Accept", "application/x-git-upload-pack-result")
             .post(body.toRequestBody("application/x-git-upload-pack-request".toMediaType())), 12 * 1024 * 1024, allowed)
         val prefix = bytes.decodeToString(0, minOf(bytes.size, 160))
         val offset = prefix.indexOf("PACK")
         require(offset >= 8 && prefix.substring(0, offset).endsWith("0008NAK\n"))
+        return bytes.copyOfRange(offset, bytes.size)
+    }
+
+    fun clone(store: ProjectStore, slug: String, account: Account?, branch: String? = null,
+              allowed: () -> Boolean): ProjectStore.Folder {
+        require(validRepository(slug))
+        val selected: String
+        val head: String
+        if (branch == null) {
+            val refs = get(git(slug, "info/refs?service=git-upload-pack", account), 32768, allowed, headOnly = true)
+            val prefix = refs.decodeToString()
+            head = requireNotNull(Regex("^001e# service=git-upload-pack\n0000[0-9a-f]{4}([a-f0-9]{40}) HEAD\\x00")
+                .find(prefix)).groupValues[1]
+            selected = requireNotNull(Regex("symref=HEAD:refs/heads/([^\\s]+)").find(prefix)).groupValues[1]
+            require(validBranch(selected))
+        } else {
+            selected = branch
+            head = remote(slug, branch, account, allowed)
+        }
+        val pack = fetch(slug, head, account, allowed)
         return store.create(slug.substringAfter('/').take(90).let { if (it.first().isLetterOrDigit()) it else "Repo $it" },
-            allowed) { dir -> ShallowCheckout(dir, allowed).unpack(head, bytes.copyOfRange(offset, bytes.size), slug) }
+            allowed) { dir ->
+            ShallowCheckout(dir, allowed).unpack(head, pack, slug)
+            LocalGit.attach(File(dir, ".git"), selected, head)
+        }
+    }
+
+    fun pull(repo: LocalGit, state: LocalGit.State, account: Account?, allowed: () -> Boolean): String {
+        val slug = requireNotNull(state.origin)
+        require(state.clean && state.head != null && state.tracking == state.head)
+        val next = remote(slug, state.branch, account, allowed)
+        if (next != state.head) {
+            val compare = JSONObject(api("repos/$slug/compare/" + state.head + "..." + next + "?per_page=1", account, allowed))
+            if (compare.getString("status") != "ahead" ||
+                compare.getJSONObject("merge_base_commit").getString("sha") != state.head) throw Problem(409)
+            val pack = fetch(slug, next, account, allowed)
+            check(allowed())
+            repo.pull(state, next, pack)
+        }
+        return next
+    }
+
+    fun push(repo: LocalGit, state: LocalGit.State, account: Account, allowed: () -> Boolean) {
+        val slug = requireNotNull(state.origin)
+        val id = requireNotNull(state.head)
+        val current = try { remote(slug, state.branch, account, allowed) }
+            catch (e: Problem) { if (e.status == 404 || e.status == 409 && state.tracking == null) null else throw e }
+        repo.checkCurrent(state)
+        if (current != id) {
+            if (current != state.tracking) throw Problem(409)
+            val payload = GitTransfer.push(repo, state)
+            val request = git(slug, "git-receive-pack", account)
+                .header("Accept", "application/x-git-receive-pack-result")
+                .post(payload.toRequestBody("application/x-git-receive-pack-request".toMediaType()))
+            val result = get(request, 32768, allowed)
+            if (!GitTransfer.confirmed(result, state.branch)) throw Problem(409)
+            if (remote(slug, state.branch, account, allowed) != id) throw Problem(409)
+        }
+        check(allowed())
+        File(repo.git, "refs/remotes/origin/" + state.branch).gitLine(id)
     }
 }

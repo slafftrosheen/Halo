@@ -59,26 +59,44 @@ internal fun CommandLanguage.starterText(): String = when (this) {
 
 internal class CodeStarterTool(private val owner: ScriptReviewOwner) : ToolExecutor {
     override fun definitions() = listOf(ToolDefinition("halo_code_starter", "halo_code_starter",
-        "Prepare a local chart example for review. Choose project for an editable multi-file example. Never saves or executes code.",
+        "Prepare a local chart example for review. Choose project for multiple files or library to include a pinned dependency. Never saves or executes code.",
         mapOf("type" to "object", "properties" to mapOf("language" to mapOf("type" to "string",
             "enum" to CommandLanguage.entries.map { it.extension }),
-            "mode" to mapOf("type" to "string", "enum" to listOf("script", "project"))), "required" to listOf("language"),
-            "additionalProperties" to false)))
+            "mode" to mapOf("type" to "string", "enum" to listOf("script", "project", "library"))), "required" to listOf("language"),
+            "additionalProperties" to false)),
+        ToolDefinition("halo_project_review", "halo_project_review",
+            "Inspect Git changes or dependency pins of the most recently saved project locally after approval. No source or credentials returned.",
+            mapOf("type" to "object", "properties" to mapOf("view" to mapOf("type" to "string",
+                "enum" to listOf("changes", "libraries"))), "required" to listOf("view"), "additionalProperties" to false)))
 
     override suspend fun execute(toolCall: ToolCall) = execute(toolCall, ToolExecutionContext())
     override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
         fun reject(message: String, kind: ToolRejectionKind) =
             ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, message, kind)
+        if (toolCall.functionName == "halo_project_review") {
+            val view = toolCall.arguments["view"] as? String
+            if (view == null || view !in setOf("changes", "libraries") || toolCall.arguments.keys != setOf("view"))
+                return reject("Choose changes or libraries", ToolRejectionKind.INVALID_ARGUMENTS)
+            val active = context.conversationId
+            if (!context.exactApproval || active.isNullOrBlank()) return reject("Review locally", ToolRejectionKind.PERMISSION_REQUIRED)
+            return try {
+                owner.inspect(active, view)
+                ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                    "Local project review prepared. No files or branches changed.", ActionTruth.CONFIRMED)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { reject("Open or save a project first", ToolRejectionKind.RESOURCE_UNAVAILABLE) }
+        }
         if (toolCall.functionName != "halo_code_starter") return reject("Unknown tool", ToolRejectionKind.TOOL_UNKNOWN)
         val language = CommandLanguage.entries.singleOrNull { it.extension == toolCall.arguments["language"] }
         val mode = toolCall.arguments["mode"] ?: "script"
-        if (language == null || mode !is String || mode !in setOf("script", "project") || !setOf("language", "mode").containsAll(toolCall.arguments.keys))
+        if (language == null || mode !is String || mode !in setOf("script", "project", "library") || !setOf("language", "mode").containsAll(toolCall.arguments.keys))
             return reject("Choose one supported language", ToolRejectionKind.INVALID_ARGUMENTS)
         val chat = context.conversationId
         if (!context.exactApproval || chat.isNullOrBlank())
             return reject("Review the example in the active chat", ToolRejectionKind.PERMISSION_REQUIRED)
         return try {
-            if (mode == "project") owner.present(chat, example = CodeProject.example(language))
+            if (mode == "library") owner.present(chat, example = CodeProject.libraryExample(language))
+            else if (mode == "project") owner.present(chat, example = CodeProject.example(language))
             else owner.start(chat, language)
             ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                 "Local example prepared for review. No code ran.", ActionTruth.CONFIRMED)

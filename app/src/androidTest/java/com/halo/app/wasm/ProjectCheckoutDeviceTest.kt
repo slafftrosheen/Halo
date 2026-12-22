@@ -20,6 +20,11 @@ class ProjectCheckoutDeviceTest {
             val folder = GitHubProjects().clone(store, "octocat/Hello-World", null) { true }
             assertEquals(40, folder.head?.length)
             assertTrue(File(folder.directory, ".git/index").isFile)
+            val git = LocalGit(folder.directory) { true }
+            val snapshot = git.status()
+            assertTrue(snapshot.clean)
+            assertEquals(folder.head, snapshot.tracking)
+            assertEquals("octocat/Hello-World", snapshot.origin)
             val readme = store.open(folder, "README")
             assertTrue(readme.text.isNotBlank())
             store.save(folder, readme.path, readme.text, "Hello from Halo\n") { true }

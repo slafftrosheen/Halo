@@ -42,6 +42,7 @@ internal fun codingQueue(repository: String, pulls: Boolean, locale: String): St
 internal fun ChatCoding(chat: String, turns: List<ConversationTurn>, close: () -> Unit,
     resolve: suspend (String) -> HomeToolAction?, draft: (String) -> Unit) {
     val owner = ManualDependencyGraph.scriptReviews
+    DisposableEffect(chat) { onDispose { owner.disconnect(chat) } }
     var section by remember(chat) { mutableIntStateOf(0) }
     val locale = LocalConfiguration.current.locales[0].language
     val scope = rememberCoroutineScope()

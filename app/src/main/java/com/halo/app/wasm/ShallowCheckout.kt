@@ -1,7 +1,6 @@
 package com.halo.app.wasm
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
+
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.file.Files
@@ -20,7 +19,7 @@ internal class ShallowCheckout(private val root: File, private val allowed: () -
     private val objects = mutableMapOf<String, Obj>()
     private val offsets = mutableMapOf<Int, Obj>()
     private val git = File(root, ".git")
-    private val index = sortedMapOf<String, Pair<Int, ByteArray>>(compareBy { it.encodeToByteArray().hex() })
+    private val index = linkedMapOf<String, LocalGit.Entry>()
     private var expanded = 0
     private var written = 0
     private var visited = 0
@@ -79,7 +78,7 @@ internal class ShallowCheckout(private val root: File, private val allowed: () -
         File(git, "shallow").writeText("$head\n")
         File(git, "config").writeText("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n" +
             "[remote \"origin\"]\n\turl = https://github.com/$origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
-        writeIndex()
+        writeGitIndex(git, index)
     }
 
     private fun tree(id: String, parent: String, level: Int) {
@@ -108,29 +107,14 @@ internal class ShallowCheckout(private val root: File, private val allowed: () -
                     written += blob.data.size
                     require(blob.kind == "blob" && written <= LIMIT)
                     Files.write(dest.toPath(), blob.data, CREATE_NEW)
-                    index[path] = mode.toInt(8) to child
+                    index[path] = LocalGit.Entry(mode, child.hex())
                 }
                 else -> error("Unsupported checkout entry")
             }
         }
     }
 
-    private fun writeIndex() {
-        val bytes = ByteArrayOutputStream()
-        val out = DataOutputStream(bytes)
-        out.writeInt(0x44495243)
-        out.writeInt(2)
-        out.writeInt(index.size)
-        for ((path, info) in index) {
-            val name = path.encodeToByteArray()
-            repeat(10) { out.writeInt(if (it == 6) info.first else 0) }
-            out.write(info.second)
-            out.writeShort(name.size)
-            out.write(name)
-            out.write(ByteArray(8 - (62 + name.size) % 8))
-        }
-        File(git, "index").outputStream().use { it.write(bytes.toByteArray()); it.write(digest(bytes.toByteArray())) }
-    }
+
 
     private fun inflate(input: ByteBuffer, length: Int): ByteArray {
         expanded += length
