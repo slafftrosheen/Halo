@@ -115,7 +115,7 @@
     <string name="service_search_sent">Pieprasījums nosūtīts. Rezultātus skatiet lietotnē vai pārlūkā.</string>
     <string name="coding_title">Programmēšana</string>
     <string name="coding_open">Atvērt programmēšanu</string>
-    <string name="coding_detail">Rediģējiet un palaidiet vienu failu Android ierīcē. Sāciet ar diagrammas piemēru vai kodu no sarunas. Atrodiet projektus GitHub.</string>
+    <string name="coding_detail">Izveidojiet projektu vai klonējiet no GitHub. Rediģējiet failus un palaidiet kodu Android ierīcē.</string>
     <string name="coding_edit">Rediģēt piemēru</string>
     <string name="coding_recent">Kods šajā sarunā</string>
     <string name="coding_topic">Tēma vai īpašnieks/repozitorijs · %1$s</string>

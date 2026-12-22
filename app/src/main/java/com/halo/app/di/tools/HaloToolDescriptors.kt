@@ -805,9 +805,9 @@ object HaloToolDescriptors {
             com.halo.app.di.tools.host.NotebookBatchTools.descriptor(definition)
         "halo_code_starter" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("coding", "script", "editor", "python", "javascript", "rust", "go", "c++"),
+            keywords = setOf("coding", "project", "script", "editor", "python", "javascript", "rust", "go", "c++"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))),
-            presentation = ToolPresentation("Prepare a local script", actionVerb = "Review", targetArgument = "language"))
+            presentation = ToolPresentation("Prepare a local coding example", actionVerb = "Review", targetArgument = "language"))
             .copy(operability = com.halo.runtime.cognition.tools.ToolOperability(version = 1,
                 capabilityId = CapabilityId("host.saved_chats"), owner = "ScriptReviewOwner",
                 operation = com.halo.runtime.cognition.tools.ToolOperation.PRESENT,

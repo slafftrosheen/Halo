@@ -38,6 +38,83 @@ import org.junit.runner.RunWith
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun secureEditorSavesAndOpensTheExactBuildForReview() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = ScriptReviewOwner(app, { _, _ -> error("Local only") }, { true }, { { true } })
+        val folder = owner.projects.create("Editor", { true }) {
+            java.io.File(it, "main.py").writeText("import helper")
+            java.io.File(it, "helper.py").writeText("print(1)")
+        }
+        owner.present("test", folder)
+        val desk = requireNotNull(owner.workspace.value)
+        try {
+            compose.setContent {
+                MaterialTheme { com.halo.app.ui.screens.home.ProjectEditor(owner, desk, "test") }
+            }
+            fun waitFor(label: String) {
+                compose.waitUntil(15000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+            }
+            waitFor(app.getString(R.string.project_tree))
+            compose.onNodeWithText(app.getString(R.string.project_tree)).performClick()
+            waitFor("helper.py")
+            compose.onNodeWithText("helper.py").performClick()
+            waitFor("print(1)")
+            compose.onNode(hasSetTextAction()).performTextReplacement("print(2)")
+            compose.onNodeWithText(app.getString(R.string.project_review)).assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.project_write)).performClick()
+            compose.waitUntil(15000) { owner.projects.open(folder, "helper.py").text == "print(2)" }
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.project_review)).performClick()
+            compose.waitUntil(15000) { owner.state.value != null }
+            val snapshot = requireNotNull(owner.state.value)
+            assertFalse(snapshot.started)
+            assertEquals("print(2)", snapshot.script.project?.files?.get("helper.py"))
+        } finally {
+            owner.close(desk)
+            folder.directory.deleteRecursively()
+        }
+    }
+
+    @Test fun multiFileEditorsSaveReopenAndRunOnlyApprovedSnapshots() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = ScriptReviewOwner(app, { _, _ -> error("Not a saved turn") },
+            { it.starter && it.chat == "project-chat" }, { { true } })
+        val tool = CodeStarterTool(owner)
+        val approval = com.halo.runtime.cognition.tools.ToolExecutionContext(conversationId = "project-chat", exactApproval = true)
+        for (language in CommandLanguage.entries) {
+            val call = com.halo.sdk.provider.ToolCall("new", "halo_code_starter",
+                mapOf("language" to language.extension, "mode" to "project"))
+            assertTrue(tool.execute(call) is com.halo.runtime.cognition.tools.ToolExecutionResult.Rejected)
+            assertTrue(tool.execute(call, approval) is com.halo.runtime.cognition.tools.ToolExecutionResult.Success)
+            val desk = requireNotNull(owner.workspace.value)
+            val example = requireNotNull(desk.example)
+            assertNull(owner.state.value)
+            val folder = owner.projects.create("Test", desk.allowed) { stage ->
+                example.files.forEach { (name, body) -> java.io.File(stage, name).writeText(body) }
+            }
+            try {
+                val helper = owner.projects.open(folder, "sales." + language.extension)
+                val changed = helper.text.replace("day * 4", "day * 5")
+                assertNotEquals(helper.text, changed)
+                owner.projects.save(folder, helper.path, helper.text, changed, desk.allowed)
+                val main = owner.projects.open(folder, example.entry)
+                owner.reviewProject(desk, owner.projects.build(main))
+                val review = requireNotNull(owner.state.value)
+                assertFalse(review.started)
+                assertTrue(runCatching { owner.edit(review, "changed") }.isFailure)
+                owner.confirm(review, "")
+                val result = requireNotNull(owner.status(review.script))
+                assertEquals(language.title + result.output.take(400), CommandOutcome.FINISHED, result.outcome)
+                assertTrue(language.title + result.output.take(400), result.output.contains("4,20,6"))
+                assertNotNull(consoleChart(result.output))
+                assertTrue(runCatching { owner.confirm(review, "") }.isFailure)
+            } finally {
+                owner.close(desk)
+                folder.directory.deleteRecursively()
+            }
+        }
+    }
+
     @Test fun codingStartersRequireConsentAndProduceChartsOnDevice() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val owner = ScriptReviewOwner(app, { _, _ -> error("Scratch is not a Room turn") },

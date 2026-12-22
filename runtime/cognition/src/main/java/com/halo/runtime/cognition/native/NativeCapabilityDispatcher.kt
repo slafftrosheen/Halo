@@ -531,7 +531,8 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             is com.halo.cognition.language.NativeCodeStarterIntent -> {
                 tool = "halo_code_starter"
                 capability = "host.saved_chats"
-                args = mapOf("language" to intent.language.wire)
+                args = if (intent.project) mapOf("language" to intent.language.wire, "mode" to "project")
+                    else mapOf("language" to intent.language.wire)
             }
             is com.halo.cognition.language.NativeServiceSearchIntent -> {
                 if (!com.halo.cognition.language.SearchService.valid(intent.query)) return null

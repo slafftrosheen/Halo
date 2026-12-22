@@ -115,7 +115,7 @@
     <string name="service_search_sent">Przekazano zapytanie. Sprawdź wyniki w aplikacji lub przeglądarce.</string>
     <string name="coding_title">Kodowanie</string>
     <string name="coding_open">Otwórz edytor kodu</string>
-    <string name="coding_detail">Edytuj i uruchamiaj pojedynczy plik na Androidzie. Zacznij od przykładu wykresu lub kodu z rozmowy. Znajdź projekty na GitHub.</string>
+    <string name="coding_detail">Utwórz projekt lub klonuj z GitHub. Edytuj pliki i uruchamiaj kod na Androidzie.</string>
     <string name="coding_edit">Edytuj przykład</string>
     <string name="coding_recent">Kod w tej rozmowie</string>
     <string name="coding_topic">Temat lub właściciel/repozytorium · %1$s</string>

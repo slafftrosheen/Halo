@@ -42,6 +42,7 @@ internal fun codingQueue(repository: String, pulls: Boolean, locale: String): St
 internal fun ChatCoding(chat: String, turns: List<ConversationTurn>, close: () -> Unit,
     resolve: suspend (String) -> HomeToolAction?, draft: (String) -> Unit) {
     val owner = ManualDependencyGraph.scriptReviews
+    var section by remember(chat) { mutableIntStateOf(0) }
     val locale = LocalConfiguration.current.locales[0].language
     val scope = rememberCoroutineScope()
     var language by remember(chat) { mutableStateOf(CommandLanguage.PYTHON) }
@@ -60,12 +61,28 @@ internal fun ChatCoding(chat: String, turns: List<ConversationTurn>, close: () -
             Text(stringResource(R.string.coding_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             TextButton(close) { Text(uiText("Close")) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TabRow(selectedTabIndex = section) {
+            listOf(stringResource(R.string.project_tab), stringResource(R.string.project_examples), "GitHub")
+                .forEachIndexed { index, label ->
+                    Tab(selected = section == index, onClick = { section = index }, text = { Text(label) })
+                }
+        }
+        if (section != 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CommandLanguage.entries.forEach { option ->
                 FilterChip(language == option, { language = option }, label = { Text(option.title) },
                     enabled = !busy, modifier = Modifier.heightIn(min = 48.dp))
             }
         }
+        if (section == 0) {
+            ChatProjects(chat, language, resolve)
+            val prompt = stringResource(R.string.project_prompt, language.title, language.extension)
+            OutlinedButton(onClick = { draft(prompt) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.project_ask))
+            }
+            Text(stringResource(R.string.project_voice, language.title), style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        if (section == 1) {
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -106,8 +123,10 @@ internal fun ChatCoding(chat: String, turns: List<ConversationTurn>, close: () -
                 }
             }
         }
+        return@Column
+        }
+        GitHubPanel(chat, resolve)
         HorizontalDivider()
-        Text("GitHub", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(topic, { topic = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.coding_topic, language.title)) })
         val search = remember(language, topic, locale) { codingSearch(language, topic, locale) }

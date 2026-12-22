@@ -115,7 +115,7 @@
     <string name="service_search_sent">Запрос передан. Проверьте результаты в приложении или браузере.</string>
     <string name="coding_title">Код</string>
     <string name="coding_open">Открыть редактор кода</string>
-    <string name="coding_detail">Редактируйте и запускайте один файл на Android. Начните с примера графика или кода из чата. Ищите проекты на GitHub.</string>
+    <string name="coding_detail">Создавайте проекты или клонируйте их с GitHub. Редактируйте файлы, проверяйте сборки и запускайте код на Android.</string>
     <string name="coding_edit">Изменить пример</string>
     <string name="coding_recent">Код в этом чате</string>
     <string name="coding_topic">Тема или автор/репозиторий · %1$s</string>

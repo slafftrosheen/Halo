@@ -59,9 +59,10 @@ internal fun CommandLanguage.starterText(): String = when (this) {
 
 internal class CodeStarterTool(private val owner: ScriptReviewOwner) : ToolExecutor {
     override fun definitions() = listOf(ToolDefinition("halo_code_starter", "halo_code_starter",
-        "Prepare a built-in chart example in the active chat's local code editor after explicit approval. Never executes code.",
+        "Prepare a local chart example for review. Choose project for an editable multi-file example. Never saves or executes code.",
         mapOf("type" to "object", "properties" to mapOf("language" to mapOf("type" to "string",
-            "enum" to CommandLanguage.entries.map { it.extension })), "required" to listOf("language"),
+            "enum" to CommandLanguage.entries.map { it.extension }),
+            "mode" to mapOf("type" to "string", "enum" to listOf("script", "project"))), "required" to listOf("language"),
             "additionalProperties" to false)))
 
     override suspend fun execute(toolCall: ToolCall) = execute(toolCall, ToolExecutionContext())
@@ -70,13 +71,15 @@ internal class CodeStarterTool(private val owner: ScriptReviewOwner) : ToolExecu
             ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, message, kind)
         if (toolCall.functionName != "halo_code_starter") return reject("Unknown tool", ToolRejectionKind.TOOL_UNKNOWN)
         val language = CommandLanguage.entries.singleOrNull { it.extension == toolCall.arguments["language"] }
-        if (language == null || toolCall.arguments.keys != setOf("language"))
+        val mode = toolCall.arguments["mode"] ?: "script"
+        if (language == null || mode !is String || mode !in setOf("script", "project") || !setOf("language", "mode").containsAll(toolCall.arguments.keys))
             return reject("Choose one supported language", ToolRejectionKind.INVALID_ARGUMENTS)
         val chat = context.conversationId
         if (!context.exactApproval || chat.isNullOrBlank())
             return reject("Review the example in the active chat", ToolRejectionKind.PERMISSION_REQUIRED)
         return try {
-            owner.start(chat, language)
+            if (mode == "project") owner.present(chat, example = CodeProject.example(language))
+            else owner.start(chat, language)
             ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                 "Local example prepared for review. No code ran.", ActionTruth.CONFIRMED)
         } catch (_: IllegalStateException) {

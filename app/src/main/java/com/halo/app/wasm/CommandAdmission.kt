@@ -30,14 +30,16 @@ internal enum class CommandLanguage(
 
 // Immutable strings: no trimming, normalization, lossy UTF-8, mutable maps or file handles.
 internal class CommandDraft(val session: String, val revision: String, val language: CommandLanguage,
-                            val source: String, val stdin: String) {
+                            val source: String, val stdin: String, val project: CodeProject? = null) {
     fun valid() = session.length in 1..256 && revision.length in 1..256 && session.isNotBlank() && revision.isNotBlank() &&
+        (project == null || project.language == language && project.files[project.entry] == source) &&
         source.isNotEmpty() && validUtf8(source, 32768) && '\u0000' !in source && validUtf8(stdin, 16384)
     private fun validUtf8(s: String, limit: Int): Boolean = s.length <= limit && try {
         s.encodeToByteArray(throwOnInvalidSequence = true).size <= limit
     } catch (_: java.nio.charset.CharacterCodingException) { false }
     fun matches(other: CommandDraft) = session == other.session && revision == other.revision &&
-        language == other.language && source == other.source && stdin == other.stdin
+        language == other.language && source == other.source && stdin == other.stdin &&
+        project?.entry == other.project?.entry && project?.files == other.project?.files
 }
 
 /** Local authority only. A new review supersedes the last one; nothing is saved or restored. */

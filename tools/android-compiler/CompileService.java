@@ -22,17 +22,18 @@ public final class CompileService extends Service {
 
     private final Binder binder = new Binder() {
         @Override protected boolean onTransact(int code, Parcel parcel, Parcel reply, int flags) throws RemoteException {
-            if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, parcel, reply, flags);
+            boolean project = code == FIRST_CALL_TRANSACTION + 1;
+            if (!project && code != FIRST_CALL_TRANSACTION) return super.onTransact(code, parcel, reply, flags);
             PackageManager pm = getPackageManager();
             int caller = Binder.getCallingUid();
             if (!HALO.equals(pm.getNameForUid(caller)) ||
                 pm.checkSignatures(caller, android.os.Process.myUid()) != PackageManager.SIGNATURE_MATCH)
                 throw new SecurityException();
-            parcel.enforceInterface("com.halo.compiler.wasi.v1");
+            parcel.enforceInterface(project ? "com.halo.compiler.wasi.v2" : "com.halo.compiler.wasi.v1");
             int language = parcel.readInt();
             byte[] source = parcel.createByteArray();
             ParcelFileDescriptor output = ParcelFileDescriptor.CREATOR.createFromParcel(parcel);
-            if (language < 3 || language > 6 || source == null || source.length == 0 || source.length > 32768 ||
+            if (language < 3 || language > 6 || source == null || source.length == 0 || source.length > (project ? 135168 : 32768) ||
                 !busy.compareAndSet(false, true)) {
                 try { output.close(); } catch (IOException ignored) {}
                 return true;
@@ -41,7 +42,7 @@ public final class CompileService extends Service {
                 try (DataOutputStream out = new DataOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(output))) {
                     byte[] module;
                     try {
-                        module = compile(language, source);
+                        module = compile(language, source, project);
                     } catch (Exception problem) {
                         byte[] message = (problem.getMessage() == null ? "Compiler unavailable" : problem.getMessage()).getBytes(UTF_8);
                         int n = Math.min(message.length, 16384);
@@ -170,7 +171,31 @@ public final class CompileService extends Service {
         file.delete();
     }
 
-    byte[] compile(int language, byte[] source) throws Exception {
+    // Flat, bounded set of regular files. No command line, build scripts or linker options from the caller.
+    private String[] writeProject(int language, byte[] payload) throws Exception {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+        int count = in.readInt();
+        if (count < 1 || count > 16) throw new IOException("Invalid project size");
+        String ext = new String[]{"c", "cpp", "rs", "go"}[language - 3];
+        java.util.List<String> units = new java.util.ArrayList<>();
+        int total = 0;
+        for (int i = 0; i < count; i++) {
+            String name = in.readUTF();
+            int size = in.readInt();
+            if (!name.matches("[a-zA-Z][a-zA-Z0-9_]{0,62}\\.(c|cpp|h|hpp|go|rs)") ||
+                size < 0 || size > 32768 || (total += size) > 131072) throw new IOException("Invalid project file");
+            if (name.endsWith("." + ext)) units.add(name);
+            else if (i == 0 || language > 4 || !(name.endsWith(".h") || name.endsWith(".hpp")))
+                throw new IOException("Unexpected file type");
+            byte[] data = new byte[size];
+            in.readFully(data);
+            java.nio.file.Files.write(new File(work, name).toPath(), data, java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
+        if (in.available() != 0) throw new IOException("Unexpected project data");
+        return units.toArray(new String[0]);
+    }
+
+    byte[] compile(int language, byte[] source, boolean project) throws Exception {
         deadline = SystemClock.elapsedRealtime() + 108000;
         work = new File(getCacheDir(), "compile");
         discard(work);
@@ -178,25 +203,41 @@ public final class CompileService extends Service {
         try {
             prepare();
             String file = "main." + new String[]{"c", "cpp", "rs", "go"}[language - 3];
-            java.nio.file.Files.write(new File(work, file).toPath(), source);
+            String[] units;
+            if (project) {
+                units = writeProject(language, source);
+                file = units[0];
+            } else {
+                java.nio.file.Files.write(new File(work, file).toPath(), source);
+                units = new String[]{file};
+            }
             String sys = sdk + "/share/wasi-sysroot";
             String lib = sys + "/lib/wasm32-wasip1/";
             String clang = sdk + "/lib/clang/21";
             String builtins = clang + "/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a";
             if (language == 3 || language == 4) {
                 boolean cpp = language == 4;
+                java.util.List<String> linkArgs = new java.util.ArrayList<>(Arrays.asList(
+                    "-flavor", "wasm", "--threads=1", "-o", "main.wasm", lib + "crt1-command.o"));
+                for (int i = 0; i < units.length; i++) {
+                    String object = "unit" + i + ".o";
                 run("clang", "--driver-mode=gcc", "--target=wasm32-wasip1", "-fintegrated-cc1", "-fno-exceptions",
                     "-std=" + (cpp ? "c++17" : "c17"), "-nostdinc", "-isystem", sys + (cpp ? "/include/c++/v1" : "/include/wasm32-wasip1"),
                     "-isystem", sys + "/include/wasm32-wasip1",
                     "-isystem", clang + "/include", "-isystem", sys + "/include",
-                    "-c", file, "-o", "main.o");
-                run("lld", "-flavor", "wasm", "--threads=1", "-o", "main.wasm", lib + "crt1-command.o",
-                    "main.o", "-L" + lib + "noeh", "-L" + lib, "-lc++", "-lc++abi", "-lc", builtins);
+                    "-c", units[i], "-o", object);
+                    linkArgs.add(object);
+                }
+                linkArgs.addAll(Arrays.asList("-L" + lib + "noeh", "-L" + lib, "-lc++", "-lc++abi", "-lc", builtins));
+                run("lld", linkArgs.toArray(new String[0]));
             } else if (language == 5) {
                 run("rustc", "--edition=2021", "--target=wasm32-wasip1", "--sysroot", sdk.getPath(),
                     "-Clinker=" + sdk + "/wasm-ld", "-Cdebuginfo=0", file, "-o", "main.wasm");
             } else {
-                run("go", "build", "-p=2", "-trimpath", "-ldflags=-s -w", "-o", "main.wasm", file);
+                java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(
+                    "build", "-p=2", "-trimpath", "-ldflags=-s -w", "-o", "main.wasm"));
+                args.addAll(Arrays.asList(units));
+                run("go", args.toArray(new String[0]));
             }
             check();
             File result = new File(work, "main.wasm");

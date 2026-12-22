@@ -138,6 +138,15 @@ class PhoneCommandsRuleTest {
     @Test fun codeEditorNeverAcceptsSourceOrExecutesThroughVoice() = runBlocking {
         for (language in com.halo.cognition.language.StarterLanguage.entries) {
             for (locale in listOf("en", "lv", "pl", "ru")) {
+                val name = language.title
+                val project = when (locale) {
+                    "lv" -> "Izveido $name projektu"
+                    "ru" -> "Создай проект $name"
+                    "pl" -> "Utwórz projekt $name"
+                    else -> "Create a $name project"
+                }
+                assertEquals(project, com.halo.cognition.language.NativeCodeStarterIntent(language, project = true),
+                    speechRule.match(createContext(project))?.intent)
                 val text = language.draft(locale)
                 assertEquals(text, com.halo.cognition.language.NativeCodeStarterIntent(language),
                     speechRule.match(createContext(text))?.intent)

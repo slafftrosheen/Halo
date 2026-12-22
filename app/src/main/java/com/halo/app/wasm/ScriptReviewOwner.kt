@@ -14,8 +14,8 @@ import java.util.UUID
 internal object CommandQualification { const val enabled = false }
 
 internal class TurnScript(val chat: String, val turn: String, val version: String, val language: CommandLanguage,
-    val source: String, val starter: Boolean = false) {
-    fun draft(input: String) = CommandDraft(chat, version, language, source, input)
+    val source: String, val starter: Boolean = false, val project: CodeProject? = null) {
+    fun draft(input: String) = CommandDraft(chat, version, language, source, input, project)
     companion object {
         private val delimiter = Regex("(?m)^([^\\r\\n]*(?:```|~~~)[^\\r\\n]*)\\r?$")
         fun from(turn: ConversationTurn): TurnScript? {
@@ -57,15 +57,50 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     private val host = OfflineCommandHost(context) { draft -> synchronized(this) {
         draft === admitted && mutable.value?.let { it.allowed() && current(it.script) } == true
     } }
-    fun available(language: CommandLanguage) = host.available(language)
+    fun available(language: CommandLanguage, project: Boolean = false) = host.available(language, project)
+    val projects = ProjectStore(java.io.File(context.noBackupFilesDir, "coding"))
+    class Desk(val chat: String, val allowed: () -> Boolean, val folder: ProjectStore.Folder?, val example: CodeProject?)
+    private val desk = MutableStateFlow<Desk?>(null)
+    val workspace = desk.asStateFlow()
+
+    @Synchronized fun present(chat: String, folder: ProjectStore.Folder? = null, example: CodeProject? = null) {
+        require(chat.isNotBlank() && chat.length <= 256 && (folder == null) != (example == null))
+        check(desk.value == null && mutable.value == null && running == null)
+        val lease = requireNotNull(captureAuthority())
+        val marker = TurnScript(chat, "desk", "desk", CommandLanguage.PYTHON, "", starter = true)
+        val allowed = { lease() && current(marker) }
+        check(allowed())
+        desk.value = Desk(chat, allowed, folder, example)
+    }
+    @Synchronized fun close(d: Desk) {
+        if (desk.value !== d) return
+        mutable.value?.takeIf { it.script.project != null }?.let { dismiss(it.id) }
+        desk.value = null
+    }
+    @Synchronized fun reviewProject(d: Desk, snapshot: CodeProject) {
+        check(desk.value === d && d.allowed() && mutable.value == null)
+        val version = UUID.randomUUID().toString()
+        open(TurnScript(d.chat, "project-$version", version, snapshot.language,
+            snapshot.files.getValue(snapshot.entry), starter = true, project = snapshot), version) {
+            desk.value === d && d.allowed()
+        }
+    }
     suspend fun source(chat: String, turn: String): TurnScript {
         val lease = requireNotNull(captureAuthority()); check(lease())
         return requireNotNull(TurnScript.from(resolve(chat, turn))).also { check(lease() && current(it)) }
     }
+    suspend fun fromAnswer(turn: ConversationTurn) {
+        val lease = requireNotNull(captureAuthority())
+        check(lease())
+        val latest = resolve(turn.conversationId, turn.id)
+        check(latest.assistantText == turn.assistantText && latest.metadata["commitId"] == turn.metadata["commitId"] &&
+            latest.metadata["providerId"] == turn.metadata["providerId"] && lease())
+        present(turn.conversationId, example = requireNotNull(projectAnswer(latest)))
+    }
     /** Scratch IDs cannot be addressed as saved conversation turns. */
     @Synchronized fun start(chat: String, language: CommandLanguage): Review {
         require(chat.isNotBlank() && chat.length <= 256)
-        check(mutable.value == null && running == null)
+        check(mutable.value == null && running == null && desk.value == null)
         val source = language.starterText()
         val id = "scratch-" + UUID.randomUUID()
         val version = ToolArgumentCanonicalizer.sha256Hex("$id|$chat|$language|$source")
@@ -74,7 +109,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         return open(script, version)
     }
     @Synchronized fun open(script: TurnScript, expected: String, routeAllowed: () -> Boolean = { true }): Review {
-        require(script.version == expected && current(script))
+        require(script.version == expected && current(script) && (desk.value == null || script.project != null))
         check(mutable.value?.script?.starter != true)
         val lease = requireNotNull(captureAuthority()); check(lease())
         check(running == null)
@@ -95,6 +130,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     }
     @Synchronized fun edit(review: Review, text: String): Review {
         verify(review)
+        require(review.script.project == null)
         require(CommandDraft(review.script.chat, review.script.version, review.script.language, text, "").valid())
         if (review.text == text) return review
         return Review(review.script, review.id, review.allowed, text = text).also { mutable.value = it }
@@ -119,7 +155,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     suspend fun confirm(review: Review, input: String) {
         val source = if (review.script.starter) review.script else source(review.script.chat, review.script.turn)
         val job = currentCoroutineContext().job
-        val draft = CommandDraft(source.chat, review.editVersion, source.language, review.text, input)
+        val draft = CommandDraft(source.chat, review.editVersion, source.language, review.text, input, source.project)
         val ticket = synchronized(this) {
             require(mutable.value === review && !review.started && running == null && source.version == review.script.version && review.allowed() && current(source))
             val id = requireNotNull(host.confirmed(draft))

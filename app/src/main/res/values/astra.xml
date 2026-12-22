@@ -115,7 +115,7 @@
     <string name="service_search_sent">Search requested. Check the app or browser for results.</string>
     <string name="coding_title">Coding</string>
     <string name="coding_open">Open Coding</string>
-    <string name="coding_detail">Edit and run a single file on Android. Start with a chart example or review code from this chat. Find projects on GitHub.</string>
+    <string name="coding_detail">Create a project or clone it from GitHub. Edit files, review builds and run code on Android.</string>
     <string name="coding_edit">Edit example</string>
     <string name="coding_recent">Code in this chat</string>
     <string name="coding_topic">Topic or owner/repo · %1$s</string>

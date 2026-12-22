@@ -32,13 +32,13 @@ internal class CommandReceipt(val outcome: CommandOutcome, val output: String = 
 internal class OfflineCommandHost(context: Context, private val allows: (CommandDraft) -> Boolean) {
     private val app = context.applicationContext
     private val admission = CommandAdmission(SystemClock::elapsedRealtime)
-    fun available(language: CommandLanguage) = sandboxAvailable() && (language.bundled || AndroidCompiler.installed(app))
+    fun available(language: CommandLanguage, project: Boolean = false) = sandboxAvailable() && (language.bundled || AndroidCompiler.installed(app, project))
     fun confirmed(draft: CommandDraft): UUID? = admission.confirmed(draft)
     fun revoke() = admission.revoke()
 
     suspend fun execute(id: UUID, current: CommandDraft): CommandReceipt = withContext(Dispatchers.Main.immediate) {
         val reviewed = admission.consume(id, current) ?: return@withContext CommandReceipt(CommandOutcome.REVIEW_REQUIRED)
-        if (!available(reviewed.language)) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
+        if (!available(reviewed.language, reviewed.project != null)) return@withContext CommandReceipt(CommandOutcome.UNAVAILABLE)
         if (!active.compareAndSet(false, true)) return@withContext CommandReceipt(CommandOutcome.BUSY)
         var dispatched = false
         try {
@@ -60,7 +60,7 @@ internal class OfflineCommandHost(context: Context, private val allows: (Command
                         if (!allows(reviewed)) return@withTimeoutOrNull CommandReceipt(CommandOutcome.POLICY_DENIED)
                         isolate.provideNamedData("image", assets.image)
                         isolate.provideNamedData("random", assets.entropy)
-                        isolate.provideNamedData("source", if (compiled == null) reviewed.source.encodeToByteArray() else byteArrayOf())
+                        isolate.provideNamedData("source", if (compiled == null) (reviewed.project?.program() ?: reviewed.source).encodeToByteArray() else byteArrayOf())
                         isolate.provideNamedData("stdin", reviewed.stdin.encodeToByteArray())
                         val result = withTimeoutOrNull(8_000) {
                             dispatched = true

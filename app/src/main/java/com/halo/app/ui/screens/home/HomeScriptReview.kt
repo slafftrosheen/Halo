@@ -31,6 +31,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ScriptReviewAction(turn: ConversationTurn, enabled: Boolean) {
+    val project = remember(turn) { com.halo.app.wasm.projectAnswer(turn) }
+    if (project != null) {
+        ProjectAnswerCard(turn, project, enabled)
+        return
+    }
     val script = remember(turn) { TurnScript.from(turn) } ?: return
     val owner = ManualDependencyGraph.scriptReviews
     val scope = rememberCoroutineScope()
@@ -49,6 +54,8 @@ internal fun ScriptReviewAction(turn: ConversationTurn, enabled: Boolean) {
 @Composable
 internal fun HomeScriptReview(chat: String?) {
     val owner = ManualDependencyGraph.scriptReviews
+    val desk by owner.workspace.collectAsStateWithLifecycle()
+    desk?.let { ProjectEditor(owner, it, chat) }
     val state by owner.state.collectAsStateWithLifecycle()
     val review = state ?: return
     val script = review.script
@@ -75,7 +82,8 @@ internal fun HomeScriptReview(chat: String?) {
             catch (_: Exception) { receipt = "Could not confirm the operation. Check the review or Workspace before retrying." }
             finally { busy = false } }
     }
-    val supported = remember(review.id) { owner.available(script.language) }
+    val project = script.project
+    val supported = remember(review.id) { owner.available(script.language, project != null) }
     val running = review.started && review.outcome == null
     val clean = workingText == review.text && !busy && !review.started
     val valid = remember(workingText, input) {
@@ -120,7 +128,11 @@ internal fun HomeScriptReview(chat: String?) {
                     else -> R.string.console_unavailable
                 }),
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(workingText, { workingText = it.take(32769) },
+                if (project != null) {
+                    var tab by remember(review.id) { mutableStateOf(project.entry) }
+                    ProjectTabs(project.files.keys.toList(), tab) { tab = it }
+                    Text(project.files.getValue(tab), style = mono)
+                } else OutlinedTextField(workingText, { workingText = it.take(32769) },
                     Modifier.fillMaxWidth(), minLines = 3, maxLines = 9, textStyle = mono,
                     enabled = !review.started && !busy, isError = !valid,
                     label = { Text(uiText("Script source (review copy)")) })
@@ -134,7 +146,7 @@ internal fun HomeScriptReview(chat: String?) {
                     if (supported) OutlinedTextField(input, { input = it.take(16385) }, Modifier.fillMaxWidth(),
                         minLines = 1, maxLines = 4, textStyle = mono, enabled = !busy,
                         label = { Text(stringResource(R.string.console_input)) })
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (project == null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(enabled = clean, onClick = { perform { owner.copy(review); "Copied source to clipboard." } }) {
                             Text(uiText("Copy source"))
                         }

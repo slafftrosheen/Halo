@@ -1,7 +1,7 @@
 package com.halo.cognition.language
 
 /** Editor selection only. No source, stdin or execution permission. */
-data class NativeCodeStarterIntent(val language: StarterLanguage) : NativeControlIntent
+data class NativeCodeStarterIntent(val language: StarterLanguage, val project: Boolean = false) : NativeControlIntent
 
 enum class StarterLanguage(val wire: String, val title: String, vararg val spoken: String) {
     PYTHON("py", "Python", "питон", "пайтон"),
@@ -24,10 +24,14 @@ enum class StarterLanguage(val wire: String, val title: String, vararg val spoke
                 for (language in StarterLanguage.entries) for (word in language.spoken.toList() + language.title) {
                     for (form in listOf("open $word editor", "start a $word script", "start $word script",
                         "открой редактор $word", "atver $word redaktoru", "otwórz edytor $word"))
-                        put(form.lowercase(), language)
+                        put(form.lowercase(), NativeCodeStarterIntent(language))
+                    for (form in listOf("new $word project", "create $word project", "create a $word project",
+                        "start a $word project", "создай проект $word", "новый проект $word",
+                        "izveido $word projektu", "utwórz projekt $word"))
+                        put(form.lowercase(), NativeCodeStarterIntent(language, project = true))
                 }
             }
         }
-        internal fun parse(command: String) = phrases[command]?.let(::NativeCodeStarterIntent)
+        internal fun parse(command: String) = phrases[command]
     }
 }

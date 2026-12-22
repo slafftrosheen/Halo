@@ -156,7 +156,7 @@ internal object HomeToolCatalog {
         HomeToolDescriptor("phone.repeat", HomeToolGroup.PHONE, R.string.home_tool_repeat, R.string.home_tool_repeat_detail,
             HomeToolAction.REPEAT_VOICE),
         HomeToolDescriptor("work.coding", HomeToolGroup.WORK, R.string.coding_title,
-            R.string.coding_detail, HomeToolAction.CODING, setOf("halo_code_starter"), editorOnly = true),
+            R.string.coding_detail, HomeToolAction.CODING, setOf("halo_code_starter")),
     ) + homeLocalActions
 
     fun project(input: HomeToolCatalogInput, candidates: List<HomeToolDescriptor> = descriptors) = HomeToolCatalogSnapshot(
