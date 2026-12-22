@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ScriptReviewAction(turn: ConversationTurn, enabled: Boolean) {
     ChatPatch(turn)
+    PackageAnswerCard(turn, enabled)
     val project = remember(turn) { com.halo.app.wasm.projectAnswer(turn) }
     if (project != null) {
         ProjectAnswerCard(turn, project, enabled)

@@ -9,6 +9,75 @@ import org.junit.rules.TemporaryFolder
 class CodeProjectTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun packageCommandsAndCardsAcceptOnlyDeclarativeInputs() {
+        val chat = ConversationTurn("id", "q", "```bash\nnpm install is-odd@3.0.1\npip install peppercorn==0.6\ncargo add maplit@1.0.2\n```",
+            1, "chat", mapOf("commitId" to "a", "providerId" to "local"))
+        assertEquals(listOf("npm is-odd@3.0.1", "PyPI peppercorn@0.6", "Cargo maplit@1.0.2"),
+            requireNotNull(packageAnswer(chat)).map { it.label })
+        assertNull(packageAnswer(chat.copy(metadata = emptyMap())))
+        assertNull(packageAnswer(chat.copy(assistantText = chat.assistantText.replace("cargo add", "echo"))))
+        assertNull(packageAnswer(chat.copy(assistantText = chat.assistantText.dropLast(1))))
+        for (bad in listOf("npm install ../path", "pip install a && echo", "npm install a;", "pip install https://example.com", "cargo add foo --git foo"))
+            assertNull(PackageSpec.fromCommand(bad))
+        val cargo = PackageSpec.manifest(Registry.CARGO, "[dependencies]\nmaplit = \"1.0\"").single()
+        assertTrue(cargo.accepts("1.0.2"))
+        assertFalse(cargo.accepts("2.0.0"))
+        val npm = PackageSpec.manifest(Registry.NPM, """{"dependencies":{"is-odd":"~3.0.0"}}""").single()
+        assertTrue(npm.accepts("3.0.1"))
+        assertFalse(npm.accepts("3.1.0"))
+        assertEquals("0.6", PackageSpec.manifest(Registry.PYPI, "peppercorn==0.6 # test").single().version)
+    }
+
+    @Test fun publicDownloadRejectsTamperAndLostAuthority() {
+        val request = PackageSpec(Registry.NPM, "tiny", "1.0.0")
+        var count = 0
+        val client = PublicPackages { _, _ ->
+            count++
+            if (count == 1) """{"name":"tiny","version":"1.0.0","dist":{"integrity":"sha512-AAAA","tarball":"https://registry.npmjs.org/tiny/-/tiny-1.0.0.tgz"}}""".toByteArray()
+            else "wrong".toByteArray()
+        }
+        assertTrue(runCatching { client.resolve(listOf(request), { false }) }.isFailure)
+        assertEquals(0, count)
+        val problem = runCatching { client.resolve(listOf(request), { true }) }.exceptionOrNull()
+        assertEquals("Archive integrity mismatch", problem?.message)
+        assertEquals(2, count)
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use {
+            it.putNextEntry(java.util.zip.ZipEntry("../tiny.py"))
+            it.write(65)
+            it.closeEntry()
+        }
+        assertTrue(runCatching { unpackLibrary(PackageSpec(Registry.PYPI, "tiny", "1"), "hash", bytes.toByteArray()) }.isFailure)
+    }
+
+    @Test fun packageReviewIsAtomicStaleSafeAndRetainsOtherPins() {
+        val store = ProjectStore(temp.root)
+        val folder = store.createExample("Local", CodeProject.libraryExample(CommandLanguage.PYTHON)) { true }
+        val packages = ProjectPackages(store, folder)
+        val spec = PackageSpec(Registry.PYPI, "small", "1")
+        store.save(folder, "requirements.txt", null, "small==1") { true }
+        fun review() = packages.plan(null) { true }.let {
+            ProjectPackages.Plan(folder, it.snapshot, it.requests, listOf(PackageDownload(spec, "digest",
+                mapOf("small/__init__.py" to "from .helper import inc", "small/helper.py" to "inc = 1"), emptyMap(), emptyList())))
+        }
+        val stale = review()
+        store.save(folder, "README", null, "new") { true }
+        assertTrue(runCatching { packages.install(stale) { true } }.isFailure)
+        assertFalse("halo.packages" in store.files(folder))
+        val ready = review()
+        assertTrue(runCatching { packages.install(ready) { false } }.isFailure)
+        packages.install(ready) { true }
+        assertTrue(runCatching { packages.install(ready) { true } }.isFailure)
+        val project = store.build(store.open(folder, "main.py"))
+        assertTrue(project.program().contains("'small.helper'"))
+        assertTrue("sales/__init__.py" in project.files)
+        assertEquals(listOf("PyPI small@1 digest"), packages.records())
+        val locks = store.open(folder, "halo.deps").text
+        store.save(folder, "vendor/small/helper.py", "inc = 1", "inc = 2") { true }
+        assertTrue(runCatching { packages.install(review()) { true } }.isFailure)
+        assertEquals(locks, store.open(folder, "halo.deps").text)
+    }
+
     @Test fun namedLibraryAndDiffCardsKeepContentInTheAnswer() {
         val answer = "```py main.py\nimport sales\n```\n```py vendor/sales/__init__.py\nvalue = 7\n```"
         val turn = ConversationTurn("id", "q", answer, 1, "chat", mapOf("commitId" to "a", "providerId" to "local"))

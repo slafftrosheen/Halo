@@ -531,7 +531,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             is com.halo.cognition.language.NativeProjectReviewIntent -> {
                 tool = "halo_project_review"
                 capability = "host.saved_chats"
-                args = mapOf("view" to intent.view)
+                args = mapOf("view" to intent.view) + (intent.request?.let { mapOf("request" to it) } ?: emptyMap())
             }
             is com.halo.cognition.language.NativeCodeStarterIntent -> {
                 tool = "halo_code_starter"

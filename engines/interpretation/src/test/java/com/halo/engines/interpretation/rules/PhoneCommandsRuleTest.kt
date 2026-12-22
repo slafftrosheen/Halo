@@ -162,6 +162,14 @@ class PhoneCommandsRuleTest {
         }
         assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("changes"), speechRule.match(createContext("Show Git status"))?.intent)
         assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("libraries"), speechRule.match(createContext("Review project dependencies"))?.intent)
+        for (command in listOf("Download project dependencies", "Скачай зависимости проекта",
+            "Lejupielādē projekta atkarības", "Pobierz zależności projektu"))
+            assertEquals(command, com.halo.cognition.language.NativeProjectReviewIntent("downloads"),
+                speechRule.match(createContext(command))?.intent)
+        assertEquals(com.halo.cognition.language.NativeProjectReviewIntent("downloads", "cargo add maplit"),
+            speechRule.match(createContext("Add Cargo maplit"))?.intent)
+        assertTrue(speechRule.match(createContext("Install npm thing and run it"))?.intent !is
+            com.halo.cognition.language.NativeProjectReviewIntent)
         assertTrue(speechRule.match(createContext("Open C plus plus editor"))?.intent is
             com.halo.cognition.language.NativeCodeStarterIntent)
         assertTrue(speechRule.match(createContext("Open Python editor and run this"))?.intent !is

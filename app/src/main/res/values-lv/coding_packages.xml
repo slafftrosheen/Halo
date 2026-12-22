@@ -1,0 +1,24 @@
+<resources>
+    <string name="pkg_card">Pakotnes · %1$d</string>
+    <string name="pkg_less">Rādīt mazāk</string>
+    <string name="pkg_all">Rādīt visas</string>
+    <string name="pkg_latest">Pārskats pēdējā saglabātajā projektā. Nekas netiks palaists automātiski.</string>
+    <string name="pkg_review">Pārskatīt pakotnes</string>
+    <string name="pkg_missing">Saglabājiet projektu un pārbaudiet, vai atbilde vēl ir pieejama.</string>
+    <string name="pkg_power">Lai lejupielādētu, ieslēdziet Power un savienotos pakalpojumus.</string>
+    <string name="pkg_saved">Pakotnes pievienotas un fiksētas. Pirms palaišanas pārbaudiet sākuma failu.</string>
+    <string name="pkg_conflict">Pārbaudiet izmaiņas, versijas un failu izmērus. Sāciet pārskatu no jauna.</string>
+    <string name="pkg_failed">Lejupielāde vai pārbaude neizdevās. Pārbaudiet tīklu, versiju un formātu. Faili nav pievienoti.</string>
+    <string name="pkg_name">Pakotnes nosaukums</string>
+    <string name="pkg_hint">Piemērs — %1$s. Bez versijas izmantos jaunāko</string>
+    <string name="pkg_manifest">Projekta atkarības (%1$d)</string>
+    <string name="pkg_formats">Pārbaudiet ierakstus failos package.json, requirements.txt vai Cargo.toml.</string>
+    <string name="pkg_empty">Halo lasa arī package.json, requirements.txt un Cargo.toml projekta saknē.</string>
+    <string name="pkg_verified">Arhīvu kontrolsummas sakrīt</string>
+    <string name="pkg_trust">Pārbaudiet kodu. Kontrolsumma negarantē drošību. Faili tiks pievienoti bez palaišanas.</string>
+    <string name="pkg_privacy">Publiskie reģistri saņems pakotņu nosaukumus un versijas, arī npm atkarības. Atbalstīti mazi CommonJS moduļi, tīra Python wheel un neatkarīgas Rust bibliotēkas.</string>
+    <string name="pkg_cancel">Atcelt</string>
+    <string name="pkg_install">Pievienot projektam</string>
+    <string name="pkg_fetch">Lejupielādēt un pārbaudīt</string>
+    <string name="pkg_sources">Lokālie avoti</string>
+</resources>

@@ -59,7 +59,7 @@ internal class ProjectStore(private val root: File) {
     private fun editable(path: String) = path.substringAfterLast('/').lowercase() in
         setOf("readme", "license", "makefile", "dockerfile", "notice", "changelog", "authors") ||
         path.substringAfterLast('.').lowercase() in
-        setOf("deps","py","js","c","cpp","h","hpp","go","rs","md","txt","kt","kts","java","json","toml","ts",
+        setOf("packages","deps","py","js","c","cpp","h","hpp","go","rs","md","txt","kt","kts","java","json","toml","ts",
             "tsx","jsx","css","html","xml","yaml","yml","csv","sh","swift","dart","gradle","mod","sql","rb")
 
     private fun target(folder: Folder, path: String): File {

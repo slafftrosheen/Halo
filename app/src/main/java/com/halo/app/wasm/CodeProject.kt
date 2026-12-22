@@ -13,7 +13,8 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
         require('/' !in entry && files.keys.all { accepts(language, it) || libraryFile(language, it) })
         for ((alias, paths) in files.keys.filter { '/' in it }.groupBy { it.substringBefore('/') }) {
             when (language) {
-                CommandLanguage.PYTHON, CommandLanguage.JAVASCRIPT -> require(paths.size == 1 && "$alias." + language.extension !in files)
+                CommandLanguage.PYTHON -> require("$alias/__init__.py" in paths && "$alias.py" !in files)
+                CommandLanguage.JAVASCRIPT -> require(paths.size == 1 && "$alias." + language.extension !in files)
                 CommandLanguage.RUST -> require("$alias/lib.rs" in paths)
                 else -> Unit
             }
@@ -48,7 +49,7 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
         return if (language == CommandLanguage.PYTHON) {
             val table = modules.entries.joinToString { (name, body) ->
                 val quoted = body.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
-                val module = if ('/' in name) name.substringBefore('/') else name.dropLast(3)
+                val module = name.removeSuffix("/__init__.py").removeSuffix(".py").replace('/', '.')
                 "'$module':'$quoted'"
             }
             """
@@ -57,7 +58,9 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
                     files = {$table}
                     def find_spec(self, name, path=None, target=None):
                         if name in self.files:
-                            return _frozen_importlib.ModuleSpec(name, self)
+                            return _frozen_importlib.ModuleSpec(name, self, is_package=name in {
+                                ${modules.keys.filter { it.endsWith("/__init__.py") }.joinToString { "'${it.substringBefore('/')}'" }}
+                            })
                     def create_module(self, spec): return None
                     def exec_module(self, mod):
                         mod.__file__ = mod.__name__ + '.py'
@@ -96,10 +99,11 @@ internal class CodeProject(val language: CommandLanguage, val entry: String, sou
 
         fun libraryFile(language: CommandLanguage, path: String): Boolean {
             val alias = path.substringBefore('/')
-            if (!alias.matches(Regex("[a-z][a-z0-9_]{0,30}")) || '/' !in path) return false
+            val pattern = if (language == CommandLanguage.JAVASCRIPT) "[a-z][a-z0-9_-]{0,62}" else "[a-z][a-z0-9_]{0,30}"
+            if (!alias.matches(Regex(pattern)) || '/' !in path) return false
             val name = path.substringAfter('/')
             return when (language) {
-                CommandLanguage.PYTHON -> name == "__init__.py"
+                CommandLanguage.PYTHON -> name.matches(Regex("""[A-Za-z_][A-Za-z0-9_]{0,62}\.py"""))
                 CommandLanguage.JAVASCRIPT -> name == "index.js"
                 else -> accepts(language, name)
             }

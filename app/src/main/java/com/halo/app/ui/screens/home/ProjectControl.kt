@@ -133,11 +133,24 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
             MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         if (section == 2) {
             Text(stringResource(R.string.git_libraries), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.git_deps_help), style = MaterialTheme.typography.bodyMedium)
+            PackagePanel(owner, desk, folder, busy, block) {
+                scope.launch {
+                    pins = withContext(Dispatchers.IO) { store.previewPins(folder) }
+                    refresh(it)
+                }
+            }
+            HorizontalDivider()
+            Text(stringResource(R.string.pkg_sources), style = MaterialTheme.typography.titleMedium)
+            if (pin == null || pin.after != pin.before)
+                Text(stringResource(R.string.git_deps_help), style = MaterialTheme.typography.bodyMedium)
             if (pin != null) {
                 for (line in pin.after.trim().lines()) {
-                    Text(line.substringAfter("  "), style = mono)
-                    Text(line.take(12), style = mono, color = MaterialTheme.colorScheme.primary)
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(line.substringAfter("  "), style = mono)
+                            Text("SHA-256  " + line.take(12) + "…", style = mono, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 }
                 if (pin.after == pin.before) Text(stringResource(R.string.git_locked))
                 else Button(enabled = !busy, onClick = {

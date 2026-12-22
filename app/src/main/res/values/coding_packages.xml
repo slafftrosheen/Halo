@@ -1,0 +1,24 @@
+<resources>
+    <string name="pkg_card">Packages · %1$d</string>
+    <string name="pkg_less">Show less</string>
+    <string name="pkg_all">Show all</string>
+    <string name="pkg_latest">Review in the last saved project. Nothing runs automatically.</string>
+    <string name="pkg_review">Review packages</string>
+    <string name="pkg_missing">Save a project first and check that the reply is still available.</string>
+    <string name="pkg_power">Enable Power and connected services to download packages.</string>
+    <string name="pkg_saved">Added and pinned. Review your entry file before running.</string>
+    <string name="pkg_conflict">Check for changed files, existing versions or size limits. Review the project again.</string>
+    <string name="pkg_failed">Download or verification failed. Check the connection, version and package format. No files added.</string>
+    <string name="pkg_name">Package name</string>
+    <string name="pkg_hint">Try %1$s or omit the version for latest</string>
+    <string name="pkg_manifest">Review project dependencies (%1$d)</string>
+    <string name="pkg_formats">Check package.json, requirements.txt or Cargo.toml for unsupported entries.</string>
+    <string name="pkg_empty">Halo also reads package.json, requirements.txt and Cargo.toml in the project root.</string>
+    <string name="pkg_verified">Archive hashes match</string>
+    <string name="pkg_trust">Review the source. A matching hash does not guarantee safe code. Adding files will not run them.</string>
+    <string name="pkg_privacy">Public registries receive package names and versions, including npm dependencies. Supports small CommonJS modules, pure Python wheels and standalone Rust libraries.</string>
+    <string name="pkg_cancel">Cancel</string>
+    <string name="pkg_install">Add to project</string>
+    <string name="pkg_fetch">Download and verify</string>
+    <string name="pkg_sources">Local sources</string>
+</resources>

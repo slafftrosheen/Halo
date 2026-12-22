@@ -805,7 +805,7 @@ object HaloToolDescriptors {
             com.halo.app.di.tools.host.NotebookBatchTools.descriptor(definition)
         "halo_project_review" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("coding", "project", "git", "changes", "dependencies", "libraries"),
+            keywords = setOf("coding", "project", "git", "changes", "dependencies", "libraries", "npm", "pypi", "cargo"),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.saved_chats"))),
             presentation = ToolPresentation("Inspect latest local project", actionVerb = "Review", targetArgument = "view"))
             .copy(operability = com.halo.runtime.cognition.tools.ToolOperability(version = 1,
@@ -813,7 +813,7 @@ object HaloToolDescriptors {
                 operation = com.halo.runtime.cognition.tools.ToolOperation.PRESENT,
                 resultEncoding = com.halo.runtime.cognition.tools.ToolResultEncoding.TEXT,
                 resultSchema = mapOf("type" to "string"), limitations = setOf(
-                    "Review only. Credentials, publishing and source execution require separate local decisions.")))
+                    "Local review only. Downloads, installation, credentials, publishing and execution require separate local decisions.")))
         "halo_code_starter" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("coding", "project", "script", "editor", "python", "javascript", "rust", "go", "c++"),

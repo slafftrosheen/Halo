@@ -4,7 +4,7 @@ package com.halo.cognition.language
 data class NativeCodeStarterIntent(val language: StarterLanguage, val project: Boolean = false,
     val library: Boolean = false) : NativeControlIntent
 
-data class NativeProjectReviewIntent(val view: String) : NativeControlIntent
+data class NativeProjectReviewIntent(val view: String, val request: String? = null) : NativeControlIntent
 
 enum class StarterLanguage(val wire: String, val title: String, vararg val spoken: String) {
     PYTHON("py", "Python", "питон", "пайтон"),
@@ -44,7 +44,28 @@ enum class StarterLanguage(val wire: String, val title: String, vararg val spoke
             "покажи статус гит", "rādi projekta izmaiņas", "pokaż zmiany projektu" -> NativeProjectReviewIntent("changes")
             "review project dependencies", "show project libraries", "покажи зависимости проекта",
             "rādi projekta atkarības", "pokaż zależności projektu" -> NativeProjectReviewIntent("libraries")
-            else -> phrases[command]
+            "download project dependencies", "install project dependencies", "fetch project libraries",
+            "скачай зависимости проекта", "установи зависимости проекта", "lejupielādē projekta atkarības",
+            "pobierz zależności projektu" -> NativeProjectReviewIntent("downloads")
+            else -> phrases[command] ?: packageRequest(command)
+        }
+
+        private fun packageRequest(command: String): NativeProjectReviewIntent? {
+            val prefix = listOf("add ", "install ", "download ", "добавь ", "установи ", "pievieno ", "dodaj ")
+                .firstOrNull { command.startsWith(it) }
+            val raw = if (prefix == null) command else command.removePrefix(prefix)
+            val registry = when (raw.substringBefore(' ')) {
+                "npm" -> "npm install"
+                "pypi", "pip" -> "pip install"
+                "cargo" -> "cargo add"
+                else -> return null
+            }
+            if (prefix == null && !raw.startsWith("$registry ")) return null
+            val spec = (if (prefix == null) raw.removePrefix("$registry ") else raw.substringAfter(' '))
+                .removePrefix("package ").replace(" version ", "@").replace("==", "@")
+            if (!spec.matches(Regex("""[a-z][a-z0-9_-]{0,62}(@\d{1,8}(\.\d{1,8}){0,3})?"""))) return null
+            if (registry != "pip install" && '@' in spec && spec.count { it == '.' } != 2) return null
+            return NativeProjectReviewIntent("downloads", "$registry $spec")
         }
     }
 }

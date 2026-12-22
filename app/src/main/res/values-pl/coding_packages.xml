@@ -1,0 +1,24 @@
+<resources>
+    <string name="pkg_card">Pakiety · %1$d</string>
+    <string name="pkg_less">Zwiń</string>
+    <string name="pkg_all">Pokaż wszystkie</string>
+    <string name="pkg_latest">Sprawdź w ostatnio zapisanym projekcie. Nic nie uruchomi się automatycznie.</string>
+    <string name="pkg_review">Sprawdź pakiety</string>
+    <string name="pkg_missing">Zapisz projekt i sprawdź, czy odpowiedź jest nadal dostępna.</string>
+    <string name="pkg_power">Włącz Power i połączone usługi, aby pobierać pakiety.</string>
+    <string name="pkg_saved">Dodano i przypięto. Przed uruchomieniem sprawdź plik główny.</string>
+    <string name="pkg_conflict">Sprawdź zmiany, wersje i rozmiary plików. Ponownie przejrzyj projekt.</string>
+    <string name="pkg_failed">Nie udało się pobrać lub zweryfikować. Sprawdź sieć, wersję i format. Nie dodano plików.</string>
+    <string name="pkg_name">Nazwa pakietu</string>
+    <string name="pkg_hint">Przykład — %1$s. Pomiń wersję, aby użyć najnowszej</string>
+    <string name="pkg_manifest">Zależności projektu (%1$d)</string>
+    <string name="pkg_formats">Sprawdź wpisy w package.json, requirements.txt lub Cargo.toml.</string>
+    <string name="pkg_empty">Halo odczytuje też package.json, requirements.txt i Cargo.toml w katalogu głównym.</string>
+    <string name="pkg_verified">Sumy kontrolne archiwów są zgodne</string>
+    <string name="pkg_trust">Sprawdź kod. Zgodność sum nie gwarantuje bezpieczeństwa. Dodanie nie uruchamia kodu.</string>
+    <string name="pkg_privacy">Publiczne rejestry otrzymają nazwy i wersje pakietów, także zależności npm. Obsługiwane są małe moduły CommonJS, pakiety wheel w czystym Pythonie i samodzielne biblioteki Rust.</string>
+    <string name="pkg_cancel">Anuluj</string>
+    <string name="pkg_install">Dodaj do projektu</string>
+    <string name="pkg_fetch">Pobierz i sprawdź</string>
+    <string name="pkg_sources">Lokalne źródła</string>
+</resources>

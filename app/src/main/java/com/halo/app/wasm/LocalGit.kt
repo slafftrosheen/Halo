@@ -248,6 +248,13 @@ internal class LocalGit(val dir: File, private val allowed: () -> Boolean) {
         }
     }
 
+    fun updateWorkingTree(s: State, edit: (File) -> Unit) = replace(s) { stage ->
+        check(dir.copyRecursively(stage))
+        check(allowed())
+        edit(stage)
+        LocalGit(stage, allowed).status()
+    }
+
     private fun replace(s: State, prepare: (File) -> Unit) {
         checkCurrent(s)
         val stage = File(dir.parentFile, ".stage-" + UUID.randomUUID())

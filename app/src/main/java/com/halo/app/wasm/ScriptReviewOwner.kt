@@ -60,7 +60,7 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     fun available(language: CommandLanguage, project: Boolean = false) = host.available(language, project)
     val projects = ProjectStore(java.io.File(context.noBackupFilesDir, "coding"))
     class Desk(val chat: String, val allowed: () -> Boolean, val folder: ProjectStore.Folder?, val example: CodeProject?,
-        val focus: String)
+        val focus: String, val packages: ProjectPackages.Plan?)
     private var signedIn: Pair<String, GitHubProjects.Account>? = null
     @Synchronized fun account(chat: String): GitHubProjects.Account? =
         signedIn?.takeIf { it.first == chat && it.second.valid() }?.second
@@ -74,29 +74,42 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     private val desk = MutableStateFlow<Desk?>(null)
     val workspace = desk.asStateFlow()
 
-    @Synchronized fun present(chat: String, folder: ProjectStore.Folder? = null, example: CodeProject? = null, focus: String = "files") {
+    @Synchronized fun present(chat: String, folder: ProjectStore.Folder? = null, example: CodeProject? = null, focus: String = "files",
+                              packages: ProjectPackages.Plan? = null) {
         require(chat.isNotBlank() && chat.length <= 256 && (folder == null) != (example == null))
         check(desk.value == null && mutable.value == null && running == null)
         val lease = requireNotNull(captureAuthority())
         val marker = TurnScript(chat, "desk", "desk", CommandLanguage.PYTHON, "", starter = true)
         val allowed = { lease() && current(marker) }
         check(allowed())
-        desk.value = Desk(chat, allowed, folder, example, focus)
+        desk.value = Desk(chat, allowed, folder, example, focus, packages)
     }
-    suspend fun inspect(chat: String, view: String) {
-        require(view == "libraries" || view == "changes")
+    suspend fun inspect(chat: String, view: String, requests: List<PackageSpec>? = null) {
+        require(view in setOf("libraries", "changes", "downloads"))
+        var packages: ProjectPackages.Plan? = null
         val lease = requireNotNull(captureAuthority())
         check(lease())
         val folder = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val selected = projects.list().first()
             val snapshot = LocalGit(selected.directory, lease).status()
+            if (view == "downloads") packages = ProjectPackages(projects, selected).plan(requests, lease)
+                .also { check(it.snapshot == snapshot) }
             if (view == "libraries" && projects.files(selected).any { it.startsWith("vendor/") })
                 projects.previewPins(selected)
             check(lease() && projects.list().first().directory == selected.directory && snapshot.head == selected.head)
             selected
         }
         check(lease())
-        present(chat, folder, focus = view)
+        present(chat, folder, focus = if (packages == null) view else "libraries", packages = packages)
+    }
+
+    suspend fun packagesFromAnswer(turn: ConversationTurn) {
+        val lease = requireNotNull(captureAuthority())
+        check(lease())
+        val latest = resolve(turn.conversationId, turn.id)
+        check(latest.assistantText == turn.assistantText && latest.metadata["commitId"] == turn.metadata["commitId"] &&
+            latest.metadata["providerId"] == turn.metadata["providerId"] && lease())
+        inspect(turn.conversationId, "downloads", requireNotNull(packageAnswer(latest)))
     }
     @Synchronized fun close(d: Desk) {
         if (desk.value !== d) return

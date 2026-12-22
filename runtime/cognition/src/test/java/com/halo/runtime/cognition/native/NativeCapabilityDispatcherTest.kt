@@ -689,6 +689,7 @@ class NativeCapabilityDispatcherTest {
         "Transit directions to Riga" to "halo_native_map", "Show Gmail attachments" to "halo_google_mail",
         "Search GitHub for Kotlin" to "halo_service_search", "Find music on YouTube" to "halo_service_search",
         "Review project changes" to "halo_project_review", "Show project libraries" to "halo_project_review",
+        "Download project dependencies" to "halo_project_review", "Add Cargo maplit" to "halo_project_review",
         "Create a Go project with dependencies" to "halo_code_starter", "Create a Rust project" to "halo_code_starter", "Open Python editor" to "halo_code_starter", "Open Rust editor" to "halo_code_starter",
         "Snooze the alarm" to "halo_clock_modify", "Create new contact" to "halo_contact_editor",
         "Create a calendar event" to "halo_calendar_editor", "Open Halo Notebook" to "halo_open_screen", "Open Spotify" to "halo_open_app", "Lower volume" to "halo_volume",

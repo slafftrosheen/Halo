@@ -240,6 +240,11 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                                 display(withContext(Dispatchers.IO) { store.save(current.folder, current.path, current.text, edited, desk.allowed) })
                             }
                         }) { Text(stringResource(R.string.project_write)) }
+                        if (Registry.entries.any { it.manifest == current.path })
+                            Button(enabled = !dirty && !busy, modifier = Modifier.weight(1f), onClick = {
+                                section = 2
+                                display(null)
+                            }) { Text(stringResource(R.string.pkg_review)) }
                         if (lang != null) Button(enabled = !dirty && !busy, modifier = Modifier.weight(1f), onClick = {
                             launchIO(R.string.project_build_error) {
                                 val snapshot = withContext(Dispatchers.IO) { store.build(current) }

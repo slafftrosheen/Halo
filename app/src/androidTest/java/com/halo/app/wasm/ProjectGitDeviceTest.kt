@@ -18,6 +18,45 @@ import java.util.UUID
 class ProjectGitDeviceTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun publicRegistryPackagesRunOfflineInAnIsolatedProject() = runBlocking {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicPackages") == "true")
+        val root = File(app.cacheDir, "registries-" + UUID.randomUUID())
+        try {
+            val store = ProjectStore(root)
+            val owner = ScriptReviewOwner(app, { _, _ -> error("Local only") }, { it.starter }, { { true } })
+            val folder = store.create("Registry", { true }) {}
+            val scripts = mapOf(
+                "main.js" to "console.log(require('is-odd')(7) ? 'npm-pass' : 'failed');",
+                "main.py" to "from peppercorn import parse\nprint(parse([('key', 'pypi-pass')])['key'])",
+                "main.rs" to """fn main() { let m = maplit::hashmap!{"key" => "cargo-pass"}; println!("{}", m["key"]); }"""
+            )
+            for ((path, code) in scripts) store.save(folder, path, null, code) { true }
+            store.save(folder, "package.json", null, """{"dependencies":{"is-odd":"3.0.1"}}""") { true }
+            store.save(folder, "requirements.txt", null, "peppercorn==0.6") { true }
+            store.save(folder, "Cargo.toml", null, "[dependencies]\nmaplit = \"=1.0.2\"") { true }
+            val packages = ProjectPackages(store, folder)
+            val plan = packages.plan(null) { true }
+            val review = packages.download(plan, { true }, {})
+            assertEquals(4, review.downloads.size)
+            assertFalse("halo.packages" in store.files(folder))
+            packages.install(review) { true }
+            assertTrue(packages.records().any { it.startsWith("npm is-number@6.0.0 ") })
+            for ((path, expected) in mapOf("main.js" to "npm-pass", "main.py" to "pypi-pass", "main.rs" to "cargo-pass")) {
+                owner.present("synthetic", folder)
+                val desk = requireNotNull(owner.workspace.value)
+                try {
+                    owner.reviewProject(desk, store.build(store.open(folder, path)))
+                    val local = requireNotNull(owner.state.value)
+                    owner.confirm(local, "")
+                    val result = requireNotNull(owner.status(local.script))
+                    assertEquals(path + result.output.take(300), CommandOutcome.FINISHED, result.outcome)
+                    assertTrue(path + result.output.take(300), expected in result.output)
+                } finally { owner.close(desk) }
+            }
+        } finally { root.deleteRecursively() }
+        Unit
+    }
+
     @Test fun localBranchesCommitsPushPacketAndFastForward() {
         val root = File(app.cacheDir, "local-git-" + UUID.randomUUID())
         try {
