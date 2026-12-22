@@ -55,7 +55,10 @@ object NativeCommandParser {
 
     fun match(text: String): Match {
         val command = ConversationSemantics.commandText(text)
-        return Match(parse(command), ConversationSemantics.actionReason(command))
+        val intent = parse(command)
+        // A search term such as "tickets online" is data for Gmail, never a generic web lookup.
+        if (intent is NativeGoogleMailIntent || intent is NativeMapDirectionsIntent) return Match(intent, null)
+        return Match(intent, ConversationSemantics.actionReason(command))
     }
 
     fun parse(text: String): NativeControlIntent? {
@@ -82,6 +85,9 @@ object NativeCommandParser {
             "сохранилось ли фото", "фото сохранилось", "ты сохранила фото",
             "vai foto tika saglabāts", "vai foto ir saglabāts",
             "czy moje zdjęcie zostało zapisane", "czy zdjęcie się zapisało" -> return NativePhotoResultIntent
+            "did my import finish", "did my file import", "check import status",
+            "проверь статус импорта", "файл импортирован", "pārbaudi importa statusu",
+            "vai fails ir importēts", "sprawdź stan importu", "czy plik został zaimportowany" -> return NativeImportResultIntent
         }
         if (ConversationSemantics.isExplanation(raw)) return null
         Regex("""(?:поставь|установи) таймер на (одну|две|три|четыре|пять|десять|[0-9]{1,4}) минут(?:у|ы)?""").matchEntire(command)?.let {

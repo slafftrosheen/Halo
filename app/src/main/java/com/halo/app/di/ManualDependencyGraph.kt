@@ -1617,6 +1617,8 @@ object ManualDependencyGraph {
                     it.route in setOf(com.halo.runtime.cognition.apps.AppOperationRoute.APP_FUNCTION, com.halo.runtime.cognition.apps.AppOperationRoute.DIRECT_ACTION) }
                 )
             },
+            allowMaps = { powerModeEnabled() && !kidsPreferences.enabled.value && !haloPause.isPaused() &&
+                com.halo.app.ai.OnlineFeature.CONNECTED_SERVICES in privacyModes.activeProfile().onlineFeatures },
             recoverSavedPhonePhoto = recover@{ conversationId, requestId ->
                 val runs = agentRunStore.phonePhotoRuns(conversationId)
                 val exactId = com.halo.app.nativeactions.archivedPhonePhotoRequest(runs, conversationId, requestId)

@@ -113,5 +113,6 @@ internal fun ChatMap(pins: List<ChatPin>) = key(LocalChatTableOwner.current, pin
             IconButton({ zoom *= 2 }, Modifier.semantics { contentDescription = zoomIn }, enabled = zoom < 16) { Text("+", style = MaterialTheme.typography.titleLarge) }
         }
         PageButtons(index, pins.size) { index = it }
+        com.halo.app.ui.screens.home.ChatPinDirections(pin.lat, pin.lon)
     }
 }

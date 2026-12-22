@@ -23,6 +23,7 @@ import com.halo.cognition.language.NativeDestinationIntent
 internal enum class ChatPhoneAction(val destination: NativeDestination, val title: Int, val glyph: HaloGlyph) {
     DOCUMENT(NativeDestination.DOCUMENT_PICKER, R.string.quick_document, HaloGlyph.FILE),
     PHOTO(NativeDestination.PHOTO_PICKER, R.string.quick_photo, HaloGlyph.SEE),
+    DOCUMENTS(NativeDestination.DOCUMENTS_PICKER, R.string.service_files, HaloGlyph.FILE),
     SCAN(NativeDestination.DOCUMENT_SCAN, R.string.quick_scan, HaloGlyph.CAMERA),
     BROWSER(NativeDestination.BROWSER, R.string.quick_browser, HaloGlyph.OPEN_APP),
     MUSIC(NativeDestination.MUSIC, R.string.quick_music, HaloGlyph.PLAY),
@@ -60,7 +61,7 @@ internal fun PhoneDrafts(onDraft: ((String) -> Unit)?) {
 }
 
 @Composable
-internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, onDraft: (String) -> Unit) {
+internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, setup: (() -> Unit)? = null, onDraft: (String) -> Unit) {
     var page by rememberSaveable(answers) { mutableIntStateOf(0) }
     val sections = listOf(R.string.quick_local, R.string.quick_apps) + if (answers) listOf(R.string.quick_ask) else emptyList()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -70,9 +71,13 @@ internal fun ChatStarters(answers: Boolean, onConnections: (() -> Unit)?, onDraf
                 FilterChip(page == index, { page = index }, label = { Text(stringResource(label)) },
                     modifier = Modifier.heightIn(min = 48.dp))
             }
+            if (!answers && setup != null) TextButton(setup, Modifier.heightIn(min = 48.dp)) {
+                Text(uiText("Set up answers"))
+            }
         }
         when (page) {
             1 -> {
+                ChatServiceDrafts(draft = onDraft)
                 PhoneDrafts(onDraft)
                 if (onConnections != null) OutlinedButton(onConnections, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     HaloIcon(HaloGlyph.INTEGRATIONS, null, Modifier.size(18.dp))

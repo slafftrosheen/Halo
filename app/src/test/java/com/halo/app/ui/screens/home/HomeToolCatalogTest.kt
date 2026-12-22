@@ -91,6 +91,7 @@ class HomeToolCatalogTest {
         assertEquals(HomeToolAction.NOTEBOOK, entry("create.image").descriptor.action)
     }
     @Test fun mapsRequireHandlerAndOnlyPrepareAHandoff() {
+        assertTrue(entry("find.maps", ready.copy(answerReadiness = HomeAnswerReadiness.NEEDS_SETUP)).canUse)
         assertEquals(HomeToolReason.HANDOFF, entry("find.maps").reason)
         assertEquals(HomeToolAction.MAPS_DRAFT, entry("find.maps").descriptor.action)
         val missing = entry("find.maps", ready.copy(mapHandler = false))

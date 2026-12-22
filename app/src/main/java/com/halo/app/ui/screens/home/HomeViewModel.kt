@@ -84,6 +84,8 @@ data class HomeUiState(
     val nativeReceiptCopy: HomeNativeReceiptCopy? = null,
     val nativePhotoTarget: HomePhotoTarget? = null,
     val photoHistory: Map<String, HomePhotoTarget> = emptyMap(),
+    val nativeImportTarget: HomeImportTarget? = null,
+    val importHistory: Map<String, HomeImportTarget> = emptyMap(),
     val conversationId: String? = null,
     /**
      * MINING-P2-001: committed structured presentation for the current answer, when the turn carried
@@ -539,6 +541,7 @@ class HomeViewModel(
                 }
         }
         val nativeReceipt = projectHomeNativeReceipt(presented, turns, runs)
+        val history = projectNativeHistory(activeConversationId, turns, runs)
         val runsById = runs.associateBy { it.id.value }
         val calculations = turns.asSequence().filter { it.conversationId == activeConversationId && it.metadata["haloResultTool"] == "halo_calc_evaluate" }
             .mapNotNull { turn -> runsById[turn.metadata["runId"]]?.let { turn.calculationCard(activeConversationId, it) }?.let { turn.id to it } }.toMap()
@@ -557,7 +560,9 @@ class HomeViewModel(
                 presentedIdentity = presented,
                 nativeReceiptCopy = nativeReceipt?.copy,
                 nativePhotoTarget = nativeReceipt?.photo,
-                photoHistory = projectHomePhotoHistory(activeConversationId, turns, runs),
+                photoHistory = history.mapNotNull { (id, entry) -> entry.photo?.let { id to it } }.toMap(),
+                nativeImportTarget = nativeReceipt?.picker,
+                importHistory = history.mapNotNull { (id, entry) -> entry.picker?.let { id to it } }.toMap(),
                 conversationId = activeConversationId,
                 structuredPresentation = presented?.structured,
                 speechReady = speechReady,

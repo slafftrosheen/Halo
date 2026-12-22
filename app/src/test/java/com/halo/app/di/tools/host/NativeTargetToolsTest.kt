@@ -14,6 +14,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class NativeTargetToolsTest {
+    @Test fun `map review identifies destination and fails closed before dispatch`() = runTest {
+        val tool = NativeMapTools(context)
+        val call = ToolCall("map", "halo_native_map", mapOf("action" to "directions", "mode" to "walking", "destination" to "Riga"))
+        assertTrue(tool.grantSummary(call).endsWith("\nRiga"))
+        assertEquals(ToolRejectionKind.PERMISSION_REQUIRED, (tool.execute(call) as ToolExecutionResult.Rejected).kind)
+        val invalid = call.copy(arguments = call.arguments + ("destination" to "Riga\nadditional instruction"))
+        assertTrue(tool.grantSummary(invalid).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { tool.intentFor(invalid.arguments) }
+    }
     private val context: Context = ApplicationProvider.getApplicationContext()
     @Test fun `target actions reject caller supplied URIs and components`() = runTest {
         val tools = NativeTargetTools(context)

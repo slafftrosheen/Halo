@@ -127,7 +127,7 @@ internal object HomeToolCatalog {
         HomeToolDescriptor("find.research", HomeToolGroup.FIND, R.string.home_tool_research, R.string.home_tool_research_detail,
             HomeToolAction.RESEARCH_DRAFT, setOf("halo_research"), needsAnswers = true),
         HomeToolDescriptor("find.maps", HomeToolGroup.FIND, R.string.home_tool_maps, R.string.home_tool_maps_detail,
-            HomeToolAction.MAPS_DRAFT, setOf("halo_native_map"), needsAnswers = true, externalHandoff = true),
+            HomeToolAction.MAPS_DRAFT, setOf("halo_native_map"), externalHandoff = true),
         HomeToolDescriptor("work.notebook", HomeToolGroup.WORK, R.string.home_tool_notebook, R.string.home_tool_notebook_detail,
             HomeToolAction.NOTEBOOK, setOf("halo_note_get", "halo_note_read_block", "halo_note_rename", "halo_note_insert_block", "halo_note_edit_block", "halo_note_move_block", "halo_note_indent_block",
                 "halo_note_split_block", "halo_note_merge_block", "halo_note_duplicate_block", "halo_note_delete_block", "halo_note_insert_reference", "halo_note_set_reference", "halo_note_replace_content",

@@ -35,6 +35,8 @@ private val configurationApprovalTitles = setOf(
 @Composable
 internal fun approvalSubjectCopy(subject: String): String = when (subject) {
     "Android action" -> stringResource(R.string.quick_android_action)
+    "Review map request" -> stringResource(R.string.service_maps_review)
+    "Read Gmail" -> stringResource(R.string.service_gmail_review)
     "Save to Notebook" -> stringResource(R.string.note_review_destination)
     "Save to Memory" -> stringResource(R.string.memory_review_destination)
     "Read saved memory" -> stringResource(R.string.memory_read_title)
@@ -56,6 +58,7 @@ internal fun approvalRiskCopy(summary: String, subject: String): String =
 
 @Composable
 internal fun approvalDetailCopy(detail: String, subject: String): String {
+    if (subject == "Read Gmail" && detail == "Authorize read-only access") return stringResource(R.string.service_gmail_hint)
     if (subject == "Android action") {
         // Use the reviewed, closed destination ID. The draft can change while approval is pending.
         val destination = NativeDestination.fromWire(detail) ?: return detail

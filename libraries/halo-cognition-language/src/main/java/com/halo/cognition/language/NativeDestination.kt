@@ -16,7 +16,9 @@ enum class NativeDestination(val wireId: String, aliases: List<String>, private 
     CONTACT_PICKER("contact_picker", listOf("pick a contact", "choose a contact", "izvēlies kontaktu", "выбери контакт")),
     DOCUMENT_PICKER("document_picker", listOf("import a document"), mapOf(
         "en" to "pick a document", "lv" to "izvēlies dokumentu", "ru" to "выбери документ", "pl" to "wybierz dokument")),
-    DOCUMENTS_PICKER("documents_picker", listOf("pick multiple documents", "izvēlies vairākus dokumentus", "выбери несколько документов")),
+    DOCUMENTS_PICKER("documents_picker", emptyList(), mapOf(
+        "en" to "pick multiple documents", "lv" to "izvēlies vairākus dokumentus",
+        "ru" to "выбери несколько документов", "pl" to "wybierz kilka dokumentów")),
     CONTENT_PICKER("content_picker", listOf("import a file", "importē failu", "импортируй файл")),
     FOLDER_PICKER("folder_picker", listOf("pick a folder", "choose a folder", "izvēlies mapi", "выбери папку")),
     PHOTO_PICKER("photo_picker", listOf("choose a photo"), mapOf(

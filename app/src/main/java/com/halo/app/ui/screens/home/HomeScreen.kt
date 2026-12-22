@@ -583,7 +583,7 @@ fun HomeScreen(
     var showInboxCapture by rememberSaveable { mutableStateOf(false) }
     if (showInboxCapture) com.halo.app.ui.screens.notebook.InboxCaptureDialog { showInboxCapture = false }
     val researchPrompt = androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_tool_research_prompt)
-    val mapsPrompt = androidx.compose.ui.res.stringResource(com.halo.app.R.string.home_tool_maps_prompt)
+    var mapsEditor by remember(draftKey, canFindSaved) { mutableStateOf(false) }
     if (showActions) {
         // Check availability on entry and after returning from Android settings, never on a hidden sheet.
         LaunchedEffect(lifecycleOwner, viewModel, localActionsOnly) {
@@ -602,7 +602,7 @@ fun HomeScreen(
                     HomeToolAction.ATTACH -> showContext = true
                     HomeToolAction.WEB -> webSearchDraft = textInput
                     HomeToolAction.RESEARCH_DRAFT -> prepareEarlierQuestion(researchPrompt)
-                    HomeToolAction.MAPS_DRAFT -> prepareEarlierQuestion(mapsPrompt)
+                    HomeToolAction.MAPS_DRAFT -> if (canFindSaved) mapsEditor = true
                     HomeToolAction.NOTEBOOK, HomeToolAction.STUDIO, HomeToolAction.FILE_TOOLS, HomeToolAction.STUDY -> viewModel.openToolScreen(action)
                     HomeToolAction.CONNECTIONS -> connections?.invoke() ?: viewModel.openToolScreen(action)
                     HomeToolAction.TIMER -> { quickValue = "120"; quickAction = "Timer" }
@@ -906,7 +906,7 @@ fun HomeScreen(
     }
     val wallpaperVisible = shellOwnsOrb && com.halo.app.wallpaper.hasHaloHomeWallpaper()
     HomeTranscriptFrame(wallpaperVisible, shellOwnsOrb, light, actingOnPhone && !lightStopped, presentation.needsReview) {
-        val showStarts = shellOwnsOrb && !keyboardVisible && !showConnections && textInput.isBlank() && currentTurns.isEmpty() &&
+        val showStarts = shellOwnsOrb && !keyboardVisible && !showConnections && !mapsEditor && textInput.isBlank() && currentTurns.isEmpty() &&
             pendingQuestion == null && responseText.isBlank() && !isActiveSession &&
             !isListening && !isSpeechProcessing && onOpenZone6HomeDestination != null
         if (shellOwnsOrb && !keyboardVisible) {
@@ -963,14 +963,24 @@ fun HomeScreen(
             !isActiveSession && !presentation.needsReview && !submission.needsRecovery && !showConnections &&
             importedSource == null && visualChip == null && webSearchDraft == null && uiState.rejectionNotice == null
         // Keep the transcript's scroll position independent from search and pagination.
-        if (showConnections && onOpenZone6HomeDestination != null) {
+        if (mapsEditor && !showConnections && canFindSaved) {
+            androidx.activity.compose.BackHandler { mapsEditor = false }
+            HomeTranscriptFeed(Modifier.weight(1f), rememberScrollState()) {
+                ChatServiceDrafts(initialMap = true, close = { mapsEditor = false }) {
+                    mapsEditor = false
+                    prepareEarlierQuestion(it)
+                }
+            }
+        } else if (showConnections && onOpenZone6HomeDestination != null) {
             HomeTranscriptFeed(Modifier.weight(1f), rememberScrollState()) {
                 ChatConnections(
                     open = { route -> showConnections = false; onOpenZone6HomeDestination(route) },
                     draft = if (canFindSaved) ({ text -> showConnections = false; prepareEarlierQuestion(text) }) else null,
                     close = { showConnections = false })
             }
-        } else HomeTranscriptFeed(Modifier.weight(1f), if (showingWelcome) welcomeScroll else feedScroll) {
+        } else androidx.compose.runtime.CompositionLocalProvider(LocalServiceDraft provides
+            (if (canFindSaved && !voiceModeActive) ({ text: String -> prepareEarlierQuestion(text) }) else null)) {
+        HomeTranscriptFeed(Modifier.weight(1f), if (showingWelcome) welcomeScroll else feedScroll) {
             if (showStarts) {
                 HomeStartButtons(homeStartLayout, enabled = { start ->
                     when (start) {
@@ -1004,8 +1014,11 @@ fun HomeScreen(
                             structured = com.halo.runtime.cognition.interaction.PresentationMetadata.decode(turn.metadata),
                             playbackControl = turn.isPlaybackControl) }
                         val photoTarget = uiState.photoHistory[turn.id]?.takeIf { it.conversationId == turn.conversationId }
+                        val picker = uiState.importHistory[turn.id]?.takeIf { it.conversationId == turn.conversationId }
                         val photoReply: (@Composable () -> Unit)? = if (photoTarget != null) {
                             { HomePhotoReply(photoTarget, turn.assistantText, viewModel, onOpenCapture) }
+                        } else if (picker != null) {
+                            { ChatImportReceipt(picker, canFindSaved, ::prepareEarlierQuestion, onOpenZone6HomeDestination) }
                         } else null
                         val readAlong: (@Composable () -> Unit)? = if (turn.id == lastAnswer?.id) {
                             { HomeVoiceReadAlong(storedResponse, viewModel.voiceReadAlong) }
@@ -1142,8 +1155,11 @@ fun HomeScreen(
                     }
                 } else null
                 val photoTarget = uiState.nativePhotoTarget
+                val picker = uiState.nativeImportTarget
                 val photoReply: (@Composable () -> Unit)? = if (photoTarget != null) {
                     { HomePhotoReply(photoTarget, responseText, viewModel, onOpenCapture) }
+                } else if (picker != null) {
+                    { ChatImportReceipt(picker, canFindSaved, ::prepareEarlierQuestion, onOpenZone6HomeDestination) }
                 } else null
                 HomeResponseCard(uiState, responseText, isActiveSession,
                     modifier = replyAnchor?.measure() ?: Modifier,
@@ -1162,7 +1178,8 @@ fun HomeScreen(
                         ?.let { question -> ({ prepareEarlierQuestion(question) }) } else null,
                     answerCards = answerCards, photoReply = photoReply, voiceReadAlong = viewModel.voiceReadAlong)
             } else if (showingWelcome && canFindSaved && textInput.isBlank() && !voiceModeActive && (!keyboardVisible || shellOwnsOrb)) {
-                ChatStarters(answers = !answersNeedSetup, onConnections = connections) {
+                ChatStarters(answers = !answersNeedSetup, onConnections = connections,
+                    setup = if (shellOwnsOrb) ({ chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() }) else null) {
                     prepareEarlierQuestion(it)
                     composerFocusRequester.requestFocus()
                 }
@@ -1262,11 +1279,12 @@ fun HomeScreen(
                     inline = true) { webSearchDraft = null }
             } }
         }
-        if (!showConnections && canFindSaved && !voiceModeActive && draftKind == HomeRequestKind.LOCAL_ACTION) {
-            val phone = remember(textInput) { phoneActionFor(textInput) }
-            if (phone != null) PhoneActionReview(phone)
         }
-        if (!showConnections && !showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        if (!showConnections && !mapsEditor && canFindSaved && !voiceModeActive && draftKind == HomeRequestKind.LOCAL_ACTION) {
+            val phone = remember(textInput) { phoneActionFor(textInput) }
+            if (phone != null) PhoneActionReview(phone) else ServiceDraftReview(textInput)
+        }
+        if (!showConnections && !mapsEditor && !showingWelcome && !followLatest) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {
@@ -1301,12 +1319,14 @@ fun HomeScreen(
         ) {
             if (!keyboardVisible) {
                 composerContext()
+                val offerSetup = showProviderHelp && !showConnections && !mapsEditor &&
+                    !(showingWelcome && canFindSaved && textInput.isBlank() && !voiceModeActive)
                 HomeComposerNotice(homeComposerNotice(
-                    showProviderHelp, submission, draftKey,
+                    offerSetup, submission, draftKey,
                     active = isListening || isSpeechProcessing || isSpeaking || isActiveSession || presentation.needsReview,
                     connection = chatProvider?.connection,
                 ))
-                if (showProviderHelp) TextButton(
+                if (offerSetup) TextButton(
                     onClick = { chatProviderId?.let(onOpenProvider) ?: viewModel.navigateToIntelligence() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(uiText(if (connectionNeedsAttention) "Open provider settings" else "Set up answers")) }

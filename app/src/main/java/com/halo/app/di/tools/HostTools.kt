@@ -30,6 +30,7 @@ class HostTools(
     private val additionalExecutors: List<ToolExecutor> = emptyList(),
     private val preferSemanticRoute: (String?, String) -> Boolean = { _, _ -> false },
     recoverSavedPhonePhoto: suspend (String, String?) -> com.halo.app.nativeactions.SavedPhonePhoto? = { _, _ -> null },
+    allowMaps: () -> Boolean = { false },
 ) : ToolExecutor, com.halo.runtime.cognition.tools.ToolPreflightProvider, com.halo.runtime.cognition.tools.ToolGrantPreviewProvider {
     override suspend fun grantSummary(toolCall: ToolCall): String = registry.grantSummary(toolCall)
     override suspend fun preflight(toolCall: ToolCall) = registry.preflight(toolCall)
@@ -50,7 +51,7 @@ class HostTools(
             add(com.halo.app.di.tools.host.NativeObservationTools(context, isForeground))
             add(com.halo.app.di.tools.host.NativeShortcutTools(context, isForeground))
             add(com.halo.app.di.tools.host.NativeGlobalTools())
-            add(com.halo.app.di.tools.host.NativeMapTools(context, isForeground))
+            add(com.halo.app.di.tools.host.NativeMapTools(context, isForeground, allowMaps))
             add(com.halo.app.di.tools.host.GoogleMailTools(context, isForeground))
             add(NavigationTools(context, isForeground))
             add(AccessibilityTools(preferSemanticRoute))

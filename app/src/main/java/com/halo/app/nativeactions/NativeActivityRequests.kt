@@ -1,6 +1,7 @@
 package com.halo.app.nativeactions
 
 import com.halo.cognition.language.NativePhotoStatus
+import com.halo.cognition.language.NativeImportStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -13,11 +14,12 @@ import java.util.concurrent.ConcurrentHashMap
 /** Ephemeral ownership: after process death an old activity cannot replay an action. */
 internal object NativeActivityRequests {
     data class Receipt(val completed: Boolean, val details: String, val objectId: String? = null,
-        val completionUnknown: Boolean = false) {
-        init { require(!completed || !completionUnknown) }
+        val completionUnknown: Boolean = false, val cancelled: Boolean = false) {
+        init { require(!(completed && completionUnknown) && (!cancelled || (!completed && !completionUnknown))) }
     }
     data class Observation(val receipt: Receipt?, val pending: Boolean)
     data class PhotoOwner(val conversationId: String, val interactionId: String)
+    data class ImportOwner(val conversationId: String, val interactionId: String)
     data class PhotoResult(val status: NativePhotoStatus, val requestId: String? = null, val objectId: String? = null)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Receipt>>()
     private val receipts = LinkedHashMap<String, Receipt>()
@@ -25,11 +27,14 @@ internal object NativeActivityRequests {
     private val deadlines = ConcurrentHashMap<String, Long>()
     private val photoOwners = mutableMapOf<String, PhotoOwner>()
     private val latestPhotoIds = LinkedHashMap<String, String>()
+    private val importOwners = mutableMapOf<String, ImportOwner>()
+    private val latestImports = LinkedHashMap<String, String>()
     private val changes = MutableStateFlow(0L)
 
     @Synchronized fun create(provenance: com.halo.sdk.provider.RemoteDispatchProvenance? =
         com.halo.sdk.provider.RemoteDispatchContext.provenance.get(),
-        photoOwner: PhotoOwner? = null): Pair<String, CompletableDeferred<Receipt>> {
+        photoOwner: PhotoOwner? = null, importOwner: ImportOwner? = null): Pair<String, CompletableDeferred<Receipt>> {
+        require(photoOwner == null || importOwner == null)
         pending.keys.filter { !active(it) }.forEach(::cancel)
         check(pending.size < 32) { "Too many pending native requests" }
         val id = UUID.randomUUID().toString()
@@ -44,6 +49,13 @@ internal object NativeActivityRequests {
             if (latestPhotoIds.size > 64) latestPhotoIds.remove(latestPhotoIds.keys.first())
             changes.value++
         }
+        importOwner?.let { owner ->
+            importOwners[id] = owner
+            latestImports.remove(owner.conversationId)
+            latestImports[owner.conversationId] = id
+            if (latestImports.size > 64) latestImports.remove(latestImports.keys.first())
+            changes.value++
+        }
         return id to result
     }
     @Synchronized fun active(id: String): Boolean = pending[id]?.isActive == true &&
@@ -54,12 +66,14 @@ internal object NativeActivityRequests {
                 val evicted = receipts.keys.first()
                 receipts.remove(evicted)
                 photoOwners.remove(evicted)
+                importOwners.remove(evicted)
             }
             receipts[id] = result
             pending.remove(id)?.complete(result)
         } else {
             pending.remove(id)?.cancel()
             if (id !in receipts) photoOwners.remove(id)
+            if (id !in receipts) importOwners.remove(id)
         }
         deadlines.remove(id)
         sharingOrigins.remove(id)
@@ -69,6 +83,38 @@ internal object NativeActivityRequests {
         sharingOrigins[id].takeIf { active(id) }
     @Synchronized fun observe(id: String) = Observation(receipts[id], active(id))
     @Synchronized fun photoOwner(id: String): PhotoOwner? = photoOwners[id]
+
+    @Synchronized fun importOwner(id: String): ImportOwner? = importOwners[id]
+
+    /** A later cancelled or expired choice must never resolve to an earlier success. */
+    @Synchronized fun latestImport(chat: String): NativeImportStatus {
+        val id = latestImports[chat] ?: return NativeImportStatus.UNKNOWN
+        val owner = importOwners[id]?.takeIf { it.conversationId == chat } ?: return NativeImportStatus.UNKNOWN
+        return importStatus(id, owner)
+    }
+
+    @Synchronized fun importStatus(id: String, owner: ImportOwner): NativeImportStatus {
+        if (owner != importOwners[id]) return NativeImportStatus.UNKNOWN
+        val receipt = receipts[id]
+        return when {
+            active(id) -> NativeImportStatus.WAITING
+            receipt == null || receipt.completionUnknown -> NativeImportStatus.UNKNOWN
+            receipt.completed -> NativeImportStatus.SAVED
+            receipt.cancelled -> NativeImportStatus.CANCELLED
+            else -> NativeImportStatus.FAILED
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun watchImport(id: String, owner: ImportOwner): Flow<NativeImportStatus> = changes.transformLatest {
+        val status = importStatus(id, owner)
+        emit(status)
+        if (status == NativeImportStatus.WAITING) {
+            val deadline = deadlines[id] ?: return@transformLatest
+            delay(((deadline - System.nanoTime()) / 1_000_000L + 1L).coerceAtLeast(1L))
+            emit(importStatus(id, owner))
+        }
+    }
 
     @Synchronized fun latestPhoto(conversationId: String): PhotoResult {
         val id = latestPhotoIds[conversationId] ?: return PhotoResult(NativePhotoStatus.UNKNOWN)
@@ -108,6 +154,7 @@ internal object NativeActivityRequests {
         sharingOrigins.remove(id)
         pending.remove(id)?.cancel()
         if (id !in receipts) photoOwners.remove(id)
+        if (id !in receipts) importOwners.remove(id)
         changes.value++
     }
     @Synchronized fun cancelAll() { pending.keys.toList().forEach(::cancel) }

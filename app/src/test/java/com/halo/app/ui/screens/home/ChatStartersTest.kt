@@ -7,6 +7,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatStartersTest {
+    @Test fun phoneServiceRequestsUseTheNativePathAndQuestionsStayInChat() {
+        for (text in listOf("Search Gmail for flights online", "Show unread Gmail", "Walking directions to the airport",
+            "Trasa rowerem do Gdańsk", "Did my import finish?", "Pick multiple documents"))
+            assertEquals(text, HomeRequestKind.LOCAL_ACTION, homeRequestKind(text))
+        assertEquals(HomeRequestKind.ANSWER, homeRequestKind("How do I search Gmail for flights?"))
+    }
     @Test fun onlyExactReviewedDestinationsCanBeDraftedWithoutAnAnswerProvider() {
         for (language in listOf("en", "ru", "lv", "pl")) for (action in ChatPhoneAction.entries) {
             val text = requireNotNull(action.draft(language)) { "$action unavailable for $language" }

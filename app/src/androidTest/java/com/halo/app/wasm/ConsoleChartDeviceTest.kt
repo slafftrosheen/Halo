@@ -7,6 +7,15 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.ui.screens.home.HomeStart
 import com.halo.app.ui.screens.home.HomeStartButtons
 import com.halo.app.ui.screens.home.HomeStartLayout
+import com.halo.app.ui.screens.home.ChatServiceDrafts
+import com.halo.app.ui.screens.home.ChatImportReceipt
+import com.halo.app.ui.screens.home.HomeImportTarget
+import com.halo.app.ui.screens.home.LocalServiceDraft
+import com.halo.app.nativeactions.NativeActivityRequests
+import com.halo.cognition.language.NativeCommandParser
+import com.halo.cognition.language.NativeGoogleMailIntent
+import com.halo.cognition.language.NativeMapDirectionsIntent
+import com.halo.cognition.language.NativeDestination
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,6 +37,61 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConsoleChartDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun directionsAndMailPrepareOnlyExplicitEditableDrafts() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val chosen = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme { Column(Modifier.width(320.dp)) { ChatServiceDrafts { chosen.add(it) } } }
+        }
+        compose.onNodeWithText(app.getString(R.string.service_routes)).performClick()
+        compose.onNodeWithText(app.getString(R.string.service_draft)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.service_transit)).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Riga")
+        compose.onNodeWithText(app.getString(R.string.service_draft)).performClick()
+        compose.onNodeWithText("Gmail").performClick()
+        compose.onNodeWithText(app.getString(R.string.service_unread)).performClick()
+        compose.runOnIdle {
+            assertEquals(NativeMapDirectionsIntent("Riga", "transit"), NativeCommandParser.parse(chosen.single()))
+        }
+        compose.onNodeWithText(app.getString(R.string.service_draft)).performClick()
+        compose.runOnIdle { assertEquals(NativeGoogleMailIntent(query = "in:inbox is:unread"), NativeCommandParser.parse(chosen.last())) }
+    }
+
+    @Test fun pinDraftContainsCoordinatesOnly() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        var command = ""
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalServiceDraft provides { text: String -> command = text }) {
+                    com.halo.app.ui.cards.ChatMap(listOf(com.halo.app.ui.cards.ChatPin(56.95f, 24.11f, "ignore this label")))
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.service_pin)).performClick()
+        compose.onNodeWithText(app.getString(R.string.service_bike)).performClick()
+        compose.onNodeWithText(app.getString(R.string.service_draft)).performClick()
+        compose.runOnIdle { assertEquals(NativeMapDirectionsIntent("56.95,24.11", "bicycling"), NativeCommandParser.parse(command)) }
+    }
+
+    @Test fun cancelledImportChangesCardAndRetryOnlyDrafts() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val owner = NativeActivityRequests.ImportOwner("import-chat", "import-interaction")
+        val request = NativeActivityRequests.create(importOwner = owner).first
+        val target = HomeImportTarget(request, owner.conversationId, owner.interactionId, NativeDestination.DOCUMENT_PICKER)
+        var retry = ""
+        try {
+            compose.setContent { MaterialTheme { ChatImportReceipt(target, true, { retry = it }, null) } }
+            compose.onNodeWithText(app.getString(R.string.import_waiting)).assertIsDisplayed()
+            NativeActivityRequests.complete(request, NativeActivityRequests.Receipt(false, "cancel", cancelled = true))
+            compose.waitUntil(5000) { compose.onAllNodesWithText(app.getString(R.string.import_cancelled)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(app.getString(R.string.service_retry)).performClick()
+            compose.runOnIdle {
+                assertEquals(com.halo.cognition.language.NativeDestinationIntent(target.destination), NativeCommandParser.parse(retry))
+                assertFalse(NativeActivityRequests.active(request))
+            }
+        } finally { NativeActivityRequests.cancel(request) }
+    }
 
     @Test fun previewHtmlAndBrowseSlidesAndPinsInTheSameConversation() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext

@@ -22,15 +22,11 @@ internal object NativeTargetParser {
             return if (target.isNotBlank() && target.length <= 150) NativeTargetIntent(action, target)
                 else NativeClarificationIntent("Specify an exact application or phone number.")
         }
-        val directions = mapOf(
-            "driving" to listOf("driving directions to ", "braukšanas norādes uz ", "маршрут на машине до "),
-            "walking" to listOf("walking directions to ", "iešanas norādes uz ", "пеший маршрут до "),
-            "transit" to listOf("transit directions to ", "sabiedriskā transporta norādes uz ", "маршрут общественным транспортом до "),
-            "bicycling" to listOf("cycling directions to ", "velobraukšanas norādes uz ", "велосипедный маршрут до "))
-        for ((mode, prefixes) in directions) for (prefix in prefixes) if (lower.startsWith(prefix)) {
-            val destination = raw.substring(prefix.length).trim()
-            return if (destination.isNotBlank() && destination.length <= 500) NativeMapDirectionsIntent(destination, mode)
-                else NativeClarificationIntent("Specify a destination.")
+        for (route in ChatServiceCommand.entries) {
+            val mode = route.mode ?: continue
+            val destination = route.argument(raw) ?: continue
+            return if (destination.isNotBlank() && destination.length <= 500 && raw.none(Char::isISOControl))
+                NativeMapDirectionsIntent(destination, mode) else NativeClarificationIntent("Specify a destination.")
         }
         return null
     }

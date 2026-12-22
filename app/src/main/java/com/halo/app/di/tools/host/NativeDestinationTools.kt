@@ -6,6 +6,8 @@ import android.os.Build
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import com.halo.cognition.language.NativeDestination
+import com.halo.cognition.language.NativeImportStatus
+import com.halo.cognition.language.inboxPicker
 import com.halo.cognition.language.NativePhotoStatus
 import com.halo.app.nativeactions.NativeActivityRequests
 import com.halo.app.nativeactions.NativeResultActivity
@@ -35,7 +37,8 @@ class NativeDestinationTools internal constructor(
             "enum" to NativeDestination.entries.map { it.wireId })), "required" to listOf("destination"), "additionalProperties" to false)),
         ToolDefinition("halo_native_result", "halo_native_result", "Read one picker request by exact requestId or pass latestPhoto=true to check this conversation’s last phone-camera request. Send only one selector. Use photoStatus to report waiting, saved, ended without a photo, or unavailable. A local saved result includes the exact Inbox objectId. Wait for the user when pending. This read never opens the camera or repeats a request.",
             mapOf("type" to "object", "properties" to mapOf("requestId" to mapOf("type" to "string", "maxLength" to 36),
-                "latestPhoto" to mapOf("type" to "boolean")), "additionalProperties" to false)))
+            "latestPhoto" to mapOf("type" to "boolean"),
+            "latestImport" to mapOf("type" to "boolean", "description" to "Check only the latest file or photo picker in this conversation. Use one selector.")), "additionalProperties" to false)))
 
     internal fun intentFor(destination: NativeDestination): Intent? = when (destination) {
         NativeDestination.CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
@@ -74,12 +77,15 @@ class NativeDestinationTools internal constructor(
     override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
         fun reject(message: String, kind: ToolRejectionKind) = ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, message, kind)
         fun report(truth: ActionTruth, details: String, requestId: String? = null, objectId: String? = null,
-            photoStatus: NativePhotoStatus? = null) =
+            photoStatus: NativePhotoStatus? = null, importStatus: NativeImportStatus? = null) =
             ToolExecutionResult.Success(toolCall.id, toolCall.functionName, JSONObject()
                 .put("status", truth.name).put("details", details)
                 .put("requestId", requestId ?: JSONObject.NULL)
                 .put("objectId", objectId ?: JSONObject.NULL)
-                .apply { photoStatus?.let { put("photoStatus", it.name) } }.toString(), truth)
+                .apply {
+                    photoStatus?.let { put("photoStatus", it.name) }
+                    importStatus?.let { put("importStatus", it.name) }
+                }.toString(), truth)
         if (toolCall.functionName == "halo_native_result") {
             val chat = context.conversationId?.takeIf(String::isNotBlank)
             val localResult = currentCoroutineContext()[RunToolScope]?.targetIsLocal != false &&
@@ -98,6 +104,17 @@ class NativeDestinationTools internal constructor(
                 return report(truth, photo.status.reply, photo.requestId,
                     photo.objectId.takeIf { localResult }, photo.status)
             }
+            fun importReport(status: NativeImportStatus): ToolExecutionResult {
+                val truth = when (status) {
+                    NativeImportStatus.SAVED -> ActionTruth.CONFIRMED
+                    NativeImportStatus.WAITING -> ActionTruth.DISPATCHED
+                    else -> ActionTruth.ACKNOWLEDGED
+                }
+                return report(truth, status.reply, importStatus = status)
+            }
+            if (toolCall.arguments == mapOf("latestImport" to true)) {
+                return importReport(chat?.let(NativeActivityRequests::latestImport) ?: NativeImportStatus.UNKNOWN)
+            }
             if (toolCall.arguments == mapOf("latestPhoto" to true)) {
                 val live = chat?.let(NativeActivityRequests::latestPhoto)
                     ?: NativeActivityRequests.PhotoResult(NativePhotoStatus.UNKNOWN)
@@ -105,6 +122,11 @@ class NativeDestinationTools internal constructor(
             }
             val id = (toolCall.arguments["requestId"] as? String)?.takeIf { it.length == 36 && toolCall.arguments.keys == setOf("requestId") }
                 ?: return reject("Exact requestId required", ToolRejectionKind.INVALID_ARGUMENTS)
+            val picker = NativeActivityRequests.importOwner(id)
+            if (picker != null) {
+                if (chat != picker.conversationId) return report(ActionTruth.UNKNOWN, "Result unknown or expired; do not repeat automatically", id)
+                return importReport(NativeActivityRequests.importStatus(id, picker))
+            }
             val owner = NativeActivityRequests.photoOwner(id)
             if (owner != null) {
                 // Reply with the same unknown result as an absent ID across a chat boundary.
@@ -164,7 +186,9 @@ class NativeDestinationTools internal constructor(
                 val interaction = context.interactionId?.takeIf(String::isNotBlank)
                 val photoOwner = if (destination == NativeDestination.PHOTO_CAPTURE && chat != null && interaction != null)
                     NativeActivityRequests.PhotoOwner(chat, interaction) else null
-                val (id, _) = NativeActivityRequests.create(photoOwner = photoOwner)
+                val importOwner = if (destination.inboxPicker && chat != null && interaction != null)
+                    NativeActivityRequests.ImportOwner(chat, interaction) else null
+                val (id, _) = NativeActivityRequests.create(photoOwner = photoOwner, importOwner = importOwner)
                 try {
                     val activity = when (destination) {
                         NativeDestination.DOCUMENT_SCAN -> com.halo.app.nativeactions.NativeDocumentScanActivity::class.java
@@ -201,7 +225,8 @@ class NativeDestinationTools internal constructor(
                     "details" to mapOf("type" to "string"),
                     "requestId" to mapOf("type" to listOf("string", "null")),
                     "objectId" to mapOf("type" to listOf("string", "null")),
-                    "photoStatus" to mapOf("type" to "string", "enum" to NativePhotoStatus.entries.map { it.name }))),
+                    "photoStatus" to mapOf("type" to "string", "enum" to NativePhotoStatus.entries.map { it.name }),
+                    "importStatus" to mapOf("type" to "string", "enum" to NativeImportStatus.entries.map { it.name }))),
             limitations = setOf("A dispatch opens the Android UI. Only a completed import confirms a saved photo.",
                 "Requests expire and never replay after process death. An exact saved photo can be read from its local journal and Inbox evidence. Receipts contain no photo bytes."),
         )

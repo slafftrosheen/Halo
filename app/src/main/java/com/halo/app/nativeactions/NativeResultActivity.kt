@@ -34,7 +34,7 @@ class NativeResultActivity : ComponentActivity() {
                 return@launch
             }
             if (result.resultCode != Activity.RESULT_OK) {
-                complete(false, "User cancelled; no completed effect was confirmed.")
+                complete(false, "User cancelled; no completed effect was confirmed.", cancelled = true)
                 return@launch
             }
             val uris = buildList {
@@ -92,7 +92,8 @@ class NativeResultActivity : ComponentActivity() {
                 if (launchState == LaunchState.IMPORTING_PHOTO) {
                     complete(false, "Check Inbox for the photo. The save could not be confirmed.", completionUnknown = true)
                 } else complete(false, if (importedIds.isEmpty()) "Returned content could not be saved or granted."
-                    else "Import partially completed; saved objectIds=${importedIds.joinToString(",")}; remaining content was not saved. Do not repeat the whole import.")
+                    else "Import partially completed; saved objectIds=${importedIds.joinToString(",")}; remaining content was not saved. Do not repeat the whole import.",
+                    completionUnknown = importedIds.isNotEmpty())
             }
         }
     }
@@ -193,10 +194,10 @@ class NativeResultActivity : ComponentActivity() {
         // File cleanup must outlive the finishing Activity's cancelled lifecycle scope.
         val cleanupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     }
-    private fun complete(ok: Boolean, details: String, objectId: String? = null, completionUnknown: Boolean = false) {
+    private fun complete(ok: Boolean, details: String, objectId: String? = null, completionUnknown: Boolean = false, cancelled: Boolean = false) {
         discardPendingPhoto()
         if (NativeActivityRequests.active(requestId)) {
-            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details, objectId, completionUnknown))
+            NativeActivityRequests.complete(requestId, NativeActivityRequests.Receipt(ok, details, objectId, completionUnknown, cancelled))
             android.widget.Toast.makeText(this, nativeUi(details), android.widget.Toast.LENGTH_LONG).show()
         }
         finish()

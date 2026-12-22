@@ -43,8 +43,11 @@ class NativeGoogleMailActivity : ComponentActivity() {
                 setOf(com.halo.sdk.provider.RemoteDataCategory.TEXT, com.halo.sdk.provider.RemoteDataCategory.ACCOUNT_METADATA) + remoteProvenance?.categories.orEmpty()),
                 remoteProvenance?.revision ?: policy.revision) { runOnUiThread { fail("Mode profile changed. Gmail request stopped.") } }
         } catch (_: Exception) { fail("Gmail requires Power and enabled connected services. Review Mode profiles."); return }
+        val search = intent.getStringExtra("query")?.takeIf { it.isNotBlank() && it.length <= 500 && it.none(Char::isISOControl) }
+        val disclosure = nativeUi("Authorize read-only access for this request. Halo keeps the access token in memory and does not send email content to a model in this flow.")
         android.app.AlertDialog.Builder(this).setTitle(nativeUi("Read Gmail?"))
-            .setMessage(nativeUi("Authorize read-only access for this request. Halo keeps the access token in memory and does not send email content to a model in this flow."))
+            .setMessage(if (search == null) disclosure else disclosure + "\n\n" +
+                getString(com.halo.app.R.string.service_query) + "\n" + search)
             .setNegativeButton(android.R.string.cancel) { _, _ -> fail("Gmail request cancelled.") }
             .setPositiveButton(nativeUi("Continue")) { _, _ ->
                 if (!NativeActivityRequests.active(requestId)) { finish(); return@setPositiveButton }
@@ -62,7 +65,10 @@ class NativeGoogleMailActivity : ComponentActivity() {
                     }.addOnFailureListener {
                         fail("Gmail authorization unavailable. Register Halo's package and signing certificate as an Android OAuth client, enable Gmail API, and configure the consent screen/test users.")
                     }
-            }.setOnCancelListener { fail("Gmail request cancelled.") }.show()
+            }.setOnCancelListener { fail("Gmail request cancelled.") }.create().apply {
+                window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                show()
+            }
     }
     private fun read(result: AuthorizationResult) {
         if (!NativeActivityRequests.active(requestId)) { finish(); return }

@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeDestinationTest {
+    @Test fun serviceDraftsRetainArgumentsAndNeverTurnMailIntoWebSearch() {
+        for (locale in listOf("en", "lv", "ru", "pl")) {
+            for (service in ChatServiceCommand.entries) {
+                val value = if (service.mode == null) "in:inbox tickets online" else "56.95,24.11"
+                val draft = requireNotNull(service.draft(value, locale)) { "$service $locale" }
+                val expected = service.mode?.let { NativeMapDirectionsIntent(value, it) } ?: NativeGoogleMailIntent(value)
+                assertEquals(expected, NativeCommandParser.match(draft).deterministicIntent)
+                assertNull(service.draft("new\ncommand", locale))
+                assertNull(service.draft(" ", locale))
+                assertNull(service.draft("x".repeat(301), locale))
+            }
+        }
+        listOf("Did my import finish?", "Проверь статус импорта", "Pārbaudi importa statusu",
+            "Sprawdź stan importu").forEach { assertEquals(NativeImportResultIntent, NativeCommandParser.parse(it)) }
+        assertNull(NativeCommandParser.parse("Explain how to check import status"))
+    }
     @Test fun `all destination languages share one typed command`() {
         NativeDestination.entries.forEach { destination -> destination.phrases.forEach { phrase ->
             assertEquals(phrase, NativeDestinationIntent(destination), NativeCommandParser.parse(phrase))

@@ -1025,14 +1025,27 @@ object HaloToolDescriptors {
             .copy(operability = contract)
     }
 
+    private fun servicePresentation(owner: String, limit: String) = com.halo.runtime.cognition.tools.ToolOperability(
+        capabilityId = CapabilityId("host.native.destination"), owner = owner,
+        operation = com.halo.runtime.cognition.tools.ToolOperation.PRESENT,
+        resultEncoding = com.halo.runtime.cognition.tools.ToolResultEncoding.TEXT,
+        resultSchema = mapOf("type" to "string"), limitations = setOf(limit))
+
     fun system(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
         "halo_google_mail" -> descriptor(definition.name, definition, ToolCategory.INFORMATION,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("gmail", "email", "inbox", "search", "message"),
+            requirements = setOf(ToolRequirement.Capability(CapabilityId("host.native.destination"))),
             presentation = ToolPresentation(title = "Read Gmail", actionVerb = "Authorize read-only access", sensitiveArguments = setOf("query", "messageId")))
+            .copy(operability = servicePresentation("GoogleMailTools / NativeGoogleMailActivity",
+                "Power, connected services, Android OAuth and Google consent required. Private previews stay in secure local UI."))
         "halo_native_map" -> descriptor(definition.name, definition, ToolCategory.NAVIGATION,
             ToolSecurityPolicy(ToolRiskClass.EXTERNAL_SIDE_EFFECT, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("map", "coordinates", "directions", "walking", "driving", "transit", "cycling"))
+            keywords = setOf("map", "coordinates", "directions", "walking", "driving", "transit", "cycling"),
+            requirements = setOf(ToolRequirement.Capability(CapabilityId("host.native.destination"))),
+            presentation = ToolPresentation(title = "Review map request", targetArgument = "action", reviewArgument = "destination"))
+            .copy(operability = servicePresentation("NativeMapTools",
+                "Dispatch to Android only. Does not verify navigation, arrival or a shared pin."))
         "halo_native_global" -> descriptor(definition.name, definition, ToolCategory.HOST_CONTROL,
             ToolSecurityPolicy(ToolRiskClass.EXTERNAL_SIDE_EFFECT, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("recents", "notifications", "quick settings", "lock", "screenshot", "split screen"),

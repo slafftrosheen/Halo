@@ -174,9 +174,31 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
                 return "I sent the alarm for $schedule to Clock. Check Clock to confirm it was saved."
             }
         }
+        if (outcome == NativeActionOutcome.DISPATCHED) {
+            if (request.operation == "halo_native_map" && request.arguments["action"] == "directions")
+                return "Directions requested. Check Maps to confirm the route."
+            if (request.operation == "halo_google_mail")
+                return "Gmail review requested. Only the secure viewer shows mail."
+            if (request.operation == "halo_native_destination" &&
+                (request.arguments["destination"] as? String)?.let(NativeDestination::fromWire)?.inboxPicker == true)
+                return "File selection requested. Say check import status when you return."
+        }
         if (request.operation == "halo_native_destination" &&
             request.arguments["destination"] == NativeDestination.PHOTO_CAPTURE.wireId &&
             outcome == NativeActionOutcome.DISPATCHED) return NativePhotoStatus.WAITING.reply
+        if (request.operation == "halo_native_result" && request.arguments["latestImport"] == true) {
+            val status = runCatching {
+                val value = ToolArgumentCanonicalizer.parseToArgumentsMap(details)["importStatus"]
+                NativeImportStatus.entries.singleOrNull { it.name == value }
+            }.getOrNull()?.takeIf {
+                when (outcome) {
+                    NativeActionOutcome.DISPATCHED -> it == NativeImportStatus.WAITING
+                    NativeActionOutcome.CONFIRMED -> it != NativeImportStatus.WAITING
+                    else -> false
+                }
+            }
+            return (status ?: NativeImportStatus.UNKNOWN).reply
+        }
         if (request.operation == "halo_native_result" && request.arguments["latestPhoto"] == true) {
             val status = runCatching {
                 val reply = ToolArgumentCanonicalizer.parseToArgumentsMap(details)["photoStatus"]
@@ -523,6 +545,13 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 tool = "halo_native_destination"
                 capability = "host.native.destination"
                 args = mapOf("destination" to intent.destination.wireId)
+            }
+            NativeImportResultIntent -> {
+                if (interpretation.metadata["nativeSequence"] == "true" || interpretation.confidence < 0.8f ||
+                    interpretation.source !in setOf(Source.USER, Source.MICROPHONE)) return null
+                tool = "halo_native_result"
+                capability = "host.native.destination"
+                args = mapOf("latestImport" to true)
             }
             NativePhotoResultIntent -> {
                 tool = "halo_native_result"

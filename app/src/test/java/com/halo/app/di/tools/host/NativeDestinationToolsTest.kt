@@ -19,6 +19,36 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(application = android.app.Application::class)
 class NativeDestinationToolsTest {
+    @Test fun `import status is chat bound and cancellation masks prior success`() = runTest {
+        val tools = NativeDestinationTools(context)
+        val chat = "file-request"
+        val owner = NativeActivityRequests.ImportOwner(chat, "first")
+        val latest = ToolCall("check", "halo_native_result", mapOf("latestImport" to true))
+        suspend fun status(id: String): String {
+            val result = tools.execute(latest, ToolExecutionContext(conversationId = id)) as ToolExecutionResult.Success
+            assertFalse(result.output.contains("private-content"))
+            return JSONObject(result.output).getString("importStatus")
+        }
+        val first = NativeActivityRequests.create(importOwner = owner).first
+        assertEquals("WAITING", status(chat))
+        assertEquals("UNKNOWN", status("other"))
+        NativeActivityRequests.complete(first, NativeActivityRequests.Receipt(true, "private-content"))
+        assertEquals("SAVED", status(chat))
+        val secondOwner = owner.copy(interactionId = "second")
+        val second = NativeActivityRequests.create(importOwner = secondOwner).first
+        assertEquals("WAITING", status(chat))
+        NativeActivityRequests.complete(second, NativeActivityRequests.Receipt(false, "private-content", cancelled = true))
+        assertEquals("CANCELLED", status(chat))
+        assertEquals("UNKNOWN", NativeActivityRequests.importStatus(second, owner).name)
+        assertEquals("SAVED", NativeActivityRequests.importStatus(first, owner).name)
+        val exact = ToolCall("read", "halo_native_result", mapOf("requestId" to first))
+        val denied = tools.execute(exact, ToolExecutionContext(conversationId = "other")) as ToolExecutionResult.Success
+        assertFalse(denied.output.contains("private-content"))
+        val third = NativeActivityRequests.create(importOwner = secondOwner).first
+        NativeActivityRequests.cancel(third)
+        NativeActivityRequests.complete(third, NativeActivityRequests.Receipt(true, "late"))
+        assertEquals("UNKNOWN", status(chat))
+    }
     private val context: Context = ApplicationProvider.getApplicationContext()
     @Test fun `background actions and arbitrary destination extras fail closed`() = runTest {
         val tools = NativeDestinationTools(context) { false }

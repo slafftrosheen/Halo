@@ -72,6 +72,15 @@ class HomeNativeReceiptProjectionTest {
         val dispatch = receipt.copy(toolId = camera.toolId, output = ToolResultEnvelope.ensureEnveloped(
             """{"requestId":"$requestId"}""", ActionTruth.DISPATCHED))
         val planned = run.copy(steps = listOf(prepared, plan, camera, dispatch))
+        val picker = camera.copy(argumentsJson = """{"destination":"document_picker"}""")
+        val selection = planned.copy(steps = listOf(prepared, plan, picker, dispatch))
+        val target = HomeImportTarget(requestId, "conversation", "interaction",
+            com.halo.cognition.language.NativeDestination.DOCUMENT_PICKER)
+        assertEquals(target, projectHomeNativeReceipt(response, listOf(turn), listOf(selection))?.picker)
+        assertEquals(target, projectNativeHistory("conversation", listOf(turn), listOf(selection))[turn.id]?.picker)
+        assertTrue(projectNativeHistory("other", listOf(turn), listOf(selection)).isEmpty())
+        val wrongId = selection.copy(steps = listOf(prepared, plan, picker, dispatch.copy(toolCallId = "other")))
+        assertNull(projectHomeNativeReceipt(response, listOf(turn), listOf(wrongId)))
         assertEquals(HomePhotoTarget(requestId, "conversation", "interaction"),
             projectHomeNativeReceipt(response, listOf(turn), listOf(planned))?.photo)
         val wrongPlan = planned.copy(steps = listOf(prepared, plan.copy(steps = listOf("halo_other")), camera, dispatch))

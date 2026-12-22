@@ -105,6 +105,10 @@ class PhoneCommandsRuleTest {
             "Create a widget with weather and tasks." to com.halo.cognition.language.NativeTodayWidgetIntent("weather and tasks"),
             "Set a timer for 120 seconds." to com.halo.cognition.language.TimerIntent(120),
             "Did my photo save?" to com.halo.cognition.language.NativePhotoResultIntent,
+            "Did my import finish?" to com.halo.cognition.language.NativeImportResultIntent,
+            "Show unread Gmail" to com.halo.cognition.language.NativeGoogleMailIntent(query = "in:inbox is:unread"),
+            "Search Gmail for train tickets online" to com.halo.cognition.language.NativeGoogleMailIntent(query = "train tickets online"),
+            "Trasa piesza do Riga" to com.halo.cognition.language.NativeMapDirectionsIntent("Riga", "walking"),
             "Check battery." to com.halo.cognition.language.BatteryStatusIntent,
         )
         for ((request, expected) in cases) for (source in listOf(Source.USER, Source.MICROPHONE)) {

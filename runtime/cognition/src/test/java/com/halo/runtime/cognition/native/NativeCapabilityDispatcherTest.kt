@@ -641,6 +641,8 @@ class NativeCapabilityDispatcherTest {
             override suspend fun execute(toolCall: ToolCall): ToolExecutionResult = error("Conversation context is required")
             override suspend fun execute(toolCall: ToolCall, context: ToolExecutionContext): ToolExecutionResult {
                 calls += context
+                if (toolCall.arguments == mapOf("latestImport" to true)) return ToolExecutionResult.Success(
+                    toolCall.id, name, """{"importStatus":"CANCELLED"}""", ActionTruth.ACKNOWLEDGED)
                 assertEquals(mapOf("latestPhoto" to true), toolCall.arguments)
                 return ToolExecutionResult.Success(toolCall.id, name, """{"photoStatus":"NOT_SAVED"}""", ActionTruth.ACKNOWLEDGED)
             }
@@ -672,10 +674,19 @@ class NativeCapabilityDispatcherTest {
             assertEquals(result.request.interactionId, calls.last().interactionId)
             assertEquals(NativeActionOutcome.CONFIRMED, result.outcome)
             assertFalse(store.get(result.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
+            val status = Interpretation("Check import status", intent = NativeImportResultIntent, confidence = 1f,
+                source = source, metadata = mapOf("conversationId" to chat))
+            assertNull(dispatcher.requestFor(status.copy(confidence = 0.7f)))
+            assertNull(dispatcher.requestFor(status.copy(metadata = mapOf("nativeSequence" to "true"))))
+            val check = requireNotNull(dispatcher.dispatch(status))
+            assertEquals(NativeImportStatus.CANCELLED.reply, check.responseText())
+            assertEquals(chat, calls.last().conversationId)
+            assertFalse(store.get(check.runId)!!.steps.any { it is AgentStep.ProviderTurnStarted })
         }
     }
 
     private val commands = linkedMapOf("Set a timer for two minutes" to "halo_timer", "Show my alarms" to "halo_clock_view",
+        "Transit directions to Riga" to "halo_native_map", "Show Gmail attachments" to "halo_google_mail",
         "Snooze the alarm" to "halo_clock_modify", "Create new contact" to "halo_contact_editor",
         "Create a calendar event" to "halo_calendar_editor", "Open Halo Notebook" to "halo_open_screen", "Open Spotify" to "halo_open_app", "Lower volume" to "halo_volume",
         "Turn off the flashlight" to "halo_flashlight", "Mute the phone" to "halo_ringer",

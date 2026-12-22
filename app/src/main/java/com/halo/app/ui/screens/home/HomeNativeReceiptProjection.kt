@@ -1,6 +1,8 @@
 package com.halo.app.ui.screens.home
 
 import com.halo.cognition.language.NativePhotoStatus
+import com.halo.cognition.language.NativeDestination
+import com.halo.cognition.language.inboxPicker
 import com.halo.cognition.language.NativeTodayWidgetIntent
 import com.halo.app.nativeactions.NativeActivityRequests.PhotoResult
 import com.halo.app.nativeactions.isPhonePhotoDispatch
@@ -20,7 +22,11 @@ enum class HomeNativeReceiptCopy(val english: String) {
 
 data class HomePhotoTarget(val requestId: String, val conversationId: String, val captureInteractionId: String?)
 
-internal data class HomeNativeReceipt(val copy: HomeNativeReceiptCopy? = null, val photo: HomePhotoTarget? = null)
+data class HomeImportTarget(val requestId: String, val conversationId: String, val interactionId: String,
+    val destination: NativeDestination)
+
+internal data class HomeNativeReceipt(val copy: HomeNativeReceiptCopy? = null, val photo: HomePhotoTarget? = null,
+    val picker: HomeImportTarget? = null)
 
 internal fun projectHomeNativeReceipt(
     response: PresentedAssistantResponse?,
@@ -43,7 +49,12 @@ internal fun projectHomePhotoHistory(
     conversationId: String,
     turns: List<ConversationTurn>,
     runs: List<AgentRun>,
-): Map<String, HomePhotoTarget> {
+): Map<String, HomePhotoTarget> = projectNativeHistory(conversationId, turns, runs).mapNotNull { (id, receipt) ->
+    receipt.photo?.let { id to it }
+}.toMap()
+
+internal fun projectNativeHistory(conversationId: String, turns: List<ConversationTurn>,
+    runs: List<AgentRun>): Map<String, HomeNativeReceipt> {
     if (conversationId.isBlank()) return emptyMap()
     val nativeTurns = turns.filter { it.conversationId == conversationId && it.metadata["providerId"] == "native" &&
         !it.metadata["requestId"].isNullOrBlank() && it.assistantText.isNotBlank() }
@@ -53,7 +64,7 @@ internal fun projectHomePhotoHistory(
     return buildMap {
         for (turn in nativeTurns) {
             val run = byId[turn.metadata["runId"]]?.singleOrNull() ?: continue
-            projectNativeRun(turn, run)?.photo?.let { put(turn.id, it) }
+            projectNativeRun(turn, run)?.let { put(turn.id, it) }
         }
     }
 }
@@ -86,6 +97,13 @@ private fun projectNativeRun(turn: ConversationTurn, run: AgentRun): HomeNativeR
     val receipt = run.steps.filterIsInstance<AgentStep.ToolOutcomeRecorded>().singleOrNull() ?: return null
     if (receipt.invocationId != invocation.invocationId || receipt.toolCallId != invocation.toolCallId ||
         receipt.toolId != invocation.toolId || !receipt.success) return null
+    if (invocation.toolId == "halo_native_destination" && receipt.actionTruth == ActionTruth.DISPATCHED) {
+        val picker = NativeDestination.entries.singleOrNull { it.inboxPicker &&
+            invocation.argumentsJson == ToolArgumentCanonicalizer.canonicalize(mapOf("destination" to it.wireId)) }
+        val id = receipt.phonePhotoRequestId()
+        if (picker != null && id != null) return HomeNativeReceipt(picker =
+            HomeImportTarget(id, turn.conversationId, run.interactionId.value, picker))
+    }
     val cameraDispatch = invocation.isPhonePhotoDispatch && receipt.actionTruth == ActionTruth.DISPATCHED
     val cameraLookup = invocation.toolId == "halo_native_result" &&
         invocation.argumentsJson == ToolArgumentCanonicalizer.canonicalize(mapOf("latestPhoto" to true)) &&
@@ -95,6 +113,9 @@ private fun projectNativeRun(turn: ConversationTurn, run: AgentRun): HomeNativeR
         if (requestId != null) return HomeNativeReceipt(photo = HomePhotoTarget(requestId, turn.conversationId,
             run.interactionId.value.takeIf { cameraDispatch }))
     }
+    if (invocation.toolId == "halo_google_mail" || (invocation.toolId == "halo_native_map" &&
+        runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(invocation.argumentsJson)["action"] }.getOrNull() == "directions"))
+        return null
     if (invocation.toolId == "halo_native_result" || receipt.returnedReadData ||
         receipt.actionTruth !in setOf(ActionTruth.DISPATCHED, ActionTruth.ACKNOWLEDGED)) return null
     return HomeNativeReceipt(copy = HomeNativeReceiptCopy.DISPATCHED_UNCONFIRMED)

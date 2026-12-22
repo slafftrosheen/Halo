@@ -107,6 +107,7 @@ internal fun ChatConnections(open: (String) -> Unit, draft: ((String) -> Unit)?,
             }
             Text(stringResource(R.string.preview_draft), style = MaterialTheme.typography.bodySmall)
             if (draft != null) {
+                ChatServiceDrafts(draft = draft)
                 FilledTonalButton({ phone = !phone }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(if (phone) R.string.quick_hide else R.string.quick_open))
                 }
