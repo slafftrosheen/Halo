@@ -16,7 +16,7 @@ Select the entry file and choose **Review build**. Inspect the complete input ac
 | Rust | Selected file is crate root. Use sibling modules such as `mod helper;` |
 | Go | Explicit Go file set in one package with module fetching and CGO disabled |
 
-The four compiled languages require [Halo Compiler v3](../../tools/android-compiler/README.md) with the matching Android signature and ABI. Builds use the selected entry and its same-language siblings with simple ASCII identifiers (letter then up to 62 letters, digits or underscores). C and C++ also include `.h` and `.hpp`. Supported source extensions are `.py`, `.js`, `.c`, `.cpp`, `.rs` and `.go`. Up to 16 files, 32 KiB per file, 128 KiB combined or 32 KiB after interpreter packaging. Other supported text files can be edited. The runner does not run Gradle, Cargo, npm, make, repository hooks or package installers.
+The four compiled languages require [Halo Compiler v4](../../tools/android-compiler/README.md) with the matching Android signature and ABI. Builds use the selected entry and its same-language siblings with simple ASCII identifiers (letter then up to 62 letters, digits or underscores). C and C++ also include `.h` and `.hpp`. Supported source extensions are `.py`, `.js`, `.c`, `.cpp`, `.rs` and `.go`. Up to 16 files, 32 KiB per file, 128 KiB combined or 32 KiB after interpreter packaging. Other supported text files can be edited. The runner does not run Gradle, Cargo, npm, make, repository hooks or package installers.
 
 ## Offline dependencies
 
@@ -32,7 +32,7 @@ To use another library, add source under `vendor/name/` with **Files → Add** o
 | Rust | `vendor/sales/lib.rs` | `sales::total(day)` |
 | Go | `vendor/sales/sales.go` declaring package sales | `import "halo.local/sales"` |
 
-The companion builds local Rust rlibs, Go packages and C or C++ units. JavaScript package names can also contain hyphens and can be up to 63 characters. Python supports flat modules inside a package.
+The companion builds local Rust rlibs, Go packages and C or C++ units. JavaScript package names can also contain hyphens and can be up to 63 characters. Python supports nested modules inside a package. Rust library graphs and nested Rust files require compiler v4. Compiler v3 remains compatible with simple flat builds.
 
 ## Download public libraries
 
@@ -44,12 +44,13 @@ Open **Coding → Projects**, open a saved project and choose **Libraries**. Ent
 | PyPI | `peppercorn==0.6` | `requirements.txt` with `peppercorn==0.6` | `from peppercorn import parse` |
 | Cargo | `maplit@1.0.2` | `Cargo.toml` with `[dependencies]` and then `maplit = "=1.0.2"` on its own line | `let m = maplit::hashmap!{"key" => 1};` |
 
-Omitting a manual version requests the latest supported stable release identifier. The selected release can still be incompatible. Inspect the resolved versions, file tabs and license notices, then select **Add to project**. Halo verifies archive digests against registry metadata, which does not establish that the package is trustworthy. It never runs installation hooks. It stages the imports and validates the reviewed working tree again before swapping it in. Existing conflicting files, edited source pins and different versions are refused. Review changes in **Changes** before committing. The archive receipt is in `halo.packages`, included notices in `licenses/`, source in `vendor/` and current source hashes in `halo.deps`. Editing and re-pinning source changes the build input. The original archive receipt is historical. Builds use local source and require separate approval.
+A compatible version and digest in `halo.packages` take precedence, including for indirect dependencies. If there is no recorded version, omitting a manual version requests the latest supported stable release identifier. The selected release can still be incompatible. Inspect the resolved versions, file tabs and license notices, then select **Add to project**. Halo verifies archive digests against registry metadata, which does not establish that the package is trustworthy. It never runs installation hooks. It stages the imports and validates the reviewed working tree again before swapping it in. Existing conflicting files, edited source pins and different versions are refused. Review changes in **Changes** before committing. The archive receipt is in `halo.packages`, included notices in `licenses/`, source in `vendor/` and current source hashes in `halo.deps`. Editing and re-pinning source changes the build input. The original archive receipt is historical. Builds use local source and require separate approval.
 
 - The resolver downloads up to ten packages with a maximum of 2 MiB per response, 8 MiB total transfer and 4 MiB expanded per archive. The same sandbox file and source limits still apply.
-- npm supports unscoped CommonJS entries and recursively resolves simple dependencies with exact, caret or tilde three-part versions. It requires a single compatible version per name. Relative imports, ESM-only packages, peer dependencies and Node-specific runtime APIs are outside this subset.
-- PyPI accepts plain or exactly pinned requirements and pure Python 3 wheels. Packages must be importable under the normalized project name with a top-level module or a flat package. No native extensions or additional required distributions.
-- Cargo uses the crates.io index and supports basic string versions for standalone Rust libraries, including flat sibling modules. Build scripts, proc macros, feature selection and crates needing other runtime crates are unsupported. The Android companion invokes rustc directly.
+- npm supports unscoped and scoped CommonJS entries and recursively resolves simple dependencies with exact, caret or tilde three-part versions. A literal relative `require` can load sibling files, directory indexes, `.cjs` and JSON data. Try `@babel/helper-validator-identifier@7.25.9` and `require('@babel/helper-validator-identifier').isIdentifierName('halo')`. Dynamic path discovery, ESM-only packages, peers, optional dependencies and Node-specific APIs are outside this subset.
+- PyPI accepts names, pins and numeric ranges such as `peppercorn>=0.5,<1`. Required distributions follow the same resolver. A pure Python 3 wheel needs a module or package matching the normalized distribution name. Nested packages with `__init__.py` and relative imports work. Extra-only dependencies are skipped. General environment markers, native extensions and arbitrary PEP 440 expressions are unsupported.
+- Cargo accepts simple version strings and inline version tables under `[dependencies]`. For example, `instant = { version = "=0.1.13" }` brings in `cfg-if`. Reviewed `vendor/instant/crate.deps` names its dependencies. The companion builds their rlibs first and links each direct dependency with rustc. Nested modules are supported. Build scripts, procedural macros, nonempty default features, renamed or target-dependent required crates and explicit feature selection are unsupported.
+- The resolver uses one compatible version per name. It rejects conflicts without searching for another graph. Library source limits remain unchanged. The typed and speech-final command “Check installed packages” compares files with `halo.deps` locally. The panel groups missing, changed and unpinned files ahead of matches. Downloading the same package again can replace a missing file if the original hash matches. Changed sources are never silently overwritten.
 - Unsupported entries may fail during review or compilation. Registry clients never launch a shell, follow redirects, or accept project-specified registry URLs.
 
 ## GitHub
@@ -72,17 +73,38 @@ For private access, use **Sign in with GitHub**. Authorize only the selected rep
 
 ## Assistant contract and acceptance
 
-Committed responses can contain a shell fence with one plain `npm install`, `pip install` or `cargo add` per line. Named fences such as `json package.json`, `text requirements.txt` and `toml Cargo.toml` also produce review cards. Only the supported declarations are parsed. The local card rechecks the saved answer, opens the most recently saved project and displays a download plan. No commands from chat are executed.
+Committed responses can contain a shell fence with one plain `npm install`, `pip install` or `cargo add` per line, including several package names after a command. Named fences such as `json package.json`, `text requirements.txt` and `toml Cargo.toml` also produce review cards. Choose individual packages using the checkboxes. An empty selection disables review. Only the supported declarations are parsed. The local card rechecks the saved answer, opens the most recently saved project and displays a download plan. No commands from chat are executed.
 
 - `halo_code_starter` with ToolOperability v1, `host.saved_chats`, PRESENT, owner `ScriptReviewOwner`. A closed language argument plus optional `mode` of `script` (default) or `project` or `library`. The output is a bounded text receipt. Confirmation prepares a transient example with no durable ID. No source, repository, credential, stdin or execution grant is accepted. Sensitive, always confirmed and never replayable.
 - Typed and speech-final examples include “Create a Rust project”, “Создай проект Python”, “Izveido Go projektu” and “Utwórz projekt C++”. The native dispatcher maps the same request to the same tool. The current foreground adult chat, unlock, pause, active mode revision and single active review are rechecked locally.
 - **Draft a project request** prepares an editable prompt. The user chooses whether to send it. Committed answers with two or more named Markdown fences from one language and a main file can be inspected and opened as a new project. For Python, put three backticks followed immediately by `python main.py` or `python helper.py` on each opening line. Duplicate names, incomplete fences, mixed languages and directory traversal are rejected. Opening checks the current chat, turn, commit, provider and answer before preparing a local copy.
 - Persistent code files, GitHub authentication and cloning remain user-controlled. A model cannot enumerate private projects, change saved files, contact GitHub using the session, or authorize a build. Saved-chat script tools cannot address project reviews. Cloning stages a fresh copy. File saves compare the opened bytes before an atomic replacement. Reopen after an uncertain write. No automatic retry of a write or run occurs after process death.
 
-- “Show Git status” and “Review project dependencies” use `halo_project_review` v1, PRESENT, `host.saved_chats`, owned by ScriptReviewOwner. The views are `changes`, `libraries` and `downloads`. “Download project dependencies” prepares a local manifest plan. “Add Cargo maplit”, “Install PyPI peppercorn” and “npm install is-odd@3.0.1” provide a single validated request. Russian, Latvian and Polish also support the manifest command. The download view returns a preparation receipt only. The user approves network access, source installation and execution separately. A confirmed call inspects the latest saved project locally and prepares its review with no source in the receipt. No arbitrary paths, persistent grant, credentials or automatic replay. Local Git writes recheck the selected branch, tip, tracking ref and file snapshot.
+- “Show Git status” and “Review project dependencies” use `halo_project_review` v1, PRESENT, `host.saved_chats`, owned by ScriptReviewOwner. The views are `changes`, `libraries`, `source pins` and `downloads`. Verification returns counts for matching, changed, missing and unpinned files. Source bytes and paths remain local. “Download project dependencies” prepares a local manifest plan. “Add Cargo maplit”, “Install PyPI peppercorn” and “npm install is-odd@3.0.1” provide a single validated request. Russian, Latvian and Polish also support the manifest command. The download view returns a preparation receipt only. The user approves network access, source installation and execution separately. Speech can spell a dash or a dotted numeric version, for example “Install N P M is dash odd version three dot zero dot one”. A confirmed call inspects the latest saved project locally and prepares its review with no source in the receipt. No arbitrary paths, persistent grant, credentials or automatic replay. Local Git writes recheck the selected branch, tip, tracking ref and file snapshot.
 - “Create a Rust project with dependencies” selects `halo_code_starter` mode `library`. Chat accepts Markdown code fences with `vendor/name/file` library paths. Fenced unified diffs have per-file changes, before and after views. Displaying a diff does not apply it.
 
-## Registry evidence on 22 December 2026
+## Expanded dependency verification on 22 December 2026
+
+Source revision `b3fb287`. The builds and test runner are local debug artifacts.
+
+| Layer | Result |
+|---|---|
+| Source and JVM | PASS. The combined build ran 133 tests without failures or skips. This includes 95 app, 17 speech rules, 15 runtime and 6 language checks. After correcting approval and count wording observed on Android, the focused rebuild passed all 42 affected checks, including registration and native dispatch. |
+| Desktop public registries | PASS. Fetched `@babel/helper-validator-identifier@7.25.9`, `peppercorn@0.6` from a numeric range, `instant@0.1.13` and its dependency `cfg-if@1.0.5`. Verified 14 source pins, rejected replay and reopened 26 files. The PyPI transitive version-selection test used synthetic metadata and wheels. |
+| Synthetic design checks | Picsart geometry lint reported no overlap or out-of-bounds controls in the 320 and 360 dp package checklist and diff mockups. Native Material controls use the existing theme. |
+| Android API 35 x86_64 | PASS. All 26 tests passed with no skips on both the initial build and the final wording revision. Verified installed APK hashes. Scoped CommonJS, JSON, nested Python and linked Rust returned `scoped-pass`, `json-pass`, `nested-pass` and `rust-link-7`. The 320 dp Compose tests exercised package selection, the empty-selection gate, before and after views and next-change navigation. The public GitHub clone and isolated local Git checks passed. |
+| Local typed request | PASS. Typed “Check installed packages” on the emulator. Verified the corrected approval detail “Review source pins” visually, then approved it. Android UI nodes showed `Matching files · 1 / 1` for the synthetic Python Lab project. Closing the editor returned one match and zero changed, missing or unpinned files to chat. |
+| Physical phone | BLOCKED. Windows USB, ADB and advertised wireless debugging services did not show the Xiaomi on retries. The arm64 APK was verified locally. Installation and execution on a physical phone remain unverified. |
+| Other routes | NOT_RUN. Live microphone, COLMI glasses, private GitHub, cloud-model calls and Power-enabled interactive downloads. Public network tests exercised the registry client and the isolated project owner directly. |
+
+| Local package | SHA-256 |
+|---|---|
+| Halo | `02CAE408C13ECE602A22F142B59AC99DA83AE7598DE74C40D55CA7F8E74C2B9C` |
+| Compiler v4 arm64 | `16376BDBC4FEAF79DC324956A66A88862C15D07F8928BF592280D1D50A589643` |
+| Compiler v4 x86_64 | `26D2797E8FF8F973477E3E92FA2ABC7179ACACF09AF0367D7B76752EEB7D4991` |
+| Android tests | `B5338174D26C43E70B166D5597D4CD73F94DE6D90FC573FBAF6FEF8540BFB5A0` |
+
+## Earlier registry evidence on 22 December 2026
 
 Source revision `db4c37e`. Debug builds only. The following results cover this revision separately from earlier Git and offline library checks.
 
@@ -120,7 +142,7 @@ Use the focused Gradle command below. To exercise the complete emulator suite, a
 adb -s emulator-5574 shell am instrument -w -r -e publicGitHub true -e publicPackages true -e class 'com.halo.app.wasm.ConsoleChartDeviceTest,com.halo.app.wasm.AstraDeviceTest,com.halo.app.wasm.ProjectCheckoutDeviceTest,com.halo.app.wasm.ProjectGitDeviceTest' com.aistudio.braintool.xkqzps.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-For the scoped phone check, run only `ProjectCheckoutDeviceTest` and `ProjectGitDeviceTest`. With both opt-in arguments above, the four tests use disposable cache folders, one unauthenticated public repository and public registry samples. The registry check executes the examples inside the Android guests. Instrumentation temporarily stops the app. No app data reset is required.
+For the scoped phone check, run only `ProjectCheckoutDeviceTest` and `ProjectGitDeviceTest`. With both opt-in arguments above, the five tests use disposable cache folders, one unauthenticated public repository and public registry samples. The registry check executes the examples inside the Android guests. Instrumentation temporarily stops the app. No app data reset is required.
 
 | Local debug package | SHA-256 |
 |---|---|
