@@ -1,6 +1,6 @@
-# Brilliant Labs Frame — status and single-photo adapter
+# Brilliant Labs Frame — status, single photo and reviewed display
 
-Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** The adapter reads identity, firmware and battery. A separate user request reads one orientation sample on links with sufficient payload capacity. On a sufficiently large negotiated link, a separate confirmed shutter can retrieve one JPEG for temporary local review. Display, microphone, IMU/tap streams, script deployment and Brilliant Labs Halo remain outside this adapter.
+Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** The adapter reads identity, firmware and battery. A separate user request reads one orientation sample on links with sufficient payload capacity. On a sufficiently large negotiated link, a separate confirmed shutter can retrieve one JPEG for temporary local review. Preview results can be sent to the display one page at a time after a separate confirmation. Microphone, IMU/tap streams, script deployment and Brilliant Labs Halo remain outside this adapter.
 
 ## Evidence and provenance
 
@@ -45,10 +45,19 @@ The [manufacturer camera API](https://docs.brilliant.xyz/frame/frame-sdk-lua/#ca
 
 A busy Frame program or a camera already in power-save mode may prevent capture. Halo does not interrupt that program or force a camera power setting. Physical image quality, timing, power and firmware support remain unverified.
 
+## Reviewed display page
+
+The [manufacturer display API](https://docs.brilliant.xyz/frame/frame-sdk-lua/#display) documents drawing text at a fixed point and switching between two display buffers. Halo offers **Show on Frame** only for a local result in a Frame photo preview. Inspect the page and press **Send page**. No other page is sent. The confirmation warns about replacing the current display, missing glyphs and a disconnect leaving text visible.
+
+- FrameReadout splits a reading of up to 500 characters into short pages. Each page is at most 16 UTF-8 bytes. Input is limited to basic printable characters and selected Latin and Cyrillic ranges. Font coverage and widths depend on the device.
+- The driver consumes the approved version, checks model, link capacity and access, and uses the existing serialized connection. Text is encoded entirely as decimal byte escapes. No caller sends source code. The acknowledgment for each fixed operation has a fresh nonce.
+- After an acknowledged draw, Halo waits up to four seconds and requests an empty buffer on the original connection. The same cleanup is attempted if the user leaves during the readout. A dropped connection can prevent cleanup. There is no replay. Acknowledgment only confirms execution of the two commands. Halo cannot verify what was visible or restore a previous app’s display.
+
 ## Local acceptance still needed
 
 | Case | Expected observation | Result |
 |---|---|---|
+| Reviewed text | Verify one chosen page in isolation, legibility, four-second hold, blanking, link loss and exit. Confirm no writes from a stale or cancelled prompt. | NOT_RUN |
 | Frame photo | Check exposure, received dimensions, shutter count, orientation, progress and review on a ready idle pair | NOT_RUN |
 | Interrupt warmup, transfer or review | Verify no second shutter or reconnect replay, check discard and confirm only reviewed content reaches Library | NOT_RUN |
 | Idle, unbonded Frame selected explicitly | Android pairing; exact GATT/MTU; three replies; READY; saved identity | NOT_RUN |
@@ -62,4 +71,4 @@ A busy Frame program or a camera already in power-save mode may prevent capture.
 | Background, lock, Kids, remote disclosure revoked | Status tool rejected; pending follow-up read does not dispatch | NOT_RUN |
 | Process death | Existing saved identity retained; no command or content replay | NOT_RUN |
 
-Record actual Frame firmware and Android host/API, sanitized transport metadata, APK/source commit and result per case. Do not infer qualification from the fake-link checks. Next Frame work requires a deliberate display/script ownership design and separate media/IMU contracts; the current adapter does not expose raw Lua as a substitute.
+Record actual Frame firmware and Android host/API, sanitized transport metadata, APK/source commit and result per case. Do not infer qualification from the fake-link checks. Continuous display use, script ownership, audio and IMU streams remain open. No raw Lua interface is exposed.
