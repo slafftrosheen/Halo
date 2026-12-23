@@ -68,24 +68,34 @@ private data class LensReading(val bitmap: Bitmap, val text: String, val missing
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () -> Bitmap,
-    review: suspend (Bitmap) -> Unit) {
+    onInspect: ((Bitmap?) -> Unit)? = null, review: suspend (Bitmap) -> Unit) {
     var mode by remember { mutableStateOf(LensMode.OFF) }
     val context = LocalContext.current
     var from by remember { mutableStateOf("en") }
     var to by remember { mutableStateOf("ru") }
-    var result by remember(mode, from, to, photo) { mutableStateOf<LensReading?>(null) }
-    var failed by remember(mode, photo) { mutableStateOf(false) }
+    var held by remember { mutableStateOf<Bitmap?>(null) }
+    var zoom by remember(held) { mutableStateOf(false) }
+    var holding by remember { mutableStateOf(false) }
+    val sample = remember(held, zoom) {
+        held?.let { image ->
+            if (zoom) Bitmap.createBitmap(image, image.width / 4, image.height / 4,
+                maxOf(1, image.width / 2), maxOf(1, image.height / 2)) else image
+        }
+    }
+    LaunchedEffect(sample) { onInspect?.invoke(sample) }
+    var result by remember(mode, from, to, photo, sample) { mutableStateOf<LensReading?>(null) }
+    var failed by remember(mode, photo, from, to, sample) { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val currentFrame by rememberUpdatedState(frame)
     val currentAccess by rememberUpdatedState(allowed)
-    LaunchedEffect(mode, photo, reviewing, from, to) {
+    LaunchedEffect(mode, photo, reviewing, from, to, sample) {
         if (mode == LensMode.OFF || reviewing) return@LaunchedEffect
         do {
             try {
                 check(currentAccess())
-                val bitmap = currentFrame()
+                val bitmap = sample ?: currentFrame()
                 val selected = mode
                 val source = from
                 val target = to
@@ -118,13 +128,39 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { result = null; failed = true; break }
             // Stills get one pass per photo. Video is sampled only after the prior analysis completed.
-            if (photo > 0) break
+            if (photo > 0 || sample != null) break
             delay(2500)
         } while (isActive && currentAccess())
     }
     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     Column(Modifier.fillMaxWidth().heightIn(max = minOf(220, (height * .29f).toInt()).dp).verticalScroll(rememberScrollState())) {
-        Text(stringResource(R.string.gl_on_device), style = MaterialTheme.typography.labelLarge)
+        if (onInspect == null) Text(stringResource(R.string.gl_on_device), style = MaterialTheme.typography.labelLarge)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (held == null) Text(stringResource(R.string.gl_on_device), Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge)
+            else FilterChip(zoom, { zoom = !zoom }, enabled = !reviewing,
+                label = { Text(stringResource(R.string.gl_zoom)) }, modifier = Modifier.weight(1f))
+            TextButton(onClick = {
+                if (held != null) held = null
+                else {
+                    val analyzed = result?.bitmap
+                    holding = true
+                    reviewError = false
+                    scope.launch {
+                        try {
+                            check(currentAccess())
+                            val snapshot = analyzed ?: currentFrame()
+                            check(currentAccess())
+                            held = snapshot
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { reviewError = true }
+                        finally { holding = false }
+                    }
+                }
+            }, enabled = !reviewing && !holding) {
+                Text(stringResource(if (held == null) R.string.gl_hold else R.string.gl_unhold))
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LensMode.entries.forEach { option ->
                 FilterChip(mode == option, { mode = option }, label = { Text(stringResource(option.label)) },
@@ -169,14 +205,14 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
             scope.launch {
                 try {
                     check(currentAccess())
-                    val snapshot = analyzed ?: currentFrame()
+                    val snapshot = analyzed ?: sample ?: currentFrame()
                     check(currentAccess())
                     review(snapshot)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { reviewError = true }
                 finally { reviewing = false }
             }
-        }, enabled = !reviewing, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        }, enabled = !reviewing && !holding, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(if (result != null) R.string.gl_review_sample else R.string.gl_review))
         }
         if (reviewError) Text(stringResource(R.string.gl_review_error), color = MaterialTheme.colorScheme.error)

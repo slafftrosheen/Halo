@@ -31,8 +31,6 @@
     <string name="gl_find">Meklēt brilles</string>
     <string name="gl_auto">Automātiskā sinhronizācija</string>
     <string name="gl_auto_hint">Atveriet failu sarakstu, lai izveidotu savienojumu un sāktu automātisko sinhronizāciju.</string>
-    <string name="gl_auto_help">Pārbauda jaunus failus ik pēc 15 sekundēm arī fonā. Beidzas pēc 16 failiem, sesijas beigās, bloķējot tālruni, zema briļļu uzlādes līmeņa vai savienojuma zuduma gadījumā. Apturiet paziņojumā.</string>
-    <string name="gl_watch_progress">Sinhronizācija · Apstrādāti %1$d</string>
     <string name="gl_watching">Gaida jaunus failus. Varat mainīt lietotni.</string>
     <string name="gl_existing">Iekļaut esošos failus (%1$d)</string>
     <string name="gl_begin_sync">Sākt</string>
@@ -69,4 +67,20 @@
     <string name="gl_duration">Sesijas ilgums</string>
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">Atlicis %1$d:%2$02d</string>
+    <string name="gl_frame_shot">Frame foto</string>
+    <string name="gl_frame_help">Viens 512 × 512 foto ar Bluetooth. Uzņemšanas laikā nekustieties. Fotografējiet tikai ar atļauju. Attēls paliek atmiņā līdz apskatei vai aizvēršanai. Apturot pārsūtīšanu, Frame savienojums var pārtrūkt.</string>
+    <string name="gl_frame_failed">Frame neizdevās iegūt fotoattēlu. Pārbaudiet savienojumu un kameras pieejamību.</string>
+    <string name="gl_frame_ready">Viens foto · Bluetooth</string>
+    <string name="gl_frame_bytes">Saņem foto · %1$d KiB</string>
+    <string name="gl_frame_mtu">Šis Bluetooth savienojums ļauj tikai nolasīt statusu. Izveidojiet savienojumu vēlreiz.</string>
+    <string name="gl_pause">Pauzēt</string>
+    <string name="gl_resume">Turpināt</string>
+    <string name="gl_paused">Pauze starp failiem · Laiks rit</string>
+    <string name="gl_limit">Failu limits</string>
+    <string name="gl_hold">Apskatīt kadru</string>
+    <string name="gl_zoom">Centrs 2×</string>
+    <string name="gl_unhold">Uz priekšskatījumu</string>
+    <string name="gl_held_live">Apturēts kadrs · Kamera darbojas</string>
+    <string name="gl_auto_help">Pārbaude ik pēc 15 sekundēm arī citās lietotnēs. Apstājas pie limita, bloķējot tālruni, zema uzlādes līmeņa vai atvienošanās dēļ. Paziņojumā var apturēt vai pauzēt pēc šī faila.</string>
+    <string name="gl_watch_progress">Sinhronizācija · Saglabāti %1$d no %2$d</string>
 </resources>

@@ -31,8 +31,6 @@
     <string name="gl_find">Znajdź okulary</string>
     <string name="gl_auto">Autosynchronizacja</string>
     <string name="gl_auto_hint">Otwórz listę plików, aby połączyć okulary i włączyć autosynchronizację.</string>
-    <string name="gl_auto_help">Sprawdzanie nowych plików co 15 sekund, także w tle. Koniec po 16 plikach, upływie czasu, zablokowaniu telefonu, przy niskim poziomie baterii okularów lub utracie połączenia. Zatrzymaj z powiadomienia.</string>
-    <string name="gl_watch_progress">Autosynchronizacja · Przetworzono %1$d</string>
     <string name="gl_watching">Oczekiwanie na nowe pliki. Możesz zmienić aplikację.</string>
     <string name="gl_existing">Uwzględnij obecne pliki (%1$d)</string>
     <string name="gl_begin_sync">Rozpocznij</string>
@@ -69,4 +67,20 @@
     <string name="gl_duration">Czas sesji</string>
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">Pozostało %1$d:%2$02d</string>
+    <string name="gl_frame_shot">Zdjęcie z Frame</string>
+    <string name="gl_frame_help">Jedno zdjęcie 512 × 512 przez Bluetooth. Nie ruszaj się podczas naświetlania. Fotografuj tylko za zgodą. Zdjęcie pozostaje w pamięci do podglądu lub zamknięcia. Przerwanie transferu może rozłączyć Frame.</string>
+    <string name="gl_frame_failed">Nie udało się pobrać zdjęcia z Frame. Sprawdź połączenie i dostępność aparatu.</string>
+    <string name="gl_frame_ready">Jedno zdjęcie · Bluetooth</string>
+    <string name="gl_frame_bytes">Odbieranie zdjęcia · %1$d KiB</string>
+    <string name="gl_frame_mtu">To połączenie Bluetooth pozwala tylko odczytać stan. Połącz ponownie, aby zmienić rozmiar pakietu.</string>
+    <string name="gl_pause">Wstrzymaj</string>
+    <string name="gl_resume">Wznów</string>
+    <string name="gl_paused">Pauza między plikami · Czas biegnie</string>
+    <string name="gl_limit">Limit plików</string>
+    <string name="gl_hold">Zbadaj kadr</string>
+    <string name="gl_zoom">Środek 2×</string>
+    <string name="gl_unhold">Do podglądu</string>
+    <string name="gl_held_live">Zatrzymany kadr · Kamera nadal działa</string>
+    <string name="gl_auto_help">Sprawdzanie co 15 sekund również w innych aplikacjach. Koniec po osiągnięciu limitu, blokadzie, niskim poziomie baterii lub rozłączeniu. W powiadomieniu zatrzymaj lub wstrzymaj po tym pliku.</string>
+    <string name="gl_watch_progress">Autosynchronizacja · Zapisano %1$d z %2$d</string>
 </resources>

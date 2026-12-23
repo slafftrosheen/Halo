@@ -74,6 +74,7 @@ class GlassesSyncDeviceTest {
         }
         val photo = compose.onNodeWithText(context.getString(R.string.device_files_photos))
         compose.onNodeWithText(context.getString(R.string.gl_minutes, 5)).performClick()
+        compose.onNodeWithText("1").performScrollTo().performClick()
         photo.assertIsOn().performClick()
         val start = compose.onNodeWithText(context.getString(R.string.gl_begin_sync))
         start.assertIsNotEnabled()
@@ -89,6 +90,7 @@ class GlassesSyncDeviceTest {
             assertEquals(setOf("PHOTO"), watch.types)
             assertFalse(watch.includeExisting)
             assertEquals(5, watch.minutes)
+            assertEquals(1, watch.fileLimit)
             transfer(false, automatic = true)
         }
     }
@@ -159,7 +161,25 @@ class GlassesSyncDeviceTest {
                     notifications.activeNotifications.firstOrNull { it.notification.channelId == GlassesSyncQueue.CHANNEL }
                 }.notification
                 assertFalse(notice.extras.getString(android.app.Notification.EXTRA_TEXT).orEmpty().contains("fixture"))
-                if (cancel) notice.actions.single().actionIntent.send() else resume.complete(Unit)
+                if (automatic) {
+                    val watch = batch as DeviceMediaWatch
+                    val pause = whileWaiting {
+                        notifications.activeNotifications.firstOrNull { it.notification.channelId == GlassesSyncQueue.CHANNEL }
+                            ?.notification?.actions?.firstOrNull { it.title.toString() == context.getString(R.string.gl_pause) }
+                    }
+                    pause.actionIntent.send()
+                    watch.paused.first { it }
+                    resume.complete(Unit)
+                    manager.state.first { it.phase == "PAUSED" }
+                    assertEquals(2, polls)
+                    assertTrue(saved.get())
+                    val continueAction = whileWaiting {
+                        notifications.activeNotifications.firstOrNull { it.notification.channelId == GlassesSyncQueue.CHANNEL }
+                            ?.notification?.actions?.firstOrNull { it.title.toString() == context.getString(R.string.gl_resume) }
+                    }
+                    continueAction.actionIntent.send()
+                    watch.paused.first { !it }
+                } else if (cancel) notice.actions.single().actionIntent.send() else resume.complete(Unit)
                 GlassesSyncQueue.current.first { it == null }
                 assertEquals(!cancel, saved.get())
                 assertEquals(if (cancel) "CANCELLED" else "COMPLETED", manager.state.value.phase)

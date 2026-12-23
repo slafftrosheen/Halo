@@ -31,8 +31,6 @@
     <string name="gl_find">Find glasses</string>
     <string name="gl_auto">Auto-sync</string>
     <string name="gl_auto_hint">Browse files to connect and start auto-sync.</string>
-    <string name="gl_auto_help">Check for new files every 15 seconds, even in other apps. Stops after 16 files, at timeout, on lock, low glasses battery or lost connection. Stop anytime from the notification.</string>
-    <string name="gl_watch_progress">Auto-sync · %1$d processed</string>
     <string name="gl_watching">Watching for new files. You can switch apps.</string>
     <string name="gl_existing">Include existing files (%1$d)</string>
     <string name="gl_begin_sync">Start sync</string>
@@ -69,4 +67,20 @@
     <string name="gl_duration">Session length</string>
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">%1$d:%2$02d remaining</string>
+    <string name="gl_frame_shot">Frame photo</string>
+    <string name="gl_frame_help">Take one 512 × 512 photo over Bluetooth. Hold still during exposure. Only photograph with permission. The image stays in memory until you review or close it. Stopping mid-transfer can disconnect Frame.</string>
+    <string name="gl_frame_failed">Frame could not finish the photo. Check the connection and leave the camera free before retrying.</string>
+    <string name="gl_frame_ready">One photo · Bluetooth</string>
+    <string name="gl_frame_bytes">Receiving photo · %1$d KiB</string>
+    <string name="gl_frame_mtu">This Bluetooth connection supports status only. Reconnect to try a larger packet size.</string>
+    <string name="gl_pause">Pause</string>
+    <string name="gl_resume">Resume</string>
+    <string name="gl_paused">Paused between files · Timer continues</string>
+    <string name="gl_limit">File limit</string>
+    <string name="gl_hold">Inspect frame</string>
+    <string name="gl_zoom">Center 2×</string>
+    <string name="gl_unhold">Back to preview</string>
+    <string name="gl_held_live">Still frame · Camera is still live</string>
+    <string name="gl_auto_help">Check every 15 seconds, even in other apps. Stops at the file or time limit, on lock, low glasses battery or disconnect. Pause after this file or stop from the notification.</string>
+    <string name="gl_watch_progress">Auto-sync · %1$d of %2$d saved</string>
 </resources>

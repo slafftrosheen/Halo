@@ -200,4 +200,88 @@ class GlassesStreamTest {
         driver.withEyeVueMedia(false) { ssid, _ -> assertEquals("Eye", ssid) }
         assertEquals(listOf(0x39, 0x44), link.sent.map { it.command })
     }
+
+    private class FrameCamera(override val maxWriteBytes: Int = 244) : NativeByteLink {
+        private val replies = Channel<NativePacket>(Channel.UNLIMITED)
+        override val incoming = replies.receiveAsFlow()
+        override val connected = MutableStateFlow(false)
+        val writes = mutableListOf<String>()
+        val chunks = ArrayDeque(listOf(byteArrayOf(-1,-40,0), byteArrayOf(1,-1,-39), byteArrayOf()))
+        var polls = 0
+        override suspend fun open() { connected.value = true }
+        override suspend fun close() { connected.value = false }
+        override suspend fun write(bytes: ByteArray) {
+            require(bytes.size <= maxWriteBytes)
+            val command = bytes.decodeToString()
+            writes += command
+            val tag = command.substringAfter("'").substringBefore("'")
+            if ("frame.camera.read(" in command) {
+                replies.send(NativePacket(byteArrayOf(1,2,3)))
+                replies.send(NativePacket(byteArrayOf(1) + tag.encodeToByteArray() + chunks.removeFirst()))
+                return
+            }
+            val value = when {
+                "frame.HARDWARE_VERSION" in command -> "Frame"
+                "frame.FIRMWARE_VERSION" in command -> "1.2"
+                "frame.battery_level()" in command -> "75"
+                "frame.camera.image_ready()" in command -> (++polls > 1).toString()
+                "frame.camera.auto{}" in command || "frame.camera.capture{" in command -> "true"
+                else -> error("Unknown operation")
+            }
+            val reply = (tag + value + if (tag.startsWith("~P")) ":P~" else ":H~").encodeToByteArray()
+            replies.send(NativePacket(reply.copyOfRange(0, 4)))
+            replies.send(NativePacket(reply.copyOfRange(4, reply.size)))
+        }
+    }
+
+    @Test fun frameShutterConsumesConsentOnceAndCorrelatesEveryChunk() = runBlocking {
+        val link = FrameCamera()
+        val driver = com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver("fixture", { link }, 2000)
+        try {
+            driver.connect()
+            val version = driver.state.value.sourceVersion
+            assertTrue(driver.supportsPhotoReview)
+            assertTrue(runCatching { driver.takeReviewedPhoto(version, { false }) {} }.isFailure)
+            assertTrue(runCatching { driver.captureAiPhoto() }.isFailure)
+            assertEquals(3, link.writes.size)
+            val sizes = mutableListOf<Int>()
+            val bytes = driver.takeReviewedPhoto(version, { true }) { sizes += it }
+            assertArrayEquals(byteArrayOf(-1,-40,0,1,-1,-39), bytes)
+            assertEquals(listOf(3, 6), sizes)
+            assertEquals(2, link.polls)
+            assertTrue(runCatching { driver.takeReviewedPhoto(version, { true }) {} }.isFailure)
+            assertEquals(1, link.writes.count { "frame.camera.capture{" in it })
+            assertEquals(link.writes.size, link.writes.distinct().size)
+            assertEquals(NativeStage.READY, driver.state.value.stage)
+        } finally { driver.dispose() }
+    }
+
+    @Test fun framePhotoRejectsSmallLinksAndCorruption() = runBlocking {
+        for (capacity in listOf(128, 244)) {
+            val link = FrameCamera(capacity)
+            link.chunks.clear()
+            link.chunks.addLast(byteArrayOf(5, 6))
+            link.chunks.addLast(byteArrayOf())
+            val driver = com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver("fixture", { link }, 2000)
+            try {
+                driver.connect()
+                val version = driver.state.value.sourceVersion
+                assertTrue(runCatching { driver.takeReviewedPhoto(version, { true }) {} }.isFailure)
+                if (capacity == 128) assertEquals(3, link.writes.size)
+                else assertFalse(link.connected.value)
+            } finally { driver.dispose() }
+        }
+    }
+
+    @Test fun framePhotoStopsBeforeShutterIfPermissionChanges() = runBlocking {
+        val link = FrameCamera()
+        val driver = com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver("fixture", { link }, 2000)
+        try {
+            driver.connect()
+            val version = driver.state.value.sourceVersion
+            assertTrue(runCatching { driver.takeReviewedPhoto(version, { link.writes.size < 5 }) {} }.isFailure)
+            assertTrue(link.writes.none { "capture{" in it })
+            assertFalse(link.connected.value)
+        } finally { driver.dispose() }
+    }
 }

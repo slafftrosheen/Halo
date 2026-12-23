@@ -36,6 +36,7 @@ import com.halo.app.capture.HeyCyanWifiDirectConnection
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.sdk.runtime.wearables.*
 import kotlinx.coroutines.*
+import com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver
 
 internal fun glassesWifiPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -47,13 +48,14 @@ private class PreviewRequest(val revision: Long, val version: String?, val owner
 
 /** The modal stays in the device screen. It is never restored, including on process recreation. */
 @Composable
-internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearableDriver? = null) {
+internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearableDriver? = null,
+    frameDevice: BrilliantFrameDriver? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val family = driver?.family
-    val title = if (family == null) R.string.gl_stills else R.string.gl_live
-    var pending by remember(id, enabled, driver) { mutableStateOf<PreviewRequest?>(null) }
-    var running by remember(id, driver) { mutableStateOf<PreviewRequest?>(null) }
+    val title = if (frameDevice != null) R.string.gl_frame_shot else if (family == null) R.string.gl_stills else R.string.gl_live
+    var pending by remember(id, enabled, driver, frameDevice) { mutableStateOf<PreviewRequest?>(null) }
+    var running by remember(id, driver, frameDevice) { mutableStateOf<PreviewRequest?>(null) }
     var error by remember(id) { mutableIntStateOf(0) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         error = if (it.values.all { ok -> ok }) R.string.gl_permission_ready else R.string.gl_permission_missing
@@ -78,8 +80,8 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
             else {
                 val revision = runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull()
                 if (revision == null || !Graph.glassesExportAllowed()) error = R.string.gl_restricted
-                else pending = PreviewRequest(revision, driver?.state?.value?.sourceVersion,
-                    if (driver == null) Graph.heyCyanDriver.deviceState.value.transportIdentity else null)
+                else pending = PreviewRequest(revision, driver?.state?.value?.sourceVersion ?: frameDevice?.state?.value?.sourceVersion,
+                    if (driver == null && frameDevice == null) Graph.heyCyanDriver.deviceState.value.transportIdentity else null)
             }
         }, enabled = enabled && running == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(title))
@@ -94,15 +96,15 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
                 Text(stringResource(when (family) {
                 NativeFamily.EYEVUE -> R.string.gl_eye_help
                 NativeFamily.TUNEBUDS -> R.string.gl_tune_help
-                null -> R.string.gl_stills_help
+                null -> if (frameDevice != null) R.string.gl_frame_help else R.string.gl_stills_help
                 }))
                 if (family == NativeFamily.TUNEBUDS) TuneQualityPicker(quality) { quality = it }
             } },
             confirmButton = { Button({
                 pending = null
                 if (enabled && granted() && Graph.glassesExportAllowed() &&
-                    driver?.state?.value?.sourceVersion == request.version &&
-                    (driver != null || request.owner != null &&
+                    (driver?.state?.value?.sourceVersion ?: frameDevice?.state?.value?.sourceVersion) == request.version &&
+                    (driver != null || frameDevice != null || request.owner != null &&
                         request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity)) running = PreviewRequest(
                         request.revision, request.version, request.owner, quality)
                 else error = R.string.gl_changed
@@ -111,7 +113,7 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
     }
     running?.let { request ->
         if (enabled) key(request) {
-            LiveView(context, id, request, driver) { result ->
+            LiveView(context, id, request, driver, frameDevice) { result ->
                 if (running === request) { error = result; running = null }
             }
         } else LaunchedEffect(request) { running = null }
@@ -120,15 +122,19 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
 
 @Composable
 private fun LiveView(context: Context, id: String, request: PreviewRequest,
-    driver: NativeWearableDriver?, close: (Int) -> Unit) {
+    driver: NativeWearableDriver?, frameDevice: BrilliantFrameDriver?, close: (Int) -> Unit) {
     var status by remember { mutableIntStateOf(R.string.gl_request_camera) }
+    var received by remember { mutableIntStateOf(0) }
+    val cyan = driver == null && frameDevice == null
     var count by remember { mutableIntStateOf(0) }
     var still by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var direct by remember { mutableStateOf<HeyCyanWifiDirectConnection?>(null) }
+    var inspected by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var aspect by remember { mutableFloatStateOf(4f / 3) }
     val texture = remember { CompletableDeferred<TextureView>() }
     val lock = remember { context.getSystemService(KeyguardManager::class.java) }
-    fun allowed() = (driver != null || request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity) &&
+    fun allowed() = (frameDevice == null || (frameDevice.supportsPhotoReview && Graph.glassesExportAllowed())) &&
+        (!cyan || request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity) &&
         (driver == null || glassesWifiPermissions().all {
             context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }) && !Graph.isHaloPaused() && lock?.isDeviceLocked == false &&
@@ -136,7 +142,16 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
     LaunchedEffect(request) {
         try {
             check(allowed())
-            if (driver == null) {
+            if (frameDevice != null) {
+                val bytes = frameDevice.takeReviewedPhoto(requireNotNull(request.version), ::allowed) { received = it }
+                val image = withContext(Dispatchers.Default) { decodeFramePhoto(bytes) }
+                check(allowed())
+                still = image
+                aspect = 1f
+                count = 1
+                while (allowed()) delay(300)
+                close(0)
+            } else if (driver == null) {
                 val capture = requireNotNull(Graph.hostGraph.captureCoordinator)
                 withTimeout(90_000) {
                     capture.stillPreview(id, ::allowed) { bytes ->
@@ -163,30 +178,35 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
                         { aspect = it }, { status = R.string.gl_playing })
                 }
             }
-        } catch (_: TimeoutCancellationException) { close(if (driver == null) R.string.gl_still_failure else R.string.gl_failure) }
+        } catch (_: TimeoutCancellationException) { close(if (frameDevice != null) R.string.gl_frame_failed else if (driver == null) R.string.gl_still_failure else R.string.gl_failure) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { close(if (driver == null) R.string.gl_still_failure else R.string.gl_failure) }
+        catch (_: Exception) { close(if (frameDevice != null) R.string.gl_frame_failed else if (driver == null) R.string.gl_still_failure else R.string.gl_failure) }
     }
     Dialog(onDismissRequest = { close(0) },
         properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         GlassesPreviewContent(video = driver != null, status, count, aspect, still,
-            onTexture = { texture.complete(it) }, stop = { close(0) }) {
+            onTexture = { texture.complete(it) }, stop = { close(0) },
+            inspection = inspected, frameStatus = if (frameDevice == null) null else when {
+                count > 0 -> stringResource(R.string.gl_frame_ready)
+                received > 0 -> stringResource(R.string.gl_frame_bytes, (received + 1023) / 1024)
+                else -> stringResource(R.string.gl_request_camera)
+            }) {
             if (count > 0 || status == R.string.gl_playing) {
                 val latest by rememberUpdatedState(still)
                 val latestAspect by rememberUpdatedState(aspect)
                 CameraLens(count, allowed = ::allowed, frame = {
                     latest ?: texture.await().previewFrame(latestAspect)
-                }) { bitmap ->
+                }, onInspect = if (cyan) null else { image -> inspected = image }) { bitmap ->
                     val capture = Graph.contextualCapture
                     check(allowed() && Graph.glassesExportAllowed() && capture.state.value == null)
                     val content = encodePreview(bitmap)
                     check(allowed() && Graph.glassesExportAllowed() && capture.canReceiveWearableReview(id))
                     capture.receive(content, com.halo.app.capture.CaptureSource.MANAGED_WEARABLE_CAMERA,
-                        context.getString(if (driver == null) R.string.gl_stills else R.string.gl_live),
-                        deviceId = id, quality = if (driver == null) com.halo.app.capture.CaptureQuality.AI_THUMBNAIL
+                        context.getString(if (frameDevice != null) R.string.gl_frame_shot else if (driver == null) R.string.gl_stills else R.string.gl_live),
+                        deviceId = id, quality = if (cyan) com.halo.app.capture.CaptureQuality.AI_THUMBNAIL
                             else com.halo.app.capture.CaptureQuality.UNKNOWN,
                         captureTimestampMs = System.currentTimeMillis(), trigger = "PREVIEW_FRAME",
-                        wearableProvenance = if (driver == null) com.halo.sdk.runtime.multimodal.MediaProvenance.HEYCYAN_CAMERA
+                        wearableProvenance = if (cyan) com.halo.sdk.runtime.multimodal.MediaProvenance.HEYCYAN_CAMERA
                             else com.halo.sdk.runtime.multimodal.MediaProvenance.UNKNOWN)
                     close(0)
                 }
@@ -205,15 +225,22 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
     }
 }
 
+internal fun decodeFramePhoto(bytes: ByteArray): android.graphics.Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outMimeType == "image/jpeg" && bounds.outWidth == 512 && bounds.outHeight == 512)
+    return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+}
+
 @Composable
 internal fun GlassesPreviewContent(video: Boolean, status: Int, count: Int, aspect: Float,
     still: android.graphics.Bitmap?, onTexture: (TextureView) -> Unit, stop: () -> Unit,
-    choices: @Composable () -> Unit = {}) {
+    frameStatus: String? = null, inspection: android.graphics.Bitmap? = null, choices: @Composable () -> Unit = {}) {
     Surface(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(12.dp), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(if (!video) R.string.gl_stills else R.string.gl_live),
+            Text(stringResource(if (frameStatus != null) R.string.gl_frame_shot else if (!video) R.string.gl_stills else R.string.gl_live),
                 style = MaterialTheme.typography.titleLarge)
-            Text(if (count > 0) stringResource(R.string.gl_frame, count) else stringResource(status),
+            Text(if (inspection != null && video) stringResource(R.string.gl_held_live) else frameStatus ?: if (count > 0) stringResource(R.string.gl_frame, count) else stringResource(status),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (status == R.string.gl_playing) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -224,6 +251,9 @@ internal fun GlassesPreviewContent(video: Boolean, status: Int, count: Int, aspe
                     modifier = size)
                 else Box(size) { still?.let { Image(it.asImageBitmap(), stringResource(R.string.gl_stills),
                     Modifier.fillMaxSize()) } }
+                inspection?.let { image ->
+                    Image(image.asImageBitmap(), stringResource(R.string.gl_hold), size.background(Color.Black))
+                }
                 if (status != R.string.gl_playing && count == 0) CircularProgressIndicator(color = Color.White)
             }
             choices()

@@ -109,6 +109,49 @@ class GlassesVideoDeviceTest {
         assertSame(frame, runBlocking { withTimeout(5000) { reviewed.await() } })
     }
 
+    @Test fun frameJpegReviewKeepsInspectedCropAndRejectsOtherSizes() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(image)
+        canvas.drawColor(Color.BLACK)
+        canvas.drawRect(115f,115f,396f,396f,android.graphics.Paint().apply { color = Color.WHITE })
+        canvas.drawText("HALO", 170f, 275f, android.graphics.Paint().apply { color = Color.BLACK; textSize = 56f })
+        val frame = decodeFramePhoto(runBlocking { encodePreview(image).bytes })
+        assertTrue(runCatching {
+            val small = Bitmap.createBitmap(32,32, Bitmap.Config.ARGB_8888)
+            decodeFramePhoto(runBlocking { encodePreview(small).bytes })
+        }.isFailure)
+        val reviewed = CompletableDeferred<Bitmap>()
+        val held = AtomicReference<Bitmap?>()
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                var current by remember { mutableStateOf<Bitmap?>(null) }
+                Box(Modifier.width(346.dp).testTag("frame")) {
+                    GlassesPreviewContent(false, R.string.gl_request_camera, 1, 1f, frame, {}, {},
+                        frameStatus = context.getString(R.string.gl_frame_ready), inspection = current) {
+                        CameraLens(1, { true }, { frame }, onInspect = { current = it; held.set(it) }) { reviewed.complete(it) }
+                    }
+                }
+            }
+        }
+        fun tap(id: Int) = compose.onNodeWithText(context.getString(id)).performScrollTo().performClick()
+        tap(R.string.gl_hold)
+        compose.waitUntil(5000) { held.get() === frame }
+        tap(R.string.gl_zoom)
+        compose.waitUntil(5000) { held.get()?.width == 256 }
+        tap(R.string.gl_read)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("HALO").fetchSemanticsNodes().isNotEmpty() }
+        val screen = compose.onNodeWithTag("frame").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-frame-fixture.png").outputStream().use {
+            screen.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        tap(R.string.gl_review_sample)
+        assertSame(held.get(), runBlocking { withTimeout(5000) { reviewed.await() } })
+        assertEquals(256, held.get()!!.height)
+    }
+
     @Test fun firstDecodedVideoFrameAndManualStop() {
         assumeTrue(Build.MODEL.contains("sdk", true) &&
             InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")

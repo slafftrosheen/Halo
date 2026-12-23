@@ -18,7 +18,7 @@ data class DeviceMediaState(val deviceId: String? = null, val sourceVersion: Str
     val bytesReceived: Long = 0, val totalBytes: Long? = null,
     val saved: List<DeviceMediaSavedFile> = emptyList(), val failures: Int = 0,
     val failedFiles: List<DeviceMediaEntry> = emptyList(), val automatic: Boolean = false) {
-    val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "WATCHING", "DOWNLOADING", "SAVING", "CANCELLING")
+    val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "WATCHING", "PAUSED", "DOWNLOADING", "SAVING", "CANCELLING")
     fun matchingFiles(kind: String = "ALL", query: String = ""): List<DeviceMediaSelection> {
         val term = query.trim()
         if (kind == "ALL" && term.isEmpty()) return files
@@ -46,11 +46,16 @@ sealed interface DeviceMediaGrant {
 }
 
 class DeviceMediaWatch(override val deviceId: String, override val sourceVersion: String,
-    kinds: Set<String>, val includeExisting: Boolean, val minutes: Int = 30) : DeviceMediaGrant {
+    kinds: Set<String>, val includeExisting: Boolean, val minutes: Int = 30,
+    val fileLimit: Int = DeviceMediaManager.MAX_SELECTION) : DeviceMediaGrant {
+    private val hold = MutableStateFlow(false)
+    val paused = hold.asStateFlow()
+    fun setPaused(value: Boolean) { hold.value = value }
     val types: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(kinds))
     init {
         require(types.isNotEmpty() && types.all { it in setOf("PHOTO", "VIDEO", "AUDIO") })
         require(minutes in setOf(5, 15, 30))
+        require(fileLimit in 1..DeviceMediaManager.MAX_SELECTION)
     }
 }
 
@@ -116,7 +121,7 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
             val limit = if (review == null) MAX_FILE_BYTES else com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes.toLong()
             if (review != null) require(selected.single().kind == "PHOTO") { "Choose an original photo" }
             check(selected.all { it.size == null || it.size in 1..limit }) { "Device file exceeds size limit" }
-            start(deviceId, "CONNECTING", if (watch == null) selected.size else MAX_SELECTION, retainFiles = true, automatic = watch != null)
+            start(deviceId, "CONNECTING", watch?.fileLimit ?: selected.size, retainFiles = true, automatic = watch != null)
             transport.withSession(deviceId, allowed) { session ->
                 val current = validate(session.files).associateBy { it.id }
                 check(selected.all { current[it.id] == it }) { "Device manifest changed; refresh before importing" }
@@ -164,11 +169,17 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                                 (item.id !in baseline || watch.includeExisting && baseline[item.id] == item)
                         }
                         for (item in candidates) {
+                            if (watch.paused.value) break
                             copyOne(handled.size, item)
                             handled += item.id
-                            if (handled.size >= MAX_SELECTION) break
+                            if (handled.size >= watch.fileLimit) break
                         }
-                        if (handled.size >= MAX_SELECTION) break
+                        if (handled.size >= watch.fileLimit) break
+                        if (watch.paused.value) {
+                            update { it.copy(phase = "PAUSED", currentItem = 0, bytesReceived = 0, totalBytes = null) }
+                            watch.paused.first { !it }
+                            check(allowed()) { "Automatic import stopped" }
+                        }
                         update { it.copy(phase = "WATCHING", currentItem = 0, bytesReceived = 0, totalBytes = null) }
                         previous = listing
                         val fresh = session.nextFiles() ?: break

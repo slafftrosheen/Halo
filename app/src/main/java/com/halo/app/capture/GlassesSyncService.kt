@@ -120,6 +120,14 @@ class GlassesSyncService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra("job")
+        if (intent?.action == PAUSE || intent?.action == RESUME) {
+            val current = running
+            if (current == null) stopSelf(startId)
+            else if (current.id == id && current.valid()) {
+                (current.batch as? DeviceMediaWatch)?.setPaused(intent?.action == PAUSE)
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == CANCEL) {
             if (running?.id == id) { running?.revoked?.set(true); work?.cancel() }
             if (running == null) stopSelf(startId)
@@ -142,7 +150,7 @@ class GlassesSyncService : Service() {
         work = scope.launch(start = CoroutineStart.LAZY) {
             val monitor = launch monitor@{
                 val notices = requireNotNull(getSystemService(NotificationManager::class.java))
-                var last = -1 to -1
+                var last = Triple(-1, -1, false)
                 while (isActive) {
                     if (!run.valid() || !runCatching { GlassesSyncQueue.notificationAvailable(notices) }.getOrDefault(false)) {
                         run.revoked.set(true)
@@ -150,7 +158,8 @@ class GlassesSyncService : Service() {
                         return@monitor
                     }
                     val state = run.manager.state.value
-                    val counts = state.saved.size to if (state.phase == "WATCHING") -1 else state.currentItem
+                    val counts = Triple(state.saved.size, if (state.phase == "WATCHING") -1 else state.currentItem,
+                        (run.batch as? DeviceMediaWatch)?.paused?.value == true)
                     if (state.busy && state.deviceId == run.batch.deviceId && counts != last) {
                         runCatching { notices.notify(NOTICE, notification(run, counts.first, counts.second)) }
                             .onFailure { run.revoked.set(true); work?.cancel() }
@@ -185,8 +194,10 @@ class GlassesSyncService : Service() {
         val stop = Intent(this, GlassesSyncService::class.java).setAction(CANCEL).putExtra("job", run.id)
         val action = PendingIntent.getService(this, run.id.hashCode(), stop,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val watching = run.batch is DeviceMediaWatch
-        val total = (run.batch as? DeviceMediaBatch)?.tokens?.size ?: DeviceMediaManager.MAX_SELECTION
+        val watch = run.batch as? DeviceMediaWatch
+        val watching = watch != null
+        val paused = watch?.paused?.value == true
+        val total = (run.batch as? DeviceMediaBatch)?.tokens?.size ?: requireNotNull(watch).fileLimit
         return Notification.Builder(this, GlassesSyncQueue.CHANNEL)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -202,17 +213,30 @@ class GlassesSyncService : Service() {
             .setSmallIcon(R.drawable.ic_halo_brand_halo)
             .setContentTitle(getString(if (watching) R.string.gl_auto else R.string.gl_sync))
             .setContentText(when {
+                paused -> getString(R.string.gl_paused)
                 current == 0 -> getString(R.string.gl_keep_open)
-                watching -> getString(R.string.gl_watch_progress, done)
+                watching -> getString(R.string.gl_watch_progress, done, total)
                 else -> getString(R.string.gl_saved, done, total)
             })
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setProgress(total, done, current == 0).setOnlyAlertOnce(true).setOngoing(true)
+            .apply {
+                if (watching) {
+                    val change = Intent(this@GlassesSyncService, GlassesSyncService::class.java)
+                        .setAction(if (paused) RESUME else PAUSE).putExtra("job", run.id)
+                    val tap = PendingIntent.getService(this@GlassesSyncService, run.id.hashCode(), change,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,
+                        getString(if (paused) R.string.gl_resume else R.string.gl_pause), tap).build())
+                }
+            }
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,
                 getString(if (watching) R.string.gl_end_sync else android.R.string.cancel), action).build()).build()
     }
 
     private companion object {
+        const val PAUSE = "com.halo.pause.glasses.import"
+        const val RESUME = "com.halo.resume.glasses.import"
         const val CANCEL = "com.halo.cancel.glasses.import"
         const val NOTICE = 90671
     }

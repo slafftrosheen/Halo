@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Frame REPL status adapter, deliberately separate from Brilliant Labs Halo.
- * It never sends break/reset, installs scripts, changes callbacks, captures media,
+/** Frame REPL adapter, deliberately separate from Brilliant Labs Halo.
+ * It never sends break/reset, installs scripts, changes callbacks,
  * or starts display/audio streams. A busy user program requires explicit user action.
  */
 class BrilliantFrameDriver(
@@ -28,8 +28,10 @@ class BrilliantFrameDriver(
         return if (capacity >= needed && state.value.stage == NativeStage.READY) basic + NativeAction.ORIENTATION else basic
     }
     private class Pending(val decoder: FrameStatusProtocol.Reply, val result: CompletableDeferred<String>)
+    private class PhotoPending(val exchange: FramePhoto.Exchange, val result: CompletableDeferred<ByteArray>)
     private class Attempt(val link: NativeByteLink) {
         val pending = AtomicReference<Pending?>(null)
+        val photo = AtomicReference<PhotoPending?>(null)
         val cleaned = AtomicBoolean(false)
         var reader: Job? = null
         var monitor: Job? = null
@@ -54,6 +56,9 @@ class BrilliantFrameDriver(
                 try {
                     attempt.link.incoming.collect { packet ->
                         if (active.get() === attempt && packet.channel == "command") {
+                            attempt.photo.get()?.let { pending ->
+                                pending.exchange.accept(packet.bytes)?.let { pending.result.complete(it) }
+                            }
                             attempt.pending.get()?.let { pending ->
                                 pending.decoder.append(packet.bytes)?.let { pending.result.complete(it) }
                             }
@@ -104,7 +109,42 @@ class BrilliantFrameDriver(
         } catch (error: Exception) { retire(attempt, error); throw error }
     }
 
-    override suspend fun captureAiPhoto(): ByteArray = throw UnsupportedOperationException("Frame capture is not implemented")
+    // Never opt into unattended requests. Each shutter needs a fresh foreground confirmation.
+    override suspend fun captureAiPhoto(): ByteArray = throw UnsupportedOperationException("Open Frame photo in Devices")
+
+    val supportsPhotoReview: Boolean get() = state.value.stage == NativeStage.READY &&
+        (active.get()?.link?.maxWriteBytes ?: 0) >= FramePhoto.MIN_PAYLOAD
+
+    suspend fun takeReviewedPhoto(version: String, allowed: () -> Boolean,
+        progress: (Int) -> Unit): ByteArray = workflow.withLock {
+        val attempt = requireNotNull(active.get())
+        synchronized(guard) {
+            requireActive(attempt)
+            check(supportsPhotoReview && state.value.model == "Frame" && allowed() && state.value.sourceVersion == version)
+            mutableState.value = state.value.copy(sourceVersion = UUID.randomUUID().toString())
+        }
+        try {
+            withTimeout(60_000) {
+                FramePhoto.take(attempt.link.maxWriteBytes, progress) { exchange ->
+                    requireActive(attempt)
+                    check(exchange.command.size <= attempt.link.maxWriteBytes)
+                    val pending = PhotoPending(exchange, CompletableDeferred())
+                    check(attempt.photo.compareAndSet(null, pending))
+                    try {
+                        withTimeout(requestTimeoutMs) {
+                            ensureActive()
+                            check(allowed())
+                            attempt.link.write(exchange.command)
+                            pending.result.await().also { requireActive(attempt); check(allowed()) }
+                        }
+                    } finally {
+                        attempt.photo.compareAndSet(pending, null)
+                        pending.result.cancel()
+                    }
+                }
+            }
+        } catch (error: Exception) { retire(attempt, error); throw error }
+    }
 
     private suspend fun information(attempt: Attempt, allowed: () -> Boolean = { true }) {
         val model = query(attempt, FrameStatusProtocol.Query.HARDWARE, allowed)
@@ -157,6 +197,7 @@ class BrilliantFrameDriver(
     private suspend fun cleanup(attempt: Attempt, error: Exception) = withContext(NonCancellable) {
         if (!attempt.cleaned.compareAndSet(false, true)) return@withContext
         attempt.pending.getAndSet(null)?.result?.completeExceptionally(error)
+        attempt.photo.getAndSet(null)?.result?.completeExceptionally(error)
         try { withTimeout(5_000) { attempt.link.close() } } catch (_: Exception) { }
         attempt.reader?.cancel()
         attempt.monitor?.cancel()

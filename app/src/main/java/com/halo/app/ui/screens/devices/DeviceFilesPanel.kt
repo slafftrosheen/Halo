@@ -177,7 +177,8 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
         if (failedStart == local.sourceVersion && service == null)
             Text(stringResource(R.string.gl_sync_failed), color = MaterialTheme.colorScheme.error)
         if (service?.batch?.deviceId == deviceId) {
-            Text(if (watching) stringResource(R.string.gl_watch_progress, local.saved.size)
+            Text(if (watching) stringResource(R.string.gl_watch_progress, local.saved.size,
+                (service?.batch as? DeviceMediaWatch)?.fileLimit ?: local.totalItems)
                 else stringResource(if (local.currentItem > 0) R.string.gl_background_active else R.string.gl_keep_open),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
@@ -190,16 +191,26 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                     remaining = current.remainingMs().coerceAtLeast(0L)
                 }
             }
-            Text(stringResource(R.string.gl_remaining, remaining / 60000, remaining / 1000 % 60),
-                style = MaterialTheme.typography.bodyMedium)
+            (current?.batch as? DeviceMediaWatch)?.let { watch ->
+                val paused by watch.paused.collectAsStateWithLifecycle()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(stringResource(R.string.gl_remaining, remaining / 60000, remaining / 1000 % 60),
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    FilledTonalButton({ if (current?.valid() == true) watch.setPaused(!paused) },
+                        enabled = remaining > 0 && local.busy && local.phase != "CANCELLING") {
+                        Text(stringResource(if (paused) R.string.gl_resume else R.string.gl_pause))
+                    }
+                }
+            }
         }
         if (local.busy) {
             val total = local.totalBytes
             if (total != null && total > 0 && local.phase == "DOWNLOADING") {
                 LinearProgressIndicator(progress = { (local.bytesReceived.toFloat() / total).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth())
-            } else if (local.phase != "WATCHING") LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (local.phase != "WATCHING" && local.phase != "PAUSED") LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(when (local.phase) {
+                "PAUSED" -> R.string.gl_paused
                 "WATCHING" -> R.string.gl_watching
                 "CONNECTING" -> R.string.device_files_connecting
                 "LISTING" -> R.string.device_files_listing

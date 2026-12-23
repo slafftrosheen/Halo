@@ -1,7 +1,8 @@
 package com.halo.app.capture
 
 import com.halo.sdk.runtime.wearables.media.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -127,5 +128,36 @@ class GlassesBatchTest {
         f.listings.add(changed + DeviceMediaEntry("new", "new.jpg", "PHOTO"))
         f.manager.importApproved(watch)
         assertTrue(f.stored.isEmpty())
+    }
+
+    @Test fun oneFileGrantStopsAfterOneAttemptEvenWhenItFails() = runBlocking {
+        val f = Fixture()
+        val version = f.select().sourceVersion
+        for (limit in listOf(0,17)) assertTrue(runCatching {
+            DeviceMediaWatch("pair", version, setOf("PHOTO"), true, fileLimit = limit)
+        }.isFailure)
+        val grant = DeviceMediaWatch("pair", version, setOf("PHOTO"), true, fileLimit = 1)
+        f.grant = grant
+        f.receiving = { error("Unavailable") }
+        val state = f.manager.importApproved(grant)
+        assertEquals(1, state.totalItems)
+        assertEquals("PARTIAL", state.phase)
+        assertEquals(listOf("a"), state.failedFiles.map { it.id })
+        assertTrue(f.stored.isEmpty())
+    }
+
+    @Test fun pauseFinishesCurrentItemAndRechecksListingBeforeNextSave() = runBlocking {
+        val f = Fixture()
+        val grant = DeviceMediaWatch("pair", f.select().sourceVersion, setOf("PHOTO"), true, fileLimit = 2)
+        f.grant = grant
+        f.receiving = { if (it == "a") grant.setPaused(true) }
+        f.listings.addLast(f.files.filter { it.id != "b" })
+        val result = async { f.manager.importApproved(grant) }
+        withTimeout(3000) { f.manager.state.first { it.phase == "PAUSED" } }
+        assertTrue(f.manager.state.value.busy)
+        assertEquals(listOf("a"), f.stored)
+        grant.setPaused(false)
+        assertEquals("COMPLETED", result.await().phase)
+        assertEquals(listOf("a", "c"), f.stored)
     }
 }

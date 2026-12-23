@@ -102,6 +102,11 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
             GlassesLivePanel(deviceId, !busy && idle, it)
             NativeFileControls(it, snapshot, !operating && idle, transfer)
         }
+        (session?.driver as? com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver)?.let { frame ->
+            GlassesLivePanel(deviceId, !busy && frame.supportsPhotoReview, frameDevice = frame)
+            if (ready && !frame.supportsPhotoReview) Text(androidx.compose.ui.res.stringResource(
+                com.halo.app.R.string.gl_frame_mtu), style = MaterialTheme.typography.bodySmall)
+        }
         if (ready && NativeAction.ORIENTATION in supported) {
             FrameAlignment(snapshot.orientation, !busy) { execute(NativeAction.ORIENTATION) }
         }
