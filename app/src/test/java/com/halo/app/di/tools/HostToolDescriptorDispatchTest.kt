@@ -92,6 +92,13 @@ class HostToolDescriptorDispatchTest {
         ),
     )
 
+    @Test fun glassesReadContractIsRegisteredForTextAndFinalSpeech() {
+        val feature = com.halo.runtime.cognition.tools.ToolFeatureOperability(
+            "glasses-status", setOf("halo_device_info", "halo_battery_status"))
+        assertEquals(emptyList<com.halo.runtime.cognition.tools.ToolOperabilityProblem>(),
+            registry.operabilityReport(listOf(feature)))
+    }
+
     /**
      * Names each kind is permitted to describe. A kind may describe fewer (device-dependent
      * definitions such as flashlight or web search are absent on a bare test device) but never

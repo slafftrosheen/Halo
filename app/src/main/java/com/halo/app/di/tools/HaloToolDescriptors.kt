@@ -592,6 +592,18 @@ object HaloToolDescriptors {
      * RUNTIME-056: observation-only host facts. Nothing here changes device state,
      * so every entry is READ_ONLY with no confirmation and safe replay.
      */
+    private fun deviceReading(capability: String) = com.halo.runtime.cognition.tools.ToolOperability(
+        version = 1,
+        capabilityId = CapabilityId(capability),
+        owner = "DeviceInsightTools",
+        operation = com.halo.runtime.cognition.tools.ToolOperation.QUERY,
+        resultEncoding = com.halo.runtime.cognition.tools.ToolResultEncoding.TEXT,
+        resultSchema = mapOf("type" to "string", "maxLength" to 4096),
+        sourceVersionArguments = setOf("glassesSample"),
+        limitations = setOf("Phone by default. Glasses require a fresh host-issued sample from the connected pair.",
+            "Pending counts are not a file listing. A stale or missing sample requires a device refresh."),
+    )
+
     fun deviceInsight(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
         in com.halo.app.di.tools.host.PeripheralTools.NAMES -> descriptor(definition.name, definition, ToolCategory.INFORMATION,
             readOnly(definition.name), keywords = setOf("peripheral", "usb", "pen", "tablet", "huion", "stylus", "controller", "hardware"),
@@ -600,12 +612,16 @@ object HaloToolDescriptors {
             .copy(operability = com.halo.app.di.tools.host.PeripheralTools.operability(definition.name))
         "halo_device_info" -> descriptor(definition.name, definition, ToolCategory.SYSTEM,
             readOnly(definition.name),
-            keywords = setOf("device", "phone", "model", "android version", "hardware", "specs"),
+            keywords = setOf("device", "phone", "model", "android version", "hardware", "specs", "glasses status", "glasses volume"),
+            execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 4096),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.device.inspect"))))
+            .copy(operability = deviceReading("host.device.inspect"))
         "halo_battery_status" -> descriptor(definition.name, definition, ToolCategory.SYSTEM,
             readOnly(definition.name),
-            keywords = setOf("battery", "charge", "charging", "power", "percentage"),
+            keywords = setOf("battery", "charge", "charging", "power", "percentage", "glasses battery"),
+            execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 4096),
             requirements = setOf(ToolRequirement.Capability(CapabilityId("host.battery.read"))))
+            .copy(operability = deviceReading("host.battery.read"))
         "halo_network_status" -> descriptor(definition.name, definition, ToolCategory.SYSTEM,
             readOnly(definition.name),
             keywords = setOf("network", "wifi", "signal", "internet", "connection", "ip"),

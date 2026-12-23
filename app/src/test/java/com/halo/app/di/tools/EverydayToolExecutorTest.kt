@@ -731,7 +731,7 @@ class EverydayToolExecutorTest {
         assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("everyday-readback",
             setOf("halo_organizer_query", "halo_clock_query", "halo_source_get")))).isEmpty())
         assertEquals(emptyList<ToolOperabilityProblem>(),
-            registry.operabilityReport(listOf(ToolFeatureOperability("planner-free-times", setOf("halo_organizer_query")))))
+            registry.operabilityReport(listOf(ToolFeatureOperability("planner-free-times", setOf("halo_organizer_query", "halo_organizer_create")))))
         assertEquals(emptyList<ToolOperabilityProblem>(),
             registry.operabilityReport(listOf(ToolFeatureOperability("source-feed-discovery",
                 setOf("halo_source_query", "halo_source_get", "halo_source_preview", "halo_source_save", "halo_source_action")))))

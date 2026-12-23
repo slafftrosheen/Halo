@@ -57,6 +57,22 @@ class NativeAbilityToolsTest {
         )
     }
 
+    @Test fun glassesStatusRejectsExpiredOrExtraInputsWithoutFallingBackToPhone() = runTest {
+        var current = "paired"
+        val tools = DeviceInsightTools(context, glassesStatus = { token ->
+            if (token == current) """{"battery":45,"charging":false,"storageWarning":false}""" else null
+        })
+        val input = mapOf("glassesSample" to current)
+        val result = tools.execute(ToolCall("s1", "halo_device_info", input)) as ToolExecutionResult.Success
+        assertEquals(ActionTruth.CONFIRMED, result.actionTruth)
+        assertTrue(result.output.contains("battery"))
+        assertFalse(result.output.contains("paired"))
+        current = "new-session"
+        assertTrue(tools.execute(ToolCall("s2", "halo_device_info", input)) is ToolExecutionResult.Rejected)
+        assertTrue(tools.execute(ToolCall("s3", "halo_device_info",
+            mapOf("glassesSample" to current, "extra" to "1"))) is ToolExecutionResult.Rejected)
+    }
+
     @Test
     fun `battery status never invents a level`() = runTest {
         val result = DeviceInsightTools(context).execute(ToolCall("c1", "halo_battery_status", emptyMap()))
