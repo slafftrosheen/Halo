@@ -1,6 +1,6 @@
-# Brilliant Labs Frame — status adapter
+# Brilliant Labs Frame — status and single-photo adapter
 
-Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** The adapter reads identity, firmware and battery. A separate user request reads one orientation sample on links with sufficient payload capacity. It does not provide Frame display, camera, microphone, IMU/tap streams, companion script deployment or Brilliant Labs Halo compatibility.
+Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** The adapter reads identity, firmware and battery. A separate user request reads one orientation sample on links with sufficient payload capacity. On a sufficiently large negotiated link, a separate confirmed shutter can retrieve one JPEG for temporary local review. Display, microphone, IMU/tap streams, script deployment and Brilliant Labs Halo remain outside this adapter.
 
 ## Evidence and provenance
 
@@ -20,24 +20,37 @@ Original Kotlin implementation from the manufacturer's protocol documentation; n
 | Access | Status owner shared by selected-device UI and typed assistant tools; current foreground/unlock/grown-up access and remote disclosure rechecks. |
 | Failure | Timeout, cancellation, malformed reply, EOF or link loss retires the link. Late responses cannot satisfy a new operation. |
 | Orientation | The [Frame IMU reference](https://docs.brilliant.xyz/frame/frame-sdk-lua/) describes the pitch, roll and heading table. A fixed expression samples it once, returning three bounded numbers. No sensor callback or sampling configuration changes. |
-| Capability | BATTERY / DEVICE_INFO plus ORIENTATION if its entire expression fits in the observed MTU. No capture or display capability is published for this adapter. |
+| Capability | BATTERY / DEVICE_INFO plus ORIENTATION if its entire expression fits in the observed MTU. The separate photo flow never publishes a generic unattended camera or display capability. |
 
 ## User journey
 
 1. Add glasses; select the exact nearby endpoint and **Brilliant Labs Frame** family.
 2. Accept Android pairing if requested. The device must be idle and able to evaluate Lua expressions. A running `main.lua` may prevent responses.
 3. Halo reads model, firmware and battery before reporting READY. A `Halo` hardware response is rejected even if UUIDs match.
-4. Saved device controls offer **Measure tilt** on supported links, battery and information refresh, connect/disconnect and the existing auto-connect preference. Camera, storage, time-sync and recording controls are absent.
+4. Saved device controls offer **Measure tilt** on supported links, battery and information refresh, connect/disconnect and the existing auto-connect preference. The separate **Frame photo** control requires sufficient payload capacity. Storage, time-sync and recording controls are absent.
 5. Assistant: list saved devices, select its exact `deviceId`, call `halo_native_device_status`, then `halo_native_device_refresh` with that status's `sourceVersion` and `operation` = `battery`, `information` or `orientation`. The last option requires the ORIENTATION capability. Only the explicit orientation refresh returns sampled angles. The on-screen guide illustrates the last roll measurement and must not be used for navigation.
 
 A refresh version is consumed under the driver workflow lock before writing, including uncertain failures. A new response/reconnect invalidates old versions. No automatic replay of refresh tools. Existing saved-device reconnect remains the common bounded reconnect coordinator; it does not install scripts or reset a busy device.
 
 Halo sends **no** break (`0x03`), reset (`0x04`), `frame.update`, file write, callback registration or persistent Lua setup. It does not interrupt an existing application to obtain READY. The user must decide when their Frame is available. Status is protocol evidence, not hardware certification.
 
+## One-shot camera protocol
+
+The [manufacturer camera API](https://docs.brilliant.xyz/frame/frame-sdk-lua/#camera) describes square JPEG capture, auto exposure, readiness polling and incremental reads. The [Bluetooth protocol](https://docs.brilliant.xyz/frame/frame-sdk-bluetooth-specs/) defines the binary response marker and payload limit. FramePhoto and BrilliantFrameDriver implement the following transaction.
+
+1. With the verified Frame selected and ready, tap **Frame photo** and confirm one exposure. A link needs capacity for at least 180 payload bytes. Halo consumes the reviewed source version under the workflow lock. Each write rechecks the active connection and foreground authorization.
+2. Run ten exposure updates at least 100 ms apart. Request one 512 × 512 JPEG at HIGH quality. Poll readiness at most 30 times, then request one bounded binary chunk per exchange until an empty payload. The driver tags each reply with a new random nonce and accepts only the current reply. No shutter replay, file write, callback, reset or long-running script.
+3. Enforce a 60-second transaction deadline, 512 KiB receive bound, 4,096 read limit, JPEG boundaries and a 512 × 512 Android decode. The preview and review use decoded pixels. A failure during an uncertain transaction retires the link. A shutter already dispatched may finish.
+4. Use **Inspect frame** for a 2× center crop. The local recognizer and review use the displayed sample. Closing discards the preview. Continuing to temporary review encodes one JPEG, with no automatic Library save, upload or claim about the original file. End the review before another request.
+
+A busy Frame program or a camera already in power-save mode may prevent capture. Halo does not interrupt that program or force a camera power setting. Physical image quality, timing, power and firmware support remain unverified.
+
 ## Local acceptance still needed
 
 | Case | Expected observation | Result |
 |---|---|---|
+| Frame photo | Check exposure, received dimensions, shutter count, orientation, progress and review on a ready idle pair | NOT_RUN |
+| Interrupt warmup, transfer or review | Verify no second shutter or reconnect replay, check discard and confirm only reviewed content reaches Library | NOT_RUN |
 | Idle, unbonded Frame selected explicitly | Android pairing; exact GATT/MTU; three replies; READY; saved identity | NOT_RUN |
 | Measure tilt | One nonce-correlated result. Compare displayed angles against a known orientation. A small MTU must still allow basic status. | NOT_RUN |
 | User declines pairing / removes bond | No READY; no unapproved background rebond | NOT_RUN |
