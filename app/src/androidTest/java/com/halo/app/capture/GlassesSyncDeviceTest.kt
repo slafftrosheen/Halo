@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.halo.app.R
 import com.halo.app.ui.screens.devices.BackgroundCopyOption
+import com.halo.app.ui.screens.devices.AutoCopyDialog
 import com.halo.app.ui.theme.*
 import com.halo.sdk.runtime.wearables.media.*
 import java.io.File
@@ -60,19 +61,61 @@ class GlassesSyncDeviceTest {
         }
     }
 
-    private suspend fun transfer(cancel: Boolean) {
+    @Test fun autoSyncReviewsTypesAndCopiesNewStablePhotosWithActivityInBackground() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val approved = CompletableDeferred<DeviceMediaWatch>()
+        val listing = DeviceMediaState(deviceId = "fixture", phase = "READY", files = listOf(
+            DeviceMediaSelection("item", DeviceMediaEntry("old", "old.jpg", "PHOTO", 3))))
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                AutoCopyDialog(listing, true, false, false, {}) { approved.complete(it) }
+            }
+        }
+        val photo = compose.onNodeWithText(context.getString(R.string.device_files_photos))
+        photo.assertIsOn().performClick()
+        val start = compose.onNodeWithText(context.getString(R.string.gl_begin_sync))
+        start.assertIsNotEnabled()
+        photo.performClick()
+        compose.onNodeWithText(context.getString(R.string.device_files_audio)).assertIsOff()
+        val image = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-auto-fixture.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        start.performClick()
+        runBlocking {
+            val watch = withTimeout(2000) { approved.await() }
+            assertEquals(setOf("PHOTO"), watch.types)
+            assertFalse(watch.includeExisting)
+            transfer(false, automatic = true)
+        }
+    }
+
+    private suspend fun transfer(cancel: Boolean, automatic: Boolean = false) {
         val foreground = AtomicBoolean(true)
+        val startedWatch = CompletableDeferred<Unit>()
+        val newMedia = CompletableDeferred<Unit>()
+        var polls = 0
         val entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         val saved = AtomicBoolean()
         val fake = object : DeviceMediaTransport, DeviceMediaSession {
             override val files = listOf(DeviceMediaEntry("fixture", "fixture.jpg", "PHOTO", 3))
+            override suspend fun nextFiles(): List<DeviceMediaEntry>? {
+                check(automatic)
+                startedWatch.complete(Unit)
+                newMedia.await()
+                if (++polls > 3) return null
+                return files + DeviceMediaEntry("new", "new.jpg", "PHOTO", 3) +
+                    DeviceMediaEntry("excluded", "excluded.wav", "AUDIO", 3)
+            }
             override suspend fun <T> withSession(deviceId: String, allowed: () -> Boolean,
                 block: suspend (DeviceMediaSession) -> T): T {
                 check(allowed())
                 return block(this)
             }
             override suspend fun download(file: DeviceMediaEntry, progress: (Long, Long?) -> Unit): DeviceMediaDownload {
+                check(!automatic || file.id == "new" && polls == 2)
                 progress(1, 3)
                 entered.complete(Unit)
                 resume.await()
@@ -86,12 +129,27 @@ class GlassesSyncDeviceTest {
             DeviceMediaSavedFile("fixture", download.sha256, file.name, "image/jpeg")
         }, foreground::get, GlassesSyncQueue::approved)
         val state = manager.refresh("fixture")
-        val batch = DeviceMediaBatch("fixture", state.sourceVersion, setOf(state.files.single().token))
+        val batch = if (automatic) DeviceMediaWatch("fixture", state.sourceVersion, setOf("PHOTO"), false)
+            else DeviceMediaBatch("fixture", state.sourceVersion, setOf(state.files.single().token))
         val run = SyncRun(batch, manager) { true }
         val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
         GlassesSyncQueue.enqueue(context, run)
         try {
-            withTimeout(15_000) {
+            withTimeout(25_000) {
+                if (automatic) {
+                    startedWatch.await()
+                    check(manager.state.value.phase == "WATCHING")
+                    fun activityResumed() = compose.runOnUiThread {
+                        androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).isNotEmpty()
+                    }
+                    check(activityResumed())
+                    val command = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME")
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+                    while (activityResumed()) delay(50)
+                    foreground.set(false)
+                    newMedia.complete(Unit)
+                }
                 entered.await()
                 foreground.set(false)
                 val notice = whileWaiting {
@@ -102,6 +160,10 @@ class GlassesSyncDeviceTest {
                 GlassesSyncQueue.current.first { it == null }
                 assertEquals(!cancel, saved.get())
                 assertEquals(if (cancel) "CANCELLED" else "COMPLETED", manager.state.value.phase)
+                if (automatic) {
+                    assertEquals(4, polls)
+                    assertEquals("new.jpg", manager.state.value.saved.single().name)
+                }
                 assertFalse(GlassesSyncQueue.approved(batch))
                 while (notifications.activeNotifications.any { it.notification.channelId == GlassesSyncQueue.CHANNEL }) delay(50)
             }

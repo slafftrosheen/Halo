@@ -26,7 +26,7 @@ class NativeDeviceStatusToolsTest {
         override suspend fun get(deviceId: String): NativeDeviceStatus? {
             reads++
             return if (deviceId == "selected") NativeDeviceStatus(deviceId, "BRILLIANT_FRAME", state,
-                setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO)) else null
+                setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO, NativeAction.ORIENTATION)) else null
         }
         override suspend fun refresh(deviceId: String, action: NativeAction, sourceVersion: String, requestAllowed: () -> Boolean): NativeDeviceStatus? {
             beforeDispatch()
@@ -72,7 +72,7 @@ class NativeDeviceStatusToolsTest {
         }
         assertEquals(0, owner.writes)
     }
-    @Test fun onlyTwoFixedReadOperationsAreAccepted() = runBlocking {
+    @Test fun arbitraryCommandsAndStaleSourcesAreRejected() = runBlocking {
         withContext(RunToolScope(AgentRunId("test"))) {
             assertTrue(tools.execute(refresh(operation = "frame.update()")) is ToolExecutionResult.Rejected)
             assertTrue(tools.execute(refresh().let { it.copy(arguments = it.arguments + ("lua" to "print(1)")) }) is ToolExecutionResult.Rejected)
@@ -80,6 +80,17 @@ class NativeDeviceStatusToolsTest {
         }
         assertEquals(0, owner.writes)
     }
+    @Test fun orientationIsDisclosedOnlyForAnExplicitFreshRead() = runBlocking {
+        withContext(RunToolScope(AgentRunId("test"))) {
+            owner.state = owner.state.copy(orientation = NativeOrientation(1.0, -4.5, 90.0))
+            val cached = JSONObject((tools.execute(get()) as ToolExecutionResult.Success).output)
+            assertTrue(cached.isNull("rollDegrees"))
+            val fresh = JSONObject((tools.execute(refresh(operation = "orientation")) as ToolExecutionResult.Success).output)
+            assertEquals(-4.5, fresh.getDouble("rollDegrees"), .001)
+            assertEquals(90.0, fresh.getDouble("headingDegrees"), .001)
+        }
+    }
+
     @Test fun refreshConsumesSourceAndReportsResponseOnly() = runBlocking {
         withContext(RunToolScope(AgentRunId("test"))) {
             val call = refresh()

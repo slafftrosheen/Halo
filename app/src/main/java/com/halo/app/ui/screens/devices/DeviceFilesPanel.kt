@@ -84,6 +84,25 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
         dismissButton = { TextButton({ chargeWarning = false }) { Text(stringResource(android.R.string.cancel)) } })
     var batchReview by remember(deviceId, local.sourceVersion, ready) { mutableStateOf<Set<String>?>(null) }
     val service by GlassesSyncQueue.current.collectAsStateWithLifecycle()
+    val watching = service?.batch?.let { it.deviceId == deviceId && it is DeviceMediaWatch } == true
+    val linked = wifiState == com.halo.drivers.heycyan.wifi.WifiConnectionState.CONNECTED
+    var automatic by remember(deviceId, local.sourceVersion, ready) { mutableStateOf(false) }
+    if (automatic) {
+        val revision = remember { runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() }
+        var denied by remember { mutableStateOf(false) }
+        val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { denied = !it }
+        AutoCopyDialog(local, linked && ready && revision != null, battery.needsCharge(), denied,
+            dismiss = { automatic = false }) { request ->
+            if (android.os.Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            else try {
+                GlassesSyncQueue.start(context, request, requireNotNull(revision))
+                automatic = false
+            } catch (_: Exception) { denied = true }
+        }
+    }
     val failedStart by GlassesSyncQueue.failedVersion.collectAsStateWithLifecycle()
     var serviceError by remember(deviceId, batchReview) { mutableStateOf(false) }
     var continueAway by remember(batchReview) { mutableStateOf(false) }
@@ -146,11 +165,19 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
             if (!review) TextButton(onClick = { com.halo.app.ui.shell.HaloScreenLauncher.dispatch(context, "notebook") },
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_library)) }
         }
+        if (!review && !state.busy && service == null) {
+            if (linked && local.phase == "READY") {
+                FilledTonalButton({ automatic = true }, enabled = ready,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.gl_auto)) }
+            } else Text(stringResource(R.string.gl_auto_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (permissionDenied) Text(stringResource(R.string.beta_device_permission), color = MaterialTheme.colorScheme.error)
         if (failedStart == local.sourceVersion && service == null)
             Text(stringResource(R.string.gl_sync_failed), color = MaterialTheme.colorScheme.error)
         if (service?.batch?.deviceId == deviceId) {
-            Text(stringResource(if (local.currentItem > 0) R.string.gl_background_active else R.string.gl_keep_open),
+            Text(if (watching) stringResource(R.string.gl_watch_progress, local.saved.size)
+                else stringResource(if (local.currentItem > 0) R.string.gl_background_active else R.string.gl_keep_open),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
         if (local.busy) {
@@ -158,8 +185,9 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
             if (total != null && total > 0 && local.phase == "DOWNLOADING") {
                 LinearProgressIndicator(progress = { (local.bytesReceived.toFloat() / total).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth())
-            } else LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (local.phase != "WATCHING") LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(when (local.phase) {
+                "WATCHING" -> R.string.gl_watching
                 "CONNECTING" -> R.string.device_files_connecting
                 "LISTING" -> R.string.device_files_listing
                 "SAVING" -> R.string.device_files_saving
@@ -169,10 +197,11 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
             if (local.currentItem > 0) Text(stringResource(R.string.device_files_progress, local.currentItem, local.totalItems,
                 android.text.format.Formatter.formatShortFileSize(context, local.bytesReceived)))
             OutlinedButton(onClick = { local.operationId?.let { owner?.cancel(deviceId, it) } },
-                enabled = local.phase != "CANCELLING", modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_cancel)) }
+                enabled = local.phase != "CANCELLING", modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (watching) R.string.gl_end_sync else R.string.device_files_cancel)) }
         }
         if (!wifiDisabled && (failed || local.phase == "FAILED")) Text(stringResource(R.string.device_files_failed), color = MaterialTheme.colorScheme.error)
-        if (local.phase == "CANCELLED") Text(stringResource(R.string.device_files_cancelled))
+        if (local.phase == "CANCELLED") Text(stringResource(
+            if (local.automatic) R.string.gl_ended else R.string.device_files_cancelled))
         if (local.phase == "PARTIAL") Text(stringResource(R.string.device_files_partial, local.failures), color = MaterialTheme.colorScheme.error)
         local.failedFiles.forEach { Text(it.name, color = MaterialTheme.colorScheme.error) }
         if (!review && local.failedFiles.isNotEmpty()) TextButton({
@@ -180,7 +209,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
             if (failedTokens.size == local.failedFiles.size) batchReview = failedTokens
         }, enabled = ready && !state.busy && service == null) { Text(stringResource(R.string.gl_retry)) }
         if (local.phase == "COMPLETED") Text(stringResource(R.string.device_files_complete, local.saved.size))
-        if (local.files.isNotEmpty()) {
+        if (!watching && local.files.isNotEmpty()) {
             OutlinedTextField(query, { query = it.take(255); page = 0 }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(stringResource(R.string.beta_device_search)) })
             if (!review) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

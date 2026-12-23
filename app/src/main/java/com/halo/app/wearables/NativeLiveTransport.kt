@@ -38,7 +38,7 @@ private fun localLinks(): List<LocalLink> = NetworkInterface.getNetworkInterface
 
 @SuppressLint("MissingPermission")
 internal class NativeLiveTransport(private val context: Context) {
-    suspend fun open(driver: NativeWearableDriver, expected: String, allowed: () -> Boolean,
+    suspend fun open(driver: NativeWearableDriver, expected: String, quality: TuneVideoProfile, allowed: () -> Boolean,
         step: (Int) -> Unit, choose: (HeyCyanWifiDirectConnection?) -> Unit,
         play: suspend (LiveLink) -> Unit) = coroutineScope {
         fun current() = allowed() && driver.state.value.stage == NativeStage.READY
@@ -92,7 +92,7 @@ internal class NativeLiveTransport(private val context: Context) {
                     withHotspot { ssid, secret ->
                         check(current() && driver.state.value.sourceVersion == expected)
                         step(R.string.gl_request_camera)
-                        driver.withTuneBudsPreview(ssid, secret, ::current, expected) { url ->
+                        driver.withTuneBudsPreview(ssid, secret, ::current, expected, quality) { url ->
                             val target = StreamTarget.parse(url)
                             val link = withContext(Dispatchers.IO) {
                                 localLinks().single { it !in before && target.belongsTo(it.address, it.prefix) }

@@ -129,4 +129,54 @@ class GlassesStreamTest {
         assertTrue(runCatching { sockets.createSocket("192.168.1.5", 8554) }.exceptionOrNull() is java.io.IOException)
         assertTrue(runCatching { sockets.createSocket("192.168.1.2", 80) }.exceptionOrNull() is java.io.IOException)
     }
+
+    @Test fun tuneProfilesReachTheExactStartCommand() = exercise(NativeFamily.TUNEBUDS) { link, driver ->
+        val profiles = mapOf(TuneVideoProfile.LOW to byteArrayOf(1, 30, 60),
+            TuneVideoProfile.BALANCED to byteArrayOf(4, 10, 15), TuneVideoProfile.HIGH to byteArrayOf(8, 0, 5))
+        for ((quality, expected) in profiles) {
+            link.sent.clear()
+            driver.withTuneBudsPreview("fixture", "12345678", { true }, driver.state.value.sourceVersion, quality) {}
+            assertArrayEquals(expected, link.sent.single { it.command == 0xe8 }.payload)
+        }
+        assertFalse(NativeAction.ORIENTATION in driver.supportedActions)
+    }
+
+    @Test fun frameOrientationUsesOneFixedReadWithBoundedResults() = runBlocking {
+        val query = com.halo.sdk.runtime.wearables.frame.FrameStatusProtocol
+        for (invalid in listOf("0,0", "180,181,0", "0,0,361", "0,NaN,0", "0,1.3,1e4", "0,0,0;")) {
+            assertTrue(runCatching { query.direction(invalid) }.isFailure)
+        }
+        val replies = Channel<NativePacket>(Channel.UNLIMITED)
+        val writes = mutableListOf<String>()
+        val link = object : NativeByteLink {
+            override val incoming = replies.receiveAsFlow()
+            override val connected = MutableStateFlow(false)
+            override val maxWriteBytes = 244
+            override suspend fun open() { connected.value = true }
+            override suspend fun close() { connected.value = false }
+            override suspend fun write(bytes: ByteArray) {
+                val command = bytes.decodeToString()
+                writes += command
+                val prefix = command.substringAfter("'").substringBefore("'")
+                val value = when {
+                    "frame.HARDWARE_VERSION" in command -> "Frame"
+                    "frame.FIRMWARE_VERSION" in command -> "1.2"
+                    "frame.battery_level()" in command -> "75"
+                    "frame.imu.direction()" in command -> "4.5,-12,259"
+                    else -> error("Unexpected command")
+                }
+                replies.send(NativePacket((prefix + value + ":H~").encodeToByteArray()))
+            }
+        }
+        val driver = com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver("fixture", { link }, 2000)
+        try {
+            driver.connect()
+            assertEquals(3, writes.size)
+            val version = driver.state.value.sourceVersion
+            driver.execute(NativeAction.ORIENTATION, version)
+            assertEquals(NativeOrientation(4.5, -12.0, 259.0), driver.state.value.orientation)
+            assertTrue(runCatching { driver.execute(NativeAction.ORIENTATION, version) }.isFailure)
+            assertEquals(4, writes.size)
+        } finally { driver.dispose() }
+    }
 }

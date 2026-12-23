@@ -21,7 +21,12 @@ class BrilliantFrameDriver(
     private val connectionTimeoutMs: Long = 60_000,
 ) : NativeDeviceDriver {
     override val protocolId = "BRILLIANT_FRAME"
-    override val supportedActions = setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO)
+    override val supportedActions: Set<NativeAction> get() {
+        val basic = setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO)
+        val capacity = active.get()?.link?.maxWriteBytes ?: return basic
+        val needed = FrameStatusProtocol.command(FrameStatusProtocol.Query.DIRECTION, "0".repeat(32)).size
+        return if (capacity >= needed && state.value.stage == NativeStage.READY) basic + NativeAction.ORIENTATION else basic
+    }
     private class Pending(val decoder: FrameStatusProtocol.Reply, val result: CompletableDeferred<String>)
     private class Attempt(val link: NativeByteLink) {
         val pending = AtomicReference<Pending?>(null)
@@ -82,12 +87,17 @@ class BrilliantFrameDriver(
             requireActive(attempt)
             check(state.value.stage == NativeStage.READY)
             if (!requestAllowed() || expectedVersion != null && expectedVersion != state.value.sourceVersion) throw NativeRequestRejected()
-            mutableState.value = state.value.copy(sourceVersion = UUID.randomUUID().toString())
+            mutableState.value = state.value.copy(orientation = null, sourceVersion = UUID.randomUUID().toString())
         }
         try {
             when (action) {
                 NativeAction.BATTERY -> battery(attempt, requestAllowed)
                 NativeAction.DEVICE_INFO -> information(attempt, requestAllowed)
+                NativeAction.ORIENTATION -> {
+                    val sample = FrameStatusProtocol.direction(query(attempt, FrameStatusProtocol.Query.DIRECTION, requestAllowed))
+                    if (!requestAllowed()) throw NativeRequestRejected()
+                    publish(attempt) { it.copy(orientation = sample) }
+                }
                 else -> error("Unsupported Frame command")
             }
             NativeReceipt(NativeConfirmation.RECEIVED)

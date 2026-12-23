@@ -17,8 +17,8 @@ data class DeviceMediaState(val deviceId: String? = null, val sourceVersion: Str
     val phase: String = "IDLE", val currentItem: Int = 0, val totalItems: Int = 0,
     val bytesReceived: Long = 0, val totalBytes: Long? = null,
     val saved: List<DeviceMediaSavedFile> = emptyList(), val failures: Int = 0,
-    val failedFiles: List<DeviceMediaEntry> = emptyList()) {
-    val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "DOWNLOADING", "SAVING", "CANCELLING")
+    val failedFiles: List<DeviceMediaEntry> = emptyList(), val automatic: Boolean = false) {
+    val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "WATCHING", "DOWNLOADING", "SAVING", "CANCELLING")
     fun matchingFiles(kind: String = "ALL", query: String = ""): List<DeviceMediaSelection> {
         val term = query.trim()
         if (kind == "ALL" && term.isEmpty()) return files
@@ -27,6 +27,8 @@ data class DeviceMediaState(val deviceId: String? = null, val sourceVersion: Str
 }
 interface DeviceMediaSession {
     val files: List<DeviceMediaEntry>
+    /** Wait for the next listing on the same connection. Never discover or reconnect here. */
+    suspend fun nextFiles(): List<DeviceMediaEntry>? = null
     suspend fun download(file: DeviceMediaEntry, progress: (Long, Long?) -> Unit): DeviceMediaDownload
 }
 interface DeviceMediaTransport {
@@ -38,7 +40,18 @@ fun interface DeviceMediaImporter {
 }
 
 /** A service grant is tied to this exact instance. No file names or credentials cross IPC. */
-class DeviceMediaBatch(val deviceId: String, val sourceVersion: String, selected: Set<String>) {
+sealed interface DeviceMediaGrant {
+    val deviceId: String
+    val sourceVersion: String
+}
+
+class DeviceMediaWatch(override val deviceId: String, override val sourceVersion: String,
+    kinds: Set<String>, val includeExisting: Boolean) : DeviceMediaGrant {
+    val types: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(kinds))
+    init { require(types.isNotEmpty() && types.all { it in setOf("PHOTO", "VIDEO", "AUDIO") }) }
+}
+
+class DeviceMediaBatch(override val deviceId: String, override val sourceVersion: String, selected: Set<String>) : DeviceMediaGrant {
     val tokens: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(selected))
     init { require(tokens.size in 1..DeviceMediaManager.MAX_SELECTION) }
 }
@@ -47,7 +60,7 @@ class DeviceMediaBatch(val deviceId: String, val sourceVersion: String, selected
  * cancellation; partial downloads never become Library objects. No implicit reconnect,
  * inference, deletion, or restoration of interrupted work after process death. */
 class DeviceMediaManager(private val transport: DeviceMediaTransport, private val importer: DeviceMediaImporter,
-    private val canAccess: () -> Boolean, private val approved: (DeviceMediaBatch) -> Boolean = { false }) {
+    private val canAccess: () -> Boolean, private val approved: (DeviceMediaGrant) -> Boolean = { false }) {
     private val workflow = Mutex()
     private val guard = Any()
     private val mutableState = MutableStateFlow(DeviceMediaState())
@@ -78,8 +91,9 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
         allowed: () -> Boolean = { true }): DeviceMediaState =
         transferSelected(deviceId, sourceVersion, tokens, { canAccess() && allowed() }, null)
 
-    suspend fun importApproved(batch: DeviceMediaBatch): DeviceMediaState =
-        transferSelected(batch.deviceId, batch.sourceVersion, batch.tokens, { approved(batch) }, null)
+    suspend fun importApproved(batch: DeviceMediaGrant): DeviceMediaState =
+        transferSelected(batch.deviceId, batch.sourceVersion, (batch as? DeviceMediaBatch)?.tokens.orEmpty(),
+            { approved(batch) }, null, batch as? DeviceMediaWatch)
 
     /** The photo remains temporary. The receiver must consume it before the transport releases its staging file. */
     suspend fun reviewPhoto(deviceId: String, sourceVersion: String, token: String, allowed: () -> Boolean,
@@ -87,30 +101,34 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
         transferSelected(deviceId, sourceVersion, setOf(token), { canAccess() && allowed() }, receive)
 
     private suspend fun transferSelected(deviceId: String, sourceVersion: String, tokens: Set<String>,
-        allowed: () -> Boolean, review: (suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit)?): DeviceMediaState {
-        require(tokens.size in 1..MAX_SELECTION); check(allowed()) { "Device file access changed" }
+        allowed: () -> Boolean, review: (suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit)?,
+        watch: DeviceMediaWatch? = null): DeviceMediaState {
+        require(if (watch == null) tokens.size in 1..MAX_SELECTION else tokens.isEmpty() && review == null); check(allowed()) { "Device file access changed" }
         check(workflow.tryLock()) { "A device file operation is already running" }
         try {
             val before = state.value
             check(before.deviceId == deviceId && before.sourceVersion == sourceVersion && !before.busy) { "Refresh the selected device files" }
+            if (watch != null) check(before.phase == "READY") { "Browse before starting automatic import" }
             val selected = tokens.map { token -> before.files.singleOrNull { it.token == token }?.file ?: error("Stale device file selection") }
             val limit = if (review == null) MAX_FILE_BYTES else com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes.toLong()
             if (review != null) require(selected.single().kind == "PHOTO") { "Choose an original photo" }
             check(selected.all { it.size == null || it.size in 1..limit }) { "Device file exceeds size limit" }
-            start(deviceId, "CONNECTING", selected.size, retainFiles = true)
+            start(deviceId, "CONNECTING", if (watch == null) selected.size else MAX_SELECTION, retainFiles = true, automatic = watch != null)
             transport.withSession(deviceId, allowed) { session ->
                 val current = validate(session.files).associateBy { it.id }
                 check(selected.all { current[it.id] == it }) { "Device manifest changed; refresh before importing" }
-                for ((index, file) in selected.withIndex()) {
+                suspend fun copyOne(index: Int, file: DeviceMediaEntry) {
                     currentCoroutineContext().ensureActive(); check(allowed()) { "Device file access changed" }
                     update { it.copy(phase = "DOWNLOADING", currentItem = index + 1, bytesReceived = 0, totalBytes = file.size) }
                     try {
+                        if (watch != null && (file.size ?: 0L) > limit) error("File too large")
                         val downloaded = session.download(file) { received, total ->
                             check(allowed()) { "Device file access changed" }
                             check(received in 0..limit && (total == null || total in 1..limit))
                             update { it.copy(bytesReceived = received, totalBytes = total) }
                         }
                         require(downloaded.bytes in 1..limit && downloaded.sha256.matches(Regex("[a-f0-9]{64}")))
+                        if (watch != null && file.size != null) check(downloaded.bytes == file.size)
                         currentCoroutineContext().ensureActive(); check(allowed()) { "Device file access changed" }
                         if (review != null) review(file, downloaded)
                         else {
@@ -123,6 +141,39 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                         if (review != null) throw error
                         check(allowed()) { "Device file access changed" }
                         update { it.copy(failures = it.failures + 1, failedFiles = it.failedFiles + file) }
+                    }
+                }
+                if (watch == null) {
+                    selected.forEachIndexed { index, file -> copyOne(index, file) }
+                } else {
+                    val baseline = before.files.associate { it.file.id to it.file }
+                    if (current != baseline) update { old ->
+                        old.copy(files = current.values.map { DeviceMediaSelection(version(), it) })
+                    }
+                    val handled = mutableSetOf<String>()
+                    var previous = baseline
+                    var listing = current
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        check(allowed()) { "Automatic import stopped" }
+                        val candidates = listing.values.filter { item ->
+                            item.kind in watch.types && item.id !in handled && previous[item.id] == item &&
+                                (item.id !in baseline || watch.includeExisting && baseline[item.id] == item)
+                        }
+                        for (item in candidates) {
+                            copyOne(handled.size, item)
+                            handled += item.id
+                            if (handled.size >= MAX_SELECTION) break
+                        }
+                        if (handled.size >= MAX_SELECTION) break
+                        update { it.copy(phase = "WATCHING", currentItem = 0, bytesReceived = 0, totalBytes = null) }
+                        previous = listing
+                        val fresh = session.nextFiles() ?: break
+                        check(allowed()) { "Automatic import stopped" }
+                        listing = validate(fresh).associateBy { it.id }
+                        if (listing != previous) update { old ->
+                            old.copy(sourceVersion = version(), files = fresh.map { DeviceMediaSelection(version(), it) })
+                        }
                     }
                 }
             }
@@ -140,12 +191,12 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
             throw error
         } finally { synchronized(guard) { activeJob = null }; workflow.unlock() }
     }
-    private suspend fun start(deviceId: String, phase: String, total: Int = 0, retainFiles: Boolean = false) {
+    private suspend fun start(deviceId: String, phase: String, total: Int = 0, retainFiles: Boolean = false, automatic: Boolean = false) {
         val job = currentCoroutineContext()[Job] ?: error("Transfer needs an owned job")
         synchronized(guard) {
             activeJob = job
             mutableState.value = DeviceMediaState(deviceId = deviceId, sourceVersion = version(),
-                files = if (retainFiles) state.value.files else emptyList(), operationId = version(), phase = phase, totalItems = total)
+                files = if (retainFiles) state.value.files else emptyList(), operationId = version(), phase = phase, totalItems = total, automatic = automatic)
         }
     }
     /** Cancellation is requested, not proof that a just-committed file was rolled back. */

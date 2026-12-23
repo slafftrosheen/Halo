@@ -17,7 +17,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal class SyncRun(
-    val batch: DeviceMediaBatch, val manager: DeviceMediaManager, val permitted: () -> Boolean,
+    val batch: DeviceMediaGrant, val manager: DeviceMediaManager, val permitted: () -> Boolean,
 ) {
     val id = UUID.randomUUID().toString()
     val claimed = AtomicBoolean()
@@ -33,24 +33,31 @@ internal object GlassesSyncQueue {
     val current = pending.asStateFlow()
     private val failedStart = MutableStateFlow<String?>(null)
     val failedVersion = failedStart.asStateFlow()
-    fun approved(batch: DeviceMediaBatch) = pending.value?.let {
+    fun approved(batch: DeviceMediaGrant) = pending.value?.let {
         it.batch === batch && it.claimed.get() && it.valid()
     } == true
     fun ownsLink(id: String) = pending.value?.let { it.batch.deviceId == id && approved(it.batch) } == true
 
-    fun start(context: Context, batch: DeviceMediaBatch, revision: Long) {
+    fun watching(id: String) = ownsLink(id) && pending.value?.batch is DeviceMediaWatch
+
+    fun start(context: Context, batch: DeviceMediaGrant, revision: Long) {
         Graph.kidsPreferences.requireAdultAction(revision)
         check(HaloHostVisibility.active.value && Graph.glassesExportAllowed())
         val driver = Graph.heyCyanDriver
         val owner = requireNotNull(driver.deviceState.value.transportIdentity)
-        val manager = requireNotNull(Graph.hostGraph.captureCoordinator).files
+        val capture = requireNotNull(Graph.hostGraph.captureCoordinator)
+        val manager = capture.files
+        if (batch is DeviceMediaWatch) check(capture.canWatch(batch.deviceId, owner))
         val app = context.applicationContext
         val keyguard = app.getSystemService(KeyguardManager::class.java)
         val permissions = com.halo.app.wearables.glassesWifiPermissions()
         enqueue(app, SyncRun(batch, manager) {
             Graph.kidsPreferences.requireAdultAction(revision)
             val state = driver.deviceState.value
-            permissions.all { app.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED } &&
+            val battery = state.battery
+            val low = battery != null && !battery.charging && battery.level in 0..15 &&
+                System.currentTimeMillis() - battery.timestampMs in 0L..600_000L
+            (batch !is DeviceMediaWatch || !low) && permissions.all { app.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED } &&
                 !Graph.isHaloPaused() && keyguard?.isDeviceLocked == false &&
                 driver.activeDeviceId == batch.deviceId && state.transportIdentity === owner &&
                 state.connection == HeyCyanConnectionState.READY
@@ -61,7 +68,11 @@ internal object GlassesSyncQueue {
         val batch = run.batch
         val state = run.manager.state.value
         check(!state.busy && state.deviceId == batch.deviceId && state.sourceVersion == batch.sourceVersion &&
-            state.files.count { it.token in batch.tokens } == batch.tokens.size && run.valid())
+            run.valid())
+        when (batch) {
+            is DeviceMediaBatch -> check(state.files.count { it.token in batch.tokens } == batch.tokens.size)
+            is DeviceMediaWatch -> check(state.phase == "READY")
+        }
         val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.gl_sync),
             NotificationManager.IMPORTANCE_LOW))
@@ -128,7 +139,7 @@ class GlassesSyncService : Service() {
                         return@monitor
                     }
                     val state = run.manager.state.value
-                    val counts = state.saved.size to state.currentItem
+                    val counts = state.saved.size to if (state.phase == "WATCHING") -1 else state.currentItem
                     if (state.busy && state.deviceId == run.batch.deviceId && counts != last) {
                         runCatching { notices.notify(NOTICE, notification(run, counts.first, counts.second)) }
                             .onFailure { run.revoked.set(true); work?.cancel() }
@@ -163,19 +174,23 @@ class GlassesSyncService : Service() {
         val stop = Intent(this, GlassesSyncService::class.java).setAction(CANCEL).putExtra("job", run.id)
         val action = PendingIntent.getService(this, run.id.hashCode(), stop,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val total = run.batch.tokens.size
+        val watching = run.batch is DeviceMediaWatch
+        val total = (run.batch as? DeviceMediaBatch)?.tokens?.size ?: DeviceMediaManager.MAX_SELECTION
         return Notification.Builder(this, GlassesSyncQueue.CHANNEL)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }
             .setSmallIcon(R.drawable.ic_halo_brand_halo)
-            .setContentTitle(getString(R.string.gl_sync))
-            .setContentText(if (current == 0) getString(R.string.gl_keep_open)
-                else getString(R.string.gl_saved, done, total))
+            .setContentTitle(getString(if (watching) R.string.gl_auto else R.string.gl_sync))
+            .setContentText(when {
+                current == 0 -> getString(R.string.gl_keep_open)
+                watching -> getString(R.string.gl_watch_progress, done)
+                else -> getString(R.string.gl_saved, done, total)
+            })
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setProgress(total, done, current == 0).setOnlyAlertOnce(true).setOngoing(true)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,
-                getString(android.R.string.cancel), action).build()).build()
+                getString(if (watching) R.string.gl_end_sync else android.R.string.cancel), action).build()).build()
     }
 
     private companion object {

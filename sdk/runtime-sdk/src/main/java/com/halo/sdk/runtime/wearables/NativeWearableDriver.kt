@@ -33,7 +33,7 @@ class NativeWearableDriver(
     private val connectionTimeoutMs: Long = 60_000L,
 ) : NativeDeviceDriver {
     override val protocolId: String get() = family.name
-    override val supportedActions: Set<NativeAction> = NativeAction.entries.toSet() -
+    override val supportedActions: Set<NativeAction> = NativeAction.entries.toSet() - NativeAction.ORIENTATION -
         if (family == NativeFamily.TUNEBUDS) setOf(NativeAction.MEDIA_AP, NativeAction.MEDIA_P2P,
             NativeAction.PREVIEW_AP, NativeAction.PREVIEW_P2P) else emptySet()
     private class Pending(val command: NativeCommand, val result: CompletableDeferred<WearableFrame>)
@@ -189,14 +189,15 @@ class NativeWearableDriver(
         ssid: String,
         password: String,
         block: suspend (endpoint: String) -> T,
-    ): T = tuneLink(ssid, password, false, { true }, null, block)
+    ): T = tuneLink(ssid, password, false, { true }, null, TuneVideoProfile.DEFAULT, block)
 
     /** E8 livestream and E7 file notifications are distinct even if they arrive before the ACK. */
     suspend fun <T> withTuneBudsPreview(ssid: String, password: String, authorized: () -> Boolean, expected: String,
-        block: suspend (endpoint: String) -> T): T = tuneLink(ssid, password, true, authorized, expected, block)
+        profile: TuneVideoProfile = TuneVideoProfile.DEFAULT,
+        block: suspend (endpoint: String) -> T): T = tuneLink(ssid, password, true, authorized, expected, profile, block)
 
     private suspend fun <T> tuneLink(ssid: String, password: String, preview: Boolean, authorized: () -> Boolean, expected: String?,
-        block: suspend (endpoint: String) -> T,
+        profile: TuneVideoProfile, block: suspend (endpoint: String) -> T,
     ): T = workflow.withLock {
         check(family == NativeFamily.TUNEBUDS)
         val attempt = readyAttempt()
@@ -217,7 +218,7 @@ class NativeWearableDriver(
                     try {
                         check(authorized())
                         // TuneBudsProtocol.rtspQualityPayload(-1) uses the device default.
-                        transact(attempt, NativeCommand(start, if (preview) ByteArray(3) else byteArrayOf(),
+                        transact(attempt, NativeCommand(start, if (preview) profile.payload() else byteArrayOf(),
                             responses = setOf(start), responseType = 2,
                             statusResponse = true))
                         break

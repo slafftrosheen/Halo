@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Base64
 import android.view.TextureView
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -30,6 +31,47 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GlassesVideoDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun onDeviceTextAndReviewUseTheSameFrame() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val photo = Bitmap.createBitmap(900, 540, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(photo)
+        canvas.drawColor(Color.WHITE)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 108f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText("HALO 2026", 100f, 290f, paint)
+        val reviewed = CompletableDeferred<ByteArray>()
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                Box(Modifier.width(346.dp).testTag("lens")) {
+                    GlassesPreviewContent(false, R.string.gl_request_camera, 1, 900f / 540f, photo, {}, {}) {
+                        CameraLens(1, { true }, { photo }) { reviewed.complete(encodePreview(it).bytes) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_read)).performClick()
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithText("2026", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        val image = compose.onNodeWithTag("lens").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-lens-fixture.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_scene)).performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(context.getString(R.string.gl_scanning)).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_ai_error)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.gl_review)).performScrollTo().performClick()
+        val bytes = runBlocking { withTimeout(5000) { reviewed.await() } }
+        assertEquals(900, android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).width)
+    }
 
     @Test fun firstDecodedVideoFrameAndManualStop() {
         assumeTrue(Build.MODEL.contains("sdk", true) &&

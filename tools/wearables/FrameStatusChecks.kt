@@ -30,6 +30,7 @@ private class Link(var model: String = "Frame", var firmware: String = "v24.046.
             "frame.HARDWARE_VERSION" in command -> model
             "frame.FIRMWARE_VERSION" in command -> firmware
             "frame.battery_level()" in command -> battery
+            "frame.imu.direction()" in command -> "12,-5.5,23"
             else -> error("Unexpected Lua command: $command")
         }
         val response = "~H$token:$value:H~".toByteArray()
@@ -86,7 +87,10 @@ fun main() = runBlocking {
         check(d.state.value.stage == NativeStage.READY && l.writes.size == 3)
         check(d.state.value.model == "Frame" && d.state.value.batteryPercent == 87)
         check(d.state.value.cameraAvailable == false && !d.state.value.aiPhotoAvailable)
-        check(d.supportedActions == setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO)); d.dispose()
+        check(d.supportedActions == setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO, NativeAction.ORIENTATION))
+        d.execute(NativeAction.ORIENTATION)
+        check(d.state.value.orientation?.roll == -5.5)
+        d.dispose()
     }
     test("shared Frame/Halo UUID is insufficient; wrong model closes the link") {
         val l = Link(model = "Halo"); val d = driver(l); fails { d.connect() }

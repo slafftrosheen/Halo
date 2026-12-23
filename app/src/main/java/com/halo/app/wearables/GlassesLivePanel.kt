@@ -43,7 +43,7 @@ internal fun glassesWifiPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
 }.toTypedArray()
 
-private class PreviewRequest(val revision: Long, val version: String?, val owner: Any?)
+private class PreviewRequest(val revision: Long, val version: String?, val owner: Any?, val quality: TuneVideoProfile = TuneVideoProfile.DEFAULT)
 
 /** The modal stays in the device screen. It is never restored, including on process recreation. */
 @Composable
@@ -88,18 +88,23 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
             color = if (error == R.string.gl_permission_ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
     }
     pending?.let { request ->
+        var quality by remember(request) { mutableStateOf(TuneVideoProfile.DEFAULT) }
         AlertDialog(onDismissRequest = { pending = null }, title = { Text(stringResource(title)) },
-            text = { Text(stringResource(when (family) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(when (family) {
                 NativeFamily.EYEVUE -> R.string.gl_eye_help
                 NativeFamily.TUNEBUDS -> R.string.gl_tune_help
                 null -> R.string.gl_stills_help
-            }), Modifier.verticalScroll(rememberScrollState())) },
+                }))
+                if (family == NativeFamily.TUNEBUDS) TuneQualityPicker(quality) { quality = it }
+            } },
             confirmButton = { Button({
                 pending = null
                 if (enabled && granted() && Graph.glassesExportAllowed() &&
                     driver?.state?.value?.sourceVersion == request.version &&
                     (driver != null || request.owner != null &&
-                        request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity)) running = request
+                        request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity)) running = PreviewRequest(
+                        request.revision, request.version, request.owner, quality)
                 else error = R.string.gl_changed
             }) { Text(stringResource(R.string.gl_start)) } },
             dismissButton = { TextButton({ pending = null }) { Text(stringResource(android.R.string.cancel)) } })
@@ -151,7 +156,7 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
                 close(0)
             } else {
                 val surface = withTimeout(5000) { texture.await() }
-                NativeLiveTransport(context.applicationContext).open(driver, requireNotNull(request.version),
+                NativeLiveTransport(context.applicationContext).open(driver, requireNotNull(request.version), request.quality,
                     ::allowed, { status = it }, { direct = it }) { video ->
                     status = R.string.gl_buffer
                     playGlassesVideo(surface, video.target.uri.toASCIIString(), video.sockets,
@@ -166,6 +171,26 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         GlassesPreviewContent(video = driver != null, status, count, aspect, still,
             onTexture = { texture.complete(it) }, stop = { close(0) }) {
+            if (count > 0 || status == R.string.gl_playing) {
+                val latest by rememberUpdatedState(still)
+                val latestAspect by rememberUpdatedState(aspect)
+                CameraLens(count, allowed = ::allowed, frame = {
+                    latest ?: texture.await().previewFrame(latestAspect)
+                }) { bitmap ->
+                    val capture = Graph.contextualCapture
+                    check(allowed() && Graph.glassesExportAllowed() && capture.state.value == null)
+                    val content = encodePreview(bitmap)
+                    check(allowed() && Graph.glassesExportAllowed() && capture.canReceiveWearableReview(id))
+                    capture.receive(content, com.halo.app.capture.CaptureSource.MANAGED_WEARABLE_CAMERA,
+                        context.getString(if (driver == null) R.string.gl_stills else R.string.gl_live),
+                        deviceId = id, quality = if (driver == null) com.halo.app.capture.CaptureQuality.AI_THUMBNAIL
+                            else com.halo.app.capture.CaptureQuality.UNKNOWN,
+                        captureTimestampMs = System.currentTimeMillis(), trigger = "PREVIEW_FRAME",
+                        wearableProvenance = if (driver == null) com.halo.sdk.runtime.multimodal.MediaProvenance.HEYCYAN_CAMERA
+                            else com.halo.sdk.runtime.multimodal.MediaProvenance.UNKNOWN)
+                    close(0)
+                }
+            }
             direct?.let { connection ->
                 val choice by connection.peerSelection.collectAsState()
                 Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {

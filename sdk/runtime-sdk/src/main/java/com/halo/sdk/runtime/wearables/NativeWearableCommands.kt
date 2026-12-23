@@ -8,7 +8,7 @@ import java.util.TimeZone
 enum class NativeFamily { EYEVUE, TUNEBUDS }
 enum class NativeStage { DISCONNECTED, CONNECTING, HANDSHAKE, READY, ERROR }
 enum class NativeAction {
-    BATTERY, DEVICE_INFO, MEDIA_COUNTS, STORAGE, PHOTO, AI_PHOTO,
+    BATTERY, DEVICE_INFO, ORIENTATION, MEDIA_COUNTS, STORAGE, PHOTO, AI_PHOTO,
     START_VIDEO, STOP_VIDEO, START_AUDIO, STOP_AUDIO, SYNC_TIME,
     MEDIA_AP, MEDIA_P2P, PREVIEW_AP, PREVIEW_P2P, END_TRANSFER,
 }
@@ -22,6 +22,16 @@ data class NativeCommand(
     val statusResponse: Boolean = false,
 )
 data class NativeReceipt(val confirmation: NativeConfirmation, val frame: WearableFrame? = null)
+data class NativeOrientation(val pitch: Double, val roll: Double, val heading: Double)
+enum class TuneVideoProfile(val quality: Int) {
+    DEFAULT(-1), LOW(0), BALANCED(50), HIGH(100);
+    fun payload(): ByteArray = when (this) {
+        DEFAULT -> ByteArray(3)
+        LOW -> byteArrayOf(1, 30, 60)
+        BALANCED -> byteArrayOf(4, 10, 15)
+        HIGH -> byteArrayOf(8, 0, 5)
+    }
+}
 data class NativeSnapshot(
     val stage: NativeStage = NativeStage.DISCONNECTED,
     val batteryPercent: Int? = null,
@@ -31,6 +41,7 @@ data class NativeSnapshot(
     val mediaCounts: List<Long>? = null,
     val wifiSsid: String? = null,
     val mediaEndpoint: String? = null,
+    val orientation: NativeOrientation? = null,
     val previewEndpoint: String? = null,
     val wifiFailure: Int? = null,
     val cameraAvailable: Boolean? = null,
@@ -49,6 +60,7 @@ object NativeCommands {
         fun value(cmd: Int, value: Int, responses: Set<Int> = emptySet()) =
             NativeCommand(cmd, byteArrayOf(value.toByte()), responses)
         return when (action) {
+            NativeAction.ORIENTATION -> error("Orientation requires a Frame")
             NativeAction.BATTERY -> value(0x17, 0, setOf(0x17, 0x53))
             NativeAction.DEVICE_INFO -> NativeCommand(0x64, responses = setOf(0x64))
             NativeAction.MEDIA_COUNTS -> value(0x40, 0, setOf(0x42))

@@ -1,0 +1,60 @@
+package com.halo.app.ui.screens.devices
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.halo.app.R
+import com.halo.sdk.runtime.wearables.media.*
+
+@Composable
+internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boolean, denied: Boolean,
+    dismiss: () -> Unit, start: (DeviceMediaWatch) -> Unit) {
+    var types by remember(state.sourceVersion) { mutableStateOf(setOf("PHOTO")) }
+    var existing by remember(state.sourceVersion) { mutableStateOf(false) }
+    val matches = state.files.count { it.file.kind in types }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.gl_auto)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.gl_auto_help), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                listOf("PHOTO" to R.string.device_files_photos, "VIDEO" to R.string.device_files_videos,
+                    "AUDIO" to R.string.device_files_audio).forEach { (type, label) ->
+                    val checked = type in types
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox,
+                        onValueChange = { types = if (it) types + type else types - type }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked, null)
+                        Text(stringResource(label), Modifier.padding(start = 12.dp))
+                    }
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(existing, role = Role.Switch,
+                    onValueChange = { existing = it }), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.gl_existing, matches), Modifier.weight(1f).padding(end = 8.dp))
+                    Switch(existing, null)
+                }
+                val warning = when {
+                    !linked -> R.string.gl_browse_again
+                    low -> R.string.cyan_charge
+                    denied -> R.string.gl_sync_failed
+                    else -> 0
+                }
+                if (warning != 0) Text(stringResource(warning), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing)) },
+                enabled = linked && !low && types.isNotEmpty() && state.phase == "READY") {
+                Text(stringResource(R.string.gl_begin_sync))
+            }
+        }, dismissButton = { TextButton(dismiss) { Text(stringResource(android.R.string.cancel)) } })
+}

@@ -116,7 +116,7 @@ class BrilliantFrameAndroidLink(context: Context, private val address: String, p
                 ?: throw IOException("Frame RX notification endpoint is missing")
             check(g.requestMtu(512)) { "Frame MTU negotiation did not start" }
             payloadLimit = (withTimeout(5_000) { mtuResult.await() } - 3).coerceAtMost(509)
-            val needed = FrameStatusProtocol.Query.entries.maxOf { FrameStatusProtocol.command(it, "0".repeat(32)).size }
+            val needed = FrameStatusProtocol.Query.entries.filterNot { it == FrameStatusProtocol.Query.DIRECTION }.maxOf { FrameStatusProtocol.command(it, "0".repeat(32)).size }
             check(payloadLimit >= needed) { "Negotiated Frame MTU cannot carry status queries" }
             val descriptor = rx.getDescriptor(cccd) ?: throw IOException("Frame RX CCCD is missing")
             check(g.setCharacteristicNotification(rx, true)) { "Frame RX subscription failed" }

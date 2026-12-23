@@ -6,11 +6,22 @@ object FrameStatusProtocol {
     const val TX = "7a230002-5475-a6a4-654c-8431f6ad49c4"
     const val RX = "7a230003-5475-a6a4-654c-8431f6ad49c4"
     enum class Query(val expression: String) {
-        HARDWARE("frame.HARDWARE_VERSION"), FIRMWARE("frame.FIRMWARE_VERSION"), BATTERY("frame.battery_level()")
+        HARDWARE("frame.HARDWARE_VERSION"), FIRMWARE("frame.FIRMWARE_VERSION"), BATTERY("frame.battery_level()"),
+        DIRECTION("(function() local d=frame.imu.direction() return d.pitch..','..d.roll..','..d.heading end)()")
     }
     fun command(query: Query, token: String): ByteArray {
         require(token.matches(Regex("[a-f0-9]{32}")))
         return "print('~H$token:'..tostring(${query.expression})..':H~')".toByteArray(Charsets.US_ASCII)
+    }
+    fun direction(value: String): com.halo.sdk.runtime.wearables.NativeOrientation {
+        val fields = value.split(',')
+        require(fields.size == 3)
+        val angles = fields.map {
+            require(it.length in 1..20 && it.matches(Regex("-?[0-9]+([.][0-9]+)?")))
+            it.toDouble()
+        }
+        require(angles[0] in -180.0..180.0 && angles[1] in -180.0..180.0 && angles[2] in -360.0..360.0)
+        return com.halo.sdk.runtime.wearables.NativeOrientation(angles[0], angles[1], angles[2])
     }
     fun firmware(value: String): String = value.also {
         require(it.matches(Regex("[A-Za-z0-9._+\\-]{1,64}"))) { "Invalid Frame firmware response" }

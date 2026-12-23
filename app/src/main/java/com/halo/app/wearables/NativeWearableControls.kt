@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.halo.app.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.di.ManualDependencyGraph
 import com.halo.app.language.uiText
@@ -59,7 +61,7 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
         }
     }
     fun execute(action: NativeAction) = runOperation { owner ->
-        if (action in setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO)) {
+        if (action in setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO, NativeAction.ORIENTATION)) {
             checkNotNull(ManualDependencyGraph.nativeDeviceStatusActions.refresh(deviceId, action, snapshot.sourceVersion))
             return@runOperation "Device response received"
         }
@@ -95,6 +97,9 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
         message?.let { Text(uiText(it), style = MaterialTheme.typography.bodyMedium) }
         (session?.driver as? NativeWearableDriver)?.takeIf { ready && snapshot.cameraAvailable == true }?.let {
             GlassesLivePanel(deviceId, !busy && snapshot.videoRecording != true && snapshot.audioRecording != true, it)
+        }
+        if (ready && NativeAction.ORIENTATION in supported) {
+            FrameAlignment(snapshot.orientation, !busy) { execute(NativeAction.ORIENTATION) }
         }
         com.halo.app.ui.screens.devices.GlassesCompanionTools(
             !busy && snapshot.videoRecording != true && snapshot.audioRecording != true)
@@ -150,6 +155,31 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
             }
             if (NativeAction.SYNC_TIME in supported) OutlinedButton(onClick = { execute(NativeAction.SYNC_TIME) }, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Sync device clock")) }
+        }
+    }
+}
+
+@Composable
+internal fun FrameAlignment(sample: NativeOrientation?, enabled: Boolean, read: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.gl_level), style = MaterialTheme.typography.titleMedium)
+        sample?.let {
+            val ink = MaterialTheme.colorScheme.primary
+            val guide = MaterialTheme.colorScheme.outlineVariant
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+                val half = size.width * 0.36f
+                val delta = kotlin.math.tan(Math.toRadians(it.roll.coerceIn(-16.0, 16.0))).toFloat() * half
+                val dy = delta.coerceIn(-size.height * .4f, size.height * .4f)
+                drawLine(guide, center.copy(x = 0f), center.copy(x = size.width), 2.dp.toPx())
+                drawLine(ink, center.copy(x = center.x - half, y = center.y - dy),
+                    center.copy(x = center.x + half, y = center.y + dy), 3.dp.toPx())
+                drawCircle(ink, 5.dp.toPx())
+            }
+            Text(stringResource(R.string.gl_angles, it.pitch, it.roll, it.heading),
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        OutlinedButton(read, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled) {
+            Text(stringResource(R.string.gl_measure))
         }
     }
 }

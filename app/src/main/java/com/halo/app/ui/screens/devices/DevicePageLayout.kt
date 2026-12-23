@@ -113,7 +113,7 @@ internal fun DevicePairingGuide(onFind: (DeviceSetupKind) -> Unit, onDismiss: ()
         PairingExample(R.string.halo_pairing_ink, R.drawable.halo_pairing_ink, R.string.halo_pairing_prepare_ink, DeviceSetupKind.INK),
         PairingExample(R.string.page_devices_robot, R.drawable.halo_pairing_buddy, R.string.halo_pairing_prepare_buddy, DeviceSetupKind.BUDDY),
     )
-    var selectedTitle by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedTitle by rememberSaveable { mutableIntStateOf(R.string.page_devices_glasses) }
     val example = examples.firstOrNull { it.title == selectedTitle }
     val kind = example?.kind ?: DeviceSetupKind.GLASSES
     val directions = listOf(
@@ -136,7 +136,7 @@ internal fun DevicePairingGuide(onFind: (DeviceSetupKind) -> Unit, onDismiss: ()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     entries.forEach { (title, photo) ->
                         val selected = selectedTitle == title
-                        FilterChip(selected, onClick = { selectedTitle = if (selected) null else title },
+                        FilterChip(selected, onClick = { selectedTitle = title },
                             label = {
                                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -159,14 +159,15 @@ internal fun DevicePairingGuide(onFind: (DeviceSetupKind) -> Unit, onDismiss: ()
                     HaloReadAloud(instruction, compact = true, category = RemoteDataCategory.TEXT)
                 }
             }
-            Button(onClick = { onFind(kind) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
-                Text(stringResource(when (kind) {
-                    DeviceSetupKind.GLASSES -> R.string.page_devices_find
-                    DeviceSetupKind.AUDIO -> R.string.halo_pairing_open_bluetooth
-                    DeviceSetupKind.INK -> R.string.halo_pairing_open_follow_me
-                    DeviceSetupKind.BUDDY -> R.string.halo_pairing_open_buddy
-                }))
-            }
+        }
+        HorizontalDivider()
+        Button(onClick = { onFind(kind) }, modifier = Modifier.fillMaxWidth().padding(12.dp).heightIn(min = 52.dp)) {
+            Text(stringResource(when (kind) {
+                DeviceSetupKind.GLASSES -> R.string.gl_find
+                DeviceSetupKind.AUDIO -> R.string.halo_pairing_open_bluetooth
+                DeviceSetupKind.INK -> R.string.halo_pairing_open_follow_me
+                DeviceSetupKind.BUDDY -> R.string.halo_pairing_open_buddy
+            }))
         }
     }
 }

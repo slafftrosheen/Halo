@@ -8,7 +8,9 @@ import org.junit.Test
 class GlassesBatchTest {
     private class Fixture : DeviceMediaSession, DeviceMediaTransport {
         var foreground = true
-        var grant: DeviceMediaBatch? = null
+        var grant: DeviceMediaGrant? = null
+        val listings = ArrayDeque<List<DeviceMediaEntry>>()
+        override suspend fun nextFiles() = listings.removeFirstOrNull()
         var receiving: (String) -> Unit = {}
         var stored = mutableListOf<String>()
         override var files = listOf("a", "b", "c").map { DeviceMediaEntry(it, "$it.jpg", "PHOTO", 3) }
@@ -72,5 +74,58 @@ class GlassesBatchTest {
         assertEquals("PARTIAL", state.phase)
         assertEquals("a", state.failedFiles.single().id)
         assertEquals(listOf("b"), f.stored)
+    }
+
+    @Test fun watchWaitsForStableEntryAndOnlyCopiesNewSelectedKindsOnce() = runBlocking {
+        val f = Fixture()
+        val baseline = f.select()
+        val watch = DeviceMediaWatch("pair", baseline.sourceVersion, setOf("PHOTO"), false)
+        f.grant = watch
+        f.foreground = false
+        val photo = DeviceMediaEntry("new", "new.jpg", "PHOTO", 3)
+        val mixed = f.files + DeviceMediaEntry("audio", "song.mp3", "AUDIO", 3)
+        f.listings.add(mixed + photo.copy(size = 1))
+        f.listings.add(mixed + photo)
+        repeat(3) { f.listings.add(mixed + photo) }
+        f.receiving = { assertEquals(2, f.listings.size) }
+        val state = f.manager.importApproved(watch)
+        assertEquals("COMPLETED", state.phase)
+        assertTrue(state.automatic)
+        assertEquals(listOf("new"), f.stored)
+        assertTrue(runCatching { f.manager.importApproved(watch) }.isFailure)
+    }
+
+    @Test fun watchHasTypeAndCountLimitsAndRequiresExactGrant() = runBlocking {
+        val f = Fixture()
+        f.files = List(25) { DeviceMediaEntry("id$it", "$it.jpg", "PHOTO", 3) }
+        val baseline = f.select()
+        val types = mutableSetOf("PHOTO")
+        val watch = DeviceMediaWatch("pair", baseline.sourceVersion, types, true)
+        types.clear()
+        assertTrue(runCatching { DeviceMediaWatch("pair", baseline.sourceVersion, setOf("UNKNOWN"), true) }.isFailure)
+        assertTrue(runCatching { f.manager.importApproved(watch) }.isFailure)
+        f.grant = watch
+        assertEquals(16, f.manager.importApproved(watch).saved.size)
+        assertEquals(16, f.stored.distinct().size)
+    }
+
+    @Test fun watchRevocationPreventsFurtherSaves() = runBlocking {
+        val f = Fixture()
+        val watch = DeviceMediaWatch("pair", f.select().sourceVersion, setOf("PHOTO"), true)
+        f.grant = watch
+        f.receiving = { if (it == "b") f.grant = null }
+        assertTrue(runCatching { f.manager.importApproved(watch) }.isFailure)
+        assertEquals(listOf("a"), f.stored)
+    }
+
+    @Test fun replacedOldFileAndUnstablePhotoAreNotImported() = runBlocking {
+        val f = Fixture()
+        val watch = DeviceMediaWatch("pair", f.select().sourceVersion, setOf("PHOTO"), false)
+        f.grant = watch
+        val changed = f.files.map { it.copy(name = "changed.jpg") }
+        f.listings.add(changed)
+        f.listings.add(changed + DeviceMediaEntry("new", "new.jpg", "PHOTO"))
+        f.manager.importApproved(watch)
+        assertTrue(f.stored.isEmpty())
     }
 }

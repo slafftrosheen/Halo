@@ -27,7 +27,7 @@ class NativeDeviceStatusActions(private val registry: DeviceRegistry, private va
     }
     override suspend fun refresh(deviceId: String, action: NativeAction, sourceVersion: String,
         requestAllowed: () -> Boolean): NativeDeviceStatus? {
-        require(action in setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO))
+        require(action in setOf(NativeAction.BATTERY, NativeAction.DEVICE_INFO, NativeAction.ORIENTATION))
         val session = resolve(deviceId) ?: return null
         val driver = session.driver
         if (action !in driver.supportedActions || driver.state.value.stage != NativeStage.READY ||

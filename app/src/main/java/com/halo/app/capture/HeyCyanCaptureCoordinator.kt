@@ -40,7 +40,10 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
     val fileWifiState = wifi.state
     private data class BrowsedSession(val transfer: HeyCyanTransferCoordinator, val api: HeyCyanMediaApi,
         val deviceId: String, val identity: Any, val permitted: () -> Boolean)
-    private var browsedSession: BrowsedSession? = null
+    internal fun canWatch(device: String, owner: Any) = browsedSession?.let {
+        it.deviceId == device && it.identity === owner && it.permitted() && wifi.state.value == WifiConnectionState.CONNECTED
+    } == true
+    @Volatile private var browsedSession: BrowsedSession? = null
     private var browseExpiry: Job? = null
     fun selectWifiPeer(deviceId: String, address: String) = wifi.selectPeer(deviceId, address)
     private val thumbnailQuality: Int
@@ -269,7 +272,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
                 wifi.state.value == WifiConnectionState.CONNECTED }
             if (previous != null && reusable == null) previous.transfer.closeSession().getOrThrow()
             // New Android peer selections are interactive and can only begin in Halo.
-            check(reusable != null || canManageFiles()) { "Return to Halo and select a Wi-Fi peer" }
+            check(reusable != null || !GlassesSyncQueue.watching(device) && canManageFiles()) { "Return to Halo and select a Wi-Fi peer" }
             val inventory = FreshHeyCyanMediaInventory(driver.heyCyanEvents,
                 request = { driver.capabilityController.execute(HeyCyanOperation.GetMediaInventory).getOrThrow() },
                 deviceIsCurrent = { id -> id == device && current() &&
@@ -290,7 +293,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
                     driver.deviceState.value.transportIdentity === identity &&
                     driver.deviceState.value.connection == com.halo.drivers.heycyan.protocol.HeyCyanConnectionState.READY })
             transfer = coordinator
-            val manifest = if (reusable != null) {
+            var manifest = if (reusable != null) {
                 api = reusable.api
                 // Revalidate the manifest on the same verified connection before the manager
                 // accepts old selection tokens. Do not restart the glasses' Wi-Fi between list and copy.
@@ -306,10 +309,19 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
             }
             val directory = File(stageRoot, UUID.randomUUID().toString()).also { staging = it }
             val repository = FileHeyCyanMediaRepository(directory)
-            val entries = manifest.items.map { item -> com.halo.sdk.runtime.wearables.media.DeviceMediaEntry(
+            fun entries() = manifest.items.map { item -> com.halo.sdk.runtime.wearables.media.DeviceMediaEntry(
                 item.id, item.filename, item.toMediaType().name, item.sizeBytes, item.createdAt) }
             val result = block(object : com.halo.sdk.runtime.wearables.media.DeviceMediaSession {
-                override val files = entries
+                override val files = entries()
+                override suspend fun nextFiles(): List<com.halo.sdk.runtime.wearables.media.DeviceMediaEntry> {
+                    val link = requireNotNull(reusable)
+                    check(GlassesSyncQueue.watching(device))
+                    delay(15_000)
+                    check(current() && wifi.state.value == WifiConnectionState.CONNECTED)
+                    manifest = link.api.getMediaConfig().getOrThrow()
+                    check(current())
+                    return entries()
+                }
                 override suspend fun download(file: com.halo.sdk.runtime.wearables.media.DeviceMediaEntry,
                     progress: (Long, Long?) -> Unit): com.halo.sdk.runtime.wearables.media.DeviceMediaDownload {
                     check(current())
@@ -325,7 +337,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
                     return com.halo.sdk.runtime.wearables.media.DeviceMediaDownload(saved.localPath, requireNotNull(saved.sha256), saved.sizeBytes)
                 }
             })
-            if (!downloadAttempted && manifest.items.isNotEmpty() && current() && api != null &&
+            if (!downloadAttempted && !GlassesSyncQueue.watching(device) && manifest.items.isNotEmpty() && current() && api != null &&
                 wifi.state.value == WifiConnectionState.CONNECTED) {
                 val session = BrowsedSession(coordinator, requireNotNull(api), device, identity) {
                     current() && driver.deviceState.value.transportIdentity === identity &&
