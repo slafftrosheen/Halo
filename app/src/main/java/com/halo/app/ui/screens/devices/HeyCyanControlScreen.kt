@@ -128,6 +128,7 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
             },
             files = { DeviceFilesPanel(deviceId, captureReady && !reviewing && !recording, device?.glassBattery) },
             clip = clip, duration = duration, onDuration = { duration = it },
+            preview = { enabled -> com.halo.app.wearables.GlassesLivePanel(deviceId, enabled) },
             preferences = { enabled ->
                 GlassesPreferencesPanel(deviceId, enabled, { viewModel.readPreferences(deviceId) }) { seen, setting, target ->
                     viewModel.changePreference(deviceId, seen, setting, target)
@@ -176,6 +177,7 @@ internal fun GlassesControlsContent(
     channels: @Composable () -> Unit = {},
     previewSettings: @Composable () -> Unit = {},
     clip: GlassesClip? = null, duration: Int = 0, onDuration: ((Int) -> Unit)? = null,
+    preview: @Composable (Boolean) -> Unit = {},
     preferences: @Composable (Boolean) -> Unit = {},
     clock: @Composable (Boolean) -> Unit = {},
     companionTools: @Composable (Boolean) -> Unit = {},
@@ -230,6 +232,7 @@ internal fun GlassesControlsContent(
         }
         HaloWorkspaceSection(uiText("Capture")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (ready) preview(available)
                 if (onDuration != null && ready) GlassesClipOptions(duration, clip, available, onDuration)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {

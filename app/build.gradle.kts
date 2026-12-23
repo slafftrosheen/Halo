@@ -210,6 +210,7 @@ dependencies {
     implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.exoplayer.rtsp)
     implementation("org.opencv:opencv:4.12.0")
   implementation("com.google.android.gms:play-services-wearable:20.0.1")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")

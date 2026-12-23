@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
+import com.halo.app.capture.GlassesSyncQueue
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.ui.workspace.WorkspaceContinueButton
 import com.halo.sdk.runtime.wearables.media.*
@@ -55,10 +56,13 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 failed = !wifiDisabled
             } }
     }
-    val wifiPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.NEARBY_WIFI_DEVICES
-        else android.Manifest.permission.ACCESS_FINE_LOCATION
+    val wifiPermissions = remember { com.halo.app.wearables.glassesWifiPermissions() }
+    fun hasWifiAccess() = wifiPermissions.all {
+        context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted = hasWifiAccess()
         permissionDenied = !granted
         if (granted && ready && !state.busy) run { owner?.refresh(deviceId) }
     }
@@ -66,9 +70,9 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
     fun browse() {
         if (!ready || state.busy) return
         permissionDenied = false
-        if (context.checkSelfPermission(wifiPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        if (hasWifiAccess())
             run { owner?.refresh(deviceId) }
-        else permission.launch(wifiPermission)
+        else permission.launch(wifiPermissions)
     }
     if (chargeWarning && ready) AlertDialog(
         onDismissRequest = { chargeWarning = false },
@@ -79,18 +83,44 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
         } },
         dismissButton = { TextButton({ chargeWarning = false }) { Text(stringResource(android.R.string.cancel)) } })
     var batchReview by remember(deviceId, local.sourceVersion, ready) { mutableStateOf<Set<String>?>(null) }
+    val service by GlassesSyncQueue.current.collectAsStateWithLifecycle()
+    val failedStart by GlassesSyncQueue.failedVersion.collectAsStateWithLifecycle()
+    var serviceError by remember(deviceId, batchReview) { mutableStateOf(false) }
+    var continueAway by remember(batchReview) { mutableStateOf(false) }
+    val notifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        continueAway = granted && batchReview != null
+        serviceError = !granted
+    }
     batchReview?.let { tokens ->
+        val revision = remember(tokens) { runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() }
         val names = local.files.filter { it.token in tokens }.map { it.file.name }
         AlertDialog(onDismissRequest = { batchReview = null },
             title = { Text(stringResource(R.string.device_files_import, names.size)) },
             text = { Column(Modifier.heightIn(max = 300.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                if (revision != null) {
+                    BackgroundCopyOption(continueAway, serviceError) { on ->
+                        serviceError = false
+                        if (on && android.os.Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
+                                android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        else continueAway = on
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
                 names.forEach { Text(it, modifier = Modifier.padding(vertical = 4.dp)) }
                 if (battery.needsCharge()) Text(stringResource(R.string.cyan_charge), color = MaterialTheme.colorScheme.error)
             } },
             confirmButton = { Button({
                 val version = local.sourceVersion
+                if (batchReview != tokens || service != null) return@Button
+                serviceError = false
+                if (continueAway) {
+                    try {
+                        GlassesSyncQueue.start(context, DeviceMediaBatch(deviceId, version, tokens), requireNotNull(revision))
+                    } catch (_: Exception) { serviceError = true; return@Button }
+                } else run { owner?.importSelected(deviceId, version, tokens) }
                 batchReview = null
-                run { owner?.importSelected(deviceId, version, tokens) }
             }, enabled = ready && !state.busy && names.size == tokens.size) { Text(stringResource(R.string.device_files_import, names.size)) } },
             dismissButton = { TextButton({ batchReview = null }) { Text(stringResource(android.R.string.cancel)) } })
     }
@@ -111,14 +141,24 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 else android.provider.Settings.ACTION_WIFI_SETTINGS)) }) { Text(stringResource(R.string.a2_wifi_settings)) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { if (battery.needsCharge()) chargeWarning = true else browse() }, enabled = ready && owner != null && !state.busy,
+            OutlinedButton(onClick = { if (battery.needsCharge()) chargeWarning = true else browse() }, enabled = ready && owner != null && !state.busy && service == null,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_browse)) }
             if (!review) TextButton(onClick = { com.halo.app.ui.shell.HaloScreenLauncher.dispatch(context, "notebook") },
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_library)) }
         }
         if (permissionDenied) Text(stringResource(R.string.beta_device_permission), color = MaterialTheme.colorScheme.error)
+        if (failedStart == local.sourceVersion && service == null)
+            Text(stringResource(R.string.gl_sync_failed), color = MaterialTheme.colorScheme.error)
+        if (service?.batch?.deviceId == deviceId) {
+            Text(stringResource(if (local.currentItem > 0) R.string.gl_background_active else R.string.gl_keep_open),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        }
         if (local.busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            val total = local.totalBytes
+            if (total != null && total > 0 && local.phase == "DOWNLOADING") {
+                LinearProgressIndicator(progress = { (local.bytesReceived.toFloat() / total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth())
+            } else LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(when (local.phase) {
                 "CONNECTING" -> R.string.device_files_connecting
                 "LISTING" -> R.string.device_files_listing
@@ -135,6 +175,10 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
         if (local.phase == "CANCELLED") Text(stringResource(R.string.device_files_cancelled))
         if (local.phase == "PARTIAL") Text(stringResource(R.string.device_files_partial, local.failures), color = MaterialTheme.colorScheme.error)
         local.failedFiles.forEach { Text(it.name, color = MaterialTheme.colorScheme.error) }
+        if (!review && local.failedFiles.isNotEmpty()) TextButton({
+            val failedTokens = local.files.filter { it.file in local.failedFiles }.map { it.token }.toSet()
+            if (failedTokens.size == local.failedFiles.size) batchReview = failedTokens
+        }, enabled = ready && !state.busy && service == null) { Text(stringResource(R.string.gl_retry)) }
         if (local.phase == "COMPLETED") Text(stringResource(R.string.device_files_complete, local.saved.size))
         if (local.files.isNotEmpty()) {
             OutlinedTextField(query, { query = it.take(255); page = 0 }, Modifier.fillMaxWidth(), singleLine = true,
@@ -188,10 +232,12 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                     if (onOriginalReviewed != null) {
                         requireNotNull(capture).reviewOriginalPhoto(deviceId, version, tokens.single())
                         onOriginalReviewed()
-                    } else if (tokens.size > 1 || battery.needsCharge()) batchReview = tokens
-                    else owner?.importSelected(deviceId, version, tokens)
+                    } else {
+                        serviceError = false
+                        batchReview = tokens
+                    }
                 } },
-                enabled = selected.isNotEmpty() && !state.busy && ready, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                enabled = selected.isNotEmpty() && service == null && !state.busy && ready, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(if (review) stringResource(R.string.a2_original_review) else stringResource(R.string.device_files_import, selected.size))
             }
             if (!review) Text(stringResource(R.string.device_files_limits), style = MaterialTheme.typography.bodySmall)
@@ -239,4 +285,17 @@ fun HeyCyanWifiPeerDialog() {
                 } } }
             }
         } }, confirmButton = {}, dismissButton = { TextButton(onClick = { cancelSelection() }) { Text(stringResource(R.string.device_files_cancel)) } })
+}
+
+@Composable
+internal fun BackgroundCopyOption(enabled: Boolean, failed: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(enabled, role = Role.Switch,
+        onValueChange = change), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.gl_background), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Switch(enabled, null)
+    }
+    if (enabled) Text(stringResource(R.string.gl_background_help), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (failed) Text(stringResource(R.string.gl_sync_failed), color = MaterialTheme.colorScheme.error)
 }

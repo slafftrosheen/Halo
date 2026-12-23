@@ -51,6 +51,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
@@ -518,6 +519,8 @@
                 <action android:name="android.speech.RecognitionService" />
             </intent-filter>
         </service>
+        <service android:name="com.halo.app.capture.GlassesSyncService"
+            android:exported="false" android:foregroundServiceType="connectedDevice" />
     </application>
 
 </manifest>

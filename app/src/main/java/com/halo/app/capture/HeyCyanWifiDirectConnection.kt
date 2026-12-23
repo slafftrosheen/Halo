@@ -232,6 +232,11 @@ class HeyCyanWifiDirectConnection(
         return TransferHttpConnection(url, client)
     }
 
+    internal fun selectedInterface(): String {
+        checkCurrentGroup()
+        return requireNotNull(group.value).`interface`
+    }
+
     private fun checkCurrentGroup() {
         check(deviceId != null && activeDevice() == deviceId && mutableState.value == WifiConnectionState.CONNECTED) { "Transfer connection is no longer current" }
         check(group.value?.let { actual -> selectedPeer?.let { ownsPeer(actual, it) } } == true) { "Selected Wi-Fi peer is no longer connected" }

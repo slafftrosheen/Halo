@@ -37,11 +37,17 @@ fun interface DeviceMediaImporter {
         allowed: () -> Boolean): DeviceMediaSavedFile
 }
 
+/** A service grant is tied to this exact instance. No file names or credentials cross IPC. */
+class DeviceMediaBatch(val deviceId: String, val sourceVersion: String, selected: Set<String>) {
+    val tokens: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(selected))
+    init { require(tokens.size in 1..DeviceMediaManager.MAX_SELECTION) }
+}
+
 /** One selected device transfer at a time. Completed Library saves survive a later
  * cancellation; partial downloads never become Library objects. No implicit reconnect,
  * inference, deletion, or restoration of interrupted work after process death. */
 class DeviceMediaManager(private val transport: DeviceMediaTransport, private val importer: DeviceMediaImporter,
-    private val canAccess: () -> Boolean) {
+    private val canAccess: () -> Boolean, private val approved: (DeviceMediaBatch) -> Boolean = { false }) {
     private val workflow = Mutex()
     private val guard = Any()
     private val mutableState = MutableStateFlow(DeviceMediaState())
@@ -70,16 +76,19 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
     }
     suspend fun importSelected(deviceId: String, sourceVersion: String, tokens: Set<String>,
         allowed: () -> Boolean = { true }): DeviceMediaState =
-        transferSelected(deviceId, sourceVersion, tokens, allowed, null)
+        transferSelected(deviceId, sourceVersion, tokens, { canAccess() && allowed() }, null)
+
+    suspend fun importApproved(batch: DeviceMediaBatch): DeviceMediaState =
+        transferSelected(batch.deviceId, batch.sourceVersion, batch.tokens, { approved(batch) }, null)
 
     /** The photo remains temporary. The receiver must consume it before the transport releases its staging file. */
     suspend fun reviewPhoto(deviceId: String, sourceVersion: String, token: String, allowed: () -> Boolean,
         receive: suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit): DeviceMediaState =
-        transferSelected(deviceId, sourceVersion, setOf(token), allowed, receive)
+        transferSelected(deviceId, sourceVersion, setOf(token), { canAccess() && allowed() }, receive)
 
     private suspend fun transferSelected(deviceId: String, sourceVersion: String, tokens: Set<String>,
         allowed: () -> Boolean, review: (suspend (DeviceMediaEntry, DeviceMediaDownload) -> Unit)?): DeviceMediaState {
-        require(tokens.size in 1..MAX_SELECTION); access(allowed)
+        require(tokens.size in 1..MAX_SELECTION); check(allowed()) { "Device file access changed" }
         check(workflow.tryLock()) { "A device file operation is already running" }
         try {
             val before = state.value
@@ -89,35 +98,35 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
             if (review != null) require(selected.single().kind == "PHOTO") { "Choose an original photo" }
             check(selected.all { it.size == null || it.size in 1..limit }) { "Device file exceeds size limit" }
             start(deviceId, "CONNECTING", selected.size, retainFiles = true)
-            transport.withSession(deviceId, { canAccess() && allowed() }) { session ->
+            transport.withSession(deviceId, allowed) { session ->
                 val current = validate(session.files).associateBy { it.id }
                 check(selected.all { current[it.id] == it }) { "Device manifest changed; refresh before importing" }
                 for ((index, file) in selected.withIndex()) {
-                    currentCoroutineContext().ensureActive(); access(allowed)
+                    currentCoroutineContext().ensureActive(); check(allowed()) { "Device file access changed" }
                     update { it.copy(phase = "DOWNLOADING", currentItem = index + 1, bytesReceived = 0, totalBytes = file.size) }
                     try {
                         val downloaded = session.download(file) { received, total ->
-                            access(allowed)
+                            check(allowed()) { "Device file access changed" }
                             check(received in 0..limit && (total == null || total in 1..limit))
                             update { it.copy(bytesReceived = received, totalBytes = total) }
                         }
                         require(downloaded.bytes in 1..limit && downloaded.sha256.matches(Regex("[a-f0-9]{64}")))
-                        currentCoroutineContext().ensureActive(); access(allowed)
+                        currentCoroutineContext().ensureActive(); check(allowed()) { "Device file access changed" }
                         if (review != null) review(file, downloaded)
                         else {
                             update { it.copy(phase = "SAVING") }
-                            val saved = importer.save(deviceId, file, downloaded) { canAccess() && allowed() }
+                            val saved = importer.save(deviceId, file, downloaded, allowed)
                             update { it.copy(saved = it.saved + saved) }
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
                         if (review != null) throw error
-                        access(allowed)
+                        check(allowed()) { "Device file access changed" }
                         update { it.copy(failures = it.failures + 1, failedFiles = it.failedFiles + file) }
                     }
                 }
             }
-            currentCoroutineContext().ensureActive(); access(allowed)
+            currentCoroutineContext().ensureActive(); check(allowed()) { "Device file access changed" }
             update { it.copy(phase = when {
                 review != null -> "REVIEWED"
                 it.failures == 0 -> "COMPLETED"

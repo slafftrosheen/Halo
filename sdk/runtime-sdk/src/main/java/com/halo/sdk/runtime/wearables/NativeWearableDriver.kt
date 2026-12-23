@@ -153,10 +153,13 @@ class NativeWearableDriver(
     suspend fun <T> withEyeVueMedia(
         p2p: Boolean,
         preview: Boolean = false,
+        authorized: () -> Boolean = { true },
         block: suspend (ssid: String, project: String) -> T,
     ): T = workflow.withLock {
         check(family == NativeFamily.EYEVUE)
         val attempt = readyAttempt()
+        check(authorized())
+        if (preview) requirePreviewReady()
         try {
             publish(attempt) { it.copy(wifiSsid = null) }
             val action = if (preview) {
@@ -175,16 +178,36 @@ class NativeWearableDriver(
         }
     }
 
+    private fun requirePreviewReady() {
+        val camera = state.value
+        check(camera.cameraAvailable == true && camera.videoRecording != true && camera.audioRecording != true) {
+            "Camera unavailable or recording"
+        }
+    }
+
     suspend fun <T> withTuneBudsMedia(
         ssid: String,
         password: String,
         block: suspend (endpoint: String) -> T,
+    ): T = tuneLink(ssid, password, false, { true }, null, block)
+
+    /** E8 livestream and E7 file notifications are distinct even if they arrive before the ACK. */
+    suspend fun <T> withTuneBudsPreview(ssid: String, password: String, authorized: () -> Boolean, expected: String,
+        block: suspend (endpoint: String) -> T): T = tuneLink(ssid, password, true, authorized, expected, block)
+
+    private suspend fun <T> tuneLink(ssid: String, password: String, preview: Boolean, authorized: () -> Boolean, expected: String?,
+        block: suspend (endpoint: String) -> T,
     ): T = workflow.withLock {
         check(family == NativeFamily.TUNEBUDS)
         val attempt = readyAttempt()
+        check(authorized() && (expected == null || state.value.sourceVersion == expected))
+        if (preview) requirePreviewReady()
+        val start = if (preview) 0xe8 else 0xe7
+        fun endpoint(snapshot: NativeSnapshot) = if (preview) snapshot.previewEndpoint else snapshot.mediaEndpoint
         try {
             closeTuneCamera(attempt)
-            publish(attempt) { it.copy(mediaEndpoint = null, wifiFailure = null) }
+            check(authorized())
+            publish(attempt) { it.copy(mediaEndpoint = null, previewEndpoint = null, wifiFailure = null) }
             transact(attempt, NativeCommand(0xe6, NativeCommands.hotspot(ssid, password),
                 setOf(0xe6), 2, statusResponse = true))
             withTimeout(45_000L) {
@@ -192,7 +215,10 @@ class NativeWearableDriver(
                 while (true) {
                     state.value.wifiFailure?.let { throw IOException("Glasses Wi-Fi failed (state $it)") }
                     try {
-                        transact(attempt, NativeCommand(0xe7, responses = setOf(0xe7), responseType = 2,
+                        check(authorized())
+                        // TuneBudsProtocol.rtspQualityPayload(-1) uses the device default.
+                        transact(attempt, NativeCommand(start, if (preview) ByteArray(3) else byteArrayOf(),
+                            responses = setOf(start), responseType = 2,
                             statusResponse = true))
                         break
                     } catch (busy: NativeDeviceRejected) {
@@ -200,10 +226,11 @@ class NativeWearableDriver(
                         delay(1_000)
                     }
                 }
-                val ready = state.first { it.mediaEndpoint != null || it.wifiFailure != null || it.stage != NativeStage.READY }
+                val ready = state.first { endpoint(it) != null || it.wifiFailure != null || it.stage != NativeStage.READY }
                 requireActive(attempt)
                 check(ready.wifiFailure == null) { "Glasses Wi-Fi failed (state ${ready.wifiFailure})" }
-                ready.mediaEndpoint ?: error("No device media endpoint")
+                check(authorized())
+                endpoint(ready) ?: error("No device media endpoint")
             }.let { endpoint ->
                 coroutineScope {
                     val monitor = launch {
@@ -218,6 +245,7 @@ class NativeWearableDriver(
             withContext(NonCancellable) {
                 if (active.get() === attempt) {
                     try { closeTuneCamera(attempt) } catch (error: Exception) { retire(attempt, error) }
+                    publish(attempt) { it.copy(previewEndpoint = null, mediaEndpoint = null) }
                 }
             }
         }
@@ -333,11 +361,12 @@ class NativeWearableDriver(
                     require(frame.payload.size == 12)
                     publish(attempt) { it.copy(mediaCounts = listOf(0, 4, 8).map { offset -> NativeCommands.unsigned32(frame.payload, offset) }) }
                 }
-                frame.command == 0xe7 && frame.type == 3 -> {
+                frame.command in setOf(0xe7, 0xe8) && frame.type == 3 -> {
                     require(frame.payload.size in 1..1024)
                     val endpoint = frame.payload.toString(Charsets.UTF_8).trim('\u0000', ' ')
                     // Android downloader validates private IP + selected network before opening it.
-                    publish(attempt) { it.copy(mediaEndpoint = endpoint) }
+                    publish(attempt) { if (frame.command == 0xe8) it.copy(previewEndpoint = endpoint)
+                        else it.copy(mediaEndpoint = endpoint) }
                 }
                 frame.command == 0xec && frame.type == 3 -> {
                     val status = frame.payload.firstOrNull()?.toInt()?.and(255) ?: return

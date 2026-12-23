@@ -1,0 +1,138 @@
+package com.halo.app.wearables
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Build
+import android.util.Base64
+import android.view.TextureView
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.halo.app.R
+import com.halo.app.ui.theme.*
+import java.io.*
+import java.net.*
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class GlassesVideoDeviceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun firstDecodedVideoFrameAndManualStop() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val url = "rtsp://127.0.0.1:${socket.localPort}/live"
+        val error = AtomicReference<Throwable?>()
+        val server = CoroutineScope(Dispatchers.IO).launch {
+            try { socket.accept().use { sendFrames(it, url) } }
+            catch (e: Exception) { if (isActive) error.set(e) }
+        }
+        val view = CompletableDeferred<TextureView>()
+        val rendered = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        try {
+            compose.setContent {
+                var open by remember { mutableStateOf(true) }
+                var aspect by remember { mutableFloatStateOf(1f) }
+                var status by remember { mutableIntStateOf(R.string.gl_buffer) }
+                if (open) {
+                    HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                        Box(Modifier.fillMaxWidth().testTag("preview")) {
+                            GlassesPreviewContent(true, status, 0, aspect, null,
+                                { view.complete(it) }, { open = false })
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        try {
+                            playGlassesVideo(view.await(), url, SocketFactory.getDefault(), { aspect = it }, {
+                                status = R.string.gl_playing
+                                rendered.complete(Unit)
+                            })
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (e: Exception) { error.set(e) }
+                        finally { released.complete(Unit) }
+                    }
+                }
+            }
+            compose.waitUntil(25_000) { rendered.isCompleted || error.get() != null }
+            error.get()?.let { throw it }
+            compose.onNodeWithText(context.getString(R.string.gl_playing)).assertIsDisplayed()
+            val texture = runBlocking { view.await() }
+            compose.waitUntil(6000) {
+                compose.runOnUiThread {
+                    val pixel = texture.getBitmap(1, 1)?.getPixel(0, 0) ?: 0
+                    Color.red(pixel) < 50 && Color.green(pixel) in 85..175 && Color.blue(pixel) in 85..175
+                }
+            }
+            val image = compose.onNodeWithTag("preview").captureToImage().asAndroidBitmap()
+            File(context.cacheDir, "glasses-live-fixture.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            compose.onNodeWithText(context.getString(R.string.gl_stop)).assertIsDisplayed().performClick()
+            compose.waitUntil(5000) { released.isCompleted }
+            compose.onNodeWithTag("preview").assertDoesNotExist()
+        } finally { server.cancel(); socket.close() }
+    }
+
+    // One 160x96 teal test frame, generated with libx264 ultrafast, zerolatency, keyint=1.
+    // The test server is loopback-only. Production socket routing remains restricted to a selected link.
+    private suspend fun sendFrames(client: Socket, url: String) {
+        client.soTimeout = 12_000
+        val requests = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+        val out = DataOutputStream(client.getOutputStream())
+        val sdp = listOf("v=0", "o=- 1 1 IN IP4 127.0.0.1", "s=Halo", "t=0 0", "a=control:*",
+            "a=range:npt=0-", "m=video 0 RTP/AVP 96", "c=IN IP4 127.0.0.1", "a=rtpmap:96 H264/90000",
+            "a=fmtp:96 packetization-mode=1;sprop-parameter-sets=Z0LACtwo2wEQAAADABAAAAMBSPEieA==,aM4PyA==;profile-level-id=42C00A",
+            "a=control:trackID=0", "").joinToString("\r\n")
+        val session = "Session: 12345;timeout=60\r\n"
+        while (true) {
+            val method = requests.readLine()?.substringBefore(' ') ?: return
+            val headers = generateSequence { requests.readLine() }.takeWhile { it.isNotBlank() }.toList()
+            val seq = headers.single { it.startsWith("CSeq:", true) }.substringAfter(':').trim()
+            val body = if (method == "DESCRIBE") sdp else ""
+            val extra = when (method) {
+                "OPTIONS" -> "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n"
+                "DESCRIBE" -> "Content-Type: application/sdp\r\nContent-Base: $url/\r\n"
+                "SETUP" -> {
+                    check(headers.any { it.contains("RTP/AVP/TCP") })
+                    session + "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n"
+                }
+                "PLAY" -> session + "Range: npt=0.000-\r\nRTP-Info: url=$url/trackID=0;seq=10;rtptime=9000\r\n"
+                else -> error("Unexpected request $method")
+            }
+            out.writeBytes("RTSP/1.0 200 OK\r\nCSeq: $seq\r\n${extra}Content-Length: ${body.length}\r\n\r\n$body")
+            out.flush()
+            if (method == "PLAY") break
+        }
+        val idr = Base64.decode("ZYiEOhGKAAIRccAAQDI4AAg0ycnJycnJycnJ111111111111111111111111111111111111111111111111114=", Base64.DEFAULT)
+        delay(200)
+        repeat(300) { index ->
+            out.writeByte(0x24)
+            out.writeByte(0)
+            out.writeShort(12 + idr.size)
+            out.writeByte(0x80)
+            out.writeByte(0xe0)
+            out.writeShort(10 + index)
+            out.writeInt(9000 + index * 9000)
+            out.writeInt(1)
+            out.write(idr)
+            out.flush()
+            delay(100)
+        }
+    }
+}

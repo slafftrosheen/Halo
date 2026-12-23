@@ -1,0 +1,31 @@
+<resources>
+    <string name="gl_sync">Glasses import</string>
+    <string name="gl_keep_open">Stay in Halo until copying starts.</string>
+    <string name="gl_saved">Processed %1$d of %2$d</string>
+    <string name="gl_background">Continue in background</string>
+    <string name="gl_background_help">Only these files go to Library. Once copying starts, you can switch apps. Locking the phone, disconnecting or reaching 30 minutes stops the import.</string>
+    <string name="gl_sync_failed">Check notifications and your connection, or turn off background copying.</string>
+    <string name="gl_background_active">Copying in the background. You can switch apps.</string>
+    <string name="gl_retry">Review failed files</string>
+    <string name="gl_stills">Bluetooth photo preview</string>
+    <string name="gl_live">Live video</string>
+    <string name="gl_start">Start preview</string>
+    <string name="gl_stop">Stop preview</string>
+    <string name="gl_stills_help">Takes up to 10 photos at least 3 seconds apart. The glasses may save them. Halo won’t upload them. Only photograph what you have permission to capture.</string>
+    <string name="gl_tune_help">Start the camera and share temporary hotspot credentials with these glasses? Video stays on this phone without sound or recording. Stopping closes the hotspot.</string>
+    <string name="gl_eye_help">Start the camera and join the glasses’ Wi-Fi? Select your glasses when prompted. Local video only, without sound or recording.</string>
+    <string name="gl_frame">Photo %1$d of 10</string>
+    <string name="gl_permission_missing">Allow nearby devices and local network access in Settings.</string>
+    <string name="gl_permission_ready">Access granted. Tap again to review.</string>
+    <string name="gl_requires_q">This Wi-Fi preview needs Android 10 or later.</string>
+    <string name="gl_restricted">Unlock Halo in adult mode to use the camera.</string>
+    <string name="gl_changed">Device changed. Check the connection and try again.</string>
+    <string name="gl_failure">No video. Check Wi-Fi and the glasses camera before retrying.</string>
+    <string name="gl_still_failure">Preview interrupted. Check Bluetooth and the camera.</string>
+    <string name="gl_buffer">Waiting for video…</string>
+    <string name="gl_playing">Live · No sound</string>
+    <string name="gl_join">Choose the glasses Wi-Fi in Android.</string>
+    <string name="gl_choose">Select your glasses from nearby Wi-Fi Direct devices.</string>
+    <string name="gl_request_camera">Waiting for the camera…</string>
+    <string name="gl_hotspot">Starting a temporary hotspot…</string>
+</resources>

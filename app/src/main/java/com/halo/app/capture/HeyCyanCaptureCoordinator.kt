@@ -35,7 +35,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
     private val _state = MutableStateFlow(WearableCaptureStatus())
     val state = _state.asStateFlow()
     private val wifi = HeyCyanWifiDirectConnection(context, driver.heyCyanEvents,
-        { driver.activeDeviceId.takeIf { canManageFiles() } }, scope)
+        { driver.activeDeviceId?.takeIf { id -> canManageFiles() || GlassesSyncQueue.ownsLink(id) } }, scope)
     val wifiPeerSelection = wifi.peerSelection
     val fileWifiState = wifi.state
     private data class BrowsedSession(val transfer: HeyCyanTransferCoordinator, val api: HeyCyanMediaApi,
@@ -90,6 +90,37 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
                 events.publish(ActionReceipt(operationId = operationId, category = "Vision", title = "AI thumbnail", stage = "Failed", detail = error.message ?: "Thumbnail capture failed", sourceDeviceId = device))
             }
         return delivered
+    }
+
+    /** Explicit foreground preview only. Each frame is a separate vendor thumbnail capture.
+     * Hold both workflow locks so a photo-ready notification cannot also start a review. */
+    internal suspend fun stillPreview(device: String, allowed: () -> Boolean,
+        receive: suspend (ByteArray) -> Unit) {
+        val owner = requireNotNull(driver.deviceState.value.transportIdentity)
+        fun checkOwner() {
+            val state = driver.deviceState.value
+            check(allowed() && canManageFiles() && driver.activeDeviceId == device && state.transportIdentity === owner &&
+                state.connection == com.halo.drivers.heycyan.protocol.HeyCyanConnectionState.READY &&
+                state.videoRecordingState == com.halo.drivers.heycyan.protocol.VideoRecordingState.IDLE &&
+                state.audioRecordingState == com.halo.drivers.heycyan.protocol.AudioRecordingState.IDLE &&
+                com.halo.app.di.ManualDependencyGraph.contextualCapture.state.value == null)
+        }
+        check(mutex.tryLock())
+        try {
+            checkOwner()
+            check(browsedSession == null && hardwareThumbnailMutex.tryLock())
+            try {
+                repeat(10) { index ->
+                    if (index != 0) delay(3000)
+                    currentCoroutineContext().ensureActive()
+                    checkOwner()
+                    val photo = driver.thumbnailCaptureCoordinator.capture(quality = thumbnailQuality).getOrThrow()
+                    checkOwner()
+                    receive(photo.bytes)
+                }
+                delay(3000) // Keep the last frame visible for the same interval.
+            } finally { hardwareThumbnailMutex.unlock() }
+        } finally { mutex.unlock() }
     }
 
     private suspend fun receiveReadyAiThumbnail() {
@@ -184,7 +215,7 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
             override suspend fun <T> withSession(deviceId: String, allowed: () -> Boolean,
                 block: suspend (com.halo.sdk.runtime.wearables.media.DeviceMediaSession) -> T): T =
                 withFileSession(deviceId, allowed, block)
-        }, mediaImporter, canManageFiles)
+        }, mediaImporter, canManageFiles, GlassesSyncQueue::approved)
 
     /** Compatibility action: first lists files; deliberate selections are imported by the file panel. */
     suspend fun sync() { driver.activeDeviceId?.let { files.refresh(it) } }
@@ -215,12 +246,16 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
 
     private suspend fun <T> withFileSession(device: String, allowed: () -> Boolean,
         block: suspend (com.halo.sdk.runtime.wearables.media.DeviceMediaSession) -> T): T {
-        check(mutex.tryLock()) { "Glasses capture or transfer already running" }
         var transfer: HeyCyanTransferCoordinator? = null
         var staging: File? = null
         var retained = false
         var downloadAttempted = false
-        fun current() = driver.activeDeviceId == device && allowed() && canManageFiles()
+        // The file manager supplies either the foreground policy or one exact service grant.
+        val expected = requireNotNull(driver.deviceState.value.transportIdentity)
+        fun current() = driver.activeDeviceId == device && allowed() &&
+            driver.deviceState.value.transportIdentity === expected &&
+            driver.deviceState.value.connection == com.halo.drivers.heycyan.protocol.HeyCyanConnectionState.READY
+        check(mutex.tryLock()) { "Glasses capture or transfer already running" }
         try {
             browseExpiry?.cancel(); browseExpiry = null
             val saved = com.halo.app.di.ManualDependencyGraph.deviceRegistry.getDevice(device)
@@ -230,9 +265,11 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
             val identity = requireNotNull(driver.deviceState.value.transportIdentity)
             var api: HeyCyanMediaApi? = null
             val previous = browsedSession.also { browsedSession = null }
-            val reusable = previous?.takeIf { it.deviceId == device && it.identity === identity && it.permitted() &&
+            val reusable = previous?.takeIf { it.deviceId == device && it.identity === identity && (it.permitted() || GlassesSyncQueue.ownsLink(device)) &&
                 wifi.state.value == WifiConnectionState.CONNECTED }
             if (previous != null && reusable == null) previous.transfer.closeSession().getOrThrow()
+            // New Android peer selections are interactive and can only begin in Halo.
+            check(reusable != null || canManageFiles()) { "Return to Halo and select a Wi-Fi peer" }
             val inventory = FreshHeyCyanMediaInventory(driver.heyCyanEvents,
                 request = { driver.capabilityController.execute(HeyCyanOperation.GetMediaInventory).getOrThrow() },
                 deviceIsCurrent = { id -> id == device && current() &&
@@ -241,7 +278,12 @@ class HeyCyanCaptureCoordinator(private val context: Context, private val driver
             val coordinator = reusable?.transfer ?: HeyCyanTransferCoordinator(driver.capabilityController,
                 DeviceStateWifiCredentialProvider(driver.deviceState), wifi,
                 HeyCyanMediaApiFactory { address -> DefaultHeyCyanMediaApi(address,
-                    connectionFactory = { url -> check(current()); wifi.openConnection(url) }).also { api = it } },
+                    connectionFactory = { url ->
+                        // A retained browse owns this factory, even after its foreground predicate expires.
+                        check(driver.deviceState.value.transportIdentity === identity &&
+                            (current() || GlassesSyncQueue.ownsLink(device)))
+                        wifi.openConnection(url)
+                    }).also { api = it } },
                 driver.resourceArbiter, deviceIsCurrent = { id -> id == device && current() },
                 pendingInventory = { id -> inventory.read(id) },
                 cleanupDeviceIsCurrent = { id -> id == device && driver.activeDeviceId == device &&

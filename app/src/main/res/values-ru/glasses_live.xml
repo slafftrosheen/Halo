@@ -1,0 +1,31 @@
+<resources>
+    <string name="gl_sync">Импорт с очков</string>
+    <string name="gl_keep_open">Оставайтесь в Halo до начала копирования.</string>
+    <string name="gl_saved">Обработано %1$d из %2$d</string>
+    <string name="gl_background">Продолжить в фоне</string>
+    <string name="gl_background_help">В библиотеку попадут только эти файлы. Когда начнётся копирование, можно переключиться на другое приложение. Импорт остановится при блокировке телефона, потере связи или через 30 минут.</string>
+    <string name="gl_sync_failed">Проверьте уведомления и подключение или отключите копирование в фоне.</string>
+    <string name="gl_background_active">Копирование в фоне. Можно сменить приложение.</string>
+    <string name="gl_retry">Проверить файлы с ошибками</string>
+    <string name="gl_stills">Фото по Bluetooth</string>
+    <string name="gl_live">Видео в реальном времени</string>
+    <string name="gl_start">Начать просмотр</string>
+    <string name="gl_stop">Остановить просмотр</string>
+    <string name="gl_stills_help">До 10 фото с интервалом от 3 секунд. Очки могут сохранить снимки. Halo не отправит их в сеть. Снимайте только с разрешения.</string>
+    <string name="gl_tune_help">Включить камеру и передать очкам данные временной точки доступа? Видео только на телефоне, без звука и записи. После остановки точка доступа отключится.</string>
+    <string name="gl_eye_help">Включить камеру и подключиться к Wi-Fi очков? Выберите свои очки при запросе. Видео только на телефоне, без звука и записи.</string>
+    <string name="gl_frame">Фото %1$d из 10</string>
+    <string name="gl_permission_missing">Разрешите доступ к ближайшим устройствам и локальной сети в настройках.</string>
+    <string name="gl_permission_ready">Доступ разрешён. Нажмите ещё раз для проверки.</string>
+    <string name="gl_requires_q">Для просмотра по Wi-Fi нужен Android 10 или новее.</string>
+    <string name="gl_restricted">Разблокируйте Halo в режиме для взрослых для доступа к камере.</string>
+    <string name="gl_changed">Устройство изменилось. Проверьте подключение и повторите.</string>
+    <string name="gl_failure">Нет видео. Проверьте Wi-Fi и камеру очков и повторите.</string>
+    <string name="gl_still_failure">Просмотр прерван. Проверьте Bluetooth и камеру.</string>
+    <string name="gl_buffer">Ожидание видео…</string>
+    <string name="gl_playing">В эфире · Без звука</string>
+    <string name="gl_join">Выберите сеть Wi-Fi очков в Android.</string>
+    <string name="gl_choose">Выберите очки среди устройств Wi-Fi Direct поблизости.</string>
+    <string name="gl_request_camera">Ожидание камеры…</string>
+    <string name="gl_hotspot">Запуск временной точки доступа…</string>
+</resources>

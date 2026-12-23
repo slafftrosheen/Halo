@@ -1,0 +1,185 @@
+package com.halo.app.capture
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import com.halo.app.R
+import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.ui.mini.HaloHostVisibility
+import com.halo.drivers.heycyan.protocol.HeyCyanConnectionState
+import com.halo.sdk.runtime.wearables.media.*
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+internal class SyncRun(
+    val batch: DeviceMediaBatch, val manager: DeviceMediaManager, val permitted: () -> Boolean,
+) {
+    val id = UUID.randomUUID().toString()
+    val claimed = AtomicBoolean()
+    val revoked = AtomicBoolean()
+    private val began = SystemClock.elapsedRealtime()
+    fun valid() = !revoked.get() && SystemClock.elapsedRealtime() - began in 0L..1_800_000L &&
+        runCatching { permitted() }.getOrDefault(false)
+}
+
+/** Process-local only. A stale Intent cannot recreate an import after process death. */
+internal object GlassesSyncQueue {
+    private val pending = MutableStateFlow<SyncRun?>(null)
+    val current = pending.asStateFlow()
+    private val failedStart = MutableStateFlow<String?>(null)
+    val failedVersion = failedStart.asStateFlow()
+    fun approved(batch: DeviceMediaBatch) = pending.value?.let {
+        it.batch === batch && it.claimed.get() && it.valid()
+    } == true
+    fun ownsLink(id: String) = pending.value?.let { it.batch.deviceId == id && approved(it.batch) } == true
+
+    fun start(context: Context, batch: DeviceMediaBatch, revision: Long) {
+        Graph.kidsPreferences.requireAdultAction(revision)
+        check(HaloHostVisibility.active.value && Graph.glassesExportAllowed())
+        val driver = Graph.heyCyanDriver
+        val owner = requireNotNull(driver.deviceState.value.transportIdentity)
+        val manager = requireNotNull(Graph.hostGraph.captureCoordinator).files
+        val app = context.applicationContext
+        val keyguard = app.getSystemService(KeyguardManager::class.java)
+        val permissions = com.halo.app.wearables.glassesWifiPermissions()
+        enqueue(app, SyncRun(batch, manager) {
+            Graph.kidsPreferences.requireAdultAction(revision)
+            val state = driver.deviceState.value
+            permissions.all { app.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED } &&
+                !Graph.isHaloPaused() && keyguard?.isDeviceLocked == false &&
+                driver.activeDeviceId == batch.deviceId && state.transportIdentity === owner &&
+                state.connection == HeyCyanConnectionState.READY
+        })
+    }
+
+    internal fun enqueue(context: Context, run: SyncRun) {
+        val batch = run.batch
+        val state = run.manager.state.value
+        check(!state.busy && state.deviceId == batch.deviceId && state.sourceVersion == batch.sourceVersion &&
+            state.files.count { it.token in batch.tokens } == batch.tokens.size && run.valid())
+        val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.gl_sync),
+            NotificationManager.IMPORTANCE_LOW))
+        check(notificationAvailable(notifications))
+        check(pending.compareAndSet(null, run))
+        failedStart.value = null
+        try {
+            val service = Intent(context, GlassesSyncService::class.java).putExtra("job", run.id)
+            checkNotNull(context.startForegroundService(service))
+            android.os.Handler(context.mainLooper).postDelayed({
+                if (!run.claimed.get()) release(run)
+            }, 15_000)
+        } catch (error: Exception) { release(run); throw error }
+    }
+
+    fun release(run: SyncRun) {
+        run.revoked.set(true)
+        if (pending.compareAndSet(run, null) && run.manager.state.value.sourceVersion == run.batch.sourceVersion) {
+            // No transfer began, so there is no manager receipt to display.
+            failedStart.value = run.batch.sourceVersion
+        }
+    }
+    fun notificationAvailable(manager: NotificationManager) = manager.areNotificationsEnabled() &&
+        (manager.getNotificationChannel(CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_NONE) != NotificationManager.IMPORTANCE_NONE
+
+    const val CHANNEL = "glasses_transfer"
+}
+
+class GlassesSyncService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var running: SyncRun? = null
+    private var work: Job? = null
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val id = intent?.getStringExtra("job")
+        if (intent?.action == CANCEL) {
+            if (running?.id == id) { running?.revoked?.set(true); work?.cancel() }
+            if (running == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val run = GlassesSyncQueue.current.value?.takeIf { it.id == id }
+        if (run == null || running != null || !run.claimed.compareAndSet(false, true)) {
+            if (running == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        running = run
+        try {
+            startForeground(NOTICE, notification(run, 0, 0))
+        } catch (_: Exception) {
+            GlassesSyncQueue.release(run)
+            running = null
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        work = scope.launch(start = CoroutineStart.LAZY) {
+            val monitor = launch monitor@{
+                val notices = requireNotNull(getSystemService(NotificationManager::class.java))
+                var last = -1 to -1
+                while (isActive) {
+                    if (!run.valid() || !runCatching { GlassesSyncQueue.notificationAvailable(notices) }.getOrDefault(false)) {
+                        run.revoked.set(true)
+                        work?.cancel()
+                        return@monitor
+                    }
+                    val state = run.manager.state.value
+                    val counts = state.saved.size to state.currentItem
+                    if (state.busy && state.deviceId == run.batch.deviceId && counts != last) {
+                        runCatching { notices.notify(NOTICE, notification(run, counts.first, counts.second)) }
+                            .onFailure { run.revoked.set(true); work?.cancel() }
+                        last = counts
+                    }
+                    delay(500)
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) { run.manager.importApproved(run.batch) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Manager retains the exact completed, partial or failed state. */ }
+            finally {
+                monitor.cancel()
+                GlassesSyncQueue.release(run)
+                running = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        work?.start()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running?.let { GlassesSyncQueue.release(it) }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun notification(run: SyncRun, done: Int, current: Int): Notification {
+        val stop = Intent(this, GlassesSyncService::class.java).setAction(CANCEL).putExtra("job", run.id)
+        val action = PendingIntent.getService(this, run.id.hashCode(), stop,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val total = run.batch.tokens.size
+        return Notification.Builder(this, GlassesSyncQueue.CHANNEL)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            .setSmallIcon(R.drawable.ic_halo_brand_halo)
+            .setContentTitle(getString(R.string.gl_sync))
+            .setContentText(if (current == 0) getString(R.string.gl_keep_open)
+                else getString(R.string.gl_saved, done, total))
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setProgress(total, done, current == 0).setOnlyAlertOnce(true).setOngoing(true)
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,
+                getString(android.R.string.cancel), action).build()).build()
+    }
+
+    private companion object {
+        const val CANCEL = "com.halo.cancel.glasses.import"
+        const val NOTICE = 90671
+    }
+}

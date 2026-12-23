@@ -31,6 +31,7 @@ data class NativeSnapshot(
     val mediaCounts: List<Long>? = null,
     val wifiSsid: String? = null,
     val mediaEndpoint: String? = null,
+    val previewEndpoint: String? = null,
     val wifiFailure: Int? = null,
     val cameraAvailable: Boolean? = null,
     val aiPhotoAvailable: Boolean = false,

@@ -1,0 +1,31 @@
+<resources>
+    <string name="gl_sync">Import z okularów</string>
+    <string name="gl_keep_open">Pozostań w Halo do rozpoczęcia kopiowania.</string>
+    <string name="gl_saved">Przetworzono %1$d z %2$d</string>
+    <string name="gl_background">Kontynuuj w tle</string>
+    <string name="gl_background_help">Do biblioteki trafią tylko te pliki. Po rozpoczęciu kopiowania możesz zmienić aplikację. Import zatrzyma się po zablokowaniu telefonu, utracie połączenia lub po 30 minutach.</string>
+    <string name="gl_sync_failed">Sprawdź powiadomienia i połączenie lub wyłącz kopiowanie w tle.</string>
+    <string name="gl_background_active">Kopiowanie w tle. Możesz zmienić aplikację.</string>
+    <string name="gl_retry">Sprawdź pliki z błędami</string>
+    <string name="gl_stills">Podgląd zdjęć przez Bluetooth</string>
+    <string name="gl_live">Wideo na żywo</string>
+    <string name="gl_start">Rozpocznij podgląd</string>
+    <string name="gl_stop">Zatrzymaj podgląd</string>
+    <string name="gl_stills_help">Do 10 zdjęć w odstępach co najmniej 3 sekund. Okulary mogą je zapisać. Halo nie wyśle ich do sieci. Fotografuj tylko za zgodą.</string>
+    <string name="gl_tune_help">Włączyć kamerę i przekazać okularom dane tymczasowego hotspotu? Wideo tylko na tym telefonie, bez dźwięku i nagrywania. Zatrzymanie zamknie hotspot.</string>
+    <string name="gl_eye_help">Włączyć kamerę i połączyć się z Wi-Fi okularów? Po wyświetleniu monitu wybierz swoje okulary. Wideo lokalne, bez dźwięku i nagrywania.</string>
+    <string name="gl_frame">Zdjęcie %1$d z 10</string>
+    <string name="gl_permission_missing">W ustawieniach zezwól na dostęp do urządzeń w pobliżu i sieci lokalnej.</string>
+    <string name="gl_permission_ready">Dostęp przyznany. Dotknij ponownie, aby sprawdzić.</string>
+    <string name="gl_requires_q">Podgląd przez Wi-Fi wymaga Androida 10 lub nowszego.</string>
+    <string name="gl_restricted">Odblokuj Halo w trybie dla dorosłych, aby użyć kamery.</string>
+    <string name="gl_changed">Zmieniono urządzenie. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="gl_failure">Brak obrazu. Sprawdź Wi-Fi i kamerę okularów, a potem spróbuj ponownie.</string>
+    <string name="gl_still_failure">Podgląd przerwany. Sprawdź Bluetooth i kamerę.</string>
+    <string name="gl_buffer">Oczekiwanie na obraz…</string>
+    <string name="gl_playing">Na żywo · Bez dźwięku</string>
+    <string name="gl_join">Wybierz Wi-Fi okularów w systemie Android.</string>
+    <string name="gl_choose">Wybierz okulary spośród pobliskich urządzeń Wi-Fi Direct.</string>
+    <string name="gl_request_camera">Oczekiwanie na kamerę…</string>
+    <string name="gl_hotspot">Uruchamianie tymczasowego hotspotu…</string>
+</resources>

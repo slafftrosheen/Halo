@@ -1,0 +1,31 @@
+<resources>
+    <string name="gl_sync">Imports no brillēm</string>
+    <string name="gl_keep_open">Palieciet Halo, līdz sākas kopēšana.</string>
+    <string name="gl_saved">Apstrādāti %1$d no %2$d</string>
+    <string name="gl_background">Turpināt fonā</string>
+    <string name="gl_background_help">Bibliotēkā nonāks tikai šie faili. Kad sāksies kopēšana, varat pārslēgt lietotnes. Imports apstāsies, bloķējot tālruni, zūdot savienojumam vai pēc 30 minūtēm.</string>
+    <string name="gl_sync_failed">Pārbaudiet paziņojumus un savienojumu vai izslēdziet kopēšanu fonā.</string>
+    <string name="gl_background_active">Kopēšana fonā. Varat mainīt lietotni.</string>
+    <string name="gl_retry">Pārskatīt failus ar kļūdām</string>
+    <string name="gl_stills">Fotoattēlu priekšskatījums ar Bluetooth</string>
+    <string name="gl_live">Tiešraide</string>
+    <string name="gl_start">Sākt priekšskatījumu</string>
+    <string name="gl_stop">Apturēt priekšskatījumu</string>
+    <string name="gl_stills_help">Līdz 10 fotoattēliem ar vismaz 3 sekunžu intervālu. Brilles tos var saglabāt. Halo tos neaugšupielādēs. Fotografējiet tikai ar atļauju.</string>
+    <string name="gl_tune_help">Ieslēgt kameru un nosūtīt šīm brillēm pagaidu tīklāja piekļuves datus? Video tikai šajā tālrunī, bez skaņas un ieraksta. Apturot tīklājs tiks slēgts.</string>
+    <string name="gl_eye_help">Ieslēgt kameru un pievienoties briļļu Wi-Fi? Pēc pieprasījuma izvēlieties savas brilles. Vietējs video bez skaņas un ieraksta.</string>
+    <string name="gl_frame">Fotoattēls %1$d no 10</string>
+    <string name="gl_permission_missing">Iestatījumos atļaujiet piekļuvi tuvumā esošajām ierīcēm un lokālajam tīklam.</string>
+    <string name="gl_permission_ready">Piekļuve atļauta. Pieskarieties vēlreiz, lai pārskatītu.</string>
+    <string name="gl_requires_q">Šim Wi-Fi priekšskatījumam vajag Android 10 vai jaunāku versiju.</string>
+    <string name="gl_restricted">Lai lietotu kameru, atbloķējiet Halo pieaugušo režīmā.</string>
+    <string name="gl_changed">Ierīce mainījās. Pārbaudiet savienojumu un mēģiniet vēlreiz.</string>
+    <string name="gl_failure">Nav video. Pārbaudiet Wi-Fi un briļļu kameru un mēģiniet vēlreiz.</string>
+    <string name="gl_still_failure">Priekšskatījums pārtraukts. Pārbaudiet Bluetooth un kameru.</string>
+    <string name="gl_buffer">Gaida video…</string>
+    <string name="gl_playing">Tiešraide · Bez skaņas</string>
+    <string name="gl_join">Android sistēmā izvēlieties briļļu Wi-Fi.</string>
+    <string name="gl_choose">Izvēlieties savas brilles no tuvumā esošajām Wi-Fi Direct ierīcēm.</string>
+    <string name="gl_request_camera">Gaida kameru…</string>
+    <string name="gl_hotspot">Palaiž pagaidu tīklāju…</string>
+</resources>
