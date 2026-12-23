@@ -6,15 +6,15 @@ Open **Devices**, select the saved glasses and wait for a ready connection. On a
 
 On TuneBuds, start with the device default. Low, balanced and high send different quality presets. Actual resolution and latency depend on firmware.
 
-Once an image appears, **On-device AI** offers **Text** for printed Latin text and **Scene** for a possible image label. Both start off. Video is sampled every 2.5 seconds after the last analysis finishes. Photos are processed once each. Local recognition can be wrong. Camera text is displayed as data and cannot run a command. **Stop and review this frame** passes one JPEG to the existing temporary review flow. Use that review for a question or save. This step does not automatically send a frame to a provider. The review image is a preview, with no claim to original resolution.
+Once an image appears, **On-device AI** offers **Text** for printed Latin text and **Scene** for a possible image label. Choose **Translate** to read text with a source and target language. Recognized phrases use the offline phrasebook first. Otherwise, Halo translates up to six lines with installed models. If a pack is missing, the original text stays visible. Install the pack in Translate and try again. Latin text works best. All modes start off. Video is sampled every 2.5 seconds after the last analysis finishes. Photos are processed once each. Local recognition can be wrong. Camera text is displayed as data and cannot run a command. Select text to copy it. After a result appears, **Stop and review analyzed frame** uses that sample even if the glasses move. Without a result, review takes the current frame. The temporary review receives one JPEG. Use that review for a question or save. This step does not automatically send a frame to a provider. The review image is a preview, with no claim to original resolution.
 
 **Stop preview** closes the view. Leaving Halo, loss of the pair, a lock or a policy change ends the session. A request already delivered to the hardware may still finish. If the link drops, check the camera on the glasses before trying again. The preview has no audio, cloud analysis, recording or public broadcast. The Android preview dialog uses a secure window.
 
-For an original, open **Browse files** with the HeyCyan pair, choose the Wi-Fi Direct peer, select up to 16 files and check the names. The background switch starts off for each batch. Enable **Continue in background**, allow notifications, then confirm the import. Keep Halo open through peer selection and the start of copying. Switch apps while the phone remains unlocked. Cancel in Halo or from the notification. Open Library to check completed items. **Review failed files** offers just the failed subset after a partial import.
+For an original, open **Browse files**. Choose the Wi-Fi Direct peer for HeyCyan or EyeVue Direct. Approve the glasses network for EyeVue T or SK, or the temporary phone hotspot for TuneBuds. Wait for the list, select up to 16 files and check the names. The EyeVue and TuneBuds browser closes after two minutes of inactivity. A confirmed transfer keeps the session alive. The background switch starts off for each batch. Enable **Continue in background**, allow notifications, then confirm the import. Keep Halo open through peer selection and the start of copying. Switch apps while the phone remains unlocked. Cancel in Halo or from the notification. Open Library to check completed items. **Review failed files** offers just the failed subset after a partial import.
 
 ### Auto-sync
 
-After **Browse files** connects to the selected peer, tap **Auto-sync** while the connection is still ready. Select photos, videos or audio. New photos are the default. **Include existing files** opts in to matching files from the original listing, regardless of the search filter. Confirm **Start sync**. If the device reports no pending files, Halo skips Wi-Fi. Take a photo and browse again to establish a transfer session.
+After **Browse files** connects to the selected peer, tap **Auto-sync** while the connection is still ready. Choose 5, 15 or 30 minutes and select photos, videos or audio. A countdown appears in Halo and the transfer notification. New photos are the default. **Include existing files** opts in to matching files from the original listing, regardless of the search filter. Confirm **Start sync**. If a HeyCyan pair reports no pending files, Halo skips Wi-Fi. Take a photo and browse again to establish a transfer session.
 
 The existing link is checked every 15 seconds between transfers. A new item must appear unchanged twice. A reused ID from the baseline is excluded from new-only mode. Unrecognized types are skipped. The grant covers 16 attempts at most, in manifest order, with up to 256 MiB per file. Already imported files can count toward the limit. The current session never retries a failed or uncertain item. A recent unplugged battery report of 15% or lower stops automatic copying. **Stop sync** is available on screen and in the notification. A firmware that closes its HTTP server after download or disables the shutter in transfer mode can end or restrict this workflow.
 
@@ -31,6 +31,14 @@ The existing link is checked every 15 seconds between transfers. A new item must
 | HeyCyan / COLMI A2 | Uses the existing verified thumbnail capture and media inventory paths. No inferred RTSP, firmware or diagnostic commands were added. A real A2 capture or authoritative vendor documentation is required before enabling additional wire operations. |
 | Other families | No inferred driver from a paired audio endpoint. See the [parity table](CYANBRIDGE-SAMPLE-PARITY.md) for excluded families and capabilities. |
 
+### Original files
+
+- [EyeVue reference](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/eyevue/EyevueMediaSync.kt) uses separate file and live requests. T reads JSON from `app/getfilelist`. SK and Direct read XML from `?custom=1&cmd=3015` and resolve bare filenames under `DCIM/100HUNTI`.
+- [TuneBuds file startup](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsFileStartup.kt) and [manifest reference](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsMediaSync.kt) inform the E6/E7 handshake and `media.config` reader. The original port is preserved. The fallback is 8080. Lines, JSON lists and files objects are accepted.
+- The file client accepts only the chosen private address and port, with no redirects or proxy. A 1 MiB list limit, 5,000-entry cap, size checks and SHA-256 digest precede Library import. Halo removes temporary files after the operation. HTTP can be unencrypted. Use only a trusted pair and check the network prompt. The digest identifies content and cannot authenticate the glasses.
+
+### Preview transport
+
 Playback uses [Android Media3 RTSP](https://developer.android.com/media/media3/exoplayer/rtsp) with interleaved RTP over TCP. H.264 needs SPS/PPS in the session description. Only a private numeric IPv4 endpoint on the selected link can open a socket. No default-network fallback, host lookup, cross-endpoint redirect, VLC relay or UDP fallback. The UI shows live status only after the first rendered frame. Missing or stalled video times out.
 
 ## Verification boundaries
@@ -38,6 +46,26 @@ Playback uses [Android Media3 RTSP](https://developer.android.com/media/media3/e
 Camera activation, temporary credentials, Android network selection and continued copying are deliberate foreground decisions. No new assistant command or automatic policy grant was added. Existing tool, review and discovery routes retain their original scope. Voice, Power, cloud, physical network switching, firmware behavior, hardware cleanup and battery impact require separate tests.
 
 On each real pair, verify camera availability, recording conflict handling, first frame, motion, stop, link loss, lock, backgrounding and reconnect. Verify the camera actually stops and the phone returns to its former Wi-Fi. On A2, compare the selected manifest with Library, cancel midway, check partial results, repeat with a locked phone and confirm that no other files appear. Run Android 17 local network permission checks separately from the API 35 emulator.
+
+## Native albums, timed sync and translation acceptance on 2026-12-23
+
+Source commit `cc8023e72ae95dce1c89f5d57ef98b302316efe3`. Both Android debug signatures and installed APK digests matched on HaloConsole35, Android 15 (API 35), x86_64.
+
+| Package | SHA-256 |
+|---|---|
+| Halo | `7032CD0538DD4CDFCEB06C3FB2CA578E485114715AE3AF5425764DBA49E0FEAE` |
+| Tests | `45131CF571DFAFCFC645CF906878D6F5D2949BA4777D096725E533C6FAF566DA` |
+
+One targeted Gradle invocation passed, with 407 JVM test results across five modules including up-to-date tasks. Twelve Android tests passed across PlannerDeviceTest, GlassesGalleryDeviceTest, GlassesControlsDeviceTest, GlassesSyncDeviceTest, GlassesVideoDeviceTest and NativeFileDeviceTest. Synthetic calendar, gallery and live fixtures were enabled on the emulator. No full haloVerify.
+
+| Area | Verified | Limits |
+|---|---|---|
+| NativeMediaCatalog and NativeFileTransport | JVM coverage for EyeVue JSON and XML, TuneBuds lines and JSON, unsafe paths, oversized and nested lists, conflicting metadata, private endpoints and simulated startup. Android loopback HTTP listed, revalidated and downloaded a file, checked its digest, refused a redirect on the second file, returned a partial receipt and removed staging files. | The Android test substituted the socket destination and importer. Real remote content, a native Library write, pairing, AP and hotspot selection, idle disconnect and radio teardown are NOT_RUN. |
+| DeviceMediaManager and GlassesSyncService | Duration validation, five-minute selection, type review, Android foreground notification, cancellation, completion and stable photo filtering after the activity left the foreground. No service left running at inspection. | Synthetic transport, save and access predicates. Real elapsed expiry, power management, battery and lock checks on each family are NOT_RUN. |
+| CameraLens | Generated text, scene mode, offline phrase translation of Hello! to Здравствуйте!, analyzed bitmap identity and synthetic H.264 RTSP playback with player release. | No real scene accuracy measurement, installed neural translation pack, cloud call, physical camera or live firmware. |
+| UI | Picsart geometry checks at width 320, rendered English translation and sync review, cold start and Devices → Add device → Find glasses through the Bluetooth permission explanation. | Physical pairing, larger fonts and localized screen review remain open. |
+
+The selected-device screen owns opening NativeFileWindow and granting the session. DeviceMediaTools selects the active manager by exact device ID. Existing ToolOperability v1 status, refresh, import with current version and tokens, and cancellation by operation ID stay under `halo.devices.files`. The registered contract tests passed. A tool call cannot open a native Wi-Fi window, choose a peer, grant background access, run a live camera or submit recognized text. No raw discovery or A2 wire changes. Real chat routing with a native pair, spoken input, Power and provider acceptance are NOT_RUN.
 
 ## Auto-sync and local camera AI acceptance on 2026-12-23
 
@@ -61,7 +89,7 @@ The combined targeted Gradle gate passed with 400 JVM results, including up-to-d
 - NativeDeviceStatusActions owns the selected UI and assistant session. ToolOperability v1 QUERY under `halo.devices.native.status` retains `halo_native_device_status` and `halo_native_device_refresh`. The registered contract review passed in NativeDeviceStatusToolsTest. An explicit request such as “Measure the tilt of my Frame” needs the exact device and a current source version. Refresh operation `orientation` returns the three angle fields only for that sample. Other operations return null angles. The driver consumes the version under its workflow lock. No arbitrary command, automatic replay or connection takeover is allowed.
 - DeviceMediaManager owns both paths. DeviceMediaToolsTest passed the registered file contract review. Existing status and exact-operation cancellation remain available to authorized tools. The protected grant for future files requires the visible type and existing-file review on a selected Wi-Fi link. A normal file import cannot request a watch. It remains scoped to its exact tokens.
 - Camera activation, network credentials, choosing an image to review and on-frame recognition require direct user action in a visible preview. No assistant tool can start a camera loop or submit a frame from this UI. Existing contextual review, Kids, privacy and approval controls remain in effect. Real typed conversation routing, spoken recognition, Power, cloud and physical device qualification for the new features are NOT_RUN.
-- USB installation was separately verified on the Xiaomi for the **earlier** build below. The newer package was installed only on the emulator.
+- The Xiaomi was subsequently updated in place to the application hash above. ADB package readback matched. This verifies installation only.
 
 ## Earlier software acceptance on 2026-12-23
 
