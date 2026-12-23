@@ -1,6 +1,6 @@
 # Brilliant Labs Frame — status adapter
 
-Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** This is the first Frame adapter slice: identity, firmware and battery. It does not provide Frame display, camera, microphone, IMU/tap streams, companion script deployment or Brilliant Labs Halo compatibility.
+Source implementation added 2026-11-11 for #66. **Physical qualification NOT_RUN.** The adapter reads identity, firmware and battery. A separate user request reads one orientation sample on links with sufficient payload capacity. It does not provide Frame display, camera, microphone, IMU/tap streams, companion script deployment or Brilliant Labs Halo compatibility.
 
 ## Evidence and provenance
 
@@ -19,15 +19,16 @@ Original Kotlin implementation from the manufacturer's protocol documentation; n
 | Status | Cached exact saved-session snapshot, or explicit battery / hardware-and-firmware refresh. Unknown charging remains unknown. |
 | Access | Status owner shared by selected-device UI and typed assistant tools; current foreground/unlock/grown-up access and remote disclosure rechecks. |
 | Failure | Timeout, cancellation, malformed reply, EOF or link loss retires the link. Late responses cannot satisfy a new operation. |
-| Capability | Only BATTERY / DEVICE_INFO. No capture or display capability is published for this adapter. |
+| Orientation | The [Frame IMU reference](https://docs.brilliant.xyz/frame/frame-sdk-lua/) describes the pitch, roll and heading table. A fixed expression samples it once, returning three bounded numbers. No sensor callback or sampling configuration changes. |
+| Capability | BATTERY / DEVICE_INFO plus ORIENTATION if its entire expression fits in the observed MTU. No capture or display capability is published for this adapter. |
 
 ## User journey
 
 1. Add glasses; select the exact nearby endpoint and **Brilliant Labs Frame** family.
 2. Accept Android pairing if requested. The device must be idle and able to evaluate Lua expressions. A running `main.lua` may prevent responses.
 3. Halo reads model, firmware and battery before reporting READY. A `Halo` hardware response is rejected even if UUIDs match.
-4. Saved device controls offer battery and information refresh, connect/disconnect and the existing auto-connect preference. Camera, storage, time-sync and recording controls are absent.
-5. Assistant: list saved devices, select its exact `deviceId`, call `halo_native_device_status`, then `halo_native_device_refresh` with that status's `sourceVersion` and `operation` = `battery` or `information`.
+4. Saved device controls offer **Measure tilt** on supported links, battery and information refresh, connect/disconnect and the existing auto-connect preference. Camera, storage, time-sync and recording controls are absent.
+5. Assistant: list saved devices, select its exact `deviceId`, call `halo_native_device_status`, then `halo_native_device_refresh` with that status's `sourceVersion` and `operation` = `battery`, `information` or `orientation`. The last option requires the ORIENTATION capability. Only the explicit orientation refresh returns sampled angles. The on-screen guide illustrates the last roll measurement and must not be used for navigation.
 
 A refresh version is consumed under the driver workflow lock before writing, including uncertain failures. A new response/reconnect invalidates old versions. No automatic replay of refresh tools. Existing saved-device reconnect remains the common bounded reconnect coordinator; it does not install scripts or reset a busy device.
 
@@ -38,6 +39,7 @@ Halo sends **no** break (`0x03`), reset (`0x04`), `frame.update`, file write, ca
 | Case | Expected observation | Result |
 |---|---|---|
 | Idle, unbonded Frame selected explicitly | Android pairing; exact GATT/MTU; three replies; READY; saved identity | NOT_RUN |
+| Measure tilt | One nonce-correlated result. Compare displayed angles against a known orientation. A small MTU must still allow basic status. | NOT_RUN |
 | User declines pairing / removes bond | No READY; no unapproved background rebond | NOT_RUN |
 | Existing script occupies REPL | Bounded timeout; program intact; no break/reset/file traffic | NOT_RUN |
 | Brilliant Labs Halo selected as Frame | Reject hardware identity; no subsequent commands after mismatch | NOT_RUN |

@@ -4,20 +4,30 @@
 
 Open **Devices**, select the saved glasses and wait for a ready connection. On a camera-capable EyeVue or TuneBuds pair, choose **Live video**. Review the network change before starting. On HeyCyan, **Bluetooth photo preview** takes up to ten separate pictures, at least three seconds apart. The glasses may keep photos. Ask permission before photographing anyone.
 
+On TuneBuds, start with the device default. Low, balanced and high send different quality presets. Actual resolution and latency depend on firmware.
+
+Once an image appears, **On-device AI** offers **Text** for printed Latin text and **Scene** for a possible image label. Both start off. Video is sampled every 2.5 seconds after the last analysis finishes. Photos are processed once each. Local recognition can be wrong. Camera text is displayed as data and cannot run a command. **Stop and review this frame** passes one JPEG to the existing temporary review flow. Use that review for a question or save. This step does not automatically send a frame to a provider. The review image is a preview, with no claim to original resolution.
+
 **Stop preview** closes the view. Leaving Halo, loss of the pair, a lock or a policy change ends the session. A request already delivered to the hardware may still finish. If the link drops, check the camera on the glasses before trying again. The preview has no audio, cloud analysis, recording or public broadcast. The Android preview dialog uses a secure window.
 
 For an original, open **Browse files** with the HeyCyan pair, choose the Wi-Fi Direct peer, select up to 16 files and check the names. The background switch starts off for each batch. Enable **Continue in background**, allow notifications, then confirm the import. Keep Halo open through peer selection and the start of copying. Switch apps while the phone remains unlocked. Cancel in Halo or from the notification. Open Library to check completed items. **Review failed files** offers just the failed subset after a partial import.
 
-- A service can continue a single confirmed batch for up to 30 minutes. Lock, pause, Kids restrictions, permission loss, connection replacement or loss of the pair invalidate the grant. Completed saves remain. A cancelled operation can require a new selection.
-- The [connected-device foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types#connected-device) receives only a random job ID. No file paths or passwords are passed through its intents. An in-memory grant checks the exact batch object, manifest version, tokens and owner. Halo rechecks the remote list before downloading. Selection metadata cannot detect a file replaced with identical metadata. The Library import checks downloaded bytes.
-- The service cannot authorize ordinary foreground tools, initiate unattended scans or resume after process death. There is no automatic Gallery publication, source deletion, upload, periodic import or automatic reconnect. Gallery export remains a separate decision.
+### Auto-sync
+
+After **Browse files** connects to the selected peer, tap **Auto-sync** while the connection is still ready. Select photos, videos or audio. New photos are the default. **Include existing files** opts in to matching files from the original listing, regardless of the search filter. Confirm **Start sync**. If the device reports no pending files, Halo skips Wi-Fi. Take a photo and browse again to establish a transfer session.
+
+The existing link is checked every 15 seconds between transfers. A new item must appear unchanged twice. A reused ID from the baseline is excluded from new-only mode. Unrecognized types are skipped. The grant covers 16 attempts at most, in manifest order, with up to 256 MiB per file. Already imported files can count toward the limit. The current session never retries a failed or uncertain item. A recent unplugged battery report of 15% or lower stops automatic copying. **Stop sync** is available on screen and in the notification. A firmware that closes its HTTP server after download or disables the shutter in transfer mode can end or restrict this workflow.
+
+- The service supports a single confirmed batch or a time-limited auto-sync session for up to 30 minutes. Lock, pause, Kids restrictions, permission loss, connection replacement or loss of the pair invalidate the grant. Completed saves remain. A cancelled operation can require a new selection.
+- The [connected-device foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types#connected-device) receives only a random job ID. No file paths or passwords are passed through its intents. An in-memory grant checks the exact grant object, initial manifest version, batch tokens or approved types, and owner. Halo rechecks the remote list before downloading. Selection metadata cannot detect a file replaced with identical metadata. The Library import checks downloaded bytes.
+- The service cannot authorize ordinary foreground tools, initiate unattended scans or resume after process death. There is no automatic Gallery publication, source deletion, upload, polling outside the session or automatic reconnect. Gallery export remains a separate decision.
 
 ## Hardware implementations
 
 | Path | Evidence and constraints |
 |---|---|
 | EyeVue | [Transport findings](vendor/EYEVUE_LIVESTREAM_FINDINGS.md) and [CyanBridge live controller](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/eyevue/EyevueLiveConnection.kt). Request live mode with 0x67 and await 0x25. T and SK use the returned AP name and Android network selection on Android 10+. Other projects use an explicitly chosen Wi-Fi Direct peer. SK and Direct require a successful HTTP 3001 start response. T uses the H.264 path directly. Request 0x44 cleanup on the original connection. |
-| TuneBuds | [Startup](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsRtspStartup.kt) and [frame definitions](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsProtocol.kt). Reserve an [Android local-only hotspot](https://developer.android.com/develop/connectivity/wifi/localonlyhotspot), close camera with E2, share temporary credentials over E6 and request default quality over E8. The E8 URL may precede the acknowledgement. E7 file URLs are separate. A rejection takes precedence over an early URL. Request E2 before releasing the hotspot. Devices that hide the hotspot interface or share an existing one may be unable to preview. |
+| TuneBuds | [Startup](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsRtspStartup.kt) and [frame definitions](https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/blob/89b745cf987a29fe38a4ec37e40816254ee7b50f/android/CyanBridge/app/src/main/java/com/fersaiyan/cyanbridge/devices/tunebuds/TuneBudsProtocol.kt). Reserve an [Android local-only hotspot](https://developer.android.com/develop/connectivity/wifi/localonlyhotspot), close camera with E2, share temporary credentials over E6 and request the chosen profile over E8. The E8 URL may precede the acknowledgement. E7 file URLs are separate. A rejection takes precedence over an early URL. Request E2 before releasing the hotspot. Devices that hide the hotspot interface or share an existing one may be unable to preview. |
 | HeyCyan / COLMI A2 | Uses the existing verified thumbnail capture and media inventory paths. No inferred RTSP, firmware or diagnostic commands were added. A real A2 capture or authoritative vendor documentation is required before enabling additional wire operations. |
 | Other families | No inferred driver from a paired audio endpoint. See the [parity table](CYANBRIDGE-SAMPLE-PARITY.md) for excluded families and capabilities. |
 
@@ -29,7 +39,31 @@ Camera activation, temporary credentials, Android network selection and continue
 
 On each real pair, verify camera availability, recording conflict handling, first frame, motion, stop, link loss, lock, backgrounding and reconnect. Verify the camera actually stops and the phone returns to its former Wi-Fi. On A2, compare the selected manifest with Library, cancel midway, check partial results, repeat with a locked phone and confirm that no other files appear. Run Android 17 local network permission checks separately from the API 35 emulator.
 
-## Software acceptance on 2026-12-23
+## Auto-sync and local camera AI acceptance on 2026-12-23
+
+Source commit `c3b36569c65bc33d22cc6c142a46de40f08ea304`. The app and instrumentation APKs were signed with the Android debug certificate. Installed hashes matched on HaloConsole35, emulator-5574, Android 15 (API 35), x86_64.
+
+| Package | SHA-256 |
+|---|---|
+| Halo | `87AA3AAF9EDAC3FD11B077A2911DF1299A2D214BB13D7B9DC896770E795E8DAF` |
+| Tests | `37268FC72498F5F8CA2B09D0795901F600A6A961C58BAB7AA6969DB18481F986` |
+
+The combined targeted Gradle gate passed with 400 JVM results, including up-to-date tasks. Ten Android instrumentation tests passed. No full haloVerify. Emulator launch, the pinned **Find glasses** button and the Bluetooth permission explanation were checked from the real launcher. Picsart checked the narrow layout geometry. The auto-sync and lens controls were inspected in emulator screenshots.
+
+| Workflow | Evidence | Limits |
+|---|---|---|
+| Auto-sync | GlassesBatchTest checked stability across listings, type scope, reused IDs, revocation, exact grant identity and count limit. GlassesSyncDeviceTest checked the default photo-only selection and disabled empty selection, sent Android Home, waited for the activity to leave RESUMED, supplied an old file, new photo and audio, then observed exactly one photo receipt. Single-batch completion and notification cancellation passed as well. | Actual service and notification, synthetic transport, clock between listings, access predicates and save. No real Wi-Fi, camera, lock, hardware file changes or Library writes in that fixture. |
+| Live camera | GlassesVideoDeviceTest recognized the text HALO 2026 using bundled OCR, exercised the scene mode without a model error and encoded the selected test frame into a review JPEG. The loopback RTSP/TCP player rendered the expected pixels and released. | The fixture used a generated still and a local H.264 stream. No scene-label accuracy, physical stream, review-provider response, AI answer or user media tested. |
+| TuneBuds / Brilliant Frame | GlassesStreamTest verified E8 profile payloads and a nonce-correlated orientation read on simulated links. Malformed samples and stale versions were rejected. | Physical pairing, stream quality, sensor sign conventions and actual calibration remain NOT_RUN. |
+
+### Assistant and safety review for this extension
+
+- NativeDeviceStatusActions owns the selected UI and assistant session. ToolOperability v1 QUERY under `halo.devices.native.status` retains `halo_native_device_status` and `halo_native_device_refresh`. The registered contract review passed in NativeDeviceStatusToolsTest. An explicit request such as “Measure the tilt of my Frame” needs the exact device and a current source version. Refresh operation `orientation` returns the three angle fields only for that sample. Other operations return null angles. The driver consumes the version under its workflow lock. No arbitrary command, automatic replay or connection takeover is allowed.
+- DeviceMediaManager owns both paths. DeviceMediaToolsTest passed the registered file contract review. Existing status and exact-operation cancellation remain available to authorized tools. The protected grant for future files requires the visible type and existing-file review on a selected Wi-Fi link. A normal file import cannot request a watch. It remains scoped to its exact tokens.
+- Camera activation, network credentials, choosing an image to review and on-frame recognition require direct user action in a visible preview. No assistant tool can start a camera loop or submit a frame from this UI. Existing contextual review, Kids, privacy and approval controls remain in effect. Real typed conversation routing, spoken recognition, Power, cloud and physical device qualification for the new features are NOT_RUN.
+- USB installation was separately verified on the Xiaomi for the **earlier** build below. The newer package was installed only on the emulator.
+
+## Earlier software acceptance on 2026-12-23
 
 Source commit `71ad5192f216f91397919851a49f9fe36d305606`. Android debug APK SHA-256 `40799560DCBFEA19CFF6A0347B543E58E8872EFFD7C8EDCE21EB2E379A5FA3D0`. Instrumentation APK SHA-256 `3844F0390634A32E8B9CCDD6FE508478CF03FE4D046C5A72953CC3CD9718AF36`. Verified debug signatures and both installed APK hashes on HaloConsole35, emulator-5574, Android API 35 x86_64.
 

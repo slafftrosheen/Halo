@@ -37,7 +37,7 @@ This is a feature comparison for Halo on Android. A working screen or a successf
 - **Phone tools** links to live captions and meeting notes, two-way translation, Scan, magnifier, album and Planner. Record uses the phone input path. Photos can continue from Library into Scan. These links do not route a third-party camera or microphone automatically.
 - **Copy to Gallery** rechecks the current workspace version, adult access, foreground, lock and private-library claims. The export validates media type and SHA-256 before making a pending MediaStore item visible. Gallery apps and backup providers can access a published copy. Audio and unsupported files stay in Library.
 
-## Camera preview and background import
+## Camera preview, local AI and background import
 
 See [Live preview and background transfer](LIVE-AND-SYNC.md) for supported transports, user steps, test boundaries and device acceptance checks. These are explicit, local camera and file actions. A chat request, an advertisement or a voice wake event cannot start them.
 
@@ -45,8 +45,8 @@ See [Live preview and background transfer](LIVE-AND-SYNC.md) for supported trans
 
 | Area | Existing Halo path and remaining work |
 |---|---|
-| COLMI A2 / HeyCyan | Control BLE, Classic audio, single and repeated photo preview, original transfer, accessory mappings and review exist. A selected import can continue with a notification. Continuous RTSP lacks A2 evidence. Firmware duration and angle writes need authoritative Android payload evidence. Automatic background import, hotspot fallback, custom link tuning, firmware OTA and vendor account operations have not been qualified or ported. |
-| EyeVue, TuneBuds and Brilliant Frame | Halo has separate native adapters and device-specific supported actions. Phone tools are accessible independently. EyeVue and TuneBuds now feed an Android video player on supported networks. Both need real stream qualification. Brilliant Frame is limited to read-only information. There is no common file sync or firmware updater across these families. |
+| COLMI A2 / HeyCyan | Control BLE, Classic audio, single and repeated photo preview, original transfer, accessory mappings and review exist. Selected imports and session-based auto-sync use a foreground notification. Continuous RTSP lacks A2 evidence. Firmware duration and angle writes need authoritative Android payload evidence. Unattended discovery after a disconnect, hotspot fallback, custom link tuning, firmware OTA and vendor account operations have not been qualified or ported. |
+| EyeVue, TuneBuds and Brilliant Frame | Halo has separate native adapters and device-specific supported actions. Phone tools are accessible independently. EyeVue and TuneBuds now feed an Android video player on supported networks. Both need real stream qualification. Live previews offer local text and scene recognition, and TuneBuds adds selectable quality. Brilliant Frame offers read-only status and an optional orientation sample. There is no common file sync or firmware updater across these families. |
 | MyVu, MoYoung W620, Meta Ray-Ban, Mentra Live, MemoMind and display devices | Family labels are not complete drivers. MyVu Star Air, Even G1/G2, NIMO and Xingyi AR99 support cannot be inferred from Android audio pairing. Obtain supported SDK access or protocol documentation per model, implement the transport and test with that model. |
 | Assistant and automation | Halo already has provider selection, accessory actions, routines, local tools and capture review. CyanBridge plugin hosting, Tasker bridge, vendor live assistant sessions, a background photo diary, walking assistance and every hands-free or always-on mode are not reproduced. Phone tool links cover only the named tasks. |
 | Data and services | Halo Library, notes and existing integrations do not imply compatibility with a separate app's knowledge sync, encrypted vault, model downloads, paid services or provider accounts. |

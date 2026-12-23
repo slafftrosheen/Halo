@@ -22,3 +22,9 @@ For an adapter whose `aiPhotoAvailable` is actually true, capture one image into
 EyeVue/TuneBuds media-session lifecycle helpers are not Android file adapters. Do not mark their full album download supported based on this batch. XREAL xbx a01+ remains a display endpoint and Huion Inspiroy 2 remains a pen-input endpoint; no device filesystem is inferred for either.
 
 Record APK/commit, Android API, exact device/firmware, sample format and size, expected/actual SHA-256, and pass/fail for each action. Keep #66 open until real-device and voice/provider evidence exists.
+
+## Automatic session acceptance
+
+After a successful browse, compare the [Auto-sync](../protocols/heycyan/LIVE-AND-SYNC.md) review with the full manifest. Test new-only and include-existing separately. Start a photo-only session and switch to another app. Confirm that existing files, audio and video remain excluded and one new stable photo appears once. Verify the Library content digest. Some firmware may not allow shooting while transferring. Record that limitation and whether the HTTP endpoint remains open after the first download.
+
+Cancel from the notification, then repeat with low charge, lock, network loss and a replacement connection. Check cleanup and the remaining saved files. Use a changed manifest and more than 16 candidates for limit and replay tests. No automatic reconnect should occur. Real glasses results for this extension are NOT_RUN.
