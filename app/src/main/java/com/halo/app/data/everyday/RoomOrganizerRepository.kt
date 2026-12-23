@@ -19,9 +19,17 @@ class RoomOrganizerRepository(private val database: AppDatabase, private val clo
     override suspend fun records(includeDeleted: Boolean) = dao.records(includeDeleted).map { OrganizerCodec.decode(it.body) }
     override suspend fun get(id: String) = dao.get(id)?.let { OrganizerCodec.decode(it.body) }
 
-    override suspend fun save(record: OrganizerRecord, expectedVersion: Long?, resetOccurrences: Boolean): OrganizerRecord {
+    override suspend fun save(record: OrganizerRecord, expectedVersion: Long?, resetOccurrences: Boolean): OrganizerRecord =
+        persistRecord(record, expectedVersion, resetOccurrences, requireFree = false)
+
+    override suspend fun saveAvailable(record: OrganizerRecord): OrganizerRecord =
+        persistRecord(record, null, resetOccurrences = false, requireFree = true)
+
+    private suspend fun persistRecord(record: OrganizerRecord, expectedVersion: Long?, resetOccurrences: Boolean,
+        requireFree: Boolean): OrganizerRecord {
         record.validate()
         val saved = database.withTransaction {
+            if (requireFree) checkPlannerAvailability(record, clock.instant(), deviceZone())
             val previous = get(record.id)
             if (previous == null) {
                 if (expectedVersion != null) throw OrganizerConflict("Record no longer exists")

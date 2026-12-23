@@ -10,6 +10,7 @@ import com.halo.app.everyday.organizer.android.PlannerCalendarSync
 import com.halo.cognition.language.NativeCommandParser
 import com.halo.cognition.language.NativePlannerIntent
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -19,6 +20,29 @@ import java.time.*
 @RunWith(AndroidJUnit4::class)
 class PlannerDeviceTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun bookingRace() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val clock = Clock.fixed(Instant.parse("2026-11-03T12:00:00Z"), ZoneOffset.UTC)
+            val repo = RoomOrganizerRepository(db, clock)
+            val use = OrganizerUseCases(repo, clock, { ZoneOffset.UTC }, { 1000L }, { "boot" })
+            val slots = use.freeTimes(30, 1, ZoneOffset.UTC, tomorrow = true,
+                window = com.halo.app.ui.planner.v13.PlannerWindow.AFTERNOON)
+            assertEquals(3, slots.size)
+            val candidate = OrganizerTime(slots[1].start, slots[1].end, "UTC")
+            val jobs = (1..2).map { index ->
+                async {
+                    try {
+                        use.create(OrganizerKind.EVENT, "Review $index", time = candidate, requireFree = true)
+                        true
+                    } catch (_: SlotUnavailable) { false }
+                }
+            }
+            assertEquals(1, jobs.map { it.await() }.count { it })
+            assertEquals(1, repo.records().size)
+        } finally { db.close() }
+    }
 
     @Test fun isolatedPlanner() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

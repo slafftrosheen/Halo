@@ -665,6 +665,11 @@ object ManualDependencyGraph {
         val sample = state.battery ?: return null
         return glassesSamples.read(state.transportIdentity, sample.timestampMs, sample.level, System.currentTimeMillis())
     }
+    private fun glassesStatus(token: String): String? {
+        val state = heyCyanDriver.deviceState.value
+        if (glassesBatterySample()?.first != token || heyCyanDriver.deviceState.value !== state) return null
+        return state.statusSnapshot(System.currentTimeMillis())
+    }
     val heyCyanDriver by lazy { RuntimeStartupTrace.measure("host.heyCyanDriver") { hostGraph.heyCyanDriver } }
 
     val goalManager get() = engineGraph.goalManager
@@ -1246,6 +1251,9 @@ object ManualDependencyGraph {
         attentionContextProvider.snapshot().foregroundState == com.halo.runtime.cognition.attention.ForegroundState.HALO_FOREGROUND ||
             com.halo.host.android.assistant.AssistantRuntimeStateStore.state.value.sessionVisible
 
+    internal fun glassesExportAllowed() = isForegroundUnlocked() && !isHaloPaused() &&
+        kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
+
     private fun isForegroundUnlocked() =
         isHaloForeground() && applicationContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked != true
 
@@ -1554,7 +1562,7 @@ object ManualDependencyGraph {
                         wearNearbyChanged = { enabled -> if (enabled) wearEndpointBridge.start() else wearEndpointBridge.stop() }),
                     sourceRevision = { privacyModes.revision }),
                 appSemanticTools,
-                com.halo.app.di.tools.host.DeviceInsightTools(applicationContext, ::glassesBatterySample),
+                com.halo.app.di.tools.host.DeviceInsightTools(applicationContext, ::glassesBatterySample, ::glassesStatus),
                 com.halo.app.di.tools.host.WorkspaceExportTools(workspaceExternalExport, workspaceFileVersions,
                     allowed = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value }),
                 com.halo.app.di.tools.host.CaptureReviewTools({ contextualCapture },

@@ -8,7 +8,11 @@ Open Planner and choose Event, Task, Reminder, Alarm, Timer or Find time. Tap th
 
 **Use phone calendar availability** adds a read-only view of busy periods from visible phone calendars. Planner refreshes the selected day on return and every minute while visible. Find time checks the latest availability each time it runs. The assistant receives candidate slots and a phoneBusyChecked flag for this operation. The existing Today view can show event titles when Android calendar access is granted. Switching off availability stops Planner’s queries. To revoke access for the entire app, use Android settings.
 
-Find time looks between 08:00 and 21:00, allows a 15-minute buffer and offers up to three options across the chosen days. Check the draft before saving. Phone events stay in their original calendars with their original notifications. Halo never writes to the calendar provider. Calendar file import and export remain manual.
+**Find time** lets you choose today, tomorrow, the next three days or the next seven days. Pick a duration and search the full day (08:00–21:00), morning (08:00–12:00), afternoon (12:00–17:00) or evening (17:00–21:00). A single day can show up to three choices. Longer searches spread suggestions across different days.
+
+Tap a time to review a one-time event. In chat, select an option, enter a title, then send the draft for review. Keep the time suggestions as the latest reply in that chat. Halo checks for a 15-minute gap around the event again before saving. If you change calendar access or the slot is taken, refresh the suggestions.
+
+Halo checks phone availability immediately before the local save. Another calendar app can still change its own data independently. Phone events stay in their original calendars with their original notifications. Halo never writes to the calendar provider. Calendar file import and export remain manual.
 
 ### Examples for chat and voice
 
@@ -18,7 +22,8 @@ Find time looks between 08:00 and 21:00, allows a 15-minute buffer and offers up
 | Schedule Design review tomorrow at 14:00 for 30 minutes | Check the start and end before saving. |
 | Add task Buy milk | Review a task without a due date. |
 | Complete task Buy milk | Match a single non-repeating task by title. |
-| Find 30 free minutes today | See the calendar coverage and available time. |
+| Find 30 free minutes tomorrow morning | See which calendars were checked and up to three numbered times. |
+| Book option two for Team review | Review the second time from the latest search in this chat. |
 | Pause timer called Tea | Match the current version of one named Halo timer. |
 | Snooze alarm for 5 minutes | Match one ringing Halo alarm. |
 

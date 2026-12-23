@@ -42,9 +42,29 @@ object HeyCyanCapabilityCatalog {
         HeyCyanCapabilityDescriptor(
             id = "device.datetime",
             name = "Device DateTime synchronization",
-            status = CapabilityStatus.BLOCKED_BY_UNKNOWN_PROTOCOL,
-            evidence = listOf(referenceEvidence),
-            reason = "Binary structure of DateTime sync payload is unverified",
+            status = CapabilityStatus.IMPLEMENTED_WITH_LIMITATION,
+            evidence = listOf(referenceEvidence.copy(
+                source = "Android SDK 2025-07-23",
+                locator = "Guide p7, LargeDataHandler.syncTime and SyncTime.getSubData")),
+            reason = "Manual send only. Half-hour offsets, no device clock readback.",
+        ),
+        HeyCyanCapabilityDescriptor(
+            id = "device.volume",
+            name = "Read and adjust volume levels",
+            status = CapabilityStatus.IMPLEMENTED_WITH_LIMITATION,
+            evidence = listOf(referenceEvidence.copy(
+                source = "Android SDK 2025-07-23",
+                locator = "Guide p12, LargeDataHandler.getVolumeControl and VolumeControlResponse.acceptData")),
+            reason = "Manual adjustment requires wearFunctionSupport and a recent volume report.",
+        ),
+        HeyCyanCapabilityDescriptor(
+            id = "device.detection",
+            name = "Glasses voice wake and wear detection",
+            status = CapabilityStatus.IMPLEMENTED_WITH_LIMITATION,
+            evidence = listOf(referenceEvidence.copy(
+                source = "Android SDK 2025-07-23",
+                locator = "LargeDataHandler.aiVoiceWake, wearCheck, wearFunctionSupport")),
+            reason = "Manual settings only. Each feature needs a device response.",
         ),
 
         HeyCyanCapabilityDescriptor(

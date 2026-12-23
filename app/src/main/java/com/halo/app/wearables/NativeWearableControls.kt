@@ -93,6 +93,8 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
         snapshot.videoRecording?.let { Text(uiText(if (it) "Video recording is active" else "Video recording is stopped")) }
         snapshot.audioRecording?.let { Text(uiText(if (it) "Audio recording is active" else "Audio recording is stopped")) }
         message?.let { Text(uiText(it), style = MaterialTheme.typography.bodyMedium) }
+        com.halo.app.ui.screens.devices.GlassesCompanionTools(
+            !busy && snapshot.videoRecording != true && snapshot.audioRecording != true)
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             OutlinedButton(onClick = { task?.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Cancel operation")) }

@@ -11,6 +11,10 @@ sealed interface HeyCyanCommand {
     data object GetBattery : HeyCyanCommand
     data object RequestBattery : HeyCyanCommand
     data object GetVersion : HeyCyanCommand
+    data object GetVolume : HeyCyanCommand
+    data object ReadFeatures : HeyCyanCommand
+    data class Detection(val wake: Boolean, val set: Boolean? = null) : HeyCyanCommand
+    data class SetVolume(val levels: VolumeState) : HeyCyanCommand
     /** Semantic alias for [GetVersion] — used by the PR-025 capability layer. */
     data object GetDeviceInfo : HeyCyanCommand
     data object GetMediaCounts : HeyCyanCommand

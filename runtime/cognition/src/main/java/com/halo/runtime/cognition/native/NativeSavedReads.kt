@@ -148,9 +148,23 @@ private fun AgentRun.nativeReadReceipt(): ReadReceipt? {
         call.invocationId != outcome.invocationId || call.toolCallId != outcome.toolCallId || !outcome.success ||
         steps.recordedToolReceipts().singleOrNull()?.confirmsResult != true) return null
     val args = parsePage(call.argumentsJson)?.takeIf {
-        it["compact"] == true || call.toolId in resultTools || call.toolId == "halo_routines_list"
+        call.toolId == "halo_organizer_query" && "freeMinutes" in it ||
+            it["compact"] == true || call.toolId in resultTools || call.toolId == "halo_routines_list"
     } ?: return null
     return ReadReceipt(call.toolId, args, outcome.output.substringAfter("details:\n", outcome.output))
+}
+
+/**
+ * Native execution finishes before the conversation commits the displayed answer. Permit just
+ * that receipt, once, for reads with a receipt-bound follow-up. Execution stays terminal.
+ */
+fun AgentRun.acceptsNativeReadCommit(step: AgentStep): Boolean {
+    if (step !is AgentStep.ResponseCommitted || step.runId != id || parentRunId != null ||
+        step.interactionId != interactionId.value || step.commitId != "${id.value}:native:${interactionId.value}" ||
+        steps.any { it is AgentStep.ResponseCommitted } || RunContinuityResolver.conversationId(this).isNullOrBlank()) return false
+    val read = nativeReadReceipt() ?: return false
+    return read.tool == "halo_calc_evaluate" || read.tool == "halo_organizer_query" &&
+        "freeMinutes" in read.args && availableTimes(read.args, read.details) != null
 }
 
 private fun ConversationTurn.matchesRun(chat: String, run: AgentRun) =
@@ -206,7 +220,33 @@ private fun ConversationTurn.continueSearch(chat: String, run: AgentRun, request
     return FollowUpRead(receipt.tool, spec.nativeRead() ?: return null)
 }
 
+/** A selection is an ordinal only. Recover the actual time from the committed tool receipt. */
+internal fun ConversationTurn.bookingArguments(chat: String, run: AgentRun, command: NativePlannerIntent,
+    clock: java.time.Clock = java.time.Clock.systemDefaultZone()): Map<String, Any>? {
+    if (command.action != "BOOK" || conversationId != chat || metadata["providerId"] != "native" || !matchesRun(chat, run)) return null
+    val request = metadata["requestId"]?.takeIf(String::isNotBlank) ?: return null
+    val commit = run.steps.filterIsInstance<AgentStep.ResponseCommitted>().singleOrNull() ?: return null
+    if (run.parentRunId != null || commit.runId != run.id || commit.interactionId != run.interactionId.value ||
+        commit.commitId != "${run.id.value}:$request" || commit.commitId != metadata["commitId"]) return null
+    val receipt = run.nativeReadReceipt()?.takeIf { it.tool == "halo_organizer_query" } ?: return null
+    val times = availableTimes(receipt.args, receipt.details) ?: return null
+    if (times.zone != clock.zone || assistantText != times.display || metadata["haloSlotCount"] != times.slots.size.toString()) return null
+    val (start, end) = times.slots.getOrNull((command.option ?: return null) - 1) ?: return null
+    if (start.atZone(times.zone).toInstant() <= clock.instant()) return null
+    val title = command.title?.trim()?.takeIf { it.length in 1..200 && it.none(Char::isISOControl) } ?: return null
+    return mapOf("recheckPhone" to times.phone, "record" to mapOf(
+        "kind" to "EVENT", "title" to title, "time" to mapOf(
+            "start" to start.toString(), "end" to end.toString(), "zoneId" to times.zone.id,
+            "startOffset" to start.atZone(times.zone).offset.toString(), "endOffset" to end.atZone(times.zone).offset.toString()
+        )
+    ))
+}
+
 private fun ReadReceipt.presentationHints(display: String): Map<String, String> {
+    if (tool == "halo_organizer_query" && "freeMinutes" in args)
+        return availableTimes(args, details)?.takeIf { it.display == display && it.slots.isNotEmpty() }?.let {
+            mapOf("haloSlotCount" to it.slots.size.toString())
+        }.orEmpty()
     val receipt = this
     val page = parsePage(receipt.details) ?: return emptyMap()
     namedSearches[tool]?.let { area ->

@@ -102,11 +102,13 @@ internal fun plannerResponse(request: NativeCapabilityRequest, outcome: NativeAc
     val args = request.arguments
     val proposed = args["record"] as? Map<*, *>
     if (proposed?.get("kind") == "REMINDER") return reminderResponse(request, outcome, details)
-    val unknown = "I couldn’t verify the change. Check Halo Planner before trying again."
+    val unknown = if ("recheckPhone" in args) "I couldn’t confirm this booking. Check Planner and refresh available times."
+        else "I couldn’t verify the change. Check Halo Planner before trying again."
     val label = proposed?.let(::plannerLabel) ?: "${args["action"]} · ${args["expectedTitle"]}"
     when (outcome) {
         NativeActionOutcome.WAITING_FOR_INPUT -> return "Review in Halo Planner · $label"
-        NativeActionOutcome.CANCELLED, NativeActionOutcome.REJECTED -> return "Planner change was not approved."
+        NativeActionOutcome.REJECTED -> return if ("recheckPhone" in args) unknown else "Planner change was not approved."
+        NativeActionOutcome.CANCELLED -> return "Planner change was not approved."
         NativeActionOutcome.CONFIRMED -> Unit
         else -> return unknown
     }
@@ -145,19 +147,49 @@ internal fun plannerResponse(request: NativeCapabilityRequest, outcome: NativeAc
     }
 }
 
-internal fun availabilityResponse(request: NativeCapabilityRequest, details: String): String {
-    val failed = "I couldn’t verify availability. Check Find time in Planner."
-    val result = runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(details) }.getOrNull() ?: return failed
-    if (result["zoneId"] != request.arguments["zoneId"]) return failed
-    val slots = result["availableSlots"] as? List<*> ?: return failed
-    val formatter = DateTimeFormatter.ofPattern("EEE d MMM HH:mm")
-    val lines = slots.take(3).map {
-        val row = it as? Map<*, *> ?: return failed
-        val start = runCatching { LocalDateTime.parse(row["start"] as String) }.getOrNull() ?: return failed
-        val end = runCatching { LocalDateTime.parse(row["end"] as String) }.getOrNull() ?: return failed
-        if (Duration.between(start, end).toMinutes() != (request.arguments["freeMinutes"] as? Number)?.toLong()) return failed
-        "${start.format(formatter)} – ${end.toLocalTime()}"
+internal data class AvailableTimes(
+    val zone: ZoneId,
+    val phone: Boolean,
+    val slots: List<Pair<LocalDateTime, LocalDateTime>>,
+    val display: String,
+)
+
+internal fun availableTimes(args: Map<String, Any?>, details: String): AvailableTimes? {
+    val result = runCatching { ToolArgumentCanonicalizer.parseToArgumentsMap(details) }.getOrNull() ?: return null
+    if (result["zoneId"] != args["zoneId"] || result["timeWindow"] != (args["timeWindow"] ?: "ANY")) return null
+    val zone = runCatching { ZoneId.of(result["zoneId"] as String) }.getOrNull() ?: return null
+    val first = runCatching { LocalDate.parse(result["firstDate"] as String) }.getOrNull() ?: return null
+    val phone = result["phoneBusyChecked"] as? Boolean ?: return null
+    val days = args["freeDays"].toString().toLongOrNull()?.takeIf { it in 1..7 } ?: return null
+    val minutes = args["freeMinutes"].toString().toLongOrNull()?.takeIf { it in 15..240 } ?: return null
+    val (from, until) = when (result["timeWindow"]) {
+        "ANY" -> 8 to 21
+        "MORNING" -> 8 to 12
+        "AFTERNOON" -> 12 to 17
+        "EVENING" -> 17 to 21
+        else -> return null
     }
-    val source = if (result["phoneBusyChecked"] == true) "Halo + phone calendar" else "Halo only"
-    return "$source · ${result["zoneId"]}\n" + lines.joinToString("\n").ifBlank { "No matching time found." }
+    val rows = result["availableSlots"] as? List<*> ?: return null
+    if (rows.size > 3) return null
+    val slots = rows.map {
+        val row = it as? Map<*, *> ?: return null
+        val start = runCatching { LocalDateTime.parse(row["start"] as String) }.getOrNull() ?: return null
+        val end = runCatching { LocalDateTime.parse(row["end"] as String) }.getOrNull() ?: return null
+        if (start.toLocalDate().toEpochDay() - first.toEpochDay() !in 0L until days ||
+            start.toLocalDate() != end.toLocalDate() || start.hour < from || end.toLocalTime() > LocalTime.of(until, 0) ||
+            Duration.between(start, end) != Duration.ofMinutes(minutes) ||
+            listOf(start, end).any { it.second != 0 || it.nano != 0 || zone.rules.getValidOffsets(it).size != 1 }) return null
+        start to end
+    }
+    if (slots.zipWithNext().any { (a, b) -> b.first < a.second.plusMinutes(15) }) return null
+    val formatter = DateTimeFormatter.ofPattern("EEE d MMM HH:mm")
+    val lines = slots.mapIndexed { index, (start, end) ->
+        "${index + 1}. ${start.format(formatter)} – ${end.toLocalTime()}"
+    }
+    val source = if (phone) "Halo + phone calendar" else "Halo only"
+    val display = "$source · $zone\n" + lines.joinToString("\n").ifBlank { "No matching time found." }
+    return AvailableTimes(zone, phone, slots, display)
 }
+
+internal fun availabilityResponse(request: NativeCapabilityRequest, details: String): String =
+    availableTimes(request.arguments, details)?.display ?: "I couldn’t verify availability. Check Find time in Planner."

@@ -100,6 +100,8 @@ data class NativeCapabilityResult(val request: NativeCapabilityRequest, val runI
             if (data?.get("reportId") is String && data["reportRevision"] is Number) return "Notebook report: ${data["reportId"]}, revision ${data["reportRevision"]}."
             return "No verified report receipt. Check status from the original review."
         }
+        if (request.operation == "halo_device_info" && "glassesSample" in request.arguments)
+            return glassesStatusText(details.takeIf { outcome == NativeActionOutcome.CONFIRMED })
         if (request.operation == "halo_battery_status" && "glassesSample" in request.arguments) {
             val level = details.removePrefix("A2 ").removeSuffix("%").toIntOrNull()
             return if (outcome == NativeActionOutcome.CONFIRMED && level != null && level in 0..100 && details == "A2 $level%")
@@ -427,7 +429,7 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         NativeStopSpeechIntent,
         is NativeTodayWidgetIntent,
         DeviceInfoIntent,
-        BatteryStatusIntent, GlassesBatteryIntent,
+        BatteryStatusIntent, GlassesBatteryIntent, GlassesStatusIntent,
         NetworkStatusIntent,
         OpenIntent,
         PlayIntent,
@@ -516,7 +518,8 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
                 if (intent.action == "FREE") {
                     tool = "halo_organizer_query"
                     capability = "workspace.read"
-                    args = mapOf("freeMinutes" to (intent.minutes ?: return null), "freeDays" to if (intent.tomorrow) 7 else 1,
+                    args = mapOf("freeMinutes" to (intent.minutes ?: return null), "freeDays" to intent.days,
+                        "startTomorrow" to intent.tomorrow, "timeWindow" to intent.window,
                         "zoneId" to java.time.ZoneId.systemDefault().id)
                 } else {
                     tool = "halo_organizer_create"
@@ -610,6 +613,10 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             is ClipboardWriteIntent -> { tool = "halo_clipboard_write"; capability = "host.clipboard.write"; args = mapOf("text" to intent.text) }
             ClipboardReadIntent -> { tool = "halo_clipboard_read"; capability = "host.clipboard.read"; args = emptyMap() }
             DeviceInfoIntent -> { tool = "halo_device_info"; capability = "host.device.inspect"; args = emptyMap() }
+            GlassesStatusIntent -> {
+                tool = "halo_device_info"; capability = "host.device.inspect"
+                args = mapOf("glassesSample" to (glassesSample() ?: "unavailable"))
+            }
             GlassesBatteryIntent -> {
                 tool = "halo_battery_status"; capability = "host.battery.read"
                 args = mapOf("glassesSample" to (glassesSample() ?: "unavailable"))
@@ -647,6 +654,9 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
 
     internal suspend fun previousList(interpretation: Interpretation, chat: String?): String? {
         if (chat.isNullOrBlank()) return null
+        if ((interpretation.intent as? NativePlannerIntent)?.action == "BOOK") return lastReadTurn(chat)?.takeIf {
+            it.conversationId == chat && it.metadata["providerId"] == "native" && "haloSlotCount" in it.metadata
+        }?.id
         interpretation.sheetReviewCommand()?.let {
             if (it.range != null) return activeSheetToken()
             return lastReadTurn(chat)?.takeIf { turn -> turn.conversationId == chat }?.id
@@ -827,7 +837,20 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
         val change = plannerChange(intent)
         if (intent is NativeClockIntent && intent.action == "dismiss_next_alarm")
             return clarification(interpretation, "Open Halo Planner and select the alarm to cancel. Say “dismiss alarm” to silence a ringing alarm.")
-        val request = if (change != null) {
+        val request = if (intent is NativePlannerIntent && intent.action == "BOOK") {
+            val refresh = "Find free time in this chat first, then choose a displayed option."
+            if (interpretation.source !in setOf(Source.USER, Source.MICROPHONE) || interpretation.confidence < 0.8f ||
+                interpretation.metadata["nativeSequence"] == "true" || interpretation.metadata["clarificationOnly"] == "true")
+                return clarification(interpretation, refresh)
+            val chat = boundConversation ?: return clarification(interpretation, refresh)
+            for (tool in listOf("halo_organizer_query", "halo_organizer_create"))
+                workspaceBlocked(chat, tool)?.let { return clarification(interpretation, it) }
+            val turn = lastReadTurn(chat)?.takeIf { it.id == interpretation.metadata["previousNativeList"] }
+            val run = turn?.metadata?.get("runId")?.takeIf(String::isNotBlank)?.let { store.get(AgentRunId(it)) }
+            val args = run?.let { turn.bookingArguments(chat, it, intent) } ?: return clarification(interpretation, refresh)
+            NativeCapabilityRequest(interpretation.metadata["interactionId"] ?: UUID.randomUUID().toString(),
+                CapabilityId("workspace.write"), "halo_organizer_create", args, "NativePlannerIntent")
+        } else if (change != null) {
             if (interpretation.source !in setOf(Source.USER, Source.MICROPHONE) || interpretation.confidence < 0.8f ||
                 interpretation.metadata["nativeSequence"] == "true") return clarification(interpretation, "Select a single item in Halo Planner.")
             val op = if (change.action in setOf("SNOOZE", "DISMISS", "DISMISS_TIMER")) "halo_organizer_delivery" else "halo_organizer_action"
@@ -1132,6 +1155,13 @@ class NativeCapabilityDispatcher(private val skills: SkillExecutionService,
             workspaceBlocked(RunContinuityResolver.conversationId(run), prepared.toolId)?.let { reason ->
                 coordinator.fail(runId, "Workspace access changed before approval")
                 return clarification(Interpretation("Workspace action"), reason)
+            }
+        }
+        if (prepared.toolId == "halo_organizer_create" &&
+            "recheckPhone" in ToolArgumentCanonicalizer.parseToArgumentsMap(prepared.argumentsJson)) {
+            workspaceBlocked(RunContinuityResolver.conversationId(run), "halo_organizer_query")?.let { reason ->
+                coordinator.fail(runId, "Calendar access changed before approval")
+                return clarification(Interpretation("Planner booking"), reason)
             }
         }
         if (!coordinator.claimResume(runId, run.state)) return null

@@ -32,7 +32,7 @@ This describes code paths, not newly verified device behavior.
 |---|---|---|
 | Live microphone | AudioSource/decoder code exists; capability catalog marks audio.live_input unsupported | Code metadata and implementation disagree; neither proves device acceptance |
 | Framing | Wire encoder exists; some catalog explanations still say checksum/framing unresolved | Record drift, inspect selected execution path before changing claims |
-| Date/time | Action constant exists, catalog labels payload blocked | Identifier is not supported executable time sync |
+| Date/time and device settings | [Android SDK evidence and manual controls](CYANBRIDGE-SAMPLE-PARITY.md) | Clock sync is send-only. Confirm device settings by readback. Live acceptance pending. |
 | Voice trigger/codec | Voice-session/decoder logic exists; historical notes disagree on trigger and packet interpretation | Code shows attempted handling, not universal codec/firmware truth |
 | Hardware captures | Raw/annotated artifacts exist under research/evidence/captures | Do not say no evidence exists; also do not infer complete current-build acceptance |
 | Tests | Test sources exist | Old “238 PASS” count is not a current run result |

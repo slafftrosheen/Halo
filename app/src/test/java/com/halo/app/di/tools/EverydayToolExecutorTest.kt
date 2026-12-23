@@ -53,6 +53,7 @@ class EverydayToolExecutorTest {
         imageReader: suspend (ArticleImage,String)->JSONObject = {_,_->error("Not configured")},onAdmission: ()->Unit = {},
         preview: CollectorPreview = CollectorPreview(sources,registry,policy,clock),
         settleReminder: (suspend (OrganizerRecord) -> DeliveryReceipt?)? = null,
+        phoneBusy: suspend (LocalDate,Int,ZoneId) -> List<com.halo.app.ui.planner.v13.Busy>? = {_,_,_->null},
         phoneCity: suspend () -> OfflineCity? = { null })=EverydayToolExecutor(records,RoomWorldClockRepository(db,clock),
         OfflineCityCatalogue {
             sequenceOf(java.io.File("src/main/assets/everyday/everyday-cities.bin"),
@@ -61,7 +62,7 @@ class EverydayToolExecutorTest {
         CollectorCoordinator(sources,registry,policy,clock),preview,briefs,briefService,{}, {},
         {id,version -> sources.clearSnapshot(id,version)}, {_,_ -> JSONObject()}, {opened=it;true}, {allowed},{child},
         {val family=child;onAdmission();{check(allowed && child==family)}},{1000},{"boot"},clock,readState={EverydayDisclosureSnapshot.capture(db)},inspectImage=imageReader,
-        phoneCity=phoneCity,settleReminder=settleReminder)
+        phoneCity=phoneCity,settleReminder=settleReminder,phoneBusy=phoneBusy)
     private val executor=executorFor()
     @After fun close() {db.close();app.deleteDatabase(dbName)}
     private suspend fun call(name: String,args: Map<String,Any> = emptyMap(),interaction: String?="synthetic")=
@@ -88,6 +89,37 @@ class EverydayToolExecutorTest {
         assertNotNull(useCases.voiceTarget(cmd.copy(title = "Coffee"), now, 1000, "boot"))
         assertFalse(call("halo_organizer_create", mapOf("record" to mapOf("kind" to "ALARM", "title" to "Late",
             "time" to mapOf("start" to "2026-11-03T11:00", "zoneId" to "UTC")))) is ToolExecutionResult.Success)
+    }
+
+    @Test fun bookSlot() = runBlocking {
+        val day = LocalDate.of(2026, 11, 4)
+        val query = mapOf("freeMinutes" to 30, "freeDays" to 1, "startTomorrow" to true,
+            "timeWindow" to "MORNING", "zoneId" to "UTC")
+        val result = json(call("halo_organizer_query", query))
+        val slots = result.getJSONArray("availableSlots")
+        assertEquals(3, slots.length())
+        assertEquals(day.toString(), result.getString("firstDate"))
+        assertEquals("2026-11-04T08:45", slots.getJSONObject(1).getString("start"))
+        val args = mapOf("record" to mapOf("kind" to "EVENT", "title" to "Team",
+            "time" to mapOf("start" to "2026-11-04T08:45", "end" to "2026-11-04T09:15",
+                "zoneId" to "UTC", "startOffset" to "Z", "endOffset" to "Z")), "recheckPhone" to true)
+        val create = "halo_organizer_create"
+        assertFalse(call(create, args) is ToolExecutionResult.Success)
+        var busy = listOf(com.halo.app.ui.planner.v13.Busy(day.atTime(9, 20), day.atTime(10, 0)))
+        val tools = executorFor(phoneBusy = { date, days, _ ->
+            assertEquals(day, date)
+            assertEquals(1, days)
+            busy
+        })
+        suspend fun book() = tools.execute(ToolCall("book", create, args), ToolExecutionContext(interactionId = "test"))
+        assertFalse(book() is ToolExecutionResult.Success)
+        assertTrue(organizer.records().isEmpty())
+        busy = emptyList()
+        assertTrue(json(book()).getBoolean("saved"))
+        assertFalse(book() is ToolExecutionResult.Success)
+        assertEquals(1, organizer.records().size)
+        child = true
+        assertFalse(call("halo_organizer_query", query) is ToolExecutionResult.Success)
     }
 
     @Test fun phoneBusy() = runBlocking {

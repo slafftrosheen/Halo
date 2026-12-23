@@ -126,7 +126,11 @@ data class GenericDeviceUiState(
     val healthStateText: String = "Healthy",
     val healthWarning: String? = null,
     val wearStateText: String = "Unknown",
-    val volumeText: String = "Normal",
+    val glassBattery: com.halo.drivers.heycyan.protocol.BatteryState? = null,
+    val videoLimit: Int? = null,
+    val audioLimit: Int? = null,
+    val glassVersions: com.halo.drivers.heycyan.protocol.VersionInfo? = null,
+    val glassVolume: com.halo.drivers.heycyan.protocol.VolumeState? = null,
     val capabilityLabels: List<String> = emptyList(),
     val activeResourceLabels: List<String> = emptyList(),
     val sessionState: com.halo.sdk.runtime.embodiment.SessionState? = null,
@@ -282,6 +286,11 @@ class DevicesViewModel(
                         connectionStateText = stateText,
                         autoConnect = record.autoConnect,
                         battery = batteryText,
+                        glassBattery = battery,
+                        videoLimit = driverState.videoLimitSeconds.takeIf { liveHeyCyan },
+                        audioLimit = driverState.audioLimitSeconds.takeIf { liveHeyCyan },
+                        glassVersions = driverState.version.takeIf { liveHeyCyan },
+                        glassVolume = driverState.volumeState.takeIf { liveHeyCyan },
                         batteryAgeText = if (isRobot) {
                             if (buddyBotTelemetry.lastUpdateMs > 0L) "Updated ${formatLastSeen(buddyBotTelemetry.lastUpdateMs)}" else "No data"
                         } else {
@@ -289,7 +298,7 @@ class DevicesViewModel(
                         },
                         isBatteryStale = (liveRobot || liveHeyCyan) && batteryAgeMs > STALE_BATTERY_MS,
                         firmware = if (liveHeyCyan) {
-                            driverState.version?.firmware ?: record.firmwareVersion ?: "Unknown"
+                            driverState.version?.firmware?.takeIf { it.isNotBlank() } ?: record.firmwareVersion ?: "Unknown"
                         } else record.firmwareVersion ?: "Unknown",
                         lastSeen = if (isConnected) "Now" else if (record.lastSeenMs > 0L) "Last seen ${formatLastSeen(record.lastSeenMs)}" else "Never",
                         lastSeenElapsedMs = record.lastSeenMs.takeIf { it > 0L }?.let {
@@ -307,9 +316,6 @@ class DevicesViewModel(
                             liveHeyCyan -> driverState.wearState.name
                             else -> "Unknown"
                         },
-                        volumeText = if (liveHeyCyan)
-                            driverState.volumeState?.let { "Music ${it.musicCurrent}, Call ${it.callCurrent}" } ?: "Unknown"
-                            else "Unknown",
                         capabilityLabels = capabilitySnapshot.capabilities
                             .filter {
                                 it.ownerId == record.identity.deviceId &&
@@ -426,6 +432,30 @@ class DevicesViewModel(
         if (ownsReadyGlasses(deviceId)) heyCyanDriverProvider()?.capabilityController
             ?.execute(com.halo.sdk.runtime.embodiment.heycyan.HeyCyanOperation.GetMediaInventory)
     } }
+    internal suspend fun readPreferences(id: String): com.halo.drivers.heycyan.capability.GlassesPreferences? {
+        val driver = heyCyanDriverProvider() ?: return null
+        val owner = driver.deviceState.value.transportIdentity ?: return null
+        if (!ownsReadyGlasses(id)) return null
+        return driver.capabilityController.settings.refresh(owner).takeIf { ownsReadyGlasses(id) }
+    }
+
+    internal suspend fun changePreference(id: String, seen: com.halo.drivers.heycyan.capability.GlassesPreferences,
+        key: com.halo.drivers.heycyan.capability.GlassesSetting, target: Int): Boolean {
+        val driver = heyCyanDriverProvider() ?: return false
+        val owner = driver.deviceState.value.transportIdentity ?: return false
+        return ownsReadyGlasses(id) && driver.capabilityController.settings.change(owner, seen, key, target)
+    }
+
+    internal fun clockRequest(id: String): (suspend () -> Boolean)? {
+        val driver = heyCyanDriverProvider() ?: return null
+        val owner = driver.deviceState.value.transportIdentity ?: return null
+        if (!ownsReadyGlasses(id)) return null
+        return {
+            ownsReadyGlasses(id) && driver.deviceState.value.transportIdentity === owner &&
+                driver.capabilityController.sendPhoneTime(owner).isSuccess
+        }
+    }
+
     fun refreshGlassesInfo(deviceId: String) { viewModelScope.launch {
         val driver = heyCyanDriverProvider() ?: return@launch
         val identity = driver.deviceState.value.transportIdentity ?: return@launch
@@ -434,6 +464,7 @@ class DevicesViewModel(
             if (!ownsReadyGlasses(deviceId) || driver.deviceState.value.transportIdentity !== identity) return@launch
             driver.capabilityController.execute(read)
         }
+        if (ownsReadyGlasses(deviceId)) driver.capabilityController.requestVolume(identity)
     } }
     suspend fun capturePhotoForReview(deviceId: String): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         if (!ownsReadyGlasses(deviceId)) return@withContext Result.failure(IllegalStateException("Glasses unavailable"))
@@ -456,12 +487,27 @@ class DevicesViewModel(
         dispatchEmbodimentIntent(deviceId, intent)
     }
 
+    internal val clipTimer = GlassesClipTimer(viewModelScope, eventBus)
+    internal fun timedClip(id: String, seconds: Int, video: Boolean) {
+        val session = sessionManager.getSession(id) ?: return
+        val driver = heyCyanDriverProvider() ?: return
+        clipTimer.start(id, seconds, video, {
+            driver.deviceState.value.takeIf { sessionManager.getSession(id) === session && ownsReadyGlasses(id) }
+        }) { intent, guard ->
+            eventBus.publish(com.halo.sdk.runtime.IntentCreated(intentId = intent.intentId, intentKind = intent.kind.name))
+            check(guard())
+            session.dispatch(intent)
+        }
+    }
+
     fun startVideo(deviceId: String) = dispatchEmbodimentIntent(deviceId, newIntent(deviceId, com.halo.sdk.runtime.embodiment.IntentKind.START_VIDEO))
     fun stopVideo(deviceId: String) = dispatchEmbodimentIntent(deviceId, newIntent(deviceId, com.halo.sdk.runtime.embodiment.IntentKind.STOP_VIDEO))
     fun startAudioRecording(deviceId: String) = dispatchEmbodimentIntent(deviceId, newIntent(deviceId, com.halo.sdk.runtime.embodiment.IntentKind.START_AUDIO_RECORDING))
     fun stopAudioRecording(deviceId: String) = dispatchEmbodimentIntent(deviceId, newIntent(deviceId, com.halo.sdk.runtime.embodiment.IntentKind.STOP_AUDIO_RECORDING))
 
     fun dispatchEmbodimentIntent(deviceId: String, intent: com.halo.sdk.runtime.embodiment.EmbodimentIntent) {
+        if (intent.kind in setOf(com.halo.sdk.runtime.embodiment.IntentKind.STOP_VIDEO,
+                com.halo.sdk.runtime.embodiment.IntentKind.STOP_AUDIO_RECORDING)) clipTimer.cancel(deviceId)
         viewModelScope.launch {
             eventBus.publish(com.halo.sdk.runtime.IntentCreated(intentId = intent.intentId, intentKind = intent.kind.name))
             val session = sessionManager.getSession(deviceId)

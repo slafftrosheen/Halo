@@ -49,6 +49,8 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
         Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (draft.creating && !draft.spokenReview) Text(stringResource(draft.base.kind.plannerName()), style = MaterialTheme.typography.headlineSmall)
             else Text(uiText(if (draft.spokenReview) "Check your reminder" else if (draft.creating) "Add item" else if (draft.occurrence != null) "Edit this occurrence" else if (draft.base.repeat != null) "Edit entire series" else "Edit item"), style = MaterialTheme.typography.headlineSmall)
+            if (draft.freePhoneChecked != null) Text(stringResource(R.string.slot_recheck),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.error?.let { EverydayMessage(it, true) }
             if (!draft.spokenReview && draft.spokenTimeGuess != null) Text(
                 stringResource(R.string.sp13_time_guess, draft.spokenTimeGuess, draft.time),
@@ -177,7 +179,7 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton({ discard = true }, modifier = Modifier.weight(1f), enabled = !state.busy, contentPadding = PaddingValues(4.dp)) { Text(uiText("Cancel")) }
-            if (!draft.spokenReview) TextButton({ advanced = quick }, modifier = Modifier.weight(1.2f),
+            if (!draft.spokenReview && draft.freePhoneChecked == null) TextButton({ advanced = quick }, modifier = Modifier.weight(1.2f),
                 enabled = !state.busy && (quick || error == null), contentPadding = PaddingValues(4.dp)) {
                 Text(stringResource(if (quick) R.string.plan_more else R.string.plan_simple))
             }

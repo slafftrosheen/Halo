@@ -51,6 +51,10 @@ class NativeCapabilityDispatcherTest {
                         else """{"id":"feed","version":8,"articleId":"a7","contentRevision":"r2","title":"Test headline","textSource":"FEED_SUMMARY","text":"Local weather","stale":true,"nextTextOffset":13}""",
                         ActionTruth.CONFIRMED)
                     "halo_organizer_query" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        if ("freeMinutes" in toolCall.arguments) {
+                            val day = java.time.LocalDate.now().plusDays(1)
+                            """{"firstDate":"$day","zoneId":"${java.time.ZoneId.systemDefault().id}","phoneBusyChecked":true,"timeWindow":"MORNING","availableSlots":[{"start":"${day}T08:00","end":"${day}T08:30"},{"start":"${day}T08:45","end":"${day}T09:15"}]}"""
+                        } else
                         """{"compact":true,"coverage":{"scope":"HALO_AGENDA","access":"PROFILE"},"zoneId":"Europe/Riga","date":"2026-12-17","total":1,"rows":[{"kind":"REMINDER","title":"Call Mother","date":"2026-12-17","localTime":"10:00"}]}""",
                         ActionTruth.CONFIRMED)
                     "halo_search_notebook" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
@@ -147,6 +151,51 @@ class NativeCapabilityDispatcherTest {
         val workspace = sourceRequest.copy(intent = ToolActionIntent(ToolActionReason.WORKSPACE_LOOKUP))
         val follow = sourceRequest.copy(transcript = "Read the second one", intent = ConversationIntent,
             metadata = mapOf("conversationId" to "test", "previousNativeList" to "last"))
+        suspend fun checkBooking(input: Source) {
+            val text = "Find 30 free minutes tomorrow morning"
+            val result = requireNotNull(dispatcher.dispatch(workspace.copy(source = input, transcript = text,
+                intent = NativeCommandParser.parse(text) as NativePlannerIntent)))
+            assertEquals(1, result.request.arguments["freeDays"])
+            assertEquals(true, result.request.arguments["startTomorrow"])
+            remember(result, "")
+            val run = requireNotNull(store.get(result.runId))
+            val requestId = "native:${run.interactionId.value}"
+            val commit = AgentStep.ResponseCommitted(AgentStepId("booking"), run.id, java.time.Instant.EPOCH,
+                "${run.id.value}:$requestId", run.interactionId.value)
+            val turn = requireNotNull(previous).let { it.copy(metadata = it.metadata +
+                mapOf("commitId" to commit.commitId, "requestId" to requestId)) }
+            assertEquals(turn.assistantText, "2", turn.metadata["haloSlotCount"])
+            val choice = "Book the second slot for Team review"
+            val command = NativeCommandParser.parse(choice) as NativePlannerIntent
+            assertNull(turn.bookingArguments("test", run, command))
+            assertFalse(coordinator.recordStep(commit.copy(commitId = "forged")))
+            assertFalse(coordinator.recordStep(commit.copy(interactionId = "other")))
+            assertTrue(coordinator.recordStep(commit))
+            assertFalse(coordinator.recordStep(commit.copy(id = AgentStepId("again"))))
+            val committed = requireNotNull(store.get(run.id))
+            assertEquals(AgentRunState.COMPLETED, committed.state)
+            assertNull(turn.bookingArguments("other", committed, command))
+            assertNull(turn.copy(assistantText = "08:40").bookingArguments("test", committed, command))
+            assertNull(turn.bookingArguments("test", committed, command.copy(option = 3)))
+            assertNull(turn.bookingArguments("test", committed, command, java.time.Clock.offset(
+                java.time.Clock.systemDefaultZone(), java.time.Duration.ofDays(2))))
+            previous = turn
+            val book = follow.copy(transcript = choice, intent = command, source = input)
+            assertEquals("last", dispatcher.previousList(book, "test"))
+            val count = calls.size
+            dispatcher.dispatch(book.copy(metadata = follow.metadata - "previousNativeList"))
+            dispatcher.dispatch(book.copy(confidence = 0.4f))
+            blocked = true
+            dispatcher.dispatch(book)
+            blocked = false
+            assertEquals(count, calls.size)
+            val draft = requireNotNull(dispatcher.dispatch(book))
+            assertEquals("halo_organizer_create", draft.request.operation)
+            assertEquals(true, draft.request.arguments["recheckPhone"])
+            val row = draft.request.arguments["record"] as Map<*, *>
+            assertEquals("Team review", row["title"])
+            assertTrue((row["time"] as Map<*, *>)["start"].toString().endsWith("T08:45"))
+        }
         suspend fun checkCalculation(input: Source) {
             val question = workspace.copy(source = input, transcript = "Calculate 1 / 3")
             val result = requireNotNull(dispatcher.dispatch(question))
@@ -489,6 +538,7 @@ class NativeCapabilityDispatcherTest {
             assertTrue(saved.responseText().contains("Saved your note"))
             assertFalse(saved.copy(outcome = NativeActionOutcome.DISPATCHED).responseText().contains("Saved your note"))
             assertFalse(saved.copy(outcome = NativeActionOutcome.WAITING_FOR_INPUT).responseText().contains("Saved your note"))
+            checkBooking(input)
             checkCalculation(input)
             checkInstrumentFollowUps(input, create)
             val remember = create.copy(transcript = "Remember that my sample lantern is blue")

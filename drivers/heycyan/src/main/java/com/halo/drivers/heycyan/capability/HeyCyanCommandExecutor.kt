@@ -36,11 +36,34 @@ class DefaultHeyCyanCommandExecutor(
             when (command) {
                 is HeyCyanCommand.GetBattery, is HeyCyanCommand.RequestBattery -> {
                     action = com.halo.drivers.heycyan.protocol.HeyCyanCommandCatalog.ACTION_GLASSES_BATTERY
-                    payload = byteArrayOf()
+                    payload = ByteArray(2) // SDK LargeDataHandler.syncBattery
                 }
                 is HeyCyanCommand.GetVersion, is HeyCyanCommand.GetDeviceInfo -> {
                     action = com.halo.drivers.heycyan.protocol.HeyCyanCommandCatalog.ACTION_DEVICE_INFO
-                    payload = byteArrayOf()
+                    payload = ByteArray(2) // SDK LargeDataHandler.syncDeviceInfo
+                }
+                is HeyCyanCommand.ReadFeatures -> {
+                    action = HeyCyanCommandCatalog.ACTION_DEVICE_WEAR_SUPPORT
+                    payload = byteArrayOf(1, 0)
+                }
+                is HeyCyanCommand.Detection -> {
+                    action = if (command.wake) HeyCyanCommandCatalog.ACTION_DEVICE_AI_VOICE
+                        else HeyCyanCommandCatalog.ACTION_DEVICE_WEAR
+                    payload = when (command.set) {
+                        null -> byteArrayOf(1, 0)
+                        true -> byteArrayOf(2, 1)
+                        false -> byteArrayOf(2, 0)
+                    }
+                }
+                is HeyCyanCommand.SetVolume -> {
+                    action = HeyCyanCommandCatalog.ACTION_VOLUME_CONTROL
+                    payload = volumePayload(command.levels)
+                        ?: return Result.failure(IllegalArgumentException("Invalid volume report"))
+                }
+                is HeyCyanCommand.GetVolume -> {
+                    // Android SDK guide p12, LargeDataHandler.getVolumeControl().
+                    action = HeyCyanCommandCatalog.ACTION_VOLUME_CONTROL
+                    payload = byteArrayOf(1)
                 }
                 is HeyCyanCommand.GetMediaCounts -> {
                     action = com.halo.drivers.heycyan.protocol.HeyCyanCommandCatalog.ACTION_GLASSES_CONTROL
@@ -105,12 +128,12 @@ class DefaultHeyCyanCommandExecutor(
                     action = HeyCyanCommandCatalog.ACTION_BT_CONNECT
                     payload = byteArrayOf(0x02, 0x01)
                 }
-                is HeyCyanCommand.SetDateTime -> return Result.failure(
-                    com.halo.drivers.heycyan.protocol.ProtocolNotVerifiedException(
-                        operation = command.toString(),
-                        detail = "Date/time synchronization payload has not been verified; transmission blocked"
-                    )
-                )
+                is HeyCyanCommand.SetDateTime -> {
+                    action = HeyCyanCommandCatalog.ACTION_SYNC_TIME
+                    payload = com.halo.drivers.heycyan.codec.clockPayload(java.time.Instant.ofEpochMilli(command.timestamp),
+                        java.time.ZoneId.systemDefault(), java.util.Locale.getDefault())
+                        ?: return Result.failure(IllegalArgumentException("Unsupported glasses date or time zone"))
+                }
                 else -> return Result.failure(
                     com.halo.drivers.heycyan.protocol.ProtocolNotVerifiedException(
                         operation = command.toString(),

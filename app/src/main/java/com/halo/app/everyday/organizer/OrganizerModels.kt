@@ -213,6 +213,8 @@ interface OrganizerRepository {
     suspend fun records(includeDeleted: Boolean = false): List<OrganizerRecord>
     suspend fun get(id: String): OrganizerRecord?
     suspend fun save(record: OrganizerRecord, expectedVersion: Long?, resetOccurrences: Boolean = false): OrganizerRecord
+    /** Create only, with the overlap check inside the same transaction. Unsupported stores fail closed. */
+    suspend fun saveAvailable(record: OrganizerRecord): OrganizerRecord = throw SlotUnavailable()
     suspend fun delete(id: String, expectedVersion: Long): OrganizerRecord
     suspend fun restore(id: String, deletedVersion: Long): OrganizerRecord
     suspend fun purgeDeleted(id: String, deletedVersion: Long)

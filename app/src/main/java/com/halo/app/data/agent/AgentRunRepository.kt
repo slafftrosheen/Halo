@@ -3,6 +3,7 @@ package com.halo.app.data.agent
 import androidx.room.withTransaction
 import com.halo.app.data.AppDatabase
 import com.halo.cognition.language.InteractionId
+import com.halo.runtime.cognition.native.acceptsNativeReadCommit
 import com.halo.runtime.cognition.agent.*
 import com.halo.runtime.cognition.tools.ToolId
 import com.halo.sdk.host.ObservationSource
@@ -158,7 +159,8 @@ class RoomAgentRunRepository(private val db: AppDatabase) : AgentRunStore {
     }
     override suspend fun appendStep(step: AgentStep): Boolean = db.withTransaction {
         val row = requireNotNull(dao.get(step.runId.value)) { "Run does not exist" }
-        check(!row.toDomain().state.isTerminal) { "Run is terminal" }
+        val run = row.toDomain()
+        check(!run.state.isTerminal || run.acceptsNativeReadCommit(step)) { "Run is terminal" }
         val (payload, type) = payloadFor(step)
         val key = when (step) {
             is AgentStep.ToolDispatched -> step.idempotencyKey

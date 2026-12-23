@@ -1,6 +1,7 @@
 package com.halo.runtime.cognition.agent
 
 import com.halo.cognition.language.InteractionId
+import com.halo.runtime.cognition.native.acceptsNativeReadCommit
 import com.halo.runtime.cognition.agent.recovery.AgentCheckpoint
 import com.halo.runtime.cognition.agent.recovery.AgentCheckpointAssembler
 import com.halo.runtime.cognition.agent.recovery.AgentRecoveryPlanner
@@ -261,7 +262,7 @@ class DefaultAgentRunCoordinator(
 
     override suspend fun recordStep(step: AgentStep): Boolean = mutex.withLock {
         val run = store.get(step.runId) ?: return@withLock false
-        if (run.state.isTerminal) return@withLock false
+        if (run.state.isTerminal && !run.acceptsNativeReadCommit(step)) return@withLock false
         store.appendStep(step)
     }
 

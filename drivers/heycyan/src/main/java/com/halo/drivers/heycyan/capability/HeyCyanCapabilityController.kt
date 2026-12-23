@@ -27,10 +27,33 @@ class HeyCyanCapabilityController(
     private val resourceArbiter: HeyCyanResourceArbiter? = null,
     private val aiThumbnailCapture: (suspend () -> Result<Unit>)? = null,
 ) {
+    /** User-confirmed clock update. A successful write is not a clock readback. */
+    suspend fun sendPhoneTime(identity: com.halo.drivers.heycyan.protocol.HeyCyanTransportIdentity): Result<Unit> {
+        val state = stateStore.state.value
+        if (state.connection != HeyCyanConnectionState.READY || state.transportIdentity !== identity ||
+            state.videoRecordingState != com.halo.drivers.heycyan.protocol.VideoRecordingState.IDLE ||
+            state.audioRecordingState != com.halo.drivers.heycyan.protocol.AudioRecordingState.IDLE ||
+            _operationState.value is HeyCyanOperationState.Running)
+            return Result.failure(IllegalStateException("Glasses unavailable"))
+        return executor.execute(com.halo.drivers.heycyan.protocol.HeyCyanCommand.SetDateTime(System.currentTimeMillis()))
+    }
+
+    /** Optional read during a user-requested device info refresh, never during discovery. */
+    suspend fun requestVolume(identity: com.halo.drivers.heycyan.protocol.HeyCyanTransportIdentity): Result<Unit> {
+        val state = stateStore.state.value
+        if (state.connection != HeyCyanConnectionState.READY || state.transportIdentity !== identity ||
+            state.operation is HeyCyanOperationState.Running || _operationState.value is HeyCyanOperationState.Running)
+            return Result.failure(IllegalStateException("Glasses unavailable"))
+        return executor.execute(com.halo.drivers.heycyan.protocol.HeyCyanCommand.GetVolume)
+    }
+
     private var videoLease: HeyCyanOperationLease? = null
     private var audioLease: HeyCyanOperationLease? = null
     private val _operationState = MutableStateFlow<HeyCyanOperationState>(HeyCyanOperationState.Idle)
     val operationState: StateFlow<HeyCyanOperationState> = _operationState.asStateFlow()
+    val settings = GlassesSettingsController(executor, stateStore.state) {
+        _operationState.value !is HeyCyanOperationState.Running
+    }
 
     private val _events = MutableSharedFlow<HeyCyanOperationEvent>(extraBufferCapacity = 64)
     val events: Flow<HeyCyanOperationEvent> = _events.asSharedFlow()

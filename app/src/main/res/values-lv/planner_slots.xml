@@ -1,0 +1,18 @@
+<resources>
+    <string name="slot_tomorrow">Rīt</string>
+    <string name="slot_duration">Ilgums</string>
+    <string name="slot_dates">Kad</string>
+    <string name="slot_period">Dienas laiks</string>
+    <string name="slot_any">Jebkurā laikā</string>
+    <string name="slot_morning">Rīts</string>
+    <string name="slot_afternoon">Pēcpusdiena</string>
+    <string name="slot_evening">Vakars</string>
+    <string name="slot_buffer">15 minūšu starplaiks starp notikumiem</string>
+    <string name="slot_recheck">Vienreizējs notikums · Pirms saglabāšanas Halo vēlreiz pārbaudīs laiku.</string>
+    <string name="slot_changed">Laiks ir aizņemts vai mainījusies piekļuve kalendāram. Pārbaudiet laiku vai meklējiet vēlreiz.</string>
+    <string name="slot_edit">Mainīt meklēšanu</string>
+    <string name="slot_option">%1$d. variants</string>
+    <string name="slot_draft">Sagatavot notikumu</string>
+    <string name="slot_hint">Izvēlieties laiku vai sakiet “Rezervē variantu 2 priekš pusdienām”</string>
+    <string name="slot_request">Rezervē variantu %1$d priekš %2$s</string>
+</resources>

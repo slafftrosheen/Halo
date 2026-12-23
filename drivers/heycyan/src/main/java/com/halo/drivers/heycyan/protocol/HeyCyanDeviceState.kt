@@ -31,7 +31,12 @@ enum class WearState {
 data class VolumeState(
     val musicCurrent: Int = 0,
     val callCurrent: Int = 0,
-    val systemCurrent: Int = 0
+    val systemCurrent: Int = 0,
+    val timestampMs: Long = 0L,
+    val musicRange: IntRange? = null,
+    val callRange: IntRange? = null,
+    val systemRange: IntRange? = null,
+    val activeType: Int? = null,
 )
 
 data class HardwareInputState(
@@ -89,11 +94,23 @@ data class HeyCyanDeviceState(
     val wearState: WearState = WearState.UNKNOWN,
 
     val volumeState: VolumeState? = null,
+    val features: GlassesFeatures? = null,
+    val voiceWake: DetectionReading? = null,
+    val wearDetection: DetectionReading? = null,
 
     val hardwareInputState: HardwareInputState = HardwareInputState(),
 
     val lastEventAtMillis: Long? = null,
+    val inventoryAtMillis: Long? = null,
+    val recordingRevision: Long = 0,
+    val videoLimitSeconds: Int? = null,
+    val audioLimitSeconds: Int? = null,
 )
+
+data class GlassesFeatures(val wear: Boolean, val volume: Boolean, val translation: Boolean,
+    val model: Int, val timestampMs: Long)
+
+data class DetectionReading(val enabled: Boolean, val timestampMs: Long)
 
 data class BatteryState(
     val level: Int,

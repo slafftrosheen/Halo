@@ -141,7 +141,7 @@ internal fun PlannerQuickEditor(draft: OrganizerDraft, locale: Locale, enabled: 
                     color = MaterialTheme.colorScheme.error)
             }
         }
-        if (draft.occurrence == null && draft.creating && draft.interval == "1" && draft.count.isEmpty() && draft.until.isEmpty()) {
+        if (draft.freePhoneChecked == null && draft.occurrence == null && draft.creating && draft.interval == "1" && draft.count.isEmpty() && draft.until.isEmpty()) {
             val work = DayOfWeek.entries.take(5).toSet()
             val weekend = DayOfWeek.entries.drop(5).toSet()
             Text(uiText("Repeat"), style = MaterialTheme.typography.labelLarge)

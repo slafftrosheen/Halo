@@ -1,0 +1,18 @@
+<resources>
+    <string name="slot_tomorrow">Jutro</string>
+    <string name="slot_duration">Czas trwania</string>
+    <string name="slot_dates">Kiedy</string>
+    <string name="slot_period">Pora dnia</string>
+    <string name="slot_any">Dowolna</string>
+    <string name="slot_morning">Rano</string>
+    <string name="slot_afternoon">Po południu</string>
+    <string name="slot_evening">Wieczór</string>
+    <string name="slot_buffer">15 minut przerwy między wydarzeniami</string>
+    <string name="slot_recheck">Jednorazowe wydarzenie · Halo sprawdzi termin ponownie przed zapisaniem.</string>
+    <string name="slot_changed">Termin jest zajęty lub zmienił się dostęp do kalendarza. Sprawdź godzinę lub wyszukaj ponownie.</string>
+    <string name="slot_edit">Zmień kryteria</string>
+    <string name="slot_option">Opcja %1$d</string>
+    <string name="slot_draft">Przygotuj wydarzenie</string>
+    <string name="slot_hint">Wybierz termin lub powiedz „Zarezerwuj opcję 2 dla obiadu”</string>
+    <string name="slot_request">Zarezerwuj opcję %1$d dla %2$s</string>
+</resources>

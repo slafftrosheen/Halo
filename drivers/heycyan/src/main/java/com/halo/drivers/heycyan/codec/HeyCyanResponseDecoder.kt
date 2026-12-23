@@ -141,9 +141,9 @@ class HeyCyanResponseDecoder {
                             } else null
                         }
                         6 -> {
-                            if (frame.size >= 10) {
+                            if (frame.size >= 11) {
                                 HeyCyanResponse.GlassControl.Recording(
-                                    buffer.getShort(8).toInt() and 0xFFFF
+                                    buffer.getShort(9).toInt() and 0xFFFF
                                 )
                             } else null
                         }

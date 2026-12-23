@@ -1,0 +1,18 @@
+<resources>
+    <string name="slot_tomorrow">Tomorrow</string>
+    <string name="slot_duration">Duration</string>
+    <string name="slot_dates">When</string>
+    <string name="slot_period">Time of day</string>
+    <string name="slot_any">Any time</string>
+    <string name="slot_morning">Morning</string>
+    <string name="slot_afternoon">Afternoon</string>
+    <string name="slot_evening">Evening</string>
+    <string name="slot_buffer">Allow 15 minutes between events</string>
+    <string name="slot_recheck">One-time event · Halo will check the time again before saving.</string>
+    <string name="slot_changed">This time or calendar access changed. Check the time or search again.</string>
+    <string name="slot_edit">Change search</string>
+    <string name="slot_option">Option %1$d</string>
+    <string name="slot_draft">Draft an event</string>
+    <string name="slot_hint">Choose a time or say “Book option two for lunch”</string>
+    <string name="slot_request">Book option %1$d for %2$s</string>
+</resources>

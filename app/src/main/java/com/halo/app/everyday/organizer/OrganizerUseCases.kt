@@ -1,6 +1,7 @@
 package com.halo.app.everyday.organizer
 
 import java.time.*
+import com.halo.app.ui.planner.v13.PlannerWindow
 import java.util.Locale
 import java.util.UUID
 
@@ -18,13 +19,14 @@ class OrganizerUseCases(
         notifyBeforeMinutes: Int? = null, timerDurationMs: Long? = null,
         links: List<OrganizerLink> = emptyList(), sourceUrl: String? = null, sourceLabel: String? = null, location: String = "",
         leaveBeforeMinutes: Int? = null, calendar: OrganizerCalendar = OrganizerCalendar.PERSONAL,
-        studyExam: StudyExamSchedule? = null): OrganizerRecord {
+        studyExam: StudyExamSchedule? = null, requireFree: Boolean = false): OrganizerRecord {
         val now = Instant.ofEpochMilli(clock.millis())
         val timer = timerDurationMs?.let { TimerState(it, it).start(now, elapsedMs(), bootId()) }
-        return repository.save(OrganizerRecord(newId(), kind, title.trim(), details, time, repeat, priority,
+        val record = OrganizerRecord(newId(), kind, title.trim(), details, time, repeat, priority,
             parentId = parentId, notifyBeforeMinutes = notifyBeforeMinutes, timer = timer, links = links,
             sourceUrl = sourceUrl, sourceLabel = sourceLabel, createdAt = now, location = location,
-            leaveBeforeMinutes = leaveBeforeMinutes, calendar = calendar, studyExam = studyExam), null)
+            leaveBeforeMinutes = leaveBeforeMinutes, calendar = calendar, studyExam = studyExam)
+        return if (requireFree) repository.saveAvailable(record) else repository.save(record, null)
     }
     suspend fun requireCurrent(id: String, version: Long): OrganizerRecord {
         val record = repository.get(id) ?: throw OrganizerConflict("Record no longer exists")
@@ -117,11 +119,14 @@ class OrganizerUseCases(
         displayZone: ZoneId,
         phoneBusy: List<com.halo.app.ui.planner.v13.Busy> = emptyList(),
         asOf: Instant = clock.instant(),
+        tomorrow: Boolean = false,
+        window: PlannerWindow = PlannerWindow.ANY,
     ): List<com.halo.app.ui.planner.v13.Slot> {
         require(minutes in 15..240 && days in 1..7)
         val now = asOf.atZone(displayZone).toLocalDateTime()
-        val from = now.withSecond(0).withNano(0).plusMinutes(15L - now.minute % 15L)
-        val until = now.toLocalDate().plusDays((days - 1).toLong()).atTime(21, 0)
+        val first = now.toLocalDate().plusDays(if (tomorrow) 1L else 0L)
+        val from = maxOf(first.atTime(window.start), now.withSecond(0).withNano(0).plusMinutes(15L - now.minute % 15L))
+        val until = first.plusDays(days - 1L).atTime(window.end)
         if (from >= until) return emptyList()
         val busy = agenda(from.minusMinutes(15).atZone(displayZone).toInstant(),
             until.plusMinutes(15).atZone(displayZone).toInstant(), setOf(OrganizerKind.EVENT))
@@ -134,7 +139,11 @@ class OrganizerUseCases(
                 )
             }
         val remaining = java.time.temporal.ChronoUnit.DAYS.between(from.toLocalDate(), until.toLocalDate()).toInt() + 1
-        return com.halo.app.ui.planner.v13.FindTime.options(busy + phoneBusy, from, remaining, Duration.ofMinutes(minutes))
+        return com.halo.app.ui.planner.v13.FindTime.options(busy + phoneBusy, from, remaining, Duration.ofMinutes(minutes), window.start, window.end)
+            .filter { slot ->
+                listOf(slot.start, slot.end).all { displayZone.rules.getValidOffsets(it).size == 1 } &&
+                    Duration.between(slot.start.atZone(displayZone), slot.end.atZone(displayZone)) == Duration.ofMinutes(minutes)
+            }
     }
 }
 

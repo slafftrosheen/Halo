@@ -37,6 +37,32 @@ class PlannerCommandRouteTest {
         assertNull(NativeCommandParser.parse("add task meeting tomorrow") as? NativePlannerIntent)
     }
 
+    @Test fun glassesReadRejectsUnsupportedDetails() {
+        assertEquals(GlassesStatusIntent, NativeCommandParser.parse("Glasses status"))
+        assertEquals(GlassesStatusIntent, NativeCommandParser.parse("Проверь очки"))
+        val text = glassesStatusText("""{"battery":12,"charging":false,"storageWarning":false,"photos":3,"videos":2,"recordings":0,"music":1,"calls":2,"system":3}""")
+        assertTrue(text.contains("3 photos") && text.contains("Music 1") && text.contains("Charge before"))
+        assertFalse(glassesStatusText("""{"battery":145,"system":"forged"}""").contains("forged"))
+    }
+
+    @Test fun freeTimeAndOrdinalCommands() {
+        for (text in listOf("Find half an hour free tomorrow afternoon", "Найди 30 свободных минут завтра днём",
+            "Atrodi 30 brīvas minūtes rīt pēcpusdienā", "Znajdź 30 wolnych minut jutro po południu"))
+            assertEquals(text, NativePlannerIntent("FREE", minutes = 30, tomorrow = true, window = "AFTERNOON"),
+                NativeCommandParser.parse(text))
+        for (text in listOf("Book option two for Review", "Запланируй вариант 2 для Review",
+            "Rezervē variantu 2 priekš Review", "Zarezerwuj opcję 2 dla Review"))
+            assertEquals(NativePlannerIntent("BOOK", "Review", option = 2), NativeCommandParser.parse(text))
+        assertEquals(7, (NativeCommandParser.parse("Find one free hour") as NativePlannerIntent).days)
+        assertNull(NativeCommandParser.parse("Explain how to book option 2 for lunch") as? NativePlannerIntent)
+        val args = mapOf("freeMinutes" to 30, "freeDays" to 1, "zoneId" to "UTC", "timeWindow" to "EVENING")
+        val data = """{"firstDate":"2027-01-03","zoneId":"UTC","phoneBusyChecked":false,"timeWindow":"EVENING","availableSlots":[{"start":"2027-01-03T17:00","end":"2027-01-03T17:30"}]}"""
+        assertEquals(1, availableTimes(args, data)?.slots?.size)
+        assertNull(availableTimes(args, data.replace("17:30", "17:31")))
+        assertNull(availableTimes(args, data.replace("T17:", "T16:")))
+        assertNull(availableTimes(args, data.replaceFirst("01-03", "01-02")))
+    }
+
     @Test fun timerTruthRequiresMatchingDurationAndDelivery() {
         val timer = requireNotNull(record("set a timer for five minutes", TimerIntent(300)))
         val request = NativeCapabilityRequest("voice", CapabilityId("workspace.write"), "halo_organizer_create",

@@ -140,6 +140,7 @@ internal fun HomeReadActions(choices: HomeReadChoices, source: com.halo.runtime.
         if (choices.moreResults) add(R.string.home_read_more_results to HaloGlyph.NEXT)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (choices.slotCount > 0) HomeSlotActions(choices.slotCount, onDraft)
         if (choices.keepResult) {
             Text(stringResource(R.string.astra_memory_hint), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

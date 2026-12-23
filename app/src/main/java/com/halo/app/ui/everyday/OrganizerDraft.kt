@@ -28,6 +28,7 @@ data class OrganizerDraft(
     val spokenReview: Boolean = false, val spokenTimeGuess: String? = null, val spokenDateGuess: Boolean = false,
     val leaveLead: String = base.leaveBeforeMinutes?.toString().orEmpty(),
     val calendar: OrganizerCalendar = base.calendar,
+    val freePhoneChecked: Boolean? = null,
 ) {
     val hasEnd: Boolean get() = base.kind == OrganizerKind.EVENT || (originalOverride?.replacementTime ?: base.time)?.end != null
     fun record(now: Instant, elapsedMs: Long, bootId: String): OrganizerRecord {
@@ -57,6 +58,7 @@ data class OrganizerDraft(
             links = links.distinct().map { id -> base.links.find { it.objectId == id } ?: OrganizerLink(id) }).also { it.validate() }
     }
     fun bundle() = Bundle().apply {
+        freePhoneChecked?.let { putBoolean("freePhoneChecked", it) }
         putString("base", OrganizerCodec.encode(base)); putBoolean("creating", creating); putString("occurrence", occurrence?.toString())
         putString("override", originalOverride?.let(OrganizerCodec::encode))
         mapOf("title" to title, "details" to details, "location" to location, "date" to date, "time" to time,
@@ -99,6 +101,7 @@ data class OrganizerDraft(
                 count = getString("count").orEmpty(), until = getString("until").orEmpty(), priority = TaskPriority.valueOf(requireNotNull(getString("priority"))),
                 parentId = getString("parentId"), notify = getBoolean("notify"), lead = getString("lead").orEmpty(), duration = getString("duration").orEmpty(),
                 links = getStringArrayList("links").orEmpty(), resetOccurrences = getBoolean("resetOccurrences"),
+                freePhoneChecked = if (containsKey("freePhoneChecked")) getBoolean("freePhoneChecked") else null,
                 spokenReview = getBoolean("spokenReview"), spokenTimeGuess = getString("spokenTimeGuess"),
                 spokenDateGuess = getBoolean("spokenDateGuess"), leaveLead = getString("leaveLead").orEmpty(),
                 calendar = getString("calendar")?.let(OrganizerCalendar::valueOf) ?: base.calendar)

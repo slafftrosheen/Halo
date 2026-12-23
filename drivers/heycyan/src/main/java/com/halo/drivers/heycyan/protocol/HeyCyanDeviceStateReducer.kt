@@ -33,6 +33,7 @@ class HeyCyanDeviceStateReducer {
 
             is HeyCyanEvent.MediaCountsUpdated ->
                 state.copy(
+                    inventoryAtMillis = timestamp,
                     mediaCounts = MediaCounts(
                         photos = event.photoCount,
                         videos = event.videoCount,
@@ -46,6 +47,7 @@ class HeyCyanDeviceStateReducer {
                 val mode = if (event.recording) event.mode else state.mode.takeUnless { it == event.mode }
                 state.copy(
                     mode = mode,
+                    recordingRevision = state.recordingRevision + 1,
                     rawMode = state.rawMode.takeIf { mode == state.mode },
                     videoRecordingState = if (event.mode == HeyCyanMode.VIDEO)
                         (if (event.recording) VideoRecordingState.RECORDING else VideoRecordingState.IDLE)
@@ -71,6 +73,7 @@ class HeyCyanDeviceStateReducer {
                 }
                 state.copy(
                     mode = mappedMode,
+                    recordingRevision = if (mappedMode != state.mode) state.recordingRevision + 1 else state.recordingRevision,
                     rawMode = event.mode,
                     videoRecordingState = videoState,
                     audioRecordingState = audioState,
@@ -122,14 +125,43 @@ class HeyCyanDeviceStateReducer {
                     lastEventAtMillis = timestamp,
                 )
 
+            is HeyCyanEvent.DecodedProprietaryFrame -> {
+                if (event.isValidCrc && event.fields["payloadByte0"] == 1) {
+                    val flag = event.fields["enabled"]
+                    if (event.length == 2 && flag in setOf(0, 1)) {
+                        val value = DetectionReading(flag == 1, timestamp)
+                        when (event.action) {
+                            HeyCyanCommandCatalog.ACTION_DEVICE_AI_VOICE ->
+                                return state.copy(voiceWake = value, lastEventAtMillis = timestamp)
+                            HeyCyanCommandCatalog.ACTION_DEVICE_WEAR ->
+                                return state.copy(wearDetection = value, lastEventAtMillis = timestamp)
+                        }
+                    }
+                    if (event.action == HeyCyanCommandCatalog.ACTION_DEVICE_WEAR_SUPPORT && event.length in 3..5) {
+                        val model = event.fields["modelCode"] ?: return state
+                        return state.copy(features = GlassesFeatures(event.fields["wearSupported"] == 1,
+                            event.fields["volumeSupported"] == 1, event.fields["translateSupported"] == 1,
+                            model, timestamp), lastEventAtMillis = timestamp)
+                    }
+                }
+                // Preserve the original frame. These values come from the vendor response decoder.
+                val video = event.fields["videoSeconds"]?.takeIf { it in 1..65535 }
+                val audio = event.fields["audioSeconds"]?.takeIf { it in 1..65535 }
+                if (!event.isValidCrc || event.actionFamily != com.halo.drivers.heycyan.codec.HeyCyanActionFamily.GLASSES_CONTROL ||
+                    (video == null) == (audio == null)) state
+                else state.copy(videoLimitSeconds = video ?: state.videoLimitSeconds,
+                    audioLimitSeconds = audio ?: state.audioLimitSeconds, lastEventAtMillis = timestamp)
+            }
+
             is HeyCyanEvent.VolumeChange -> {
-                val vol = if (event.payload.size >= 3) {
-                    VolumeState(
-                        musicCurrent = event.payload.getOrNull(0)?.toInt()?.and(0xFF) ?: 0,
-                        callCurrent = event.payload.getOrNull(1)?.toInt()?.and(0xFF) ?: 0,
-                        systemCurrent = event.payload.getOrNull(2)?.toInt()?.and(0xFF) ?: 0
-                    )
-                } else state.volumeState
+                // SDK volume offsets 10/14/18, after removing six header bytes and one report byte.
+                if (event.payload.size != 13) return state
+                fun byte(i: Int) = event.payload[i].toInt() and 0xff
+                if (byte(0) != 1 || byte(4) != 2 || byte(8) != 3) return state
+                for (i in listOf(3, 7, 11)) if (byte(i) !in byte(i - 2)..byte(i - 1)) return state
+                val vol = VolumeState(byte(3), byte(7), byte(11), timestamp,
+                    musicRange = byte(1)..byte(2), callRange = byte(5)..byte(6),
+                    systemRange = byte(9)..byte(10), activeType = byte(12))
                 state.copy(
                     volumeState = vol,
                     lastEventAtMillis = timestamp,
@@ -151,7 +183,6 @@ class HeyCyanDeviceStateReducer {
             is HeyCyanEvent.OtaProgress,
             is HeyCyanEvent.VoicePlaybackPause,
             is HeyCyanEvent.ObservedProprietaryFrame,
-            is HeyCyanEvent.DecodedProprietaryFrame,
             is HeyCyanEvent.RawAudioFrame,
             is HeyCyanEvent.VoiceActivationStarted,
             is HeyCyanEvent.VoiceActivationEnded,

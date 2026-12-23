@@ -23,6 +23,7 @@ data class ClipboardWriteIntent(val text: String) : NativeControlIntent
 data object DeviceInfoIntent : NativeControlIntent
 data object BatteryStatusIntent : NativeControlIntent
 data object GlassesBatteryIntent : NativeControlIntent
+data object GlassesStatusIntent : NativeControlIntent
 data object NetworkStatusIntent : NativeControlIntent
 sealed interface NativePlaybackControlIntent : NativeControlIntent
 
@@ -71,6 +72,9 @@ object NativeCommandParser {
         StarterLanguage.parse(command)?.let { return it }
         // These exact questions name a device read. Longer explanatory questions keep the chat route.
         when (command) {
+            "glasses status", "check my glasses", "how are my glasses", "glasses volume", "check glasses storage",
+            "how many photos are on my glasses", "what is on my glasses", "статус очков", "проверь очки",
+            "громкость очков", "brilles statuss", "briļļu statuss", "sprawdź okulary", "stan okularów" -> return GlassesStatusIntent
             "сколько заряда у очков", "what is the battery level of my glasses", "glasses battery",
             "cik uzlādētas ir brilles", "ile baterii mają okulary" -> return GlassesBatteryIntent
             "repeat that", "repeat the reply", "repeat your last answer", "repeat your last reply", "say that again",

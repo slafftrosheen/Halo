@@ -628,7 +628,9 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             PlannerQuickCreate(!state.busy, { adding = false; findingTime = true }) { adding = false; model.new(it, selectedDate = agendaDay) }
         }
     }
-    if (findingTime && !kids) PlannerFindTimeSheet(state, locale, onFind = { minutes, days -> model.findFreeTime(minutes, days, zone) },
+    if (findingTime && !kids) PlannerFindTimeSheet(state, locale, onFind = { minutes, days, tomorrow, window ->
+        model.findFreeTime(minutes, days, zone, tomorrow, window)
+    },
         onSelect = { title, slot ->
             model.previewFreeTime(title, slot, zone)
             findingTime = false

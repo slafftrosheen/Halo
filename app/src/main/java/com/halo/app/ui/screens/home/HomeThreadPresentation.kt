@@ -14,6 +14,7 @@ internal data class HomeReadChoices(
     val sameTopic: Boolean = false,
     val roomUnits: Boolean = false,
     val calculate: Boolean = false,
+    val slotCount: Int = 0,
 )
 
 /** Use the verified turn metadata only. Display text and publisher content never supply a prompt. */
@@ -21,6 +22,9 @@ internal fun homeReadChoices(turn: ConversationTurn?, chat: String?, turnId: Str
     history: List<ConversationTurn> = emptyList()): HomeReadChoices? {
     if (turn == null || chat.isNullOrBlank() || turn.conversationId != chat || turnId.isNullOrBlank() || turn.id != turnId ||
         turn.metadata["providerId"] != "native") return null
+    turn.metadata["haloSlotCount"]?.toIntOrNull()?.takeIf { it in 1..3 }?.let {
+        return HomeReadChoices(slotCount = it)
+    }
     if (turn.metadata["haloResultTool"] in setOf("halo_calc_evaluate", "halo_calc_convert", "halo_measure_outline"))
         return HomeReadChoices(keepResult = true, roomUnits = turn.metadata["haloResultTool"] == "halo_measure_outline",
             calculate = turn.metadata["haloResultTool"] == "halo_calc_evaluate")

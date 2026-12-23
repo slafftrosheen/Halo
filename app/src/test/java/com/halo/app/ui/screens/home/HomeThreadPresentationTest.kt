@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeThreadPresentationTest {
+    @Test fun onlyCurrentNativeOptionsAreOffered() {
+        val row = turn("slots").copy(metadata = mapOf("providerId" to "native", "haloSlotCount" to "3"))
+        assertEquals(3, homeReadChoices(row, "chat", "slots")?.slotCount)
+        assertNull(homeReadChoices(row, "chat", "another"))
+        assertNull(homeReadChoices(row.copy(metadata = row.metadata + ("haloSlotCount" to "4")), "chat", "slots"))
+        assertNull(homeReadChoices(row.copy(metadata = row.metadata + ("providerId" to "remote")), "chat", "slots"))
+    }
+
     @Test fun onlyConfirmedInstrumentMetadataOffersAResultSave() {
         val meta = mapOf("providerId" to "native", "haloResultTool" to "halo_measure_outline")
         val row = turn("result").copy(metadata = meta)

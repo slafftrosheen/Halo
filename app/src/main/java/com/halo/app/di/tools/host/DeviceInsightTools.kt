@@ -36,17 +36,18 @@ import java.util.concurrent.TimeUnit
  * state, and no field is invented when the platform will not answer: an unavailable
  * value is reported as `unknown` with the reason, never guessed.
  */
-class DeviceInsightTools(private val context: Context, private val glasses: () -> Pair<String, Int>? = { null }) : ToolExecutor {
+class DeviceInsightTools(private val context: Context, private val glasses: () -> Pair<String, Int>? = { null },
+    private val glassesStatus: (String) -> String? = { null }) : ToolExecutor {
 
     override fun definitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
             id = "halo_device_info",
             name = "halo_device_info",
             description = "Describe the phone Halo is running on: model, Android version, screen, memory, locale and Bluetooth discovery readiness. " +
-                "Use this to explain compatibility or performance questions instead of guessing about the device.",
+                "Use this to explain compatibility. For glasses, only a host-bound glassesSample can read current charge and reported media counts and volume. Never guess a sample.",
             parameters = mapOf(
                 "type" to "object",
-                "properties" to emptyMap<String, Any>(),
+                "properties" to mapOf("glassesSample" to mapOf("type" to "string", "maxLength" to 36, "minLength" to 1)),
                 "additionalProperties" to false,
             ),
         ),
@@ -77,6 +78,12 @@ class DeviceInsightTools(private val context: Context, private val glasses: () -
         fun reject(reason: String, kind: com.halo.runtime.cognition.tools.ToolRejectionKind) =
             ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, reason, kind)
 
+        if (toolCall.functionName == "halo_device_info" && toolCall.arguments.keys == setOf("glassesSample")) {
+            val token = (toolCall.arguments["glassesSample"] as? String)?.takeIf { it.length in 1..36 }
+            val status = token?.let(glassesStatus)
+                ?: return reject("Refresh glasses in Devices.", com.halo.runtime.cognition.tools.ToolRejectionKind.INVALID_ARGUMENTS)
+            return success(toolCall, status)
+        }
         if (toolCall.functionName == "halo_battery_status" && toolCall.arguments.keys == setOf("glassesSample")) {
             val sample = glasses()?.takeIf { it.first == toolCall.arguments["glassesSample"] && it.second in 0..100 }
                 ?: return reject("Reconnect glasses and refresh battery in Devices.", com.halo.runtime.cognition.tools.ToolRejectionKind.INVALID_ARGUMENTS)

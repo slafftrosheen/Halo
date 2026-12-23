@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
 /** Exact selected device files become ordinary Library files and use its existing actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -> Unit)? = null) {
+fun DeviceFilesPanel(deviceId: String, ready: Boolean,
+    battery: com.halo.drivers.heycyan.protocol.BatteryState? = null, onOriginalReviewed: (() -> Unit)? = null) {
     val capture = Graph.hostGraph.captureCoordinator
     val owner = capture?.files
     val review = onOriginalReviewed != null
@@ -61,11 +62,37 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -
         permissionDenied = !granted
         if (granted && ready && !state.busy) run { owner?.refresh(deviceId) }
     }
+    var chargeWarning by remember(deviceId, ready) { mutableStateOf(false) }
     fun browse() {
+        if (!ready || state.busy) return
         permissionDenied = false
         if (context.checkSelfPermission(wifiPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
             run { owner?.refresh(deviceId) }
         else permission.launch(wifiPermission)
+    }
+    if (chargeWarning && ready) AlertDialog(
+        onDismissRequest = { chargeWarning = false },
+        title = { Text(stringResource(R.string.cyan_battery)) },
+        text = { Text(stringResource(R.string.cyan_charge)) },
+        confirmButton = { TextButton({ chargeWarning = false; browse() }, enabled = !state.busy) {
+            Text(stringResource(R.string.cyan_continue))
+        } },
+        dismissButton = { TextButton({ chargeWarning = false }) { Text(stringResource(android.R.string.cancel)) } })
+    var batchReview by remember(deviceId, local.sourceVersion, ready) { mutableStateOf<Set<String>?>(null) }
+    batchReview?.let { tokens ->
+        val names = local.files.filter { it.token in tokens }.map { it.file.name }
+        AlertDialog(onDismissRequest = { batchReview = null },
+            title = { Text(stringResource(R.string.device_files_import, names.size)) },
+            text = { Column(Modifier.heightIn(max = 300.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                names.forEach { Text(it, modifier = Modifier.padding(vertical = 4.dp)) }
+                if (battery.needsCharge()) Text(stringResource(R.string.cyan_charge), color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { Button({
+                val version = local.sourceVersion
+                batchReview = null
+                run { owner?.importSelected(deviceId, version, tokens) }
+            }, enabled = ready && !state.busy && names.size == tokens.size) { Text(stringResource(R.string.device_files_import, names.size)) } },
+            dismissButton = { TextButton({ batchReview = null }) { Text(stringResource(android.R.string.cancel)) } })
     }
     val files = remember(local.files, kind, query) {
         local.matchingFiles(kind, query)
@@ -84,7 +111,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -
                 else android.provider.Settings.ACTION_WIFI_SETTINGS)) }) { Text(stringResource(R.string.a2_wifi_settings)) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { browse() }, enabled = ready && owner != null && !state.busy,
+            OutlinedButton(onClick = { if (battery.needsCharge()) chargeWarning = true else browse() }, enabled = ready && owner != null && !state.busy,
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_browse)) }
             if (!review) TextButton(onClick = { com.halo.app.ui.shell.HaloScreenLauncher.dispatch(context, "notebook") },
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_library)) }
@@ -119,12 +146,24 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -
                 }
             }
             if (files.isEmpty()) Text(stringResource(R.string.beta_device_no_matches))
+            if (!review && files.isNotEmpty()) {
+                val batch = files.filter { (it.file.size ?: 0L) <= DeviceMediaManager.MAX_FILE_BYTES }
+                    .take(DeviceMediaManager.MAX_SELECTION).map { it.token }.toSet()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ selected = batch }, enabled = ready && !state.busy && batch.isNotEmpty()) {
+                        Text(stringResource(R.string.cyan_batch, batch.size))
+                    }
+                    if (selected.isNotEmpty()) TextButton({ selected = emptySet() }, enabled = !state.busy) {
+                        Text(stringResource(R.string.cyan_clear))
+                    }
+                }
+            }
             visible.forEach { row ->
                 val fileSize = row.file.size
                 val sizeLimit = if (review) com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes.toLong() else DeviceMediaManager.MAX_FILE_BYTES
                 val selectable = fileSize == null || fileSize <= sizeLimit
                 val checked = row.token in selected
-                val enabled = ready && !state.busy && selectable && (checked || selected.size < DeviceMediaManager.MAX_SELECTION)
+                val enabled = ready && !state.busy && selectable && (review || checked || selected.size < DeviceMediaManager.MAX_SELECTION)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, enabled = enabled,
                     role = Role.Checkbox, onValueChange = { add ->
                         selected = if (!add) selected - row.token else if (review) setOf(row.token) else selected + row.token
@@ -149,7 +188,8 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -
                     if (onOriginalReviewed != null) {
                         requireNotNull(capture).reviewOriginalPhoto(deviceId, version, tokens.single())
                         onOriginalReviewed()
-                    } else owner?.importSelected(deviceId, version, tokens)
+                    } else if (tokens.size > 1 || battery.needsCharge()) batchReview = tokens
+                    else owner?.importSelected(deviceId, version, tokens)
                 } },
                 enabled = selected.isNotEmpty() && !state.busy && ready, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(if (review) stringResource(R.string.a2_original_review) else stringResource(R.string.device_files_import, selected.size))
@@ -162,7 +202,11 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean, onOriginalReviewed: (() -
             local.saved.forEach { saved ->
                 Text(saved.name)
                 if (saved.inTrash) Text(stringResource(R.string.device_files_in_trash))
-                else WorkspaceContinueButton(saved.objectId, saved.sourceVersion, enabled = !local.busy)
+                else key(saved.objectId, saved.sourceVersion) {
+                    WorkspaceContinueButton(saved.objectId, saved.sourceVersion, enabled = !local.busy)
+                    if (android.os.Build.VERSION.SDK_INT >= 29 && saved.mimeType in com.halo.app.capture.galleryTypes)
+                        GlassesGalleryButton(saved, !local.busy)
+                }
                 if (saved.mimeType == "application/octet-stream") Text(stringResource(R.string.device_files_original), style = MaterialTheme.typography.bodySmall)
             }
         }

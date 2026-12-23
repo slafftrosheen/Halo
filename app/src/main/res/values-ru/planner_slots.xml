@@ -1,0 +1,18 @@
+<resources>
+    <string name="slot_tomorrow">Завтра</string>
+    <string name="slot_duration">Длительность</string>
+    <string name="slot_dates">Когда</string>
+    <string name="slot_period">Время дня</string>
+    <string name="slot_any">Любое</string>
+    <string name="slot_morning">Утро</string>
+    <string name="slot_afternoon">День</string>
+    <string name="slot_evening">Вечер</string>
+    <string name="slot_buffer">Перерыв между событиями — 15 минут</string>
+    <string name="slot_recheck">Разовое событие · Halo ещё раз проверит время перед сохранением.</string>
+    <string name="slot_changed">Время занято или доступ к календарю изменился. Проверьте время или повторите поиск.</string>
+    <string name="slot_edit">Изменить поиск</string>
+    <string name="slot_option">Вариант %1$d</string>
+    <string name="slot_draft">Подготовить событие</string>
+    <string name="slot_hint">Выберите время или скажите «Запланируй вариант 2 для обеда»</string>
+    <string name="slot_request">Запланируй вариант %1$d для %2$s</string>
+</resources>

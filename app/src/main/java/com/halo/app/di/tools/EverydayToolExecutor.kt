@@ -138,6 +138,8 @@ class EverydayToolExecutor(
                     ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
                         "The saved item or its version is unavailable. Use halo_source_query to check readStatus and get the current id, version and contentRevision. Do not refresh automatically.",
                         if (error is CollectorConflict) ToolRejectionKind.RESOURCE_UNAVAILABLE else ToolRejectionKind.INVALID_ARGUMENTS)
+                error is SlotUnavailable -> ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                    "This time or its calendar access changed. Check availability again before booking.", ToolRejectionKind.RESOURCE_UNAVAILABLE)
                 error is OrganizerConflict || error is CollectorConflict -> rejected(ToolRejectionKind.RESOURCE_UNAVAILABLE)
                 error is IllegalArgumentException -> rejected(ToolRejectionKind.INVALID_ARGUMENTS)
                 mutationStarted -> ToolExecutionResult.Failed(toolCall.id,toolCall.functionName,
@@ -185,15 +187,19 @@ class EverydayToolExecutor(
             }
             "halo_day_context" -> dayContext(a)
             "halo_organizer_query" -> {
-                if (a.keys.any { it in setOf("freeMinutes", "freeDays", "zoneId") }) {
-                    require(a.keys == setOf("freeMinutes", "freeDays", "zoneId"))
+                if (a.keys.any { it in setOf("freeMinutes", "freeDays", "zoneId", "startTomorrow", "timeWindow") }) {
+                    require(a.keys - setOf("startTomorrow", "timeWindow") == setOf("freeMinutes", "freeDays", "zoneId"))
                     val zone = ZoneId.of(a.string("zoneId"))
                     require(!child)
                     val asOf = clock.instant()
                     val days = a.long("freeDays").toInt()
-                    val busy = phoneBusy(asOf.atZone(zone).toLocalDate(), days, zone)
-                    val slots = organizer.freeTimes(a.long("freeMinutes"), days, zone, busy.orEmpty(), asOf)
-                    return JSONObject().put("phoneBusyChecked", busy != null).put("zoneId", zone.id).put("availableSlots", JSONArray(slots.map {
+                    val tomorrow = a["startTomorrow"] == true
+                    val window = com.halo.app.ui.planner.v13.PlannerWindow.valueOf(a.optionalString("timeWindow") ?: "ANY")
+                    val first = asOf.atZone(zone).toLocalDate().plusDays(if (tomorrow) 1L else 0L)
+                    val busy = phoneBusy(first, days, zone)
+                    val slots = organizer.freeTimes(a.long("freeMinutes"), days, zone, busy.orEmpty(), asOf, tomorrow, window)
+                    return JSONObject().put("firstDate", first.toString()).put("timeWindow", window.name)
+                        .put("phoneBusyChecked", busy != null).put("zoneId", zone.id).put("availableSlots", JSONArray(slots.map {
                         JSONObject().put("start", it.start.toString()).put("end", it.end.toString())
                     }))
                 }
@@ -254,11 +260,17 @@ class EverydayToolExecutor(
                     require(!child && kind == OrganizerKind.EVENT && requireNotNull(start).instant(ZoneId.systemDefault()) > clock.instant())
                     examSchedule(it, lessonRefs)
                 }
+                val recheck = a["recheckPhone"] as? Boolean
+                if (recheck != null) {
+                    require(!child && kind == OrganizerKind.EVENT && plan == null && "repeat" !in p)
+                    checkPhoneAvailability(requireNotNull(start), recheck, phoneBusy)
+                    EverydayWriteAuthority.requireCurrent()
+                }
                 val value=organizer.create(kind,p.string("title"),p.optionalString("details").orEmpty(),start,p.optionalMap("repeat")?.let(::repeat),
                     p.optionalString("priority")?.let(TaskPriority::valueOf) ?: TaskPriority.NORMAL,p.optionalString("parentId"),p.optionalLong("notifyBeforeMinutes")?.toInt(),
                     p.optionalLong("timerDurationMs"),(links(p) + plan?.second.orEmpty()).distinct(),p.optionalString("sourceUrl"),p.optionalString("sourceLabel"),
                     p.optionalString("location").orEmpty(),p.optionalLong("leaveBeforeMinutes")?.toInt(),
-                    p.optionalString("calendar")?.let(OrganizerCalendar::valueOf) ?: OrganizerCalendar.PERSONAL, studyExam = plan?.first)
+                    p.optionalString("calendar")?.let(OrganizerCalendar::valueOf) ?: OrganizerCalendar.PERSONAL, studyExam = plan?.first, requireFree = recheck != null)
                 val result = saved(value)
                 if ((kind == OrganizerKind.REMINDER && value.repeat == null || kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER)) && settleReminder != null) {
                     EverydayWriteAuthority.requireCurrent()

@@ -204,6 +204,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
                 catch (_: Exception) { mutable.update { it.copy(error = "The action finished, but the updated view could not be loaded. Retry to view the saved result.") } }
             }
             catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: SlotUnavailable) { mutable.update { it.copy(error = app.getString(com.halo.app.R.string.slot_changed)) } }
             catch (_: ScheduleCancellationPending) { mutable.update { it.copy(error = "Android schedule cancellation is still pending. The item stays in Trash. Check scheduling again, then retry permanent removal.") } }
             catch (_: DuplicateCalendarUids) { mutable.update { it.copy(error = "The selection contains multiple versions of the same calendar event. Select one version of each event or export the calendars separately.") } }
             catch (_: OrganizerConflict) { mutable.update { it.copy(error = "This item changed, has remaining subtasks or needs a recurrence decision. Reopen it and review before trying again.") } }
@@ -267,18 +268,20 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
             spokenDateGuess = proposed.date == null && proposed.time != null))
     }
 
-    internal fun findFreeTime(minutes: Long, days: Int, zone: ZoneId) {
+    internal fun findFreeTime(minutes: Long, days: Int, zone: ZoneId,
+        tomorrow: Boolean = false, window: com.halo.app.ui.planner.v13.PlannerWindow = com.halo.app.ui.planner.v13.PlannerWindow.ANY) {
         if (state.value.kids || minutes !in 15..240 || days !in 1..7) return
         work {
             val asOf = Instant.now()
             val busy = try {
-                com.halo.app.everyday.organizer.android.PlannerCalendarSync.read(app, asOf.atZone(zone).toLocalDate(), days, zone)
+                com.halo.app.everyday.organizer.android.PlannerCalendarSync.read(app,
+                    asOf.atZone(zone).toLocalDate().plusDays(if (tomorrow) 1L else 0L), days, zone)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 mutable.update { it.copy(freeSlots = null, error = app.getString(com.halo.app.R.string.plan_unavailable)) }
                 return@work
             }
-            val slots = Graph.organizerUseCases.freeTimes(minutes, days, zone, busy.orEmpty(), asOf)
+            val slots = Graph.organizerUseCases.freeTimes(minutes, days, zone, busy.orEmpty(), asOf, tomorrow, window)
             com.halo.app.everyday.EverydayWriteAuthority.requireCurrent()
             mutable.update { it.copy(freeSlots = slots, phoneChecked = busy != null) }
         }
@@ -294,7 +297,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
             time = OrganizerTime(slot.start, slot.end, zone.id), createdAt = Instant.now(),
         )
         clearFreeTime()
-        draft(OrganizerDraft(record, true))
+        draft(OrganizerDraft(record, true, title = title.trim(), freePhoneChecked = page.phoneChecked))
     }
     fun edit(record: OrganizerRecord, occurrence: OrganizerOccurrence? = null) = work {
         val base = Graph.organizerUseCases.requireCurrent(record.id, record.version)
@@ -403,7 +406,14 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
         if (draft.creating && record.kind in setOf(OrganizerKind.ALARM, OrganizerKind.REMINDER)) {
             require(requireNotNull(record.time).instant(ZoneId.systemDefault()) > Instant.now())
         }
-        val value = if (draft.occurrence != null) Graph.organizerRepository.saveOverride(
+        val value = if (draft.freePhoneChecked != null) {
+            require(draft.creating && draft.occurrence == null)
+            checkPhoneAvailability(requireNotNull(record.time), draft.freePhoneChecked) { day, days, zone ->
+                com.halo.app.everyday.organizer.android.PlannerCalendarSync.read(app, day, days, zone)
+            }
+            com.halo.app.everyday.EverydayWriteAuthority.requireCurrent()
+            Graph.organizerRepository.saveAvailable(record)
+        } else if (draft.occurrence != null) Graph.organizerRepository.saveOverride(
             (draft.originalOverride ?: OccurrenceOverride(record.id, draft.occurrence, OccurrenceDisposition.REPLACED, record.time))
                 .copy(disposition = if (draft.originalOverride?.disposition == OccurrenceDisposition.COMPLETED) OccurrenceDisposition.COMPLETED else OccurrenceDisposition.REPLACED,
                     replacementTime = record.time, replacementTitle = record.title, replacementDetails = record.details, replacementLocation = record.location), draft.base.version)

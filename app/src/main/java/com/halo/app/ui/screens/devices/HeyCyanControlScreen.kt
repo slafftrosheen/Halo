@@ -57,23 +57,28 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
     val wifi by (viewModel.mediaCoordinator()?.fileWifiState ?: remember {
         MutableStateFlow(com.halo.drivers.heycyan.wifi.WifiConnectionState.DISCONNECTED)
     }).collectAsStateWithLifecycle()
+    val timer by viewModel.clipTimer.state.collectAsStateWithLifecycle()
+    val clip = timer?.takeIf { it.owner == deviceId }
+    var duration by remember(deviceId, captureReady) { mutableIntStateOf(0) }
     val scopedMedia = media.takeIf { it.deviceId == deviceId } ?: WearableCaptureStatus()
+    val recording = clip?.active == true || device?.videoState == VideoRecordingState.RECORDING ||
+        device?.audioState == AudioRecordingState.RECORDING
     val shellHosted = BindShellChildPage(device?.name ?: uiText("My glasses"), onBack, objectId = deviceId.takeIf { it.matches(Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")) }, titleIsSource = true,
-        sourceIdentity = "$deviceId:${device?.sessionState}:$reviewing:${scopedMedia.busy}",
+        sourceIdentity = "$deviceId:${device?.sessionState}:$reviewing:${scopedMedia.busy}:$recording",
         defaultDisabledActionReason = androidx.compose.ui.res.stringResource(when {
             !captureReady -> com.halo.app.R.string.action_connect_first
-            scopedMedia.busy -> com.halo.app.R.string.action_wait
+            scopedMedia.busy || recording -> com.halo.app.R.string.action_wait
             else -> com.halo.app.R.string.action_close_review
         }),
         actions = listOf(ShellPageAction("glasses.refresh", "Refresh media counts", HaloGlyph.CAMERA,
-            captureReady && !scopedMedia.busy && !reviewing) { viewModel.refreshMedia(deviceId) }))
+            captureReady && !scopedMedia.busy && !reviewing && !recording) { viewModel.refreshMedia(deviceId) }))
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (!shellHosted) HaloWorkspaceHeader(device?.name ?: uiText("My glasses"), onBack = onBack)
         if (chooseOriginal) {
             TextButton(onClick = { chooseOriginal = false }) { Text(uiText("Back")) }
-            DeviceFilesPanel(deviceId, captureReady) { chooseOriginal = false }
+            DeviceFilesPanel(deviceId, captureReady, device?.glassBattery) { chooseOriginal = false }
         } else GlassesControlsContent(device, pairing,
             media.takeIf { it.deviceId == deviceId } ?: WearableCaptureStatus(),
             channels = {
@@ -88,10 +93,12 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
             onPhoto = { viewModel.takePhoto(deviceId) },
             onVideo = {
                 if (device?.videoState == VideoRecordingState.RECORDING) viewModel.stopVideo(deviceId)
+                else if (duration != 0) viewModel.timedClip(deviceId, duration, true)
                 else viewModel.startVideo(deviceId)
             },
             onAudio = {
                 if (device?.audioState == AudioRecordingState.RECORDING) viewModel.stopAudioRecording(deviceId)
+                else if (duration != 0) viewModel.timedClip(deviceId, duration, false)
                 else viewModel.startAudioRecording(deviceId)
             },
             onReviewPhoto = { chooseOriginal = true },
@@ -119,7 +126,15 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
                     enabled = captureReady && !reviewing && !scopedMedia.busy,
                     modifier = Modifier.semantics { contentDescription = label })
             },
-            files = { DeviceFilesPanel(deviceId, captureReady && !reviewing) },
+            files = { DeviceFilesPanel(deviceId, captureReady && !reviewing && !recording, device?.glassBattery) },
+            clip = clip, duration = duration, onDuration = { duration = it },
+            preferences = { enabled ->
+                GlassesPreferencesPanel(deviceId, enabled, { viewModel.readPreferences(deviceId) }) { seen, setting, target ->
+                    viewModel.changePreference(deviceId, seen, setting, target)
+                }
+            },
+            clock = { enabled -> GlassesClockControl(deviceId, enabled) { viewModel.clockRequest(deviceId) } },
+            companionTools = { enabled -> GlassesCompanionTools(enabled) },
             controls = {
                 if (device?.hasLiveGlasses == true && device.sessionState == SessionState.READY) {
                     AccessoryControlsPanel(com.halo.app.di.ManualDependencyGraph.hostGraph.heyCyanHost.controlEndpointId)
@@ -160,12 +175,18 @@ internal fun GlassesControlsContent(
     onRefreshInfo: (() -> Unit)? = null,
     channels: @Composable () -> Unit = {},
     previewSettings: @Composable () -> Unit = {},
+    clip: GlassesClip? = null, duration: Int = 0, onDuration: ((Int) -> Unit)? = null,
+    preferences: @Composable (Boolean) -> Unit = {},
+    clock: @Composable (Boolean) -> Unit = {},
+    companionTools: @Composable (Boolean) -> Unit = {},
 ) {
     val ready = device?.sessionState == SessionState.READY && device.hasLiveGlasses
     val connecting = device?.sessionState in setOf(SessionState.CONNECTING, SessionState.CONNECTED,
         SessionState.HANDSHAKE, SessionState.CAPABILITY_SYNC, SessionState.STATE_SYNC) ||
         (device?.sessionState == SessionState.READY && !ready)
-    val available = ready && !media.busy && !reviewing
+    val recordingVideo = device?.videoState == VideoRecordingState.RECORDING
+    val recordingAudio = device?.audioState == AudioRecordingState.RECORDING
+    val available = ready && !media.busy && !reviewing && clip?.active != true && !recordingVideo && !recordingAudio
     var forget by rememberSaveable(device?.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         HaloWorkspaceCard {
@@ -191,7 +212,16 @@ internal fun GlassesControlsContent(
                     GlassesFact("Recordings", counts.audio.toString())
                 }
             }
-            if (ready) TextButton(onRefresh, enabled = available) { Text(uiText("Refresh media counts")) }
+            if (ready) {
+                if (device?.glassBattery.needsCharge()) Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.cyan_charge),
+                    color = MaterialTheme.colorScheme.error)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onRefresh, enabled = available) { Text(uiText("Refresh media counts")) }
+                    if (onRefreshInfo != null) TextButton(onRefreshInfo, enabled = available) {
+                        Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.cyan_device_refresh))
+                    }
+                }
+            }
             if (device?.healthWarning != null) Text(uiText("These glasses need attention. Copy your photos, then reconnect."),
                 color = MaterialTheme.colorScheme.error)
             HaloWorkspaceButton(uiText(if (ready || connecting) "Disconnect" else "Connect"), onConnect,
@@ -200,6 +230,7 @@ internal fun GlassesControlsContent(
         }
         HaloWorkspaceSection(uiText("Capture")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (onDuration != null && ready) GlassesClipOptions(duration, clip, available, onDuration)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HaloWorkspaceButton(uiText(when (device?.photoState) {
@@ -210,12 +241,12 @@ internal fun GlassesControlsContent(
                     }), onPhoto, enabled = available && device?.photoState != PhotoActionState.CAPTURING, primary = false)
                     val recording = device?.videoState == VideoRecordingState.RECORDING
                     HaloWorkspaceButton(uiText(if (recording) "Stop video" else "Start video"), onVideo,
-                        enabled = ready && (recording || available) && device?.videoState !in
+                        enabled = ready && clip?.phase != GlassesClip.Phase.STOPPING && (recording || available) && device?.videoState !in
                             setOf(VideoRecordingState.STARTING, VideoRecordingState.STOPPING),
                         actionStyle = if (recording) HaloActionStyle.STOP else HaloActionStyle.SECONDARY)
                     val audio = device?.audioState == AudioRecordingState.RECORDING
                     HaloWorkspaceButton(uiText(if (audio) "Stop audio" else "Start audio"), onAudio,
-                        enabled = ready && (audio || available),
+                        enabled = ready && clip?.phase != GlassesClip.Phase.STOPPING && (audio || available),
                         actionStyle = if (audio) HaloActionStyle.STOP else HaloActionStyle.SECONDARY)
                 }
                 if (ready && !media.busy && (media.captureRequested || media.failed)) {
@@ -234,6 +265,8 @@ internal fun GlassesControlsContent(
                     color = MaterialTheme.colorScheme.error)
             }
         }
+        companionTools(!media.busy && !reviewing && clip?.active != true && !recordingAudio && !recordingVideo)
+        if (ready) preferences(available)
         files()
         HaloWorkspaceSection(uiText("Sound")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -249,10 +282,18 @@ internal fun GlassesControlsContent(
         if (ready && onRefreshInfo != null) HaloWorkspaceSection(uiText("Device information")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassesFact("Firmware", device?.firmware ?: uiText("Unknown"))
-                if (!device?.volumeText.isNullOrBlank() && device?.volumeText != "Unknown") GlassesFact("Volume", device?.volumeText.orEmpty())
-                TextButton(onClick = onRefreshInfo, enabled = available) {
-                    Text(uiText("Refresh"))
+                device?.glassVersions?.let { versions ->
+                    val hw = androidx.compose.ui.res.stringResource(com.halo.app.R.string.cyan_hardware)
+                    if (versions.hardware.isNotBlank()) GlassesFact("Bluetooth · $hw", versions.hardware)
+                    if (versions.wifiFirmware.isNotBlank()) GlassesFact("Wi-Fi · " + uiText("Firmware"), versions.wifiFirmware)
+                    if (versions.wifiHardware.isNotBlank()) GlassesFact("Wi-Fi · $hw", versions.wifiHardware)
                 }
+                device?.videoLimit?.let { GlassesFact("Video", "$it s") }
+                device?.audioLimit?.let { GlassesFact("Audio", "$it s") }
+                clock(available)
+                device?.glassVolume?.let { GlassesVolume(it) }
+                Text(androidx.compose.ui.res.stringResource(com.halo.app.R.string.cyan_guide),
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
         HaloWorkspaceToggleRow(title = uiText("Auto-connect"),

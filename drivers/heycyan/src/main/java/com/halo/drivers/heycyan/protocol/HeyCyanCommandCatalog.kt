@@ -10,7 +10,7 @@ package com.halo.drivers.heycyan.protocol
  */
 object HeyCyanCommandCatalog {
     const val ACTION_BT_MAC_PROTOCOL = 0x2E.toByte()
-    /** Action ID exists in the vendor SDK; executable payload remains unverified. */
+    /** Manual sync via the vendor SyncTime fields and clockPayload. */
     const val ACTION_SYNC_TIME = 0x40.toByte()
     const val ACTION_GLASSES_CONTROL = 0x41.toByte()
     const val ACTION_GLASSES_BATTERY = 0x42.toByte()

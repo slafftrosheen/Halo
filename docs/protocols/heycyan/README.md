@@ -10,6 +10,7 @@ from different development stages. They are not a single consistent current spec
 A statement marked VERIFIED in an old report retains only that report's provenance/scope;
 it is not verification of today's build. Check source artifacts before reuse.
 
+- [CyanBridge and Android sample comparison](CYANBRIDGE-SAMPLE-PARITY.md) — controls, evidence, coverage and open hardware tests.
 - [Evidence matrix](09_EVIDENCE_MATRIX.md) — historical evidence claims.
 - [Wire research](01_WIRE_PROTOCOL_VERIFIED.md) — vendor/capture framing notes.
 - [Hardware confirmation matrix](HARDWARE_CONFIRMATION_MATRIX.md) — test procedure.

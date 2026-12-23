@@ -58,7 +58,7 @@ internal fun homeRequestKind(text: String): HomeRequestKind {
         is NativeCodeStarterIntent, is com.halo.cognition.language.NativeProjectReviewIntent, is NativeMapDirectionsIntent, is NativeGoogleMailIntent, is NativeServiceSearchIntent, NativeImportResultIntent,
         is NativeHaloScreenIntent, is NativeTodayWidgetIntent, NativePhotoResultIntent,
         NativeCalendarEditorIntent, is NativePlannerIntent, is TimerIntent, is NativeClockIntent, is VolumeIntent, is FlashlightIntent, is BrightnessIntent,
-        is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
+        is RingerIntent, is OpenSettingsIntent, DeviceInfoIntent, BatteryStatusIntent, GlassesBatteryIntent, GlassesStatusIntent, NetworkStatusIntent -> HomeRequestKind.LOCAL_ACTION
         is NativeDestinationIntent -> when (intent.destination) {
             NativeDestination.PHOTO_CAPTURE -> HomeRequestKind.LOCAL_ACTION
             else -> if (ChatPhoneAction.entries.any { it.destination == intent.destination })
