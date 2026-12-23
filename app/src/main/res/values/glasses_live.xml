@@ -83,4 +83,24 @@
     <string name="gl_held_live">Still frame · Camera is still live</string>
     <string name="gl_auto_help">Check every 15 seconds, even in other apps. Stops at the file or time limit, on lock, low glasses battery or disconnect. Pause after this file or stop from the notification.</string>
     <string name="gl_watch_progress">Auto-sync · %1$d of %2$d saved</string>
+    <string name="gl_collect">Collect text</string>
+    <string name="gl_lines">Collected lines · %1$d/40</string>
+    <string name="gl_collect_hint">Select text to copy before closing the preview. Repeated lines are skipped. Review uses one frame.</string>
+    <string name="gl_clear_lines">Clear and stop</string>
+    <string name="gl_on_frame">Show on Frame</string>
+    <string name="gl_glyphs">Use Latin or Cyrillic letters and basic punctuation. This result contains characters the display may not support.</string>
+    <string name="gl_display_help">Send just this page to the connected Frame for 4 seconds. It replaces the display. Some letters may be missing. A disconnect can leave text visible.</string>
+    <string name="gl_page">Page %1$d of %2$d</string>
+    <string name="gl_display_done">Frame acknowledged the display and clear commands.</string>
+    <string name="gl_display_failed">Check the Frame display. The response was incomplete.</string>
+    <string name="gl_show_page">Send page</string>
+    <string name="gl_file_size">Maximum size per file</string>
+    <string name="gl_mib">%1$d MiB</string>
+    <string name="gl_skipped">Over the size limit · %1$d skipped</string>
+    <string name="gl_summary_stop">Sync stopped · %1$s</string>
+    <string name="gl_summary_done">Sync finished · %1$s</string>
+    <string name="gl_summary_failed">Sync failed · %1$s</string>
+    <string name="gl_summary_partial">Some files failed · %1$s</string>
+    <string name="gl_summary_count">%1$d new · %2$d already in Library</string>
+    <string name="gl_summary_other">%1$d over limit · %2$d failed · %3$d in trash</string>
 </resources>

@@ -97,6 +97,7 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
         snapshot.videoRecording?.let { Text(uiText(if (it) "Video recording is active" else "Video recording is stopped")) }
         snapshot.audioRecording?.let { Text(uiText(if (it) "Audio recording is active" else "Audio recording is stopped")) }
         message?.let { Text(uiText(it), style = MaterialTheme.typography.bodyMedium) }
+        com.halo.app.ui.screens.devices.GlassesSyncSummary(deviceId)
         (session?.driver as? NativeWearableDriver)?.takeIf { ready && snapshot.cameraAvailable == true }?.let {
             val idle = snapshot.videoRecording != true && snapshot.audioRecording != true
             GlassesLivePanel(deviceId, !busy && idle, it)

@@ -215,6 +215,11 @@ class GlassesStreamTest {
             val command = bytes.decodeToString()
             writes += command
             val tag = command.substringAfter("'").substringBefore("'")
+            if ("frame.display.show()" in command) {
+                val ack = command.substringAfter("print('").substringBefore("')")
+                replies.send(NativePacket(ack.encodeToByteArray()))
+                return
+            }
             if ("frame.camera.read(" in command) {
                 replies.send(NativePacket(byteArrayOf(1,2,3)))
                 replies.send(NativePacket(byteArrayOf(1) + tag.encodeToByteArray() + chunks.removeFirst()))
@@ -283,5 +288,36 @@ class GlassesStreamTest {
             assertTrue(link.writes.none { "capture{" in it })
             assertFalse(link.connected.value)
         } finally { driver.dispose() }
+    }
+
+    @Test fun frameReadoutEncodesOnlyTheSelectedPageAndClearsIt() = runBlocking {
+        val link = FrameCamera(180)
+        val driver = com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver("fixture", { link }, 2000)
+        try {
+            driver.connect()
+            val version = driver.state.value.sourceVersion
+            assertTrue(runCatching { driver.showReviewedPage(version, "a".repeat(17)) { true } }.isFailure)
+            assertTrue(runCatching { driver.showReviewedPage(version, "no") { false } }.isFailure)
+            assertTrue(runCatching { driver.showReviewedPage(version, "a\nb") { true } }.isFailure)
+            assertEquals(3, link.writes.size)
+            driver.showReviewedPage(version, "Hello'\\;12345678") { true }
+            val commands = link.writes.drop(3)
+            assertEquals(2, commands.size)
+            assertTrue(commands.first().startsWith("frame.display.text('\\072\\101"))
+            assertTrue(commands.first().contains("\\039\\092\\059"))
+            assertFalse(commands.first().contains("Hello"))
+            assertTrue(commands.last().startsWith("frame.display.show();print("))
+            assertTrue(runCatching { driver.showReviewedPage(version, "no") { true } }.isFailure)
+            assertEquals(5, link.writes.size)
+        } finally { driver.dispose() }
+    }
+
+    @Test fun readoutPagesAndCollectedLinesHaveIndependentBounds() {
+        val display = com.halo.sdk.runtime.wearables.frame.FrameReadout
+        assertEquals(listOf("HALO is ready", "for this page"), display.pages("HALO is ready for this page"))
+        assertTrue(display.pages("Здравствуйте").all { it.toByteArray().size <= 16 })
+        assertTrue(display.pages("a\u202eb").isEmpty())
+        assertEquals(listOf("A B", "C"), collectedLines(listOf("A B"), listOf(" a   b", "", "C", "c")))
+        assertEquals(40, collectedLines(emptyList(), (0..100).map(Int::toString)).size)
     }
 }

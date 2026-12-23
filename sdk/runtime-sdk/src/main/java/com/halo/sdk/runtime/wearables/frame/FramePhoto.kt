@@ -11,10 +11,11 @@ internal object FramePhoto {
     private const val MAX_BYTES = 512 * 1024
     private fun tag() = "~P" + UUID.randomUUID().toString().replace("-", "") + ":"
 
-    class Exchange(operation: String, val binary: Boolean = false) {
+    class Exchange(operation: String, val binary: Boolean = false, draw: Boolean = false) {
         private val token = tag()
         private val prefix = byteArrayOf(1) + token.toByteArray(Charsets.US_ASCII)
-        val command = (if (binary) "frame.bluetooth.send('$token'..($operation or ''))"
+        val command = (if (draw) "$operation;print('${token}true:P~')"
+            else if (binary) "frame.bluetooth.send('$token'..($operation or ''))"
             else "print('$token'..tostring($operation)..':P~')").toByteArray(Charsets.US_ASCII)
         private var line = ""
         fun accept(packet: ByteArray): ByteArray? {

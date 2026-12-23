@@ -31,6 +31,16 @@ internal class SyncRun(
 
 /** Process-local only. A stale Intent cannot recreate an import after process death. */
 internal object GlassesSyncQueue {
+    private val summaries = MutableStateFlow<Map<String, SyncSummary>>(emptyMap())
+    val lastSessions = summaries.asStateFlow()
+    internal fun rememberResult(run: SyncRun) {
+        val watch = run.batch as? DeviceMediaWatch ?: return
+        val summary = SyncSummary.from(watch, run.manager.state.value) ?: return
+        summaries.update { old ->
+            val previous = (old - watch.deviceId).entries.toList().takeLast(7).associate { it.toPair() }
+            previous + (watch.deviceId to summary)
+        }
+    }
     private val pending = MutableStateFlow<SyncRun?>(null)
     val current = pending.asStateFlow()
     private val failedStart = MutableStateFlow<String?>(null)
@@ -174,6 +184,7 @@ class GlassesSyncService : Service() {
             catch (_: Exception) { /* Manager retains the exact completed, partial or failed state. */ }
             finally {
                 monitor.cancel()
+                GlassesSyncQueue.rememberResult(run)
                 GlassesSyncQueue.release(run)
                 running = null
                 stopForeground(STOP_FOREGROUND_REMOVE)

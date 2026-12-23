@@ -21,8 +21,9 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
     var types by remember(state.sourceVersion) { mutableStateOf(setOf("PHOTO")) }
     var minutes by remember(state.sourceVersion) { mutableIntStateOf(30) }
     var limit by remember(state.sourceVersion) { mutableIntStateOf(DeviceMediaManager.MAX_SELECTION) }
+    var maxMiB by remember(state.sourceVersion) { mutableIntStateOf(256) }
     var existing by remember(state.sourceVersion) { mutableStateOf(false) }
-    val matches = state.files.count { it.file.kind in types }
+    val matches = state.files.count { it.file.kind in types && (it.file.size ?: 0L) <= maxMiB * 1024L * 1024L }
     AlertDialog(onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.gl_auto)) },
         text = {
@@ -40,6 +41,12 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1, 4, 8, DeviceMediaManager.MAX_SELECTION).forEach { n ->
                         FilterChip(limit == n, { limit = n }, label = { Text(n.toString()) })
+                    }
+                }
+                Text(stringResource(R.string.gl_file_size), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(10, 50, 256).forEach { size ->
+                        FilterChip(maxMiB == size, { maxMiB = size }, label = { Text(stringResource(R.string.gl_mib, size)) })
                     }
                 }
                 listOf("PHOTO" to R.string.device_files_photos, "VIDEO" to R.string.device_files_videos,
@@ -68,7 +75,7 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
             }
         },
         confirmButton = {
-            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing, minutes, limit)) },
+            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing, minutes, limit, maxMiB)) },
                 enabled = linked && !low && types.isNotEmpty() && state.phase == "READY") {
                 Text(stringResource(R.string.gl_begin_sync))
             }

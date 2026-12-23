@@ -183,6 +183,8 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
         if (watching) {
+            if (local.skippedLarge > 0) Text(stringResource(R.string.gl_skipped, local.skippedLarge),
+                style = MaterialTheme.typography.bodySmall)
             val current = service
             var remaining by remember(current) { mutableLongStateOf(current?.remainingMs() ?: 0L) }
             LaunchedEffect(current) {

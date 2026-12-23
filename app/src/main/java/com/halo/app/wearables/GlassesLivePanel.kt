@@ -196,7 +196,12 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
                 val latestAspect by rememberUpdatedState(aspect)
                 CameraLens(count, allowed = ::allowed, frame = {
                     latest ?: texture.await().previewFrame(latestAspect)
-                }, onInspect = if (cyan) null else { image -> inspected = image }) { bitmap ->
+                }, onInspect = if (cyan) null else { image -> inspected = image },
+                    readout = frameDevice?.let { device ->
+                        ReadoutTarget({ device.state.value.sourceVersion }) { version, page ->
+                            device.showReviewedPage(version, page, ::allowed)
+                        }
+                    }) { bitmap ->
                     val capture = Graph.contextualCapture
                     check(allowed() && Graph.glassesExportAllowed() && capture.state.value == null)
                     val content = encodePreview(bitmap)

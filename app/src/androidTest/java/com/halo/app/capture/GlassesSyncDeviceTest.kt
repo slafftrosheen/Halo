@@ -34,6 +34,29 @@ class GlassesSyncDeviceTest {
     @get:Rule val compose = createComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun compactReceiptShowsEachOutcomeAndOpensLibraryOnlyOnTap() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val opened = AtomicBoolean(false)
+        val receipt = SyncSummary(System.currentTimeMillis(), "PARTIAL", 2, 1, 0, 3, 1)
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                Box(Modifier.width(296.dp).testTag("receipt")) {
+                    com.halo.app.ui.screens.devices.SyncSummaryCard(receipt) { opened.set(true) }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_summary_count, 2, 1)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.gl_summary_other, 3, 1, 0)).assertIsDisplayed()
+        val image = compose.onNodeWithTag("receipt").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-receipt-fixture.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        assertFalse(opened.get())
+        compose.onNodeWithText(context.getString(R.string.device_files_library)).performClick()
+        assertTrue(opened.get())
+    }
+
     @Test fun explicitChoiceNotificationCancellationAndCompletion() {
         assumeTrue(Build.MODEL.contains("sdk", true) &&
             InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
@@ -75,7 +98,8 @@ class GlassesSyncDeviceTest {
         val photo = compose.onNodeWithText(context.getString(R.string.device_files_photos))
         compose.onNodeWithText(context.getString(R.string.gl_minutes, 5)).performClick()
         compose.onNodeWithText("1").performScrollTo().performClick()
-        photo.assertIsOn().performClick()
+        compose.onNodeWithText(context.getString(R.string.gl_mib, 50)).performScrollTo().performClick()
+        photo.assertIsOn().performScrollTo().performClick()
         val start = compose.onNodeWithText(context.getString(R.string.gl_begin_sync))
         start.assertIsNotEnabled()
         photo.performClick()
@@ -91,6 +115,7 @@ class GlassesSyncDeviceTest {
             assertFalse(watch.includeExisting)
             assertEquals(5, watch.minutes)
             assertEquals(1, watch.fileLimit)
+            assertEquals(50, watch.maxMiB)
             transfer(false, automatic = true)
         }
     }
@@ -185,6 +210,9 @@ class GlassesSyncDeviceTest {
                 assertEquals(if (cancel) "CANCELLED" else "COMPLETED", manager.state.value.phase)
                 if (automatic) {
                     assertEquals(4, polls)
+                    val summary = requireNotNull(GlassesSyncQueue.lastSessions.value["fixture"])
+                    assertEquals(1, summary.added)
+                    assertEquals(0, summary.failed)
                     assertEquals("new.jpg", manager.state.value.saved.single().name)
                 }
                 assertFalse(GlassesSyncQueue.approved(batch))

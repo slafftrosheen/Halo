@@ -125,21 +125,53 @@ class BrilliantFrameDriver(
         }
         try {
             withTimeout(60_000) {
-                FramePhoto.take(attempt.link.maxWriteBytes, progress) { exchange ->
-                    requireActive(attempt)
-                    check(exchange.command.size <= attempt.link.maxWriteBytes)
-                    val pending = PhotoPending(exchange, CompletableDeferred())
-                    check(attempt.photo.compareAndSet(null, pending))
-                    try {
-                        withTimeout(requestTimeoutMs) {
-                            ensureActive()
-                            check(allowed())
-                            attempt.link.write(exchange.command)
-                            pending.result.await().also { requireActive(attempt); check(allowed()) }
-                        }
-                    } finally {
-                        attempt.photo.compareAndSet(pending, null)
-                        pending.result.cancel()
+                FramePhoto.take(attempt.link.maxWriteBytes, progress) { request ->
+                    exchange(attempt, request, allowed)
+                }
+            }
+        } catch (error: Exception) { retire(attempt, error); throw error }
+    }
+
+    private suspend fun exchange(attempt: Attempt, exchange: FramePhoto.Exchange,
+        allowed: () -> Boolean): ByteArray {
+        requireActive(attempt)
+        check(exchange.command.size <= attempt.link.maxWriteBytes)
+        val pending = PhotoPending(exchange, CompletableDeferred())
+        check(attempt.photo.compareAndSet(null, pending))
+        return try {
+            withTimeout(requestTimeoutMs) {
+                ensureActive()
+                check(allowed())
+                attempt.link.write(exchange.command)
+                pending.result.await().also { requireActive(attempt); check(allowed()) }
+            }
+        } finally {
+            attempt.photo.compareAndSet(pending, null)
+            pending.result.cancel()
+        }
+    }
+
+    /** One explicitly approved readout. A clear only targets the original live link. */
+    suspend fun showReviewedPage(version: String, page: String, allowed: () -> Boolean): Unit = workflow.withLock {
+        val attempt = requireNotNull(active.get())
+        val draw = FrameReadout.draw(page)
+        synchronized(guard) {
+            requireActive(attempt)
+            check(supportsPhotoReview && state.value.model == "Frame" && allowed() &&
+                state.value.sourceVersion == version && draw.command.size <= attempt.link.maxWriteBytes)
+            mutableState.value = state.value.copy(sourceVersion = UUID.randomUUID().toString())
+        }
+        try {
+            var dispatched = false
+            try {
+                check(exchange(attempt, draw) { allowed().also { dispatched = dispatched || it } }
+                    .decodeToString() == "true")
+                repeat(40) { check(allowed()); delay(100) }
+            } finally {
+                if (dispatched) withContext(NonCancellable) {
+                    withTimeout(3_000) {
+                        check(exchange(attempt, FrameReadout.clear()) { active.get() === attempt }
+                            .decodeToString() == "true")
                     }
                 }
             }

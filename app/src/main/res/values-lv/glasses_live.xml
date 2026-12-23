@@ -83,4 +83,24 @@
     <string name="gl_held_live">Apturēts kadrs · Kamera darbojas</string>
     <string name="gl_auto_help">Pārbaude ik pēc 15 sekundēm arī citās lietotnēs. Apstājas pie limita, bloķējot tālruni, zema uzlādes līmeņa vai atvienošanās dēļ. Paziņojumā var apturēt vai pauzēt pēc šī faila.</string>
     <string name="gl_watch_progress">Sinhronizācija · Saglabāti %1$d no %2$d</string>
+    <string name="gl_collect">Krāt tekstu</string>
+    <string name="gl_lines">Rindas · %1$d/40</string>
+    <string name="gl_collect_hint">Pirms aizvēršanas atlasiet un kopējiet tekstu. Atkārtotas rindas izlaiž. Apskatei izmanto vienu kadru.</string>
+    <string name="gl_clear_lines">Dzēst un apturēt</string>
+    <string name="gl_on_frame">Rādīt uz Frame</string>
+    <string name="gl_glyphs">Izmantojiet latīņu vai kirilicas burtus un pamata pieturzīmes. Dažas rakstzīmes var netikt parādītas.</string>
+    <string name="gl_display_help">Tikai šī lapa uz 4 sekundēm aizstās Frame ekrāna saturu. Dažu burtu var trūkt. Ja savienojums pārtrūkst, teksts var palikt redzams.</string>
+    <string name="gl_page">%1$d. lapa no %2$d</string>
+    <string name="gl_display_done">Frame apstiprināja rādīšanu un notīrīšanu.</string>
+    <string name="gl_display_failed">Pārbaudiet Frame ekrānu. Atbilde nebija pilnīga.</string>
+    <string name="gl_show_page">Nosūtīt lapu</string>
+    <string name="gl_file_size">Faila lieluma limits</string>
+    <string name="gl_mib">%1$d MiB</string>
+    <string name="gl_skipped">Pārsniegts limits · Izlaisti %1$d</string>
+    <string name="gl_summary_stop">Sinhronizācija apturēta · %1$s</string>
+    <string name="gl_summary_done">Sinhronizācija pabeigta · %1$s</string>
+    <string name="gl_summary_failed">Sinhronizācijas kļūda · %1$s</string>
+    <string name="gl_summary_partial">Daži faili nav saglabāti · %1$s</string>
+    <string name="gl_summary_count">Jauni · %1$d    Jau bibliotēkā · %2$d</string>
+    <string name="gl_summary_other">Virs limita · %1$d    Kļūdas · %2$d    Atkritnē · %3$d</string>
 </resources>

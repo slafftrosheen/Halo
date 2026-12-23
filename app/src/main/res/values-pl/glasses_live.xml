@@ -83,4 +83,24 @@
     <string name="gl_held_live">Zatrzymany kadr · Kamera nadal działa</string>
     <string name="gl_auto_help">Sprawdzanie co 15 sekund również w innych aplikacjach. Koniec po osiągnięciu limitu, blokadzie, niskim poziomie baterii lub rozłączeniu. W powiadomieniu zatrzymaj lub wstrzymaj po tym pliku.</string>
     <string name="gl_watch_progress">Autosynchronizacja · Zapisano %1$d z %2$d</string>
+    <string name="gl_collect">Zbieraj tekst</string>
+    <string name="gl_lines">Wiersze · %1$d/40</string>
+    <string name="gl_collect_hint">Zaznacz i skopiuj tekst przed zamknięciem. Powtórzone wiersze są pomijane. Do podglądu trafia jeden kadr.</string>
+    <string name="gl_clear_lines">Wyczyść i zatrzymaj</string>
+    <string name="gl_on_frame">Pokaż na Frame</string>
+    <string name="gl_glyphs">Użyj alfabetu łacińskiego lub cyrylicy i prostej interpunkcji. Niektóre znaki mogą być niedostępne.</string>
+    <string name="gl_display_help">Tylko ta strona zastąpi zawartość ekranu Frame na 4 sekundy. Może brakować części liter. Po rozłączeniu tekst może pozostać widoczny.</string>
+    <string name="gl_page">Strona %1$d z %2$d</string>
+    <string name="gl_display_done">Frame potwierdził polecenia wyświetlenia i wyczyszczenia.</string>
+    <string name="gl_display_failed">Sprawdź ekran Frame. Odpowiedź była niepełna.</string>
+    <string name="gl_show_page">Wyślij stronę</string>
+    <string name="gl_file_size">Maksymalny rozmiar pliku</string>
+    <string name="gl_mib">%1$d MiB</string>
+    <string name="gl_skipped">Powyżej limitu · Pominięto %1$d</string>
+    <string name="gl_summary_stop">Synchronizacja zatrzymana · %1$s</string>
+    <string name="gl_summary_done">Synchronizacja zakończona · %1$s</string>
+    <string name="gl_summary_failed">Błąd synchronizacji · %1$s</string>
+    <string name="gl_summary_partial">Nie zapisano części plików · %1$s</string>
+    <string name="gl_summary_count">Nowe · %1$d    Już w bibliotece · %2$d</string>
+    <string name="gl_summary_other">Ponad limit · %1$d    Błędy · %2$d    W koszu · %3$d</string>
 </resources>

@@ -160,4 +160,27 @@ class GlassesBatchTest {
         assertEquals("COMPLETED", result.await().phase)
         assertEquals(listOf("a", "c"), f.stored)
     }
+
+    @Test fun oversizeItemsLeaveRoomForSmallFilesAndSummaryBelongsToOneWatch() = runBlocking {
+        val f = Fixture()
+        f.files = listOf(f.files[0].copy(size = 11L * 1024 * 1024), f.files[1])
+        val version = f.select().sourceVersion
+        assertTrue(runCatching { DeviceMediaWatch("pair", version, setOf("PHOTO"), true, maxMiB = 0) }.isFailure)
+        val watch = DeviceMediaWatch("pair", version, setOf("PHOTO"), true, fileLimit = 1, maxMiB = 10)
+        f.grant = watch
+        val result = f.manager.importApproved(watch)
+        assertEquals(listOf("b"), f.stored)
+        assertEquals(1, result.skippedLarge)
+        val summary = requireNotNull(SyncSummary.from(watch, result))
+        assertEquals(1, summary.added)
+        assertEquals(1, summary.skipped)
+        assertNull(SyncSummary.from(watch, result.copy(syncVersion = "another")))
+        assertNull(SyncSummary.from(watch, result.copy(deviceId = "another")))
+        val file = result.saved.single()
+        val totals = requireNotNull(SyncSummary.from(watch, result.copy(saved = listOf(
+            file.copy(alreadyImported = true), file.copy(alreadyImported = true, inTrash = true)))))
+        assertEquals(0, totals.added)
+        assertEquals(1, totals.existing)
+        assertEquals(1, totals.trash)
+    }
 }

@@ -152,6 +152,66 @@ class GlassesVideoDeviceTest {
         assertEquals(256, held.get()!!.height)
     }
 
+    @Test fun collectTwoFramesAndReviewBeforeSendingOnePage() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun printed(text: String): Bitmap {
+            val image = Bitmap.createBitmap(900, 540, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(image)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawText(text, 100f, 294f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 120f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            return image
+        }
+        val frames = listOf(printed("HELLO"), printed("WORLD"))
+        val sent = mutableListOf<String>()
+        val number = mutableIntStateOf(1)
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                val n = number.intValue
+                val frame = frames[n - 1]
+                Box(Modifier.width(346.dp).testTag("collection")) {
+                    GlassesPreviewContent(false, R.string.gl_request_camera, n, 900f / 540, frame, {}, {}) {
+                        CameraLens(n, { true }, { frame }, readout = ReadoutTarget({ "v1" }) { version, page ->
+                            assertEquals("v1", version)
+                            sent += page
+                        }) {}
+                    }
+                }
+            }
+        }
+        fun tap(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+        fun waitFor(label: String) = compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+        tap(context.getString(R.string.gl_collect))
+        waitFor("HELLO")
+        compose.runOnIdle { number.intValue = 2 }
+        waitFor("WORLD")
+        val screen = compose.onNodeWithTag("collection").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-collection-fixture.png").outputStream().use {
+            screen.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        tap(context.getString(R.string.gl_lines, 2))
+        compose.onNodeWithText("HELLO\nWORLD").assertExists()
+        compose.onNodeWithText(context.getString(android.R.string.ok)).performClick()
+        waitFor("WORLD")
+        tap(context.getString(R.string.gl_on_frame))
+        compose.onNodeWithText(context.getString(R.string.gl_show_page)).assertExists()
+        assertTrue(sent.isEmpty())
+        compose.onNodeWithText(context.getString(R.string.gl_show_page)).performClick()
+        waitFor(context.getString(R.string.gl_display_done))
+        assertEquals(listOf("WORLD"), sent)
+        compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+        tap(context.getString(R.string.gl_lines, 2))
+        compose.onNodeWithText(context.getString(R.string.gl_clear_lines)).performClick()
+        compose.onNodeWithText(context.getString(R.string.gl_lines, 2)).assertDoesNotExist()
+    }
+
     @Test fun firstDecodedVideoFrameAndManualStop() {
         assumeTrue(Build.MODEL.contains("sdk", true) &&
             InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")

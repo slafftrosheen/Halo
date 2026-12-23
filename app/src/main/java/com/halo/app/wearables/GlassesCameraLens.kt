@@ -19,7 +19,6 @@ import com.halo.app.ui.toolkit.scanTranslationReady
 import com.halo.app.ui.toolkit.translateScanLines
 import com.halo.app.ui.toolkit.TranslateLanguageMenu
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import com.halo.sdk.runtime.multimodal.MediaAssetContent
 import com.halo.sdk.runtime.wearables.TuneVideoProfile
@@ -59,20 +58,23 @@ internal fun TuneQualityPicker(quality: TuneVideoProfile, choose: (TuneVideoProf
 }
 
 private enum class LensMode(val label: Int) {
-    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene), TRANSLATE(R.string.gl_translate)
+    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene), TRANSLATE(R.string.gl_translate), COLLECT(R.string.gl_collect)
 }
 
-private data class LensReading(val bitmap: Bitmap, val text: String, val missing: Boolean = false)
+private data class LensReading(val bitmap: Bitmap, val text: String, val missing: Boolean = false,
+    val lines: List<String> = emptyList())
 
 /** The model runs only inside a visible preview. No queued frames, persistence or prompt execution. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () -> Bitmap,
-    onInspect: ((Bitmap?) -> Unit)? = null, review: suspend (Bitmap) -> Unit) {
+    onInspect: ((Bitmap?) -> Unit)? = null, readout: ReadoutTarget? = null, review: suspend (Bitmap) -> Unit) {
     var mode by remember { mutableStateOf(LensMode.OFF) }
     val context = LocalContext.current
     var from by remember { mutableStateOf("en") }
     var to by remember { mutableStateOf("ru") }
+    var collection by remember { mutableStateOf(emptyList<String>()) }
+    var readingLines by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf<Bitmap?>(null) }
     var zoom by remember(held) { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
@@ -90,8 +92,8 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
     val scope = rememberCoroutineScope()
     val currentFrame by rememberUpdatedState(frame)
     val currentAccess by rememberUpdatedState(allowed)
-    LaunchedEffect(mode, photo, reviewing, from, to, sample) {
-        if (mode == LensMode.OFF || reviewing) return@LaunchedEffect
+    LaunchedEffect(mode, photo, reviewing, from, to, sample, readingLines) {
+        if (mode == LensMode.OFF || reviewing || readingLines) return@LaunchedEffect
         do {
             try {
                 check(currentAccess())
@@ -104,7 +106,7 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                     else {
                         val lines = scanFrameText(bitmap).take(12)
                         val text = lines.joinToString(" ") { it.text }.trim().take(500)
-                        val plain = LensReading(bitmap, text)
+                        val plain = LensReading(bitmap, text, lines = lines.map { it.text })
                         if (selected != LensMode.TRANSLATE || text.isBlank() || source == target) plain
                         else {
                             ensureActive()
@@ -123,6 +125,8 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 }
                 ensureActive()
                 check(currentAccess())
+                if (selected == LensMode.COLLECT && mode == selected)
+                    collection = collectedLines(collection, reading.lines)
                 result = reading
                 failed = false
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -133,7 +137,7 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
         } while (isActive && currentAccess())
     }
     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-    Column(Modifier.fillMaxWidth().heightIn(max = minOf(220, (height * .29f).toInt()).dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().heightIn(max = minOf(314, (height * .38f).toInt()).dp).verticalScroll(rememberScrollState())) {
         if (onInspect == null) Text(stringResource(R.string.gl_on_device), style = MaterialTheme.typography.labelLarge)
         else Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             if (held == null) Text(stringResource(R.string.gl_on_device), Modifier.weight(1f),
@@ -161,7 +165,7 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 Text(stringResource(if (held == null) R.string.gl_hold else R.string.gl_unhold))
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LensMode.entries.forEach { option ->
                 FilterChip(mode == option, { mode = option }, label = { Text(stringResource(option.label)) },
                     enabled = !reviewing)
@@ -197,6 +201,23 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 Text(label, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (mode == LensMode.COLLECT || collection.isNotEmpty() || readout != null && !result?.text.isNullOrBlank()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mode == LensMode.COLLECT || collection.isNotEmpty()) TextButton(
+                    { readingLines = true }, enabled = collection.isNotEmpty() && !reviewing
+                ) { Text(stringResource(R.string.gl_lines, collection.size)) }
+                if (readout != null) result?.text?.takeIf { it.isNotBlank() }?.let {
+                    FrameReadoutButton(it, readout, currentAccess)
+                }
+            }
+            if (mode == LensMode.COLLECT) Text(stringResource(R.string.gl_collect_hint),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (readingLines) CollectedText(collection, clear = {
+            collection = emptyList()
+            readingLines = false
+            mode = LensMode.OFF
+        }, close = { readingLines = false })
         OutlinedButton(onClick = {
             if (reviewing) return@OutlinedButton
             val analyzed = result?.bitmap

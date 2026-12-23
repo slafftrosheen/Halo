@@ -126,7 +126,10 @@ fun HeyCyanControlScreen(deviceId: String, viewModel: DevicesViewModel, onBack: 
                     enabled = captureReady && !reviewing && !scopedMedia.busy,
                     modifier = Modifier.semantics { contentDescription = label })
             },
-            files = { DeviceFilesPanel(deviceId, captureReady && !reviewing && !recording, device?.glassBattery) },
+            files = {
+                GlassesSyncSummary(deviceId)
+                DeviceFilesPanel(deviceId, captureReady && !reviewing && !recording, device?.glassBattery)
+            },
             clip = clip, duration = duration, onDuration = { duration = it },
             preview = { enabled -> com.halo.app.wearables.GlassesLivePanel(deviceId, enabled) },
             preferences = { enabled ->

@@ -83,4 +83,24 @@
     <string name="gl_held_live">Стоп-кадр · Камера работает</string>
     <string name="gl_auto_help">Проверка каждые 15 секунд даже в других приложениях. Остановка по лимиту, при блокировке, низком заряде очков или отключении. В уведомлении можно остановить или приостановить после текущего файла.</string>
     <string name="gl_watch_progress">Автосинхронизация · Сохранено %1$d из %2$d</string>
+    <string name="gl_collect">Собрать текст</string>
+    <string name="gl_lines">Строки · %1$d/40</string>
+    <string name="gl_collect_hint">Выделите и скопируйте текст до закрытия. Повторы пропускаются. На просмотр передаётся один кадр.</string>
+    <string name="gl_clear_lines">Очистить и остановить</string>
+    <string name="gl_on_frame">Показать на Frame</string>
+    <string name="gl_glyphs">Допустимы латиница, кириллица и простая пунктуация. Некоторые символы могут не отображаться.</string>
+    <string name="gl_display_help">Только эта страница заменит содержимое экрана Frame на 4 секунды. Часть букв может не отобразиться. При обрыве связи текст может остаться на экране.</string>
+    <string name="gl_page">Страница %1$d из %2$d</string>
+    <string name="gl_display_done">Frame подтвердил команды показа и очистки.</string>
+    <string name="gl_display_failed">Проверьте экран Frame. Ответ неполный.</string>
+    <string name="gl_show_page">Отправить страницу</string>
+    <string name="gl_file_size">Максимальный размер файла</string>
+    <string name="gl_mib">%1$d МиБ</string>
+    <string name="gl_skipped">Сверх лимита · Пропущено %1$d</string>
+    <string name="gl_summary_stop">Синхронизация остановлена · %1$s</string>
+    <string name="gl_summary_done">Синхронизация завершена · %1$s</string>
+    <string name="gl_summary_failed">Ошибка синхронизации · %1$s</string>
+    <string name="gl_summary_partial">Часть файлов не сохранена · %1$s</string>
+    <string name="gl_summary_count">Новых · %1$d    Уже в библиотеке · %2$d</string>
+    <string name="gl_summary_other">Сверх лимита · %1$d    Ошибки · %2$d    В корзине · %3$d</string>
 </resources>
