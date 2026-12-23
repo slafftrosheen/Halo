@@ -73,6 +73,7 @@ class GlassesSyncDeviceTest {
             }
         }
         val photo = compose.onNodeWithText(context.getString(R.string.device_files_photos))
+        compose.onNodeWithText(context.getString(R.string.gl_minutes, 5)).performClick()
         photo.assertIsOn().performClick()
         val start = compose.onNodeWithText(context.getString(R.string.gl_begin_sync))
         start.assertIsNotEnabled()
@@ -87,6 +88,7 @@ class GlassesSyncDeviceTest {
             val watch = withTimeout(2000) { approved.await() }
             assertEquals(setOf("PHOTO"), watch.types)
             assertFalse(watch.includeExisting)
+            assertEquals(5, watch.minutes)
             transfer(false, automatic = true)
         }
     }
@@ -129,7 +131,7 @@ class GlassesSyncDeviceTest {
             DeviceMediaSavedFile("fixture", download.sha256, file.name, "image/jpeg")
         }, foreground::get, GlassesSyncQueue::approved)
         val state = manager.refresh("fixture")
-        val batch = if (automatic) DeviceMediaWatch("fixture", state.sourceVersion, setOf("PHOTO"), false)
+        val batch = if (automatic) DeviceMediaWatch("fixture", state.sourceVersion, setOf("PHOTO"), false, 5)
             else DeviceMediaBatch("fixture", state.sourceVersion, setOf(state.files.single().token))
         val run = SyncRun(batch, manager) { true }
         val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
@@ -139,6 +141,7 @@ class GlassesSyncDeviceTest {
                 if (automatic) {
                     startedWatch.await()
                     check(manager.state.value.phase == "WATCHING")
+                    check(run.remainingMs() in 1L..300_000L)
                     fun activityResumed() = compose.runOnUiThread {
                         androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).isNotEmpty()

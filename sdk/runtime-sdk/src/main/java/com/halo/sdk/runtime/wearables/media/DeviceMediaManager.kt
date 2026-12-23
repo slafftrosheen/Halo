@@ -46,9 +46,12 @@ sealed interface DeviceMediaGrant {
 }
 
 class DeviceMediaWatch(override val deviceId: String, override val sourceVersion: String,
-    kinds: Set<String>, val includeExisting: Boolean) : DeviceMediaGrant {
+    kinds: Set<String>, val includeExisting: Boolean, val minutes: Int = 30) : DeviceMediaGrant {
     val types: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(kinds))
-    init { require(types.isNotEmpty() && types.all { it in setOf("PHOTO", "VIDEO", "AUDIO") }) }
+    init {
+        require(types.isNotEmpty() && types.all { it in setOf("PHOTO", "VIDEO", "AUDIO") })
+        require(minutes in setOf(5, 15, 30))
+    }
 }
 
 class DeviceMediaBatch(override val deviceId: String, override val sourceVersion: String, selected: Set<String>) : DeviceMediaGrant {

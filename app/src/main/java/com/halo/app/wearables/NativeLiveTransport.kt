@@ -40,7 +40,7 @@ private fun localLinks(): List<LocalLink> = NetworkInterface.getNetworkInterface
 internal class NativeLiveTransport(private val context: Context) {
     suspend fun open(driver: NativeWearableDriver, expected: String, quality: TuneVideoProfile, allowed: () -> Boolean,
         step: (Int) -> Unit, choose: (HeyCyanWifiDirectConnection?) -> Unit,
-        play: suspend (LiveLink) -> Unit) = coroutineScope {
+        files: Boolean = false, play: suspend (LiveLink) -> Unit) = coroutineScope {
         fun current() = allowed() && driver.state.value.stage == NativeStage.READY
         check(current() && driver.state.value.sourceVersion == expected)
         val guard = launch {
@@ -54,20 +54,21 @@ internal class NativeLiveTransport(private val context: Context) {
                 NativeFamily.EYEVUE -> {
                     val project = requireNotNull(driver.state.value.model)
                     val profile = EyeLiveProfile.from(project)
-                    step(R.string.gl_request_camera)
-                    driver.withEyeVueMedia(profile.p2p, preview = true, authorized = {
+                    val target = if (files) StreamTarget.media("http://${profile.target.uri.host}:80/") else profile.target
+                    step(if (files) R.string.device_files_connecting else R.string.gl_request_camera)
+                    driver.withEyeVueMedia(profile.p2p, preview = !files, authorized = {
                         current() && driver.state.value.sourceVersion == expected
                     }) { ssid, actual ->
                         check(current() && project == actual)
                         suspend fun watch(sockets: StreamSockets) {
-                            if (profile.needsStart) withContext(Dispatchers.IO) { sockets.startEyeVideo() }
+                            if (!files && profile.needsStart) withContext(Dispatchers.IO) { sockets.startEyeVideo() }
                             check(current())
-                            play(LiveLink(profile.target, sockets))
+                            play(LiveLink(target, sockets))
                         }
                         if (!profile.p2p) {
                             check(Build.VERSION.SDK_INT >= 29)
                             step(R.string.gl_join)
-                            withEyeAp(ssid, profile.target, ::current) { watch(it) }
+                            withEyeAp(ssid, target, ::current) { watch(it) }
                         } else {
                             step(R.string.gl_choose)
                             val direct = HeyCyanWifiDirectConnection(context, emptyFlow(),
@@ -79,9 +80,9 @@ internal class NativeLiveTransport(private val context: Context) {
                                 choose(null)
                                 val name = direct.selectedInterface()
                                 val link = withContext(Dispatchers.IO) { localLinks().single {
-                                    it.name == name && profile.target.belongsTo(it.address, it.prefix)
+                                    it.name == name && target.belongsTo(it.address, it.prefix)
                                 } }
-                                watch(link.connect(profile.target) { current() && direct.selectedInterface() == name })
+                                watch(link.connect(target) { current() && direct.selectedInterface() == name })
                             } finally { choose(null); direct.disconnect() }
                         }
                     }
@@ -91,14 +92,16 @@ internal class NativeLiveTransport(private val context: Context) {
                     val before = withContext(Dispatchers.IO) { localLinks().toSet() }
                     withHotspot { ssid, secret ->
                         check(current() && driver.state.value.sourceVersion == expected)
-                        step(R.string.gl_request_camera)
-                        driver.withTuneBudsPreview(ssid, secret, ::current, expected, quality) { url ->
-                            val target = StreamTarget.parse(url)
+                        step(if (files) R.string.device_files_connecting else R.string.gl_request_camera)
+                        suspend fun useEndpoint(url: String) {
+                            val target = if (files) StreamTarget.media(url) else StreamTarget.parse(url)
                             val link = withContext(Dispatchers.IO) {
                                 localLinks().single { it !in before && target.belongsTo(it.address, it.prefix) }
                             }
                             play(LiveLink(target, link.connect(target, ::current)))
                         }
+                        if (files) driver.withTuneBudsMedia(ssid, secret, ::current, expected, ::useEndpoint)
+                        else driver.withTuneBudsPreview(ssid, secret, ::current, expected, quality, ::useEndpoint)
                     }
                 }
             }

@@ -23,7 +23,9 @@ internal class SyncRun(
     val claimed = AtomicBoolean()
     val revoked = AtomicBoolean()
     private val began = SystemClock.elapsedRealtime()
-    fun valid() = !revoked.get() && SystemClock.elapsedRealtime() - began in 0L..1_800_000L &&
+    private val duration = ((batch as? DeviceMediaWatch)?.minutes ?: 30) * 60_000L
+    fun remainingMs() = duration - (SystemClock.elapsedRealtime() - began)
+    fun valid() = !revoked.get() && remainingMs() in 1L..duration &&
         runCatching { permitted() }.getOrDefault(false)
 }
 
@@ -40,9 +42,18 @@ internal object GlassesSyncQueue {
 
     fun watching(id: String) = ownsLink(id) && pending.value?.batch is DeviceMediaWatch
 
-    fun start(context: Context, batch: DeviceMediaGrant, revision: Long) {
+    fun start(context: Context, batch: DeviceMediaGrant, revision: Long, native: DeviceMediaManager? = null) {
         Graph.kidsPreferences.requireAdultAction(revision)
         check(HaloHostVisibility.active.value && Graph.glassesExportAllowed())
+        if (native != null) {
+            val window = requireNotNull(com.halo.app.wearables.NativeFileWindow.current.value)
+            check(window.files === native && window.driver.deviceId == batch.deviceId)
+            enqueue(context.applicationContext, SyncRun(batch, native) {
+                Graph.kidsPreferences.requireAdultAction(revision)
+                window.canContinue(batch is DeviceMediaWatch)
+            })
+            return
+        }
         val driver = Graph.heyCyanDriver
         val owner = requireNotNull(driver.deviceState.value.transportIdentity)
         val capture = requireNotNull(Graph.hostGraph.captureCoordinator)
@@ -179,6 +190,14 @@ class GlassesSyncService : Service() {
         return Notification.Builder(this, GlassesSyncQueue.CHANNEL)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            .apply {
+                if (watching) {
+                    setWhen(System.currentTimeMillis() + run.remainingMs().coerceAtLeast(0L))
+                    setShowWhen(true)
+                    setUsesChronometer(true)
+                    setChronometerCountDown(true)
+                }
             }
             .setSmallIcon(R.drawable.ic_halo_brand_halo)
             .setContentTitle(getString(if (watching) R.string.gl_auto else R.string.gl_sync))

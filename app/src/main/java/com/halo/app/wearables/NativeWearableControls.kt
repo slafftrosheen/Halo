@@ -37,7 +37,9 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
     var session by remember(deviceId) { mutableStateOf<NativeWearableSession?>(null) }
     var task by remember(deviceId) { mutableStateOf<Job?>(null) }
     var message by remember(deviceId) { mutableStateOf<String?>(null) }
-    var busy by remember(deviceId) { mutableStateOf(false) }
+    var operating by remember(deviceId) { mutableStateOf(false) }
+    val transfer by NativeFileWindow.current.collectAsStateWithLifecycle()
+    val busy = operating || transfer?.driver?.deviceId == deviceId
     LaunchedEffect(deviceId) {
         try {
             record = ManualDependencyGraph.deviceRegistry.getDevice(deviceId)
@@ -52,12 +54,12 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
     fun runOperation(block: suspend (NativeWearableSession) -> String) {
         val owner = session ?: return
         if (busy) return
-        busy = true
+        operating = true
         task = scope.launch {
             try { message = block(owner) }
             catch (cancelled: CancellationException) { message = "Operation cancelled; check device state before retrying"; throw cancelled }
             catch (_: Exception) { message = "The device did not complete this operation. Check its connection and retry explicitly." }
-            finally { busy = false }
+            finally { operating = false }
         }
     }
     fun execute(action: NativeAction) = runOperation { owner ->
@@ -96,14 +98,16 @@ fun NativeWearableControls(deviceId: String, onBack: (() -> Unit)? = null) {
         snapshot.audioRecording?.let { Text(uiText(if (it) "Audio recording is active" else "Audio recording is stopped")) }
         message?.let { Text(uiText(it), style = MaterialTheme.typography.bodyMedium) }
         (session?.driver as? NativeWearableDriver)?.takeIf { ready && snapshot.cameraAvailable == true }?.let {
-            GlassesLivePanel(deviceId, !busy && snapshot.videoRecording != true && snapshot.audioRecording != true, it)
+            val idle = snapshot.videoRecording != true && snapshot.audioRecording != true
+            GlassesLivePanel(deviceId, !busy && idle, it)
+            NativeFileControls(it, snapshot, !operating && idle, transfer)
         }
         if (ready && NativeAction.ORIENTATION in supported) {
             FrameAlignment(snapshot.orientation, !busy) { execute(NativeAction.ORIENTATION) }
         }
         com.halo.app.ui.screens.devices.GlassesCompanionTools(
             !busy && snapshot.videoRecording != true && snapshot.audioRecording != true)
-        if (busy) {
+        if (operating) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             OutlinedButton(onClick = { task?.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Cancel operation")) }
         }

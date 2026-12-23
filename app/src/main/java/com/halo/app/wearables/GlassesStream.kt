@@ -7,16 +7,19 @@ import javax.net.SocketFactory
 /** Only a private IPv4 address on the selected glasses link is eligible. Never resolve a supplied hostname. */
 internal class StreamTarget private constructor(val uri: URI, val remote: Inet4Address, val port: Int) {
     companion object {
-        fun parse(value: String): StreamTarget {
+        fun parse(value: String) = parse(value, false)
+        fun media(value: String) = parse(value, true)
+        private fun parse(value: String, files: Boolean): StreamTarget {
             require(value.length in 1..1024 && value.all { it.code in 33..126 })
             val uri = URI(value)
-            require(uri.scheme == "rtsp" && uri.rawUserInfo == null && uri.rawFragment == null)
+            require(if (files) uri.scheme in setOf("http", "https") else uri.scheme == "rtsp")
+            require(uri.rawUserInfo == null && uri.rawFragment == null)
             val host = requireNotNull(uri.host)
             val parts = host.split('.')
             require(parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 && it.toInt().toString() == it })
             val address = InetAddress.getByAddress(parts.map { it.toInt().toByte() }.toByteArray()) as Inet4Address
             require(address.isSiteLocalAddress && !host.endsWith(".0") && !host.endsWith(".255"))
-            val port = if (uri.port == -1) 554 else uri.port
+            val port = if (uri.port != -1) uri.port else if (files) 8080 else 554
             require(port in 1..65535 && uri.rawAuthority == if (uri.port < 0) host else "$host:$port")
             // URI.normalize retains leading /../ and ignores escaped dot segments.
             val path = uri.path.orEmpty()
@@ -61,6 +64,12 @@ internal class StreamSockets(private val target: StreamTarget, private val open:
             socket.connect(InetSocketAddress(target.remote, port), 6000)
             socket
         } catch (error: Exception) { socket.close(); throw error }
+    }
+    // OkHttp requests an unconnected socket. Only the file client uses this path,
+    // with an exact-host DNS adapter, no proxy, redirects or connection reuse.
+    override fun createSocket(): Socket {
+        if (target.uri.scheme !in setOf("http", "https")) throw IOException("Unexpected stream socket")
+        return open()
     }
     override fun createSocket(host: String, port: Int): Socket {
         if (host != target.uri.host || port != target.port) throw IOException("Stream endpoint changed")

@@ -1578,7 +1578,9 @@ object ManualDependencyGraph {
                     allowed = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value }),
                 com.halo.app.di.tools.host.ChatGptAccountTools({ chatGptLogin },
                     allowed = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value }),
-                com.halo.app.di.tools.host.DeviceMediaTools({ hostGraph.captureCoordinator?.files },
+                com.halo.app.di.tools.host.DeviceMediaTools({ id ->
+                    com.halo.app.wearables.NativeFileWindow.manager(id) ?: hostGraph.captureCoordinator?.files
+                },
                     canAccess = { foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value },
                     remoteReadAllowed = {
                         val policy = storage.readRuntimeAiContextPolicy()

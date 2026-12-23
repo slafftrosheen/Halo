@@ -68,9 +68,45 @@ class GlassesVideoDeviceTest {
             compose.onAllNodesWithText(context.getString(R.string.gl_scanning)).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithText(context.getString(R.string.gl_ai_error)).assertDoesNotExist()
-        compose.onNodeWithText(context.getString(R.string.gl_review)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.gl_review_sample)).performScrollTo().performClick()
         val bytes = runBlocking { withTimeout(5000) { reviewed.await() } }
         assertEquals(900, android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).width)
+    }
+
+    @Test fun translateCameraPhraseOfflineAndReviewTheAnalyzedFrame() {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val frame = Bitmap.createBitmap(900, 540, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(frame)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawText("Hello!", 180f, 308f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 152f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        val changed = Bitmap.createBitmap(900, 540, Bitmap.Config.ARGB_8888)
+        val reviewed = CompletableDeferred<Bitmap>()
+        var input = frame
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                Box(Modifier.width(356.dp).testTag("translate")) {
+                    GlassesPreviewContent(false, R.string.gl_request_camera, 1, 900f / 540f, frame, {}, {}) {
+                        CameraLens(1, { true }, { input }) { reviewed.complete(it) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_translate)).performScrollTo().performClick()
+        val translated = context.resources.getStringArray(R.array.quick_phrases_ru).first()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(translated).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { input = changed }
+        val image = compose.onNodeWithTag("translate").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-translation-fixture.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        compose.onNodeWithText(context.getString(R.string.gl_review_sample)).performScrollTo().performClick()
+        assertSame(frame, runBlocking { withTimeout(5000) { reviewed.await() } })
     }
 
     @Test fun firstDecodedVideoFrameAndManualStop() {

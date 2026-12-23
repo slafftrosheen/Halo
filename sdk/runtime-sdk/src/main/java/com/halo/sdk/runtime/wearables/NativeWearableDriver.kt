@@ -188,8 +188,10 @@ class NativeWearableDriver(
     suspend fun <T> withTuneBudsMedia(
         ssid: String,
         password: String,
+        authorized: () -> Boolean = { true },
+        expected: String? = null,
         block: suspend (endpoint: String) -> T,
-    ): T = tuneLink(ssid, password, false, { true }, null, TuneVideoProfile.DEFAULT, block)
+    ): T = tuneLink(ssid, password, false, authorized, expected, TuneVideoProfile.DEFAULT, block)
 
     /** E8 livestream and E7 file notifications are distinct even if they arrive before the ACK. */
     suspend fun <T> withTuneBudsPreview(ssid: String, password: String, authorized: () -> Boolean, expected: String,

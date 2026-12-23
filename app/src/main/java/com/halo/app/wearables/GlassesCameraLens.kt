@@ -13,6 +13,14 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.ui.toolkit.labelFrame
 import com.halo.app.ui.toolkit.scanFrameText
+import com.halo.app.ui.toolkit.quickPhrasePairs
+import com.halo.app.ui.toolkit.phraseTranslation
+import com.halo.app.ui.toolkit.scanTranslationReady
+import com.halo.app.ui.toolkit.translateScanLines
+import com.halo.app.ui.toolkit.TranslateLanguageMenu
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import com.halo.sdk.runtime.multimodal.MediaAssetContent
 import com.halo.sdk.runtime.wearables.TuneVideoProfile
 import java.io.ByteArrayOutputStream
@@ -51,8 +59,10 @@ internal fun TuneQualityPicker(quality: TuneVideoProfile, choose: (TuneVideoProf
 }
 
 private enum class LensMode(val label: Int) {
-    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene)
+    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene), TRANSLATE(R.string.gl_translate)
 }
+
+private data class LensReading(val bitmap: Bitmap, val text: String, val missing: Boolean = false)
 
 /** The model runs only inside a visible preview. No queued frames, persistence or prompt execution. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,25 +70,46 @@ private enum class LensMode(val label: Int) {
 internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () -> Bitmap,
     review: suspend (Bitmap) -> Unit) {
     var mode by remember { mutableStateOf(LensMode.OFF) }
-    var result by remember(mode, photo) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var from by remember { mutableStateOf("en") }
+    var to by remember { mutableStateOf("ru") }
+    var result by remember(mode, from, to, photo) { mutableStateOf<LensReading?>(null) }
     var failed by remember(mode, photo) { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val currentFrame by rememberUpdatedState(frame)
     val currentAccess by rememberUpdatedState(allowed)
-    LaunchedEffect(mode, photo, reviewing) {
+    LaunchedEffect(mode, photo, reviewing, from, to) {
         if (mode == LensMode.OFF || reviewing) return@LaunchedEffect
         do {
             try {
                 check(currentAccess())
                 val bitmap = currentFrame()
+                val selected = mode
+                val source = from
+                val target = to
                 val reading = withContext(Dispatchers.Default) {
-                    when (mode) {
-                        LensMode.TEXT -> scanFrameText(bitmap).take(12).joinToString(" ") { it.text }
-                        LensMode.SCENE -> labelFrame(bitmap).orEmpty()
-                        LensMode.OFF -> ""
-                    }.trim().take(500)
+                    if (selected == LensMode.SCENE) LensReading(bitmap, labelFrame(bitmap).orEmpty())
+                    else {
+                        val lines = scanFrameText(bitmap).take(12)
+                        val text = lines.joinToString(" ") { it.text }.trim().take(500)
+                        val plain = LensReading(bitmap, text)
+                        if (selected != LensMode.TRANSLATE || text.isBlank() || source == target) plain
+                        else {
+                            ensureActive()
+                            val known = quickPhrasePairs(context.resources, source, target).phraseTranslation(text)
+                            when {
+                                known != null -> LensReading(bitmap, known)
+                                !scanTranslationReady(source, target) -> plain.copy(missing = true)
+                                else -> {
+                                    ensureActive()
+                                    val translated = translateScanLines(lines.take(6), source, target, download = false)
+                                    LensReading(bitmap, translated.joinToString(" ") { it.text }.take(500))
+                                }
+                            }
+                        }
+                    }
                 }
                 ensureActive()
                 check(currentAccess())
@@ -94,30 +125,51 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     Column(Modifier.fillMaxWidth().heightIn(max = minOf(220, (height * .29f).toInt()).dp).verticalScroll(rememberScrollState())) {
         Text(stringResource(R.string.gl_on_device), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LensMode.entries.forEach { option ->
                 FilterChip(mode == option, { mode = option }, label = { Text(stringResource(option.label)) },
                     enabled = !reviewing)
             }
         }
+        if (mode == LensMode.TRANSLATE) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f)) {
+                    TranslateLanguageMenu(from, !reviewing, stringResource(R.string.dailytool_from), to) {
+                        if (it == to) to = from
+                        from = it
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    TranslateLanguageMenu(to, !reviewing, stringResource(R.string.dailytool_to), from) {
+                        if (it == from) from = to
+                        to = it
+                    }
+                }
+            }
+            if (from in setOf("ru", "uk")) Text(stringResource(R.string.gl_latin), style = MaterialTheme.typography.bodySmall)
+            if (result?.missing == true) Text(stringResource(R.string.gl_need_pack),
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
         if (mode != LensMode.OFF) {
             val label = when {
                 failed -> stringResource(R.string.gl_ai_error)
                 result == null -> stringResource(R.string.gl_scanning)
-                result.isNullOrBlank() -> stringResource(R.string.gl_no_match)
-                else -> result.orEmpty()
+                result?.text.isNullOrBlank() -> stringResource(R.string.gl_no_match)
+                else -> result?.text.orEmpty()
             }
-            Text(label, Modifier.padding(bottom = 6.dp), maxLines = 3,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            SelectionContainer {
+                Text(label, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            }
         }
         OutlinedButton(onClick = {
             if (reviewing) return@OutlinedButton
+            val analyzed = result?.bitmap
             reviewing = true
             reviewError = false
             scope.launch {
                 try {
                     check(currentAccess())
-                    val snapshot = currentFrame()
+                    val snapshot = analyzed ?: currentFrame()
                     check(currentAccess())
                     review(snapshot)
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -125,7 +177,7 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 finally { reviewing = false }
             }
         }, enabled = !reviewing, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.gl_review))
+            Text(stringResource(if (result != null) R.string.gl_review_sample else R.string.gl_review))
         }
         if (reviewError) Text(stringResource(R.string.gl_review_error), color = MaterialTheme.colorScheme.error)
     }

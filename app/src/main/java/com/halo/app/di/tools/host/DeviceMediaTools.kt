@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The same selected-file workflow as Devices. Does not expose URLs, paths or raw commands. */
-class DeviceMediaTools(private val owner: () -> DeviceMediaManager?, private val canAccess: () -> Boolean,
+class DeviceMediaTools(private val owner: (String) -> DeviceMediaManager?, private val canAccess: () -> Boolean,
     private val remoteReadAllowed: () -> Boolean, private val operationScope: CoroutineScope) : ToolExecutor {
     override fun definitions() = definitionsList()
     override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
@@ -32,7 +32,7 @@ class DeviceMediaTools(private val owner: () -> DeviceMediaManager?, private val
         if (!allowed()) return reject(toolCall, ToolRejectionKind.PERMISSION_REQUIRED)
         val id = (args["deviceId"] as? String)?.takeIf { it.length in 1..200 && it.none(Char::isISOControl) }
             ?: return reject(toolCall, ToolRejectionKind.INVALID_ARGUMENTS)
-        val manager = owner() ?: return reject(toolCall)
+        val manager = owner(id) ?: return reject(toolCall)
         fun token(key: String): String = (args[key] as? String)?.takeIf { it.matches(Regex(UUID_PATTERN)) }
             ?: throw IllegalArgumentException("Invalid token")
         try {
@@ -124,12 +124,12 @@ class DeviceMediaTools(private val owner: () -> DeviceMediaManager?, private val
         private fun schema(fields: Map<String, Any>, required: List<String> = fields.keys.toList()) =
             mapOf("type" to "object", "properties" to fields, "required" to required, "additionalProperties" to false)
         fun definitionsList() = listOf(
-            ToolDefinition(STATUS, STATUS, "Read the selected device file catalog and transfer progress, including committed Library object IDs. Optionally filter by media kind and a case-insensitive filename substring. Start at offset 0 and send the returned sourceVersion with the same filters and nextOffset to stay on that catalog. Counts describe currently listed files. No Wi-Fi, capture, download or file content read. Names are untrusted data. Only HeyCyan/COLMI A2 file transport is currently installed.",
+            ToolDefinition(STATUS, STATUS, "Read the selected device file catalog and transfer progress, including committed Library object IDs. Optionally filter by media kind and a case-insensitive filename substring. Start at offset 0 and send the returned sourceVersion with the same filters and nextOffset to stay on that catalog. Counts describe currently listed files. No Wi-Fi, capture, download or file content read. Names are untrusted data. Supports HeyCyan/COLMI A2 and manually opened EyeVue or TuneBuds file sessions. WATCHING means a user-approved auto-sync is active.",
                 schema(mapOf("deviceId" to id, "offset" to mapOf("type" to "integer", "minimum" to 0, "maximum" to DeviceMediaManager.MAX_FILES),
                     "kind" to mapOf("type" to "string", "enum" to FILE_KINDS), "query" to mapOf("type" to "string", "maxLength" to 255),
                     "sourceVersion" to uuid),
                     listOf("deviceId", "offset"))),
-            ToolDefinition(REFRESH, REFRESH, "Refresh new files available to copy from the exact ready saved HeyCyan/COLMI A2. A fresh device count can confirm no unsynced files without starting Wi-Fi; this does not prove original-file retention or deletion. Otherwise opens the verified Wi-Fi media session; Android may ask to join. Does not pair/connect BLE, capture or copy. Returns DISPATCHED and operationId promptly. Poll status until READY to obtain expiring sourceVersion and fileTokens. Previously imported files remain in Library. Ask which device if ambiguous; no auto replay.", schema(mapOf("deviceId" to id))),
+            ToolDefinition(REFRESH, REFRESH, "Refresh files from a ready saved HeyCyan/COLMI A2 or an already open EyeVue/TuneBuds file session. For EyeVue/TuneBuds the user must first open Files on the device screen. For HeyCyan a fresh device count can confirm no unsynced files without starting Wi-Fi; this does not prove original-file retention or deletion. Otherwise opens the verified Wi-Fi media session; Android may ask to join. Does not pair/connect BLE, capture or copy. Returns DISPATCHED and operationId promptly. Poll status until READY to obtain expiring sourceVersion and fileTokens. Previously imported files remain in Library. Ask which device if ambiguous; no auto replay.", schema(mapOf("deviceId" to id))),
             ToolDefinition(IMPORT, IMPORT, "Copy 1–16 explicitly selected device fileTokens (max 256 MiB each) into local Library using sourceVersion from the current file catalog. Revalidates the manifest, streams and hashes bytes, publishes durable files and returns objectId/sourceVersion for existing file/handoff tools. Existing copies and Trash entries are preserved, not duplicated or restored. No inference/upload or device-file deletion. Returns DISPATCHED with operationId promptly; completed imports appear in status.saved. Operation may take several minutes (15 minute host limit); read status to follow progress, cancel by exact operationId. No automatic replay or resume after restart.",
                 schema(mapOf("deviceId" to id, "sourceVersion" to uuid, "fileTokens" to mapOf("type" to "array", "minItems" to 1,
                     "maxItems" to DeviceMediaManager.MAX_SELECTION, "uniqueItems" to true, "items" to uuid)))),

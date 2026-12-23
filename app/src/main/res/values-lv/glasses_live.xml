@@ -31,7 +31,7 @@
     <string name="gl_find">Meklēt brilles</string>
     <string name="gl_auto">Automātiskā sinhronizācija</string>
     <string name="gl_auto_hint">Atveriet failu sarakstu, lai izveidotu savienojumu un sāktu automātisko sinhronizāciju.</string>
-    <string name="gl_auto_help">Jauni faili tiek kopēti bibliotēkā ik pēc 15 sekundēm arī fonā. Beidzas pēc 16 failiem vai 30 minūtēm, bloķējot tālruni, zema briļļu uzlādes līmeņa vai savienojuma zuduma gadījumā. Apturiet paziņojumā.</string>
+    <string name="gl_auto_help">Pārbauda jaunus failus ik pēc 15 sekundēm arī fonā. Beidzas pēc 16 failiem, sesijas beigās, bloķējot tālruni, zema briļļu uzlādes līmeņa vai savienojuma zuduma gadījumā. Apturiet paziņojumā.</string>
     <string name="gl_watch_progress">Sinhronizācija · Apstrādāti %1$d</string>
     <string name="gl_watching">Gaida jaunus failus. Varat mainīt lietotni.</string>
     <string name="gl_existing">Iekļaut esošos failus (%1$d)</string>
@@ -56,4 +56,17 @@
     <string name="gl_ai_error">Neizdevās analizēt attēlu. Mainiet režīmu.</string>
     <string name="gl_scanning">Analizē…</string>
     <string name="gl_no_match">Vēl nav rezultāta. Turiet nekustīgi.</string>
+    <string name="gl_file_idle">Savienojums beigsies pēc divām neaktivitātes minūtēm. Automātiskā sinhronizācija to uzturēs.</string>
+    <string name="gl_refresh">Atjaunināt sarakstu</string>
+    <string name="gl_link_error">Neizdevās atvērt failus. Pārbaudiet brilles un Wi-Fi un mēģiniet vēlreiz.</string>
+    <string name="gl_eye_files">Savienot ar briļļu Wi-Fi un lasīt failu sarakstu? Pēc pieprasījuma izvēlieties savas brilles. Kopēšana sāksies tikai pēc failu izvēles vai sinhronizācijas sākšanas.</string>
+    <string name="gl_tune_files">Nosūtīt brillēm pagaidu tīklāja datus un parādīt failus? Briļļu kamera var izslēgties. Pārtrauciet savienojumu, lai aizvērtu tīklāju.</string>
+    <string name="gl_end_files">Aizvērt failu savienojumu</string>
+    <string name="gl_translate">Tulkot</string>
+    <string name="gl_review_sample">Apturēt un skatīt analizēto kadru</string>
+    <string name="gl_latin">Vislabāk atpazīst latīņu burtus.</string>
+    <string name="gl_need_pack">Redzams sākotnējais teksts. Lai tulkotu bezsaistē, sadaļā Tulkošana instalējiet valodu pakotnes.</string>
+    <string name="gl_duration">Sesijas ilgums</string>
+    <string name="gl_minutes">%1$d min</string>
+    <string name="gl_remaining">Atlicis %1$d:%2$02d</string>
 </resources>

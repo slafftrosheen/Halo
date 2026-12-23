@@ -31,7 +31,7 @@
     <string name="gl_find">Find glasses</string>
     <string name="gl_auto">Auto-sync</string>
     <string name="gl_auto_hint">Browse files to connect and start auto-sync.</string>
-    <string name="gl_auto_help">Copy new files to Library every 15 seconds, even in other apps. Stops after 16 files or 30 minutes, on lock, low glasses battery or disconnect. Stop anytime from the notification.</string>
+    <string name="gl_auto_help">Check for new files every 15 seconds, even in other apps. Stops after 16 files, at timeout, on lock, low glasses battery or lost connection. Stop anytime from the notification.</string>
     <string name="gl_watch_progress">Auto-sync · %1$d processed</string>
     <string name="gl_watching">Watching for new files. You can switch apps.</string>
     <string name="gl_existing">Include existing files (%1$d)</string>
@@ -56,4 +56,17 @@
     <string name="gl_ai_error">Couldn’t analyze the image. Select another mode.</string>
     <string name="gl_scanning">Analyzing…</string>
     <string name="gl_no_match">No clear match yet. Hold steady.</string>
+    <string name="gl_file_idle">This connection closes after two minutes without activity. Auto-sync keeps it open.</string>
+    <string name="gl_refresh">Refresh list</string>
+    <string name="gl_link_error">Couldn’t open files. Check the glasses and Wi-Fi, then try again.</string>
+    <string name="gl_eye_files">Connect to the glasses Wi-Fi and read the file list? Select your glasses when prompted. Nothing is copied until you choose files or start auto-sync.</string>
+    <string name="gl_tune_files">Share temporary hotspot credentials with these glasses and list their files? This may stop the glasses camera. End the connection to close the hotspot.</string>
+    <string name="gl_end_files">Close file connection</string>
+    <string name="gl_translate">Translate</string>
+    <string name="gl_review_sample">Stop and review analyzed frame</string>
+    <string name="gl_latin">Recognition works best with Latin letters.</string>
+    <string name="gl_need_pack">Showing original text. Install the language packs in Translate for offline results.</string>
+    <string name="gl_duration">Session length</string>
+    <string name="gl_minutes">%1$d min</string>
+    <string name="gl_remaining">%1$d:%2$02d remaining</string>
 </resources>

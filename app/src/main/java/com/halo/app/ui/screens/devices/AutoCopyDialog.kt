@@ -14,10 +14,12 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.sdk.runtime.wearables.media.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boolean, denied: Boolean,
     dismiss: () -> Unit, start: (DeviceMediaWatch) -> Unit) {
     var types by remember(state.sourceVersion) { mutableStateOf(setOf("PHOTO")) }
+    var minutes by remember(state.sourceVersion) { mutableIntStateOf(30) }
     var existing by remember(state.sourceVersion) { mutableStateOf(false) }
     val matches = state.files.count { it.file.kind in types }
     AlertDialog(onDismissRequest = dismiss,
@@ -26,6 +28,13 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.gl_auto_help), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.gl_duration), style = MaterialTheme.typography.titleSmall)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(5, 15, 30).forEach { duration ->
+                        FilterChip(minutes == duration, { minutes = duration },
+                            label = { Text(stringResource(R.string.gl_minutes, duration)) })
+                    }
+                }
                 listOf("PHOTO" to R.string.device_files_photos, "VIDEO" to R.string.device_files_videos,
                     "AUDIO" to R.string.device_files_audio).forEach { (type, label) ->
                     val checked = type in types
@@ -52,7 +61,7 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
             }
         },
         confirmButton = {
-            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing)) },
+            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing, minutes)) },
                 enabled = linked && !low && types.isNotEmpty() && state.phase == "READY") {
                 Text(stringResource(R.string.gl_begin_sync))
             }

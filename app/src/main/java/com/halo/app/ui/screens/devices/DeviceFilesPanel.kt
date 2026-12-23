@@ -25,14 +25,14 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceFilesPanel(deviceId: String, ready: Boolean,
-    battery: com.halo.drivers.heycyan.protocol.BatteryState? = null, onOriginalReviewed: (() -> Unit)? = null) {
-    val capture = Graph.hostGraph.captureCoordinator
-    val owner = capture?.files
+    battery: com.halo.drivers.heycyan.protocol.BatteryState? = null, native: DeviceMediaManager? = null, onOriginalReviewed: (() -> Unit)? = null) {
+    val capture = if (native == null) Graph.hostGraph.captureCoordinator else null
+    val owner = native ?: capture?.files
     val review = onOriginalReviewed != null
     val state by (owner?.state ?: remember { MutableStateFlow(DeviceMediaState()) }).collectAsStateWithLifecycle()
     val local = state.takeIf { it.deviceId == deviceId } ?: remember(deviceId) { DeviceMediaState() }
     val context = LocalContext.current
-    val wifiState by (Graph.hostGraph.captureCoordinator?.fileWifiState ?: remember {
+    val wifiState by (capture?.fileWifiState ?: remember {
         MutableStateFlow(com.halo.drivers.heycyan.wifi.WifiConnectionState.DISCONNECTED)
     }).collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -85,7 +85,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
     var batchReview by remember(deviceId, local.sourceVersion, ready) { mutableStateOf<Set<String>?>(null) }
     val service by GlassesSyncQueue.current.collectAsStateWithLifecycle()
     val watching = service?.batch?.let { it.deviceId == deviceId && it is DeviceMediaWatch } == true
-    val linked = wifiState == com.halo.drivers.heycyan.wifi.WifiConnectionState.CONNECTED
+    val linked = native != null || wifiState == com.halo.drivers.heycyan.wifi.WifiConnectionState.CONNECTED
     var automatic by remember(deviceId, local.sourceVersion, ready) { mutableStateOf(false) }
     if (automatic) {
         val revision = remember { runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull() }
@@ -98,7 +98,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                     android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             else try {
-                GlassesSyncQueue.start(context, request, requireNotNull(revision))
+                GlassesSyncQueue.start(context, request, requireNotNull(revision), native)
                 automatic = false
             } catch (_: Exception) { denied = true }
         }
@@ -136,7 +136,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 serviceError = false
                 if (continueAway) {
                     try {
-                        GlassesSyncQueue.start(context, DeviceMediaBatch(deviceId, version, tokens), requireNotNull(revision))
+                        GlassesSyncQueue.start(context, DeviceMediaBatch(deviceId, version, tokens), requireNotNull(revision), native)
                     } catch (_: Exception) { serviceError = true; return@Button }
                 } else run { owner?.importSelected(deviceId, version, tokens) }
                 batchReview = null
@@ -151,6 +151,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(if (review) R.string.a2_original_title else R.string.device_files_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(if (review) R.string.a2_original_help else R.string.device_files_help), style = MaterialTheme.typography.bodySmall)
+        if (native != null && !local.busy) Text(stringResource(R.string.gl_file_idle), style = MaterialTheme.typography.bodySmall)
         if (state.deviceId == deviceId && !local.busy && wifiState == com.halo.drivers.heycyan.wifi.WifiConnectionState.CONNECTED)
             Text(stringResource(R.string.a2_wifi_ready), style = MaterialTheme.typography.bodySmall)
         if (wifiDisabled) {
@@ -161,7 +162,7 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { if (battery.needsCharge()) chargeWarning = true else browse() }, enabled = ready && owner != null && !state.busy && service == null,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_browse)) }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (native == null) R.string.device_files_browse else R.string.gl_refresh)) }
             if (!review) TextButton(onClick = { com.halo.app.ui.shell.HaloScreenLauncher.dispatch(context, "notebook") },
                 modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.device_files_library)) }
         }
@@ -179,6 +180,18 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
             Text(if (watching) stringResource(R.string.gl_watch_progress, local.saved.size)
                 else stringResource(if (local.currentItem > 0) R.string.gl_background_active else R.string.gl_keep_open),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        if (watching) {
+            val current = service
+            var remaining by remember(current) { mutableLongStateOf(current?.remainingMs() ?: 0L) }
+            LaunchedEffect(current) {
+                while (current != null && remaining > 0) {
+                    kotlinx.coroutines.delay(1000)
+                    remaining = current.remainingMs().coerceAtLeast(0L)
+                }
+            }
+            Text(stringResource(R.string.gl_remaining, remaining / 60000, remaining / 1000 % 60),
+                style = MaterialTheme.typography.bodyMedium)
         }
         if (local.busy) {
             val total = local.totalBytes

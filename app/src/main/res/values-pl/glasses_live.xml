@@ -31,7 +31,7 @@
     <string name="gl_find">Znajdź okulary</string>
     <string name="gl_auto">Autosynchronizacja</string>
     <string name="gl_auto_hint">Otwórz listę plików, aby połączyć okulary i włączyć autosynchronizację.</string>
-    <string name="gl_auto_help">Nowe pliki trafiają do biblioteki co 15 sekund, także w tle. Koniec po 16 plikach lub 30 minutach, po zablokowaniu telefonu, przy niskim poziomie baterii okularów lub utracie połączenia. Zatrzymaj z powiadomienia.</string>
+    <string name="gl_auto_help">Sprawdzanie nowych plików co 15 sekund, także w tle. Koniec po 16 plikach, upływie czasu, zablokowaniu telefonu, przy niskim poziomie baterii okularów lub utracie połączenia. Zatrzymaj z powiadomienia.</string>
     <string name="gl_watch_progress">Autosynchronizacja · Przetworzono %1$d</string>
     <string name="gl_watching">Oczekiwanie na nowe pliki. Możesz zmienić aplikację.</string>
     <string name="gl_existing">Uwzględnij obecne pliki (%1$d)</string>
@@ -56,4 +56,17 @@
     <string name="gl_ai_error">Nie udało się rozpoznać obrazu. Zmień tryb.</string>
     <string name="gl_scanning">Analizowanie…</string>
     <string name="gl_no_match">Jeszcze nie rozpoznano. Nie ruszaj się.</string>
+    <string name="gl_file_idle">Połączenie zakończy się po dwóch minutach bezczynności. Autosynchronizacja utrzyma je aktywne.</string>
+    <string name="gl_refresh">Odśwież listę</string>
+    <string name="gl_link_error">Nie udało się otworzyć plików. Sprawdź okulary i Wi-Fi i spróbuj ponownie.</string>
+    <string name="gl_eye_files">Połączyć się z Wi-Fi okularów i odczytać listę plików? Wybierz swoje okulary. Kopiowanie rozpocznie się dopiero po wybraniu plików lub włączeniu autosynchronizacji.</string>
+    <string name="gl_tune_files">Przekazać okularom dane tymczasowego hotspotu i wyświetlić pliki? Może to zatrzymać kamerę okularów. Rozłącz, aby zamknąć hotspot.</string>
+    <string name="gl_end_files">Zamknij połączenie z plikami</string>
+    <string name="gl_translate">Tłumacz</string>
+    <string name="gl_review_sample">Zatrzymaj i obejrzyj analizowany kadr</string>
+    <string name="gl_latin">Najlepiej rozpoznawane są litery łacińskie.</string>
+    <string name="gl_need_pack">Widoczny jest oryginał. Zainstaluj pakiety językowe w narzędziu Tłumacz, aby tłumaczyć offline.</string>
+    <string name="gl_duration">Czas sesji</string>
+    <string name="gl_minutes">%1$d min</string>
+    <string name="gl_remaining">Pozostało %1$d:%2$02d</string>
 </resources>

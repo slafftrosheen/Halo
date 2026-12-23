@@ -27,7 +27,7 @@ class GlassesStreamTest {
                     val response = when (frame.command) {
                         0x64 -> EyeVueWire.encode(0x64, "T123ABCD".toByteArray())
                         0x17 -> EyeVueWire.encode(0x17, byteArrayOf(8, 1, 0))
-                        0x67 -> EyeVueWire.encode(0x25, "Eye".toByteArray())
+                        0x39, 0x67 -> EyeVueWire.encode(0x25, "Eye".toByteArray())
                         0x44 -> continue
                         else -> error("Unexpected EyeVue command")
                     }
@@ -41,6 +41,11 @@ class GlassesStreamTest {
                 when (frame.command) {
                     0x27 -> reply(0x27, byteArrayOf(1, 1, 80, 0xa0.toByte(), 1, 1))
                     0xe2, 0xe6 -> reply(frame.command, byteArrayOf(0))
+                    0xe7 -> {
+                        reply(0xe8, "rtsp://192.168.10.2/live".toByteArray(), 3)
+                        reply(0xe7, "http://192.168.10.2/files".toByteArray(), 3)
+                        reply(0xe7, byteArrayOf(0))
+                    }
                     0xe8 -> {
                         reply(0xe7, "http://192.168.10.2/files".toByteArray(), 3)
                         reply(0xe8, "rtsp://192.168.10.2/live".toByteArray(), 3)
@@ -178,5 +183,21 @@ class GlassesStreamTest {
             assertTrue(runCatching { driver.execute(NativeAction.ORIENTATION, version) }.isFailure)
             assertEquals(4, writes.size)
         } finally { driver.dispose() }
+    }
+
+    @Test fun fileSessionsUseTheMediaChannelAndCleanUp() = exercise(NativeFamily.TUNEBUDS) { link, driver ->
+        val version = driver.state.value.sourceVersion
+        assertTrue(runCatching { driver.withTuneBudsMedia("fixture", "12345678", { false }, version) {} }.isFailure)
+        assertTrue(link.sent.isEmpty())
+        driver.withTuneBudsMedia("fixture", "12345678", { true }, version) {
+            assertEquals("http://192.168.10.2/files", it)
+        }
+        assertEquals(listOf(0xe2, 0xe6, 0xe7, 0xe2), link.sent.map { it.command })
+        assertNull(driver.state.value.mediaEndpoint)
+    }
+
+    @Test fun eyeVueOriginalsAreDistinctFromPreview() = exercise(NativeFamily.EYEVUE) { link, driver ->
+        driver.withEyeVueMedia(false) { ssid, _ -> assertEquals("Eye", ssid) }
+        assertEquals(listOf(0x39, 0x44), link.sent.map { it.command })
     }
 }
