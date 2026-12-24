@@ -20,6 +20,11 @@ private val flipRequest = Regex("""(?iu)(?<![\p{L}\p{N}_])(flash ?cards?|fiszki|
 /** Shared reply format, independent of provider, credentials and native tool support. */
 internal fun chatVisualizationHint(request: String): String? {
     val text = request.take(4096)
+    if (Regex("""(?iu)\b(qr[ -]?(code|код|kods?)?|kod qr)\b""").containsMatchIn(text) &&
+        Regex("""(?iu)\b(make|show|generate|create|turn|сделай|создай|покажи|izveido|parādi|utwórz|pokaż)\b""").containsMatchIn(text) &&
+        !Regex("""(?iu)\b(library|script|scanner|python|java|kotlin|javascript|rust|function|program|decode)\b""").containsMatchIn(text))
+        return "For a requested QR preview, put only the exact requested plaintext or URL (up to 900 UTF-8 bytes) in a closed halo-qr Markdown fence. " +
+            "Do not invent a URL or include credentials. Ask if the content is missing. The user can reveal a local QR in chat."
     if (!scriptRequest.containsMatchIn(text) && !explicitCode.containsMatchIn(text)) {
         if (htmlRequest.containsMatchIn(text) && programIntent.containsMatchIn(text))
             return "Use a closed html or svg Markdown fence for the requested static preview. " +

@@ -36,7 +36,7 @@ import com.halo.app.capture.HeyCyanWifiDirectConnection
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.sdk.runtime.wearables.*
 import kotlinx.coroutines.*
-import com.halo.sdk.runtime.wearables.frame.BrilliantFrameDriver
+import com.halo.sdk.runtime.wearables.frame.*
 
 internal fun glassesWifiPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -44,7 +44,8 @@ internal fun glassesWifiPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
 }.toTypedArray()
 
-private class PreviewRequest(val revision: Long, val version: String?, val owner: Any?, val quality: TuneVideoProfile = TuneVideoProfile.DEFAULT)
+private class PreviewRequest(val revision: Long, val version: String?, val owner: Any?, val quality: TuneVideoProfile = TuneVideoProfile.DEFAULT,
+    val settings: FrameSettings = FrameSettings())
 
 /** The modal stays in the device screen. It is never restored, including on process recreation. */
 @Composable
@@ -90,6 +91,7 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
             color = if (error == R.string.gl_permission_ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
     }
     pending?.let { request ->
+        var settings by remember(request) { mutableStateOf(FrameSettings()) }
         var quality by remember(request) { mutableStateOf(TuneVideoProfile.DEFAULT) }
         AlertDialog(onDismissRequest = { pending = null }, title = { Text(stringResource(title)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -98,6 +100,7 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
                 NativeFamily.TUNEBUDS -> R.string.gl_tune_help
                 null -> if (frameDevice != null) R.string.gl_frame_help else R.string.gl_stills_help
                 }))
+                if (frameDevice != null) FrameSettingsPicker(settings) { settings = it }
                 if (family == NativeFamily.TUNEBUDS) TuneQualityPicker(quality) { quality = it }
             } },
             confirmButton = { Button({
@@ -106,7 +109,7 @@ internal fun GlassesLivePanel(id: String, enabled: Boolean, driver: NativeWearab
                     (driver?.state?.value?.sourceVersion ?: frameDevice?.state?.value?.sourceVersion) == request.version &&
                     (driver != null || frameDevice != null || request.owner != null &&
                         request.owner === Graph.heyCyanDriver.deviceState.value.transportIdentity)) running = PreviewRequest(
-                        request.revision, request.version, request.owner, quality)
+                        request.revision, request.version, request.owner, quality, settings)
                 else error = R.string.gl_changed
             }) { Text(stringResource(R.string.gl_start)) } },
             dismissButton = { TextButton({ pending = null }) { Text(stringResource(android.R.string.cancel)) } })
@@ -143,8 +146,8 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
         try {
             check(allowed())
             if (frameDevice != null) {
-                val bytes = frameDevice.takeReviewedPhoto(requireNotNull(request.version), ::allowed) { received = it }
-                val image = withContext(Dispatchers.Default) { decodeFramePhoto(bytes) }
+                val bytes = frameDevice.takeReviewedPhoto(requireNotNull(request.version), ::allowed, request.settings) { received = it }
+                val image = withContext(Dispatchers.Default) { decodeFramePhoto(bytes, request.settings.resolution) }
                 check(allowed())
                 still = image
                 aspect = 1f
@@ -230,10 +233,10 @@ private fun LiveView(context: Context, id: String, request: PreviewRequest,
     }
 }
 
-internal fun decodeFramePhoto(bytes: ByteArray): android.graphics.Bitmap {
+internal fun decodeFramePhoto(bytes: ByteArray, resolution: FrameResolution = FrameResolution.STANDARD): android.graphics.Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    require(bounds.outMimeType == "image/jpeg" && bounds.outWidth == 512 && bounds.outHeight == 512)
+    require(bounds.outMimeType == "image/jpeg" && bounds.outWidth == resolution.pixels && bounds.outHeight == resolution.pixels)
     return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
 }
 
@@ -265,6 +268,29 @@ internal fun GlassesPreviewContent(video: Boolean, status: Int, count: Int, aspe
             Button(stop, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.gl_stop)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FrameSettingsPicker(settings: FrameSettings, update: (FrameSettings) -> Unit) {
+    Text(stringResource(R.string.gl_resolution), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FrameResolution.entries.forEach { resolution ->
+            FilterChip(settings.resolution == resolution, { update(settings.copy(resolution = resolution)) },
+                label = { Text("${resolution.pixels} × ${resolution.pixels}") })
+        }
+    }
+    Text(stringResource(R.string.gl_pan), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FramePan.entries.forEach { pan ->
+            FilterChip(settings.pan == pan, { update(settings.copy(pan = pan)) },
+                label = { Text(when (pan) {
+                    FramePan.CENTER -> stringResource(R.string.gl_center)
+                    FramePan.NEGATIVE -> "−140"
+                    FramePan.POSITIVE -> "+140"
+                }) })
         }
     }
 }

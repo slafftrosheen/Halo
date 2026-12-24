@@ -66,6 +66,22 @@ internal class NativeFileWindow private constructor(
             download.sha256, download.bytes) { allowed() && safe() }
     }, { safe() && Graph.glassesExportAllowed() }, GlassesSyncQueue::approved)
 
+    suspend fun reviewOriginal(version: String, token: String) {
+        val capture = Graph.contextualCapture
+        val id = driver.deviceId
+        fun authorized() = visible && safe() && online.value && Graph.glassesExportAllowed() &&
+            GlassesSyncQueue.current.value == null
+        check(authorized() && capture.state.value == null && capture.canReceiveWearableReview(id))
+        files.reviewPhoto(id, version, token, ::authorized) { entry, download ->
+            val image = verifiedOriginal(download)
+            check(authorized() && capture.state.value == null && capture.canReceiveWearableReview(id))
+            capture.receive(image, com.halo.app.capture.CaptureSource.MANAGED_WEARABLE_CAMERA,
+                context.getString(R.string.a2_original_title), deviceId = id,
+                quality = com.halo.app.capture.CaptureQuality.ORIGINAL, captureTimestampMs = entry.createdAt,
+                trigger = "SELECTED_DEVICE_FILE")
+        }
+    }
+
     private fun safe() = current.value === this && job.isActive && !Graph.isHaloPaused() &&
         keyguard?.isDeviceLocked == false && driver.state.value.stage == NativeStage.READY &&
         runCatching { Graph.kidsPreferences.requireAdultAction(revision) }.isSuccess &&
@@ -116,4 +132,17 @@ internal class NativeFileWindow private constructor(
             }
         }
     }
+}
+
+internal suspend fun verifiedOriginal(download: DeviceMediaDownload) = withContext(Dispatchers.IO) {
+    val source = File(download.localPath)
+    require(source.length() == download.bytes &&
+        download.bytes in 1..com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes.toLong())
+    val bytes = source.readBytes()
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    require(digest == download.sha256 && bytes.size.toLong() == download.bytes)
+    val header = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, header)
+    require(header.outMimeType == "image/jpeg" && header.outWidth > 0 && header.outHeight > 0)
+    com.halo.sdk.runtime.multimodal.MediaAssetContent(bytes, "image/jpeg")
 }

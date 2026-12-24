@@ -18,7 +18,7 @@ data class DeviceMediaState(val deviceId: String? = null, val sourceVersion: Str
     val bytesReceived: Long = 0, val totalBytes: Long? = null,
     val saved: List<DeviceMediaSavedFile> = emptyList(), val failures: Int = 0,
     val failedFiles: List<DeviceMediaEntry> = emptyList(), val automatic: Boolean = false,
-    val syncVersion: String? = null, val skippedLarge: Int = 0) {
+    val syncVersion: String? = null, val skippedLarge: Int = 0, val quietChecks: Int = 0, val finishedQuiet: Boolean = false) {
     val busy: Boolean get() = phase in setOf("CONNECTING", "LISTING", "WATCHING", "PAUSED", "DOWNLOADING", "SAVING", "CANCELLING")
     fun matchingFiles(kind: String = "ALL", query: String = ""): List<DeviceMediaSelection> {
         val term = query.trim()
@@ -48,7 +48,8 @@ sealed interface DeviceMediaGrant {
 
 class DeviceMediaWatch(override val deviceId: String, override val sourceVersion: String,
     kinds: Set<String>, val includeExisting: Boolean, val minutes: Int = 30,
-    val fileLimit: Int = DeviceMediaManager.MAX_SELECTION, val maxMiB: Int = 256) : DeviceMediaGrant {
+    val fileLimit: Int = DeviceMediaManager.MAX_SELECTION, val maxMiB: Int = 256,
+    val finishAfterBurst: Boolean = false) : DeviceMediaGrant {
     val maxBytes: Long get() = maxMiB * 1024L * 1024L
     private val hold = MutableStateFlow(false)
     val paused = hold.asStateFlow()
@@ -163,6 +164,7 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                     }
                     val handled = mutableSetOf<String>()
                     val skipped = mutableSetOf<String>()
+                    var idle = 0
                     var previous = baseline
                     var listing = current
                     while (true) {
@@ -172,6 +174,11 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                             item.kind in watch.types && item.id !in handled && previous[item.id] == item &&
                                 (item.id !in baseline || watch.includeExisting && baseline[item.id] == item)
                         }
+                        val pending = listing.values.any { item ->
+                            item.kind in watch.types && item.id !in handled && previous[item.id] != item &&
+                                (item.id !in baseline || watch.includeExisting && baseline[item.id] == item)
+                        }
+                        val attemptsBefore = handled.size
                         for (item in candidates) {
                             if (watch.paused.value) break
                             if ((item.size ?: 0L) > limit) {
@@ -184,6 +191,11 @@ class DeviceMediaManager(private val transport: DeviceMediaTransport, private va
                             if (handled.size >= watch.fileLimit) break
                         }
                         if (handled.size >= watch.fileLimit) break
+                        if (watch.finishAfterBurst && handled.isNotEmpty()) {
+                            idle = if (pending || attemptsBefore != handled.size || watch.paused.value) 0 else idle + 1
+                            update { it.copy(quietChecks = idle, finishedQuiet = idle >= 4) }
+                            if (idle >= 4) break
+                        }
                         if (watch.paused.value) {
                             update { it.copy(phase = "PAUSED", currentItem = 0, bytesReceived = 0, totalBytes = null) }
                             watch.paused.first { !it }

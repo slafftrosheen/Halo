@@ -70,7 +70,7 @@ fun HaloMarkdownText(
                         deck != null -> ChatDeck(deck)
                         pins != null -> ChatMap(pins)
                         plot -> com.halo.app.ui.cards.ChatPlot(block.text)
-                        else -> CodeBlock(block.text, block.language, allowWebContent && ready)
+                        else -> CodeBlock(block.text, block.language, allowWebContent && ready, ready && inChat)
                     }
                 }
                 continue
@@ -199,7 +199,7 @@ internal fun splitHaloMarkdown(markdown: String): List<HaloMarkdownBlock> = buil
 }
 
 @Composable
-private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) {
+private fun CodeBlock(code: String, language: String, allowWebContent: Boolean, tools: Boolean) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var showPreview by remember(code) { mutableStateOf(false) }
@@ -226,6 +226,7 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) 
                 Text(stringResource(if (wrap) R.string.preview_unwrap else R.string.preview_wrap))
             }
         }
+        if (tools && !showPreview) BoxForTextTools(code)
         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (showPreview && canPreview) {
             AndroidView(factory = { context ->
@@ -255,6 +256,13 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean) 
                 Text(stringResource(if (expanded) R.string.preview_less else R.string.preview_all))
             }
         }
+    }
+}
+
+@Composable
+private fun BoxForTextTools(code: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        com.halo.app.ui.cards.TextPreviewTools(code)
     }
 }
 

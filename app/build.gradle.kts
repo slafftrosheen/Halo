@@ -206,6 +206,7 @@ dependencies {
   // Parse feed HTML locally; never use jsoup's network-fetch API.
   implementation("org.jsoup:jsoup:1.23.2")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.mlkit:translate:17.0.3")

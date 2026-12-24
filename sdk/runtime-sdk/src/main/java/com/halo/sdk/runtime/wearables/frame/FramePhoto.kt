@@ -4,8 +4,12 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlinx.coroutines.delay
 
+enum class FrameResolution(val pixels: Int) { STANDARD(512), LARGE(720) }
+enum class FramePan(val offset: Int) { NEGATIVE(-140), CENTER(0), POSITIVE(140) }
+data class FrameSettings(val resolution: FrameResolution = FrameResolution.STANDARD, val pan: FramePan = FramePan.CENTER)
+
 /** Single-shot REPL operations from the Frame Lua camera API. The only variable
- * bytes in a command are a fresh correlation token and a bounded read length. */
+ * bytes in a command are a fresh token, bounded read length and enumerated camera options. */
 internal object FramePhoto {
     const val MIN_PAYLOAD = 180
     private const val MAX_BYTES = 512 * 1024
@@ -37,14 +41,14 @@ internal object FramePhoto {
         }
     }
 
-    suspend fun take(capacity: Int, progress: (Int) -> Unit, send: suspend (Exchange) -> ByteArray): ByteArray {
+    suspend fun take(capacity: Int, settings: FrameSettings, progress: (Int) -> Unit, send: suspend (Exchange) -> ByteArray): ByteArray {
         require(capacity >= MIN_PAYLOAD)
         suspend fun success(op: String) = send(Exchange(op)).decodeToString() == "true"
         repeat(10) {
             check(success("(function() frame.camera.auto{} return true end)()"))
             delay(100)
         }
-        check(success("(function() frame.camera.capture{resolution=512,quality='HIGH'} return true end)()"))
+        check(success("(function() frame.camera.capture{resolution=${settings.resolution.pixels},quality='HIGH',pan=${settings.pan.offset}} return true end)()"))
         repeat(30) {
             delay(100)
             if (success("frame.camera.image_ready()")) return read(capacity, progress, send)

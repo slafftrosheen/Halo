@@ -68,7 +68,7 @@
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">Pozostało %1$d:%2$02d</string>
     <string name="gl_frame_shot">Zdjęcie z Frame</string>
-    <string name="gl_frame_help">Jedno zdjęcie 512 × 512 przez Bluetooth. Nie ruszaj się podczas naświetlania. Fotografuj tylko za zgodą. Zdjęcie pozostaje w pamięci do podglądu lub zamknięcia. Przerwanie transferu może rozłączyć Frame.</string>
+    <string name="gl_frame_help">Jedno zdjęcie przez Bluetooth. Nie ruszaj się podczas naświetlania. Fotografuj tylko za zgodą. Zdjęcie pozostaje w pamięci do podglądu lub zamknięcia. Przerwanie transferu może rozłączyć Frame. Przesyłanie 720 px może potrwać dłużej.</string>
     <string name="gl_frame_failed">Nie udało się pobrać zdjęcia z Frame. Sprawdź połączenie i dostępność aparatu.</string>
     <string name="gl_frame_ready">Jedno zdjęcie · Bluetooth</string>
     <string name="gl_frame_bytes">Odbieranie zdjęcia · %1$d KiB</string>
@@ -103,4 +103,23 @@
     <string name="gl_summary_partial">Nie zapisano części plików · %1$s</string>
     <string name="gl_summary_count">Nowe · %1$d    Już w bibliotece · %2$d</string>
     <string name="gl_summary_other">Ponad limit · %1$d    Błędy · %2$d    W koszu · %3$d</string>
+    <string name="gl_resolution">Rozdzielczość</string>
+    <string name="gl_pan">Przesunięcie czujnika</string>
+    <string name="gl_center">Środek</string>
+    <string name="gl_code">Kody</string>
+    <string name="gl_no_code">Brak czytelnego kodu w kadrze</string>
+    <string name="gl_code_help">Zaznacz, aby skopiować. Linki pozostają zamknięte.</string>
+    <string name="gl_burst">Po pierwszym przesłaniu zatrzymaj po 4 kontrolach bez nowych plików (około minuty)</string>
+    <string name="gl_burst_done">Cztery kontrole bez nowych plików.</string>
+    <string name="gl_quiet">Kontrole bez nowych plików · %1$d z 4</string>
+    <string name="ob_qr">Pokaż QR</string>
+    <string name="ob_hide_code">Ukryj kod</string>
+    <string name="ob_read_code">Odczytaj QR lub kod kreskowy</string>
+    <string name="ob_close_find">Zamknij wyszukiwanie</string>
+    <string name="ob_find">Znajdź w tekście</string>
+    <string name="ob_hit">Wiersz %1$d · %2$d z %3$s</string>
+    <string name="ob_archive">ZIP · Pliki %1$d z %2$d</string>
+    <string name="ob_recent">Ostatnio otwarte</string>
+    <string name="ob_all">Wszystkie narzędzia</string>
+    <string name="ob_reveal">Pokaż poufny kod</string>
 </resources>

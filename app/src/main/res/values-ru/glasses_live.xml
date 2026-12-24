@@ -68,7 +68,7 @@
     <string name="gl_minutes">%1$d мин</string>
     <string name="gl_remaining">Осталось %1$d:%2$02d</string>
     <string name="gl_frame_shot">Фото с Frame</string>
-    <string name="gl_frame_help">Один снимок 512 × 512 по Bluetooth. Не двигайтесь во время съёмки. Снимайте только с разрешения. Фото останется в памяти до просмотра или закрытия. Остановка передачи может отключить Frame.</string>
+    <string name="gl_frame_help">Один снимок по Bluetooth. Не двигайтесь во время съёмки. Снимайте только с разрешения. Фото останется в памяти до просмотра или закрытия. Остановка передачи может отключить Frame. Передача 720 пикс. может занять больше времени.</string>
     <string name="gl_frame_failed">Frame не удалось получить снимок. Проверьте подключение и убедитесь, что камера свободна.</string>
     <string name="gl_frame_ready">Один снимок · Bluetooth</string>
     <string name="gl_frame_bytes">Получение снимка · %1$d КиБ</string>
@@ -103,4 +103,23 @@
     <string name="gl_summary_partial">Часть файлов не сохранена · %1$s</string>
     <string name="gl_summary_count">Новых · %1$d    Уже в библиотеке · %2$d</string>
     <string name="gl_summary_other">Сверх лимита · %1$d    Ошибки · %2$d    В корзине · %3$d</string>
+    <string name="gl_resolution">Разрешение</string>
+    <string name="gl_pan">Смещение сенсора</string>
+    <string name="gl_center">Центр</string>
+    <string name="gl_code">Коды</string>
+    <string name="gl_no_code">Не удалось прочитать код в кадре</string>
+    <string name="gl_code_help">Выделите, чтобы скопировать. Ссылки не открываются.</string>
+    <string name="gl_burst">После первой передачи остановиться, если 4 проверки подряд не нашли новых файлов (около минуты)</string>
+    <string name="gl_burst_done">Нет новых файлов за четыре проверки.</string>
+    <string name="gl_quiet">Проверки без новых файлов · %1$d из 4</string>
+    <string name="ob_qr">Показать QR</string>
+    <string name="ob_hide_code">Скрыть код</string>
+    <string name="ob_read_code">Прочитать QR или штрихкод</string>
+    <string name="ob_close_find">Закрыть поиск</string>
+    <string name="ob_find">Найти в тексте</string>
+    <string name="ob_hit">Строка %1$d · %2$d из %3$s</string>
+    <string name="ob_archive">ZIP · Файлы %1$d из %2$d</string>
+    <string name="ob_recent">Недавно открытые</string>
+    <string name="ob_all">Все инструменты</string>
+    <string name="ob_reveal">Показать конфиденциальный код</string>
 </resources>

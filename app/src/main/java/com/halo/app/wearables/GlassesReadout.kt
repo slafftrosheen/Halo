@@ -34,6 +34,7 @@ internal fun CollectedText(lines: List<String>, clear: () -> Unit, close: () -> 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.gl_collect_hint), style = MaterialTheme.typography.bodySmall)
+                com.halo.app.ui.cards.TextPreviewTools(lines.joinToString("\n"))
                 SelectionContainer { Text(lines.joinToString("\n")) }
             }
         },

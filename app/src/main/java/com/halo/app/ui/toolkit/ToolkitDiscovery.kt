@@ -8,7 +8,7 @@ private val toolTasks = mapOf(
     "canvases" to ("Arrange ideas on a visual board" to "whiteboard mind map diagram brainstorm"),
     "sheets" to ("Build tables, charts, and totals" to "spreadsheet csv rows columns sum average formula cell budget expenses tabula vidējais tabela średnia таблица среднее"),
     "file_tools" to ("Write, edit, and organize notes" to "text document markdown pdf files"),
-    "scan" to ("Scan documents and extract text from photos" to "ocr receipts paper image text searchable pdf copy digitize skenēt skanēt skanuj сканировать"),
+    "scan" to ("Scan documents and extract text from photos" to "ocr qr barcode barcodes code codes ean upc kod kods svītrkods штрихкод код сканер skaner kreskowy receipts paper image text searchable pdf copy digitize skenēt skanēt skanuj сканировать"),
     "record" to ("Record audio and transcribe it" to "voice recorder memo microphone meeting subtitles transcript ierakstīt sapulci nagraj spotkanie записать встречу"),
     "album" to ("Browse and organize photos" to "pictures images gallery slideshow make story reorder arrange photo video stāsts pokaz historia история слайд"),
     "planner" to ("Schedule events, tasks, and reminders" to "calendar appointment todo deadline create make set add remind me atgādinājums przypomnienie напоминание"),

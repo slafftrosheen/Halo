@@ -58,7 +58,7 @@ internal fun TuneQualityPicker(quality: TuneVideoProfile, choose: (TuneVideoProf
 }
 
 private enum class LensMode(val label: Int) {
-    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene), TRANSLATE(R.string.gl_translate), COLLECT(R.string.gl_collect)
+    OFF(R.string.gl_off), TEXT(R.string.gl_read), SCENE(R.string.gl_scene), TRANSLATE(R.string.gl_translate), COLLECT(R.string.gl_collect), CODE(R.string.gl_code)
 }
 
 private data class LensReading(val bitmap: Bitmap, val text: String, val missing: Boolean = false,
@@ -102,7 +102,10 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 val source = from
                 val target = to
                 val reading = withContext(Dispatchers.Default) {
-                    if (selected == LensMode.SCENE) LensReading(bitmap, labelFrame(bitmap).orEmpty())
+                    if (selected == LensMode.CODE) {
+                        val code = readGlassesCode(bitmap)
+                        LensReading(bitmap, code?.let { it.format + "\n" + it.value }.orEmpty())
+                    } else if (selected == LensMode.SCENE) LensReading(bitmap, labelFrame(bitmap).orEmpty())
                     else {
                         val lines = scanFrameText(bitmap).take(12)
                         val text = lines.joinToString(" ") { it.text }.trim().take(500)
@@ -127,6 +130,8 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
                 check(currentAccess())
                 if (selected == LensMode.COLLECT && mode == selected)
                     collection = collectedLines(collection, reading.lines)
+                if (selected == LensMode.CODE && reading.text.isNotBlank() && photo == 0 &&
+                    sample == null && onInspect != null) held = bitmap
                 result = reading
                 failed = false
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -194,19 +199,22 @@ internal fun CameraLens(photo: Int, allowed: () -> Boolean, frame: suspend () ->
             val label = when {
                 failed -> stringResource(R.string.gl_ai_error)
                 result == null -> stringResource(R.string.gl_scanning)
+                result?.text.isNullOrBlank() && mode == LensMode.CODE -> stringResource(R.string.gl_no_code)
                 result?.text.isNullOrBlank() -> stringResource(R.string.gl_no_match)
                 else -> result?.text.orEmpty()
             }
-            SelectionContainer {
-                Text(label, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            CodeDisclosure(if (mode == LensMode.CODE) label.substringAfter('\n', "") else "") {
+                SelectionContainer { Text(label, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
             }
         }
+        if (mode == LensMode.CODE) Text(stringResource(R.string.gl_code_help),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (mode == LensMode.COLLECT || collection.isNotEmpty() || readout != null && !result?.text.isNullOrBlank()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode == LensMode.COLLECT || collection.isNotEmpty()) TextButton(
                     { readingLines = true }, enabled = collection.isNotEmpty() && !reviewing
                 ) { Text(stringResource(R.string.gl_lines, collection.size)) }
-                if (readout != null) result?.text?.takeIf { it.isNotBlank() }?.let {
+                if (readout != null && mode != LensMode.CODE) result?.text?.takeIf { it.isNotBlank() }?.let {
                     FrameReadoutButton(it, readout, currentAccess)
                 }
             }

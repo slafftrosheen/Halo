@@ -7,6 +7,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GlassesBatchTest {
+    @Test fun burstWaitsForFirstFileAndResetsForAnUnstableNewPhoto() = runBlocking {
+        val f = Fixture()
+        val grant = DeviceMediaWatch("pair", f.select().sourceVersion, setOf("PHOTO"), false, finishAfterBurst = true)
+        f.grant = grant
+        repeat(5) { f.listings.add(f.files) }
+        val one = f.files + DeviceMediaEntry("first", "first.jpg", "PHOTO", 3)
+        repeat(5) { f.listings.add(one) }
+        val next = DeviceMediaEntry("second", "second.jpg", "PHOTO", 3)
+        f.listings.add(one + next.copy(size = 1))
+        repeat(2) { f.listings.add(one + next) }
+        repeat(6) { f.listings.add(one + next + DeviceMediaEntry("v$it", "clip.mp4", "VIDEO", 3)) }
+        val done = f.manager.importApproved(grant)
+        assertEquals(listOf("first", "second"), f.stored)
+        assertTrue(done.finishedQuiet)
+        assertEquals(4, done.quietChecks)
+        assertEquals(2, f.listings.size)
+    }
+
     private class Fixture : DeviceMediaSession, DeviceMediaTransport {
         var foreground = true
         var grant: DeviceMediaGrant? = null

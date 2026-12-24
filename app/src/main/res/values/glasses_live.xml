@@ -68,7 +68,7 @@
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">%1$d:%2$02d remaining</string>
     <string name="gl_frame_shot">Frame photo</string>
-    <string name="gl_frame_help">Take one 512 × 512 photo over Bluetooth. Hold still during exposure. Only photograph with permission. The image stays in memory until you review or close it. Stopping mid-transfer can disconnect Frame.</string>
+    <string name="gl_frame_help">Take one photo over Bluetooth. Hold still during exposure. Only photograph with permission. The image stays in memory until you review or close it. Stopping mid-transfer can disconnect Frame. 720 px can take longer.</string>
     <string name="gl_frame_failed">Frame could not finish the photo. Check the connection and leave the camera free before retrying.</string>
     <string name="gl_frame_ready">One photo · Bluetooth</string>
     <string name="gl_frame_bytes">Receiving photo · %1$d KiB</string>
@@ -103,4 +103,23 @@
     <string name="gl_summary_partial">Some files failed · %1$s</string>
     <string name="gl_summary_count">%1$d new · %2$d already in Library</string>
     <string name="gl_summary_other">%1$d over limit · %2$d failed · %3$d in trash</string>
+    <string name="gl_resolution">Resolution</string>
+    <string name="gl_pan">Sensor offset</string>
+    <string name="gl_center">Center</string>
+    <string name="gl_code">Codes</string>
+    <string name="gl_no_code">No readable code in this frame</string>
+    <string name="gl_code_help">Select to copy. Links stay closed.</string>
+    <string name="gl_burst">After the first transfer, stop after 4 checks with no new files (about 1 min)</string>
+    <string name="gl_burst_done">No new files in four checks.</string>
+    <string name="gl_quiet">Checks without new files · %1$d of 4</string>
+    <string name="ob_qr">Show QR</string>
+    <string name="ob_hide_code">Hide code</string>
+    <string name="ob_read_code">Read QR or barcode</string>
+    <string name="ob_close_find">Close search</string>
+    <string name="ob_find">Find in text</string>
+    <string name="ob_hit">Line %1$d · %2$d of %3$s</string>
+    <string name="ob_archive">ZIP · %1$d of %2$d files</string>
+    <string name="ob_recent">Recently opened</string>
+    <string name="ob_all">All tools</string>
+    <string name="ob_reveal">Reveal sensitive code</string>
 </resources>

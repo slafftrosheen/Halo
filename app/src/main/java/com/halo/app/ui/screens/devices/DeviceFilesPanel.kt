@@ -183,6 +183,8 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
         if (watching) {
+            if (local.quietChecks > 0) Text(stringResource(R.string.gl_quiet, local.quietChecks),
+                style = MaterialTheme.typography.bodySmall)
             if (local.skippedLarge > 0) Text(stringResource(R.string.gl_skipped, local.skippedLarge),
                 style = MaterialTheme.typography.bodySmall)
             val current = service
@@ -281,6 +283,24 @@ fun DeviceFilesPanel(deviceId: String, ready: Boolean,
                 TextButton(onClick = { page-- }, enabled = page > 0) { Text(stringResource(R.string.device_files_previous)) }
                 Text("${page.coerceAtMost(pages - 1) + 1} / $pages", Modifier.padding(top = 12.dp))
                 TextButton(onClick = { page++ }, enabled = page < pages - 1) { Text(stringResource(R.string.device_files_next)) }
+            }
+            if (!review && selected.size == 1) {
+                val row = local.files.singleOrNull { it.token in selected && it.file.kind == "PHOTO" }
+                if (row != null && (row.file.size ?: 0L) <= com.halo.sdk.runtime.multimodal.ImageInputLimits().maxSourceBytes) {
+                    OutlinedButton({
+                        val version = local.sourceVersion
+                        run {
+                            if (native != null) {
+                                val window = requireNotNull(com.halo.app.wearables.NativeFileWindow.current.value)
+                                check(window.files === native && window.driver.deviceId == deviceId)
+                                window.reviewOriginal(version, row.token)
+                            } else requireNotNull(capture).reviewOriginalPhoto(deviceId, version, row.token)
+                        }
+                    }, enabled = ready && !state.busy && service == null,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.a2_original_review))
+                    }
+                }
             }
             Button(onClick = { val tokens = selected; val version = local.sourceVersion
                 run {

@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatVisualizationHintTest {
+    @Test fun explicitQrRequestsKeepProgrammingPromptsSeparate() {
+        for (request in listOf("Make a QR code", "Сделай QR-код", "Izveido QR kodu", "Pokaż kod QR"))
+            assertTrue(request, chatVisualizationHint(request).orEmpty().contains("halo-qr"))
+        assertFalse(chatVisualizationHint("Show Python QR code generator").orEmpty().contains("halo-qr"))
+        assertFalse(chatVisualizationHint("What is a QR code?").orEmpty().contains("halo-qr"))
+    }
+
     @Test fun deckAndMapGuidanceRemainSeparateFromCode() {
         assertTrue(chatVisualizationHint("Make three slides")!!.contains("halo-slides"))
         assertTrue(chatVisualizationHint("Map of Latvia")!!.contains("halo-map"))

@@ -27,6 +27,7 @@ import kotlinx.coroutines.*
 
 private sealed interface Preview {
     data class Page(val bitmap: Bitmap, val count: Int) : Preview
+    data class Archive(val rows: List<ArchiveRow>) : Preview
     data class Text(val sample: String) : Preview
     data class Deck(val slides: List<ChatSlide>) : Preview
     data object Missing : Preview
@@ -54,9 +55,8 @@ private suspend fun readPreview(resolver: ContentResolver, file: WorkspaceFile, 
                 Preview.Deck(readChatOffice(input, true) { job.ensureActive() })
             ext == "docx" || file.mimeType.endsWith("wordprocessingml.document") ->
                 Preview.Text(readChatOffice(input, false) { job.ensureActive() }.single().lines.single())
-            file.mimeType.startsWith("text/") || file.mimeType == "application/json" ||
-                ext in setOf("txt","md","py","c","cpp","h","rs","go","kt","js","ts","java","json","csv",
-                    "css","html","svg","xml","yaml","yml","toml","sql","sh","log","rb","swift","cs") -> {
+            ext == "zip" || file.mimeType == "application/zip" -> Preview.Archive(readArchive(input) { job.ensureActive() })
+            PreviewFormats.text(file.displayName, file.mimeType) -> {
                 val reader = input.reader(Charsets.UTF_8)
                 val chars = CharArray(16385)
                 var total = 0
@@ -95,11 +95,14 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
     } else key(source.objectId, source.uri, source.version) {
         val context = LocalContext.current
         if (source.mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/avif")) {
-            SubcomposeAsyncImage(model = coil.request.ImageRequest.Builder(context).data(source.uri)
+            var image by remember { mutableStateOf<Bitmap?>(null) }
+            SubcomposeAsyncImage(model = coil.request.ImageRequest.Builder(context).data(source.uri).allowHardware(false)
                 .memoryCachePolicy(coil.request.CachePolicy.DISABLED).diskCachePolicy(coil.request.CachePolicy.DISABLED)
                 .size(1200, 1200).build(), contentDescription = source.displayName,
                 modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onSuccess = { image = (it.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap },
                 error = { Text(uiText("Preview unavailable")) })
+            image?.let { ReadCodeButton(it) }
         } else {
             var page by remember { mutableIntStateOf(0) }
             key(page) {
@@ -113,13 +116,16 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is Preview.Page -> {
                         Image(item.bitmap.asImageBitmap(), source.displayName, Modifier.fillMaxWidth().heightIn(max = 440.dp))
+                        ReadCodeButton(item.bitmap)
                         PageButtons(page, item.count) { page = it }
                     }
                     is Preview.Deck -> {
                         Text(stringResource(R.string.preview_plain), style = MaterialTheme.typography.labelMedium)
                         ChatDeck(item.slides)
                     }
+                    is Preview.Archive -> ArchivePreview(item.rows)
                     is Preview.Text -> {
+                        TextPreviewTools(item.sample.take(16384), truncated = item.sample.length > 16384)
                         var expanded by remember { mutableStateOf(false) }
                         val excerpt = remember(item) { item.sample.lineSequence().take(12).joinToString("\n").take(1024) }
                         SelectionContainer {

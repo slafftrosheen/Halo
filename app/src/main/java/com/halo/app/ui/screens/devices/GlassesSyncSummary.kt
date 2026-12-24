@@ -42,6 +42,7 @@ internal fun SyncSummaryCard(summary: SyncSummary, open: () -> Unit) {
             Text(stringResource(outcome, time), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(R.string.gl_summary_count, summary.added, summary.existing),
                 style = MaterialTheme.typography.bodyMedium)
+            if (summary.finishedQuiet) Text(stringResource(R.string.gl_burst_done), style = MaterialTheme.typography.bodySmall)
             if (summary.skipped + summary.failed + summary.trash > 0) Text(
                 stringResource(R.string.gl_summary_other, summary.skipped, summary.failed, summary.trash),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

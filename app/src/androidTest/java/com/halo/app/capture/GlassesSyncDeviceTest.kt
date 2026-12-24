@@ -104,6 +104,7 @@ class GlassesSyncDeviceTest {
         start.assertIsNotEnabled()
         photo.performClick()
         compose.onNodeWithText(context.getString(R.string.device_files_audio)).assertIsOff()
+        compose.onNodeWithText(context.getString(R.string.gl_burst)).assertIsOff().performScrollTo().performClick()
         val image = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
         File(context.cacheDir, "glasses-auto-fixture.png").outputStream().use {
             image.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -116,6 +117,7 @@ class GlassesSyncDeviceTest {
             assertEquals(5, watch.minutes)
             assertEquals(1, watch.fileLimit)
             assertEquals(50, watch.maxMiB)
+            assertTrue(watch.finishAfterBurst)
             transfer(false, automatic = true)
         }
     }

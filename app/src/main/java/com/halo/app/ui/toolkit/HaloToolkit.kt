@@ -66,6 +66,8 @@ internal data class ToolkitTool(
 )
 
 internal object HaloToolkit {
+    fun recentAfter(routes: List<String>, route: String) = (listOf(route) + routes).distinct().take(4)
+
     const val SHELF = "workspace.shelf.v8"
     const val SEEN = "workspace.new.v8"
     const val DEFAULT_SHELF = "studio|file_tools|study|canvases"
@@ -134,6 +136,11 @@ internal fun HaloToolkitShelf(
     val terms = available.associateWith { "${descriptions.getValue(it)} ${shortNames.getValue(it)}" }
     val witnessed = seen.value.orEmpty().split('|').toSet()
 
+    var recents by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun visit(route: String) {
+        recents = HaloToolkit.recentAfter(recents, route)
+        onOpen(route)
+    }
     fun open(tool: ToolkitTool) {
         if (opening) return
         if (tool.introduced && tool.route !in witnessed) {
@@ -147,11 +154,11 @@ internal fun HaloToolkitShelf(
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { /* A seen marker does not block opening its tool. */ }
                     }
-                    onOpen(tool.route)
+                    visit(tool.route)
                 } finally { opening = false }
             }
         } else {
-            onOpen(tool.route)
+            visit(tool.route)
         }
     }
     fun begin() {
@@ -214,7 +221,20 @@ internal fun HaloToolkitShelf(
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            matches.forEach { tool ->
+            val recent = if (query.isBlank()) recents.mapNotNull { route ->
+                matches.firstOrNull { it.route == route }
+            } else emptyList()
+            if (recent.isNotEmpty()) {
+                Text(stringResource(R.string.ob_recent), style = MaterialTheme.typography.titleSmall)
+                recent.forEach { tool ->
+                    ToolkitActionRow(tool, shortNames.getValue(tool), descriptions.getValue(tool), !opening) {
+                        search = false
+                        open(tool)
+                    }
+                }
+                if (matches.size > recent.size) Text(stringResource(R.string.ob_all), style = MaterialTheme.typography.titleSmall)
+            }
+            matches.filterNot { it in recent }.forEach { tool ->
                 ToolkitActionRow(tool, shortNames.getValue(tool), descriptions.getValue(tool), !opening) { search = false; open(tool) }
             }
         }

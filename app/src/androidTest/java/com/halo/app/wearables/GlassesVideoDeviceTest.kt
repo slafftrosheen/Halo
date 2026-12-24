@@ -15,6 +15,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.halo.app.ui.cards.*
+import com.halo.sdk.runtime.wearables.frame.*
+import com.halo.sdk.runtime.wearables.media.DeviceMediaDownload
 import com.halo.app.R
 import com.halo.app.ui.theme.*
 import java.io.*
@@ -31,6 +34,95 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GlassesVideoDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    private fun fixtureContext(): android.content.Context {
+        assumeTrue(Build.MODEL.contains("sdk", true) &&
+            InstrumentationRegistry.getArguments().getString("syntheticLive") == "true")
+        return InstrumentationRegistry.getInstrumentation().targetContext
+    }
+
+    @Test fun qrRoundTripAndCameraSettings() {
+        val context = fixtureContext()
+        val payload = "https://example.org/Rīga"
+        val image = localQr(payload)
+        assertEquals(payload, runBlocking { readGlassesCode(image)?.value })
+        val settings = mutableStateOf(FrameSettings())
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).testTag("codes").padding(12.dp)) {
+                    FrameSettingsPicker(settings.value) { settings.value = it }
+                    CameraLens(1, { true }, { image }) { error("Scan must not open review") }
+                }
+            }
+        }
+        compose.onNodeWithText("720 × 720").performClick()
+        compose.onNodeWithText("+140").performClick()
+        compose.onNodeWithText(context.getString(R.string.gl_code)).performScrollTo().performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText(payload, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(payload, substring = true).performScrollTo().assertIsDisplayed()
+        assertEquals(FrameSettings(FrameResolution.LARGE, FramePan.POSITIVE), settings.value)
+        val shot = compose.onNodeWithTag("codes").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "glasses-codes-fixture.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun sensitiveCodeNeedsExplicitReveal() {
+        val context = fixtureContext()
+        val payload = "WIFI:T:nopass;S:EXAMPLE;;"
+        val image = localQr(payload)
+        compose.setContent {
+            HaloTheme(darkTheme = true, palette = HaloPalette(HaloAccent.BLUE)) { ReadCodeButton(image) }
+        }
+        compose.onNodeWithText(context.getString(R.string.ob_read_code)).performClick()
+        val reveal = context.getString(R.string.ob_reveal)
+        compose.waitUntil(15000) { compose.onAllNodesWithText(reveal).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(payload).assertDoesNotExist()
+        compose.onNodeWithText(reveal).performClick()
+        compose.onNodeWithText(payload).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.ob_hide_code)).performClick()
+        compose.onNodeWithText(payload).assertDoesNotExist()
+    }
+
+    @Test fun archiveSearchTextAndLocalQr() {
+        val context = fixtureContext()
+        val rows = listOf(ArchiveRow("main.go", 14, "package main\n"), ArchiveRow("logo.png", 45, null))
+        compose.setContent {
+            HaloTheme(darkTheme = false, palette = HaloPalette(HaloAccent.BLUE)) {
+                androidx.compose.material3.Surface {
+                    Column(Modifier.width(320.dp).testTag("archive").padding(12.dp)) { ArchivePreview(rows) }
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput(".go")
+        compose.onNodeWithText("logo.png").assertDoesNotExist()
+        compose.onNodeWithText("main.go").performClick()
+        compose.onNodeWithText(context.getString(R.string.ob_find)).performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("package")
+        compose.onNodeWithText(context.getString(R.string.ob_hit, 1, 1, "1")).assertExists()
+        val qr = context.getString(R.string.ob_qr)
+        compose.onNodeWithText(qr).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription(qr).fetchSemanticsNodes().isNotEmpty() }
+        val shot = compose.onNodeWithTag("archive").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "archive-fixture.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun largeJpegAndOriginalIntegrity() {
+        val context = fixtureContext()
+        val image = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+        val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+        assertEquals(720, decodeFramePhoto(bytes, FrameResolution.LARGE).width)
+        assertTrue(runCatching { decodeFramePhoto(bytes) }.isFailure)
+        val temp = File.createTempFile("photo", ".jpg", context.cacheDir)
+        try {
+            temp.writeBytes(bytes)
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val transfer = DeviceMediaDownload(temp.path, hash, temp.length())
+            runBlocking {
+                assertArrayEquals(bytes, verifiedOriginal(transfer).bytes)
+                assertTrue(runCatching { verifiedOriginal(transfer.copy(sha256 = "0".repeat(64))) }.isFailure)
+                assertTrue(runCatching { verifiedOriginal(transfer.copy(bytes = 1L)) }.isFailure)
+            }
+        } finally { temp.delete() }
+    }
 
     @Test fun onDeviceTextAndReviewUseTheSameFrame() {
         assumeTrue(Build.MODEL.contains("sdk", true) &&

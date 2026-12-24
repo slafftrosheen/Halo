@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolkitDiscoveryTest {
+    @Test fun recentToolsAreBoundedAndMoveToFront() {
+        val recent = listOf("record","sheets","scan","maps","planner","scan")
+            .fold(emptyList<String>(), HaloToolkit::recentAfter)
+        assertEquals(listOf("scan","planner","maps","sheets"), recent)
+    }
+
     @Test fun everydayRequestsFindActionsAcrossWorkspaces() {
         val available = HaloToolkit.tools
         val names = available.associateWith { it.route }
@@ -12,7 +18,7 @@ class ToolkitDiscoveryTest {
         for ((query, route) in listOf(
             "make a reminder" to "planner", "set a timer" to "focus", "record a meeting" to "record",
             "wind" to "winddown", "sleep timer" to "winddown", "звуки сна" to "winddown",
-            "scan a PDF" to "scan", "plan a route" to "maps", "nagraj spotkanie" to "record",
+            "scan a PDF" to "scan", "qr" to "scan", "barcode" to "scan", "plan a route" to "maps", "nagraj spotkanie" to "record",
             "ierakstit sapulci" to "record", "записать встречу" to "record",
             "reorder photos" to "album", "average column" to "sheets",
             "quick phrases" to "translate", "rozmówki" to "translate", "frāzes" to "translate",

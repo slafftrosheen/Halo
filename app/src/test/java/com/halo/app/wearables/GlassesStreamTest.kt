@@ -1,6 +1,7 @@
 package com.halo.app.wearables
 
 import com.halo.sdk.runtime.wearables.*
+import com.halo.sdk.runtime.wearables.frame.*
 import java.net.Inet4Address
 import java.net.InetAddress
 import kotlinx.coroutines.*
@@ -250,7 +251,8 @@ class GlassesStreamTest {
             assertTrue(runCatching { driver.captureAiPhoto() }.isFailure)
             assertEquals(3, link.writes.size)
             val sizes = mutableListOf<Int>()
-            val bytes = driver.takeReviewedPhoto(version, { true }) { sizes += it }
+            val bytes = driver.takeReviewedPhoto(version, { true }, FrameSettings(FrameResolution.LARGE, FramePan.NEGATIVE)) { sizes += it }
+            assertTrue(link.writes.single { "frame.camera.capture{" in it }.contains("resolution=720,quality='HIGH',pan=-140"))
             assertArrayEquals(byteArrayOf(-1,-40,0,1,-1,-39), bytes)
             assertEquals(listOf(3, 6), sizes)
             assertEquals(2, link.polls)

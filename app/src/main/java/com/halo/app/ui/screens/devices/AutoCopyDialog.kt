@@ -22,6 +22,7 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
     var minutes by remember(state.sourceVersion) { mutableIntStateOf(30) }
     var limit by remember(state.sourceVersion) { mutableIntStateOf(DeviceMediaManager.MAX_SELECTION) }
     var maxMiB by remember(state.sourceVersion) { mutableIntStateOf(256) }
+    var finish by remember(state.sourceVersion) { mutableStateOf(false) }
     var existing by remember(state.sourceVersion) { mutableStateOf(false) }
     val matches = state.files.count { it.file.kind in types && (it.file.size ?: 0L) <= maxMiB * 1024L * 1024L }
     AlertDialog(onDismissRequest = dismiss,
@@ -65,6 +66,11 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
                     Text(stringResource(R.string.gl_existing, matches), Modifier.weight(1f).padding(end = 8.dp))
                     Switch(existing, null)
                 }
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(finish, role = Role.Switch,
+                    onValueChange = { finish = it }), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.gl_burst), Modifier.weight(1f).padding(end = 8.dp))
+                    Switch(finish, null)
+                }
                 val warning = when {
                     !linked -> R.string.gl_browse_again
                     low -> R.string.cyan_charge
@@ -75,7 +81,7 @@ internal fun AutoCopyDialog(state: DeviceMediaState, linked: Boolean, low: Boole
             }
         },
         confirmButton = {
-            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing, minutes, limit, maxMiB)) },
+            Button(onClick = { start(DeviceMediaWatch(requireNotNull(state.deviceId), state.sourceVersion, types, existing, minutes, limit, maxMiB, finish)) },
                 enabled = linked && !low && types.isNotEmpty() && state.phase == "READY") {
                 Text(stringResource(R.string.gl_begin_sync))
             }

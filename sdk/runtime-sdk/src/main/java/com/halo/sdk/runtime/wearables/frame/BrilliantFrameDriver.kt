@@ -115,7 +115,7 @@ class BrilliantFrameDriver(
     val supportsPhotoReview: Boolean get() = state.value.stage == NativeStage.READY &&
         (active.get()?.link?.maxWriteBytes ?: 0) >= FramePhoto.MIN_PAYLOAD
 
-    suspend fun takeReviewedPhoto(version: String, allowed: () -> Boolean,
+    suspend fun takeReviewedPhoto(version: String, allowed: () -> Boolean, settings: FrameSettings = FrameSettings(),
         progress: (Int) -> Unit): ByteArray = workflow.withLock {
         val attempt = requireNotNull(active.get())
         synchronized(guard) {
@@ -125,7 +125,7 @@ class BrilliantFrameDriver(
         }
         try {
             withTimeout(60_000) {
-                FramePhoto.take(attempt.link.maxWriteBytes, progress) { request ->
+                FramePhoto.take(attempt.link.maxWriteBytes, settings, progress) { request ->
                     exchange(attempt, request, allowed)
                 }
             }

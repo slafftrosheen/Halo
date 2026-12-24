@@ -68,7 +68,7 @@
     <string name="gl_minutes">%1$d min</string>
     <string name="gl_remaining">Atlicis %1$d:%2$02d</string>
     <string name="gl_frame_shot">Frame foto</string>
-    <string name="gl_frame_help">Viens 512 × 512 foto ar Bluetooth. Uzņemšanas laikā nekustieties. Fotografējiet tikai ar atļauju. Attēls paliek atmiņā līdz apskatei vai aizvēršanai. Apturot pārsūtīšanu, Frame savienojums var pārtrūkt.</string>
+    <string name="gl_frame_help">Viens foto ar Bluetooth. Uzņemšanas laikā nekustieties. Fotografējiet tikai ar atļauju. Attēls paliek atmiņā līdz apskatei vai aizvēršanai. Apturot pārsūtīšanu, Frame savienojums var pārtrūkt. 720 px pārsūtīšana var būt ilgāka.</string>
     <string name="gl_frame_failed">Frame neizdevās iegūt fotoattēlu. Pārbaudiet savienojumu un kameras pieejamību.</string>
     <string name="gl_frame_ready">Viens foto · Bluetooth</string>
     <string name="gl_frame_bytes">Saņem foto · %1$d KiB</string>
@@ -103,4 +103,23 @@
     <string name="gl_summary_partial">Daži faili nav saglabāti · %1$s</string>
     <string name="gl_summary_count">Jauni · %1$d    Jau bibliotēkā · %2$d</string>
     <string name="gl_summary_other">Virs limita · %1$d    Kļūdas · %2$d    Atkritnē · %3$d</string>
+    <string name="gl_resolution">Izšķirtspēja</string>
+    <string name="gl_pan">Sensora nobīde</string>
+    <string name="gl_center">Centrs</string>
+    <string name="gl_code">Kodi</string>
+    <string name="gl_no_code">Kadrā nav salasāma koda</string>
+    <string name="gl_code_help">Atlasiet, lai kopētu. Saites netiek atvērtas.</string>
+    <string name="gl_burst">Pēc pirmās pārsūtīšanas apturēt, ja 4 pārbaudēs nav jaunu failu (aptuveni minūte)</string>
+    <string name="gl_burst_done">Četrās pārbaudēs nav jaunu failu.</string>
+    <string name="gl_quiet">Pārbaudes bez jauniem failiem · %1$d no 4</string>
+    <string name="ob_qr">Rādīt QR</string>
+    <string name="ob_hide_code">Slēpt kodu</string>
+    <string name="ob_read_code">Nolasīt QR vai svītrkodu</string>
+    <string name="ob_close_find">Aizvērt meklēšanu</string>
+    <string name="ob_find">Meklēt tekstā</string>
+    <string name="ob_hit">Rinda %1$d · %2$d no %3$s</string>
+    <string name="ob_archive">ZIP · %1$d no %2$d failiem</string>
+    <string name="ob_recent">Nesen atvērtie</string>
+    <string name="ob_all">Visi rīki</string>
+    <string name="ob_reveal">Rādīt sensitīvo kodu</string>
 </resources>

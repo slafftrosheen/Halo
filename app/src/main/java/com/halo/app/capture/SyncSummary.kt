@@ -5,7 +5,7 @@ import com.halo.sdk.runtime.wearables.media.DeviceMediaWatch
 
 /** Process-only totals survive radio teardown. No paths, file tokens or media. */
 internal data class SyncSummary(val finished: Long, val phase: String, val added: Int, val existing: Int,
-    val trash: Int, val skipped: Int, val failed: Int) {
+    val trash: Int, val skipped: Int, val failed: Int, val finishedQuiet: Boolean = false) {
     companion object {
         fun from(watch: DeviceMediaWatch, state: DeviceMediaState): SyncSummary? {
             if (state.deviceId != watch.deviceId || state.syncVersion != watch.sourceVersion ||
@@ -13,7 +13,7 @@ internal data class SyncSummary(val finished: Long, val phase: String, val added
             return SyncSummary(System.currentTimeMillis(), state.phase,
                 state.saved.count { !it.alreadyImported && !it.inTrash },
                 state.saved.count { it.alreadyImported && !it.inTrash },
-                state.saved.count { it.inTrash }, state.skippedLarge, state.failures)
+                state.saved.count { it.inTrash }, state.skippedLarge, state.failures, state.finishedQuiet)
         }
     }
 }
