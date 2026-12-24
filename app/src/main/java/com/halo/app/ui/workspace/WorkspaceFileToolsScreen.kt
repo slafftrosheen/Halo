@@ -349,6 +349,7 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorkspaceFileToolsKind.TEXT_DOCUMENT -> state.text?.let { document -> item {
                         Text(fileToolFormatName(document.format), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(if (document.format == WorkspaceTextFormat.CSV) R.string.file52_csv_help else R.string.file52_text_help), style = MaterialTheme.typography.bodySmall)
+                        com.halo.app.cross.TextDeskButton(document.text)
                         Text(document.text.take(1400), maxLines = 12, overflow = TextOverflow.Ellipsis)
 
                     } }
@@ -358,6 +359,11 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorkspaceFileToolsKind.FILE -> state.file?.let { file -> item {
                         val available = file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
                         if (!available) Text(stringResource(R.string.file52_unavailable), color = MaterialTheme.colorScheme.error)
+                        if (available) {
+                            var preview by remember(file.objectId,file.version) { mutableStateOf(false) }
+                            TextButton({ preview = !preview }) { Text(uiText(if (preview) "Close" else "Interactive preview")) }
+                            if (preview) com.halo.app.ui.cards.ChatLocalPreview(file)
+                        }
                         if (available && (file.mimeType.startsWith("image/") || file.mimeType == "application/pdf"))
                             CanvasAnnotatedFilePreview(file, file.displayName, Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 400.dp), maxDimension = 640)
 
@@ -394,6 +400,12 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 }
             }
             if (selected == null && !state.loading) {
+                item("folder-copies") {
+                    Column {
+                        com.halo.app.cross.FolderCopies()
+                        com.halo.app.cross.CompareSources(files.filter { it.objectId.value in active })
+                    }
+                }
                 val refreshing = library.refreshing
                 val failed = library.failed
                 if (refreshing) item("refresh") { LinearProgressIndicator(Modifier.fillMaxWidth()) }

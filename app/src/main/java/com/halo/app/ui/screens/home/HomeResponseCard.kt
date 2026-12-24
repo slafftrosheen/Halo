@@ -51,7 +51,7 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                 answer?.turnId?.let(uiState.replyActions::get).orEmpty()) {
                 if (canAct) HomeMessageActions(onCopy = onCopy,
                     onShare = { shareReview = true },
-                    onSave = onSave, onRead = { readRequest++ }, onEdit = onEdit, identityKey = identityKey, onRegenerate = onRegenerate)
+                    onSave = onSave, onRead = { readRequest++ }, onEdit = onEdit, identityKey = identityKey, onRegenerate = onRegenerate, reading = displayedText)
             }
             Spacer(Modifier.height(4.dp))
             val status = when {

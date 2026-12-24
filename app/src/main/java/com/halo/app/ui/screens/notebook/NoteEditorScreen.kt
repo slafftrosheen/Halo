@@ -1009,6 +1009,9 @@ fun NoteEditorScreen(
                 }) else null)
         }
         if (showFindBar && state.canFindInDocument) {
+            com.halo.app.cross.TextDeskButton(remember(state.blocks) {
+                state.blocks.asSequence().map { it.text }.filter { it.isNotBlank() }.joinToString("\n").take(80000)
+            })
             NoteFindBar(state, viewModel::setFindQuery, viewModel::findPrevious, viewModel::findNext,
                 viewModel::setReplaceText, viewModel::replaceActiveMatch, viewModel::replaceAllMatches,
                 onClose = { showFindBar = false })

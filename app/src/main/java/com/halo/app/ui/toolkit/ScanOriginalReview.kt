@@ -111,7 +111,13 @@ internal fun ScanOriginalReview(args: Array<String>, back: () -> Unit, open: (St
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(stringResource(R.string.flow_reading))
                     TextButton(back) { Text(uiText("Cancel")) }
-                } else ScanSheetReview(text.orEmpty(), true, open, original, family)
+                } else {
+                    image?.let {
+                        com.halo.app.ui.cards.ReadCodeButton(it)
+                        com.halo.app.cross.PictureTools(it)
+                    }
+                    ScanSheetReview(text.orEmpty(), true, open, original, family)
+                }
             }
         }
     }

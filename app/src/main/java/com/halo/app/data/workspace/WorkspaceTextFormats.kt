@@ -20,7 +20,8 @@ enum class WorkspaceTextFormat(val mime: String, val extension: String, val bloc
                 mime in csvTypes ||
                     extension == "csv" && mime in setOf("text/plain", "application/octet-stream", "application/vnd.ms-excel") -> CSV
                 mime == "text/markdown" || mime == "text/x-markdown" || extension in setOf("md", "markdown") && mime in setOf("text/plain", "application/octet-stream") -> MARKDOWN
-                mime == "text/plain" || extension == "txt" && mime == "application/octet-stream" -> TXT
+                mime == "text/plain" || PreviewFormats.text(name,mime) &&
+                    (mime.startsWith("text/") || mime in setOf("application/octet-stream","application/json","application/xml","application/javascript")) -> TXT
                 else -> null
             }
         }

@@ -221,6 +221,7 @@ internal fun HaloToolkitShelf(
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
+            if (query.isBlank()) PinInstrumentTile(available)
             val recent = if (query.isBlank()) recents.mapNotNull { route ->
                 matches.firstOrNull { it.route == route }
             } else emptyList()

@@ -52,7 +52,7 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
                         onCopy = { clipboard.setText(AnnotatedString(text)) },
                         onShare = { shareReview = true },
                         onSave = onSave, onRead = if (!user && canRead) ({ readRequest++ }) else null,
-                        onEdit = onEdit, identityKey = identity)
+                        onEdit = onEdit, identityKey = identity, reading = text)
                 }
                 if (user) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(uiText("You"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,

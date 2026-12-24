@@ -11,13 +11,16 @@ internal fun hostActionSkills(): List<SkillDescriptor> = listOf(
         "halo.workspace.actions", "Workspace actions", SkillCategory.WORKSPACE,
         "Inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
         SkillRisk.READ_ONLY to listOf(
-            "halo_memory_page_connections", "halo_record_status", "halo_scan_translation_status",
+            "halo_review_excerpt", "halo_compare_excerpts", "halo_pick_line",
+            "halo_daily_list", "halo_memory_page_connections", "halo_record_status", "halo_scan_translation_status",
             "halo_translate_text", "halo_file_export_status",
         ),
         SkillRisk.REVERSIBLE to listOf(
+            "halo_habit_create", "halo_habit_check_in", "halo_habit_undo", "halo_item_add", "halo_item_move", "halo_item_undo_move", "halo_expense_record",
             "halo_memory_page_link", "halo_memory_page_tag", "halo_record_stop",
             "halo_scan_keep_translation", "halo_album_find", "halo_library_update_item_or_suggestion",
         ),
+        SkillRisk.SENSITIVE to listOf("halo_project_find","halo_project_compare"),
         SkillRisk.EXTERNAL_SIDE_EFFECT to listOf(
             "halo_file_export_prepare",
         ),

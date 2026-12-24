@@ -679,7 +679,10 @@ fun HaloScanScreen(
                     }
                 }
                 if (frame != null && !kidsMode && !magnifier && busy == null) androidx.compose.runtime.key(frame) {
-                    frame?.let { com.halo.app.ui.cards.ReadCodeButton(it, scanEnabled) }
+                    frame?.let {
+                        com.halo.app.ui.cards.ReadCodeButton(it, scanEnabled)
+                        com.halo.app.cross.PictureTools(it)
+                    }
                     ScanSheetReview(remember(lines) { scanTableText(lines) }, scanEnabled, onOpen)
                 }
                 if (frame != null) OutlinedButton(onClick = ::reviewScanInChat, enabled = scanEnabled,

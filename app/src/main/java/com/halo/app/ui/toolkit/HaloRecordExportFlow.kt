@@ -13,6 +13,8 @@ import com.halo.app.privacy.HaloPauseOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal data class HaloRecordAuthority(val familyRevision: Long, val pauseRevision: String, val modeRevision: Long) {
@@ -47,10 +49,14 @@ internal fun HaloRecordExportFlow(
     val scope = rememberCoroutineScope()
     val latestAudio: HaloRecordAudio? by rememberUpdatedState(audio)
     val latestSelection: HaloRecordWindow? by rememberUpdatedState(selection)
+    val latestCaptions by rememberUpdatedState(captions)
+    val latestPrefix by rememberUpdatedState(speakerPrefix)
+    fun matchesText(item: HaloRecordExportReview) = item.format == HaloRecordExportFormat.AUDIO ||
+        item.payload == haloRecordTextExport(latestCaptions,item.window,item.format,latestPrefix)
     var review: HaloRecordExportReview? by remember { mutableStateOf(null) }
     var pending: HaloRecordExportTicket? by remember { mutableStateOf(null) }
-    LaunchedEffect(audio, selection, allowReview) {
-        if (!allowReview || review?.audio != audio || review?.window != selection) review = null
+    LaunchedEffect(audio, selection, allowReview, captions, speakerPrefix) {
+        if (!allowReview || review?.audio != audio || review?.window != selection || review?.let { !matchesText(it) } == true) review = null
     }
     fun complete(destination: Uri?) {
         val ticket: HaloRecordExportTicket = pending ?: return
@@ -58,7 +64,7 @@ internal fun HaloRecordExportFlow(
         if (destination == null) { onBusy(null); return }
         scope.launch {
             try {
-                check(ticket.review.audio == latestAudio && ticket.review.window == latestSelection)
+                check(ticket.review.audio == latestAudio && ticket.review.window == latestSelection && matchesText(ticket.review))
                 saveRecordExport(context, destination, ticket, pauseOwner)
                 onNotice(R.string.halo_record_export_saved)
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -84,7 +90,7 @@ internal fun HaloRecordExportFlow(
     val currentReview: HaloRecordExportReview? = review
     if (currentReview != null) HaloRecordExportDialog(currentReview, onSave = {
         review = null
-        if (allowReview && audio == currentReview.audio && selection == currentReview.window) {
+        if (allowReview && audio == currentReview.audio && selection == currentReview.window && matchesText(currentReview)) {
             try {
                 pending = HaloRecordExportTicket(currentReview, HaloRecordAuthority.current(pauseOwner))
                 onBusy("Saving a copy")
@@ -110,9 +116,29 @@ private suspend fun saveRecordExport(context: Context, destination: Uri, ticket:
     val review: HaloRecordExportReview = ticket.review
     allowed()
     check(review.audio.isCurrent())
-    requireNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { stream ->
+    val expected = java.security.MessageDigest.getInstance("SHA-256")
+    requireNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { raw ->
+        val stream = java.security.DigestOutputStream(raw,expected)
         val text: String? = review.payload
         if (text == null) writeHaloRecordWave(review.audio, review.window, stream, ::allowed)
         else stream.write(text.encodeToByteArray())
+        stream.flush()
     }
+    allowed()
+    val actual = java.security.MessageDigest.getInstance("SHA-256")
+    requireNotNull(context.contentResolver.openInputStream(destination)).use { input ->
+        val buffer = ByteArray(32768)
+        var received = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            allowed()
+            val n = input.read(buffer)
+            if (n < 0) break
+            received += n
+            check(n > 0 && received <= maxOf(review.audio.bytes.toLong(),2_100_000L))
+            actual.update(buffer,0,n)
+        }
+    }
+    allowed()
+    check(expected.digest().contentEquals(actual.digest()))
 }

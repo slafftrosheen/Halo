@@ -633,6 +633,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 }
             }
             if (recording && startTime != 0L && !profile && !pause.paused) {
+                session?.let { active -> if (!capturePaused && !stopping) RecordingMeter(active) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = ::togglePause, enabled = actionEnabled,
                         modifier = Modifier.heightIn(min = 48.dp)) {
@@ -686,6 +687,25 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         val at = transport.position
                         activeCaptions.firstOrNull { at >= it.startMs && at < it.endMs }?.startMs
                     }
+                }
+                if (draft != null && selection != null && !recording) key(draft?.file) {
+                    TranscriptDesk(captions,selection,actionEnabled && !transport.preparing,
+                        seek = { transport.seek(it,play = true) },
+                        update = { updated ->
+                            if (canRecord() && busy == null) {
+                                captions = updated
+                                translatedCaptions.clear()
+                                translationAttempt++
+                            }
+                        },
+                        range = { range ->
+                            if (canRecord() && busy == null) {
+                                trimStartMs = range.startMs
+                                trimEndMs = range.endMs
+                                savedId = null
+                                transport.select(range.startMs,false)
+                            }
+                        })
                 }
                 RecordTranscript(activeCaptions, translatedCaptions, recording, easy, searchingCaptions, speakerFilter,
                     canSeek = draft != null && actionEnabled && !transport.preparing,

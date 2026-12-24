@@ -93,7 +93,7 @@ import com.halo.runtime.cognition.vision.DefaultInteractionMediaBinder
 import com.halo.runtime.cognition.workload.DefaultAiWorkloadPlanner
 import com.halo.runtime.kernel.HaloMicrokernel
 
-/** Thin faГ§ade that wires sub-graphs together. This is the sole composition root. */
+/** Thin facade that wires sub-graphs together. This is the sole composition root. */
 object ManualDependencyGraph {
     lateinit var applicationContext: Context
 
@@ -101,6 +101,7 @@ object ManualDependencyGraph {
         RuntimeStartupTrace.measure("graph.init") { applicationContext = context.applicationContext }
     }
 
+    internal val crossToolsAvailable get() = ::applicationContext.isInitialized
     internal val haloPause get() = com.halo.app.privacy.HaloPauseOwner.get(applicationContext)
     internal fun isHaloPaused() = ::applicationContext.isInitialized && haloPause.isPaused()
     val infra by lazy { RuntimeStartupTrace.measure("graph.infra") {
@@ -1435,6 +1436,8 @@ object ManualDependencyGraph {
                     check(foregroundUnlocked())
                     com.halo.app.ui.toolkit.requireAdultToolkit(applicationContext)
                 },
+                com.halo.app.di.tools.host.DailyBookTools(applicationContext,foregroundUnlocked),
+                com.halo.app.di.tools.host.InlineReviewTools(applicationContext,foregroundUnlocked),
                 com.halo.app.di.tools.host.FocusTools(applicationContext) {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
@@ -1519,6 +1522,7 @@ object ManualDependencyGraph {
                 com.halo.app.di.tools.host.NotebookLibraryTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookOrganizationTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
                 com.halo.app.di.tools.host.NotebookBatchTools(notebookLibrarySession) { remoteWorkspaceAuthority() },
+                com.halo.app.wasm.ProjectInspectTools(scriptReviews,foregroundUnlocked),
                 com.halo.app.wasm.CodeStarterTool(scriptReviews),
                 com.halo.app.wasm.ScriptReviewTools(scriptReviews, requestedOperation = { scope, context ->
                     val run = agentRunStore.get(scope.runId)
@@ -2380,6 +2384,13 @@ object ManualDependencyGraph {
             networkRevision = platformStateMonitor.networkRevision,
             scope = infra.scope
         )
+    }
+
+    internal suspend fun inspectHomeActions(): com.halo.app.ui.screens.home.HomeToolCatalogSnapshot {
+        check(isForegroundUnlocked() && !isHaloPaused())
+        kidsPreferences.adultActionRevision()
+        hostGraph.capabilityPublisher.publishInto(capabilityCatalogue)
+        return homeToolCatalogReader.read(com.halo.app.ui.screens.home.HomeToolCatalogRequest(false,false,voiceStartAllowed = false))
     }
 
     private val homeToolCatalogReader by lazy {

@@ -421,6 +421,11 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                 }
             }
             if (table == null || document == null) {
+                item("daily-expenses") {
+                    com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE) { title, csv ->
+                        model.create(title, WorkspaceTextFormat.CSV, csv)
+                    }
+                }
                 item("sheet-library") {
                     if (library.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (library.failed) {

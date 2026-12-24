@@ -265,6 +265,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (adult) {
+                FieldSensors()
                 TextButton({ onOffline(null, false, null) }, enabled = privateToolsAllowed) {
                     Text(stringResource(R.string.halo11_offline_title))
                 }

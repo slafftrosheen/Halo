@@ -102,7 +102,10 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
                 modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 onSuccess = { image = (it.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap },
                 error = { Text(uiText("Preview unavailable")) })
-            image?.let { ReadCodeButton(it) }
+            image?.let {
+                ReadCodeButton(it)
+                com.halo.app.cross.PictureTools(it,source.uri)
+            }
         } else {
             var page by remember { mutableIntStateOf(0) }
             key(page) {
@@ -117,6 +120,7 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
                     is Preview.Page -> {
                         Image(item.bitmap.asImageBitmap(), source.displayName, Modifier.fillMaxWidth().heightIn(max = 440.dp))
                         ReadCodeButton(item.bitmap)
+                        com.halo.app.cross.PictureTools(item.bitmap,source.uri)
                         PageButtons(page, item.count) { page = it }
                     }
                     is Preview.Deck -> {

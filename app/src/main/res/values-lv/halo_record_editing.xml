@@ -21,7 +21,7 @@
     <string name="halo_record_export_audio_copy">Saglabā izvēlēto audio kā WAV kopiju norādītajā vietā.</string>
     <string name="halo_record_export_review_words">Pirms kopijas saglabāšanas pārbaudi automātisko atšifrējumu. Laiks tiek skaitīts no fragmenta sākuma.</string>
     <string name="halo_record_export_saved">Ieraksta eksports saglabāts.</string>
-    <string name="halo_record_export_failed">Eksportu neizdevās saglabāt. Atver eksportu, lai mēģinātu vēlreiz.</string>
+    <string name="halo_record_export_failed">Neizdevās pārbaudīt eksportu. Pirms atkārtošanas pārbaudi mērķa mapi.</string>
     <string name="halo_record_chapters">Nodaļas</string>
     <string name="halo_record_chapters_hint">Ieteikumi balstīti uz pauzēm un ilgumu. Izvēlies nodaļu, lai atskaņotu to no sākuma.</string>
     <string name="halo_record_chapter_number">%1$d. nodaļa</string>

@@ -86,6 +86,9 @@ internal fun ProviderDirectory(rows: List<ProviderControlRow>, images: Set<Strin
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(com.halo.app.ui.design.HaloSpacing.screen), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "header") { if (!com.halo.app.ui.presence.LocalShellHaloOrb.current) HaloScreenHeader(uiText("Providers"), uiText("Connect Halo to the intelligence you choose."), navigation = onBack) }
+        item(key = "provider_diagnostics") {
+            ProviderStatusReview(rows)
+        }
         item(key = "provider_filters") {
             Column {
                 OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -330,4 +333,40 @@ internal fun providerOptionLabel(option: String): String = when(option) {
     "NONE" -> "No authentication"
     "BEARER_TOKEN" -> "Access token"
     else -> option
+}
+
+// Only coarse categories and counts. Keep user-supplied names, keys, hosts, raw errors and prompts out.
+internal fun providerStatusReport(rows: List<ProviderControlRow>): String {
+    val configured = rows.filter { it.selected || it.configured || it.needsAttention() }
+    val counts = configured.groupingBy { row ->
+        listOf(row.descriptor.location.name,row.connection.name,row.generation.name,
+            if (row.selected) "selected" else "other").joinToString(" / ")
+    }.eachCount().toSortedMap()
+    return buildString {
+        appendLine("Halo · Providers")
+        appendLine("Configured  ${rows.count { it.configured }}")
+        appendLine("Needs attention  ${rows.count { it.needsAttention() }}")
+        for ((status,count) in counts) appendLine("$count × $status")
+    }
+}
+
+@Composable
+private fun ProviderStatusReview(rows: List<ProviderControlRow>) {
+    val graph = com.halo.app.di.ManualDependencyGraph
+    if (!graph.crossToolsAvailable) return
+    val enabled by graph.kidsPreferences.enabled.collectAsStateWithLifecycle()
+    val ready by graph.kidsPreferences.loadedState.collectAsStateWithLifecycle()
+    if (!ready || enabled) return
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(uiText(if (open) "Close" else "Review provider status")) }
+    if (open) {
+        val report = remember(rows) { providerStatusReport(rows) }
+        val bytes = remember(report) { report.encodeToByteArray() }
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(uiText("Local setup and connection results. Android notifications are managed separately."))
+            Text(report,style = MaterialTheme.typography.bodyMedium)
+            Text(uiText("Only the report above will be saved."),style = MaterialTheme.typography.bodySmall)
+            com.halo.app.cross.ExportCopy(bytes,"Halo-providers.txt","text/plain")
+        }
+    }
 }

@@ -45,6 +45,8 @@ internal fun ScanSheetReview(text: String, enabled: Boolean, open: (String) -> U
     var savedRoute by androidx.compose.runtime.saveable.rememberSaveable(source?.digest) { mutableStateOf<String?>(null) }
     val request = androidx.compose.runtime.saveable.rememberSaveable(source?.digest) { java.util.UUID.randomUUID().toString() }
     val title = stringResource(R.string.astra_scan)
+    if (enabled && !busy && !attempted && text.isNotBlank())
+        com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE, receipt = text)
     if (source == null) OutlinedButton({ expanded = !expanded }, enabled = enabled && !busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(if (expanded) uiText("Close") else title)

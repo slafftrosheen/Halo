@@ -6,12 +6,12 @@ import java.util.Locale
 private val toolTasks = mapOf(
     "studio" to ("Draw, edit images, and work with vector shapes" to "svg dxf brush logo layers illustration"),
     "canvases" to ("Arrange ideas on a visual board" to "whiteboard mind map diagram brainstorm"),
-    "sheets" to ("Build tables, charts, and totals" to "spreadsheet csv rows columns sum average formula cell budget expenses tabula vidējais tabela średnia таблица среднее"),
-    "file_tools" to ("Write, edit, and organize notes" to "text document markdown pdf files"),
+    "sheets" to ("Build tables, charts, and totals" to "spreadsheet csv rows columns sum average formula cell budget expenses receipts ledger spending purchases бухгалтерия расходы izdevumi wydatki tabula vidējais tabela średnia таблица среднее"),
+    "file_tools" to ("Write, edit, and organize notes" to "text document markdown pdf files cloud folder transfer zip compare"),
     "scan" to ("Scan documents and extract text from photos" to "ocr qr barcode barcodes code codes ean upc kod kods svītrkods штрихкод код сканер skaner kreskowy receipts paper image text searchable pdf copy digitize skenēt skanēt skanuj сканировать"),
-    "record" to ("Record audio and transcribe it" to "voice recorder memo microphone meeting subtitles transcript ierakstīt sapulci nagraj spotkanie записать встречу"),
+    "record" to ("Record audio and transcribe it" to "voice recorder memo microphone meeting subtitles transcript edit captions range ierakstīt sapulci nagraj spotkanie записать встречу"),
     "album" to ("Browse and organize photos" to "pictures images gallery slideshow make story reorder arrange photo video stāsts pokaz historia история слайд"),
-    "planner" to ("Schedule events, tasks, and reminders" to "calendar appointment todo deadline create make set add remind me atgādinājums przypomnienie напоминание"),
+    "planner" to ("Schedule events, tasks, and reminders" to "calendar appointment todo check in habits habit belongings items tracker привычки вещи ieradumi lietas nawyki rzeczy deadline create make set add remind me atgādinājums przypomnienie напоминание"),
     "study" to ("Start a lesson or review flashcards" to "practice quiz revision learn homework"),
     "notebook/memory" to ("Browse saved facts and connections" to "remember knowledge links"),
     "maps" to ("Find places and plan directions" to "location directions route navigation distance stop coordinates miles km pietura attālums przystanek odległość остановка расстояние"),
@@ -47,7 +47,10 @@ internal fun searchToolkit(
         val route = normalizeToolQuery(tool.route)
         val (english, aliases) = toolTasks[tool.route] ?: ("" to "")
         val descriptionsIndex = normalizeToolQuery("$english ${descriptions[tool].orEmpty()}")
-        val tokens = listOf(name, route, descriptionsIndex, normalizeToolQuery(aliases)).flatMap { it.split(' ') }.filter(String::isNotEmpty)
+        val spoken = com.halo.cognition.language.NativeHaloScreenDestination.entries.firstOrNull {
+            it.wireId == tool.route || tool.route == "planner" && it.wireId == "screen/organizer"
+        }?.phrases?.joinToString(" ").orEmpty()
+        val tokens = listOf(name, route, descriptionsIndex, normalizeToolQuery("$aliases $spoken")).flatMap { it.split(' ') }.filter(String::isNotEmpty)
         val rank = when {
             name == task || route == task -> 0
             name.startsWith(task) -> 1

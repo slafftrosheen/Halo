@@ -90,7 +90,9 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
     var reload by remember { mutableIntStateOf(0) }
     var doc by remember { mutableStateOf<ProjectStore.Document?>(null) }
     var edit by remember { mutableStateOf(TextFieldValue()) }
+    var previousDraft by remember { mutableStateOf<TextFieldValue?>(null) }
     val text = edit.text
+    var inspector by remember { mutableStateOf<Boolean?>(null) }
     var filter by remember { mutableStateOf("") }
     var newFile by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -100,6 +102,7 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
     fun close() { if (dirty) discard = true else owner.close(desk) }
     fun display(file: ProjectStore.Document?) {
+        previousDraft = null
         doc = file
         edit = TextFieldValue(file?.text.orEmpty())
         error = 0
@@ -180,6 +183,9 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                         }
                     }) { Text(stringResource(R.string.project_save)) }
                 } else if (dir != null && current == null) {
+                    TextButton({ inspector = false }, enabled = !busy) {
+                        Text(com.halo.app.language.uiText("Search in project"))
+                    }
                     OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text(stringResource(R.string.project_find)) })
                     LazyColumn(Modifier.weight(1f)) {
@@ -208,6 +214,16 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                         Text((if (dirty) "● " else "") + current.path, Modifier.weight(1f), maxLines = 1,
                             overflow = TextOverflow.Ellipsis, style = mono)
                         if (dirty) TextButton(enabled = !busy, onClick = { display(current) }) { Text(stringResource(R.string.project_reset)) }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({ inspector = true }, enabled = !busy) {
+                            Text(com.halo.app.language.uiText("Compare files"))
+                        }
+                        previousDraft?.let { before ->
+                            TextButton({ edit = before; previousDraft = null }, enabled = !busy) {
+                                Text(com.halo.app.language.uiText("Undo edit"))
+                            }
+                        }
                     }
                     key(current) {
                         OutlinedTextField(edit, { edit = it }, Modifier.fillMaxWidth().weight(1f),
@@ -254,6 +270,15 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
                     }
                 }
             }
+        }
+    }
+    inspector?.let { compare ->
+        folder?.let { opened ->
+            InspectProject(store, opened, files, desk.allowed, doc, text, compare, { inspector = null },
+                { read, start, length ->
+                    display(read)
+                    edit = TextFieldValue(read.text, androidx.compose.ui.text.TextRange(start, start + length))
+                }, { previousDraft = edit; edit = TextFieldValue(it) })
         }
     }
     if (discard) AlertDialog(onDismissRequest = { discard = false },

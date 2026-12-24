@@ -74,6 +74,7 @@ internal fun HaloAlbumPhotoEditor(
     AlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text(uiText("Edit photo")) },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (!busy) preview?.let { com.halo.app.cross.PictureTools(it,photo.uri,original) }
                 preview?.let { Image(it.asImageBitmap(), photo.name, Modifier.fillMaxWidth().height(184.dp), contentScale = ContentScale.Fit) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(crop, onClick = { crop = !crop }, label = { Text(uiText("Crop")) })

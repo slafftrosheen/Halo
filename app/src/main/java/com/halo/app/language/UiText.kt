@@ -18,6 +18,7 @@ internal fun resolveUiText(resources: Resources, english: String, vararg argumen
     return if (id == null) {
         val locale = resources.configuration.locales[0]
         val translated = (if (locale.language == "ru") Halo95RussianText.find(resources, english) else null)
+            ?: CrossToolCopy.get(english, locale.language)
             ?: StudyJourneyCopy.translate(english, locale.language)
         if (arguments.isEmpty()) translated else String.format(locale, translated, *arguments)
     } else if (arguments.isEmpty()) resources.getString(id) else resources.getString(id, *arguments)

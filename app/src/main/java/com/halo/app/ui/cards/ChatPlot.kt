@@ -33,13 +33,7 @@ import kotlin.math.*
 internal fun PlotDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            var calculator by rememberSaveable { mutableStateOf(false) }
-            val example = stringResource(R.string.plot_example)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!calculator, { calculator = false }, { Text("sin(x)") })
-                FilterChip(calculator, { calculator = true }, { Text(stringResource(R.string.plot_scenario)) })
-            }
-            if (calculator) ChatPlot(example) else ChatPlot(SAMPLE_PLOT)
+            PlotGallery(stringResource(R.string.plot_example))
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text(uiText("Close")) } })
 }
@@ -132,6 +126,7 @@ private fun FunctionView(program: PlotProgram) {
     }
     if (program.parameters > 0) Parameter(spec.a, a) { a = it }
     if (program.parameters > 1) Parameter(spec.b, b) { b = it }
+    PlotSheet(remember(domain,data) { domain.mapIndexed { i,x -> x to data[i].second } })
 }
 
 @Composable

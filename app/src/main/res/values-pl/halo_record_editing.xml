@@ -21,7 +21,7 @@
     <string name="halo_record_export_audio_copy">Zapisz wybrane audio jako kopię WAV w wybranej lokalizacji.</string>
     <string name="halo_record_export_review_words">Sprawdź automatyczną transkrypcję przed zapisaniem kopii. Czas jest liczony od początku wybranego fragmentu.</string>
     <string name="halo_record_export_saved">Plik nagrania został zapisany.</string>
-    <string name="halo_record_export_failed">Nie udało się zapisać pliku. Otwórz eksport i spróbuj ponownie.</string>
+    <string name="halo_record_export_failed">Nie udało się potwierdzić eksportu. Sprawdź folder docelowy przed ponowną próbą.</string>
     <string name="halo_record_chapters">Rozdziały</string>
     <string name="halo_record_chapters_hint">Sugestie wynikają z pauz i czasu nagrania. Wybierz rozdział, aby odtworzyć go od początku.</string>
     <string name="halo_record_chapter_number">Rozdział %1$d</string>

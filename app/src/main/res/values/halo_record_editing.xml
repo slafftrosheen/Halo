@@ -21,7 +21,7 @@
     <string name="halo_record_export_audio_copy">Save the selected audio as a WAV copy to a location you choose.</string>
     <string name="halo_record_export_review_words">Review the automatically transcribed text before saving a copy. Times start at the beginning of your selection.</string>
     <string name="halo_record_export_saved">Recording export saved.</string>
-    <string name="halo_record_export_failed">Couldn’t save the export. Open Export to try again.</string>
+    <string name="halo_record_export_failed">Couldn’t verify the export. Check the destination before trying again.</string>
     <string name="halo_record_chapters">Chapters</string>
     <string name="halo_record_chapters_hint">Suggested from pauses and elapsed time. Select a chapter to play from its start.</string>
     <string name="halo_record_chapter_number">Chapter %1$d</string>

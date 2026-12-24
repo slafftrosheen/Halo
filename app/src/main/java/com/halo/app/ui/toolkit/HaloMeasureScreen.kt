@@ -315,6 +315,7 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                     }
                 }
                 MeasurePane.LEVEL -> if (!paused.paused) {
+                    if (adult) FieldSensors()
                     MeasureLevel(tilt, tiltLabel, onReading = { reading ->
                         if (reading == null) holdLevel = false
                         if (!holdLevel) tilt = reading

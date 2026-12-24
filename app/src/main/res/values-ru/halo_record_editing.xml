@@ -21,7 +21,7 @@
     <string name="halo_record_export_audio_copy">Сохраните выбранный звук в файле WAV в указанном месте.</string>
     <string name="halo_record_export_review_words">Проверьте автоматическую расшифровку перед сохранением. Время отсчитывается от начала выбранного фрагмента.</string>
     <string name="halo_record_export_saved">Файл записи сохранён.</string>
-    <string name="halo_record_export_failed">Не удалось сохранить файл. Откройте экспорт и попробуйте ещё раз.</string>
+    <string name="halo_record_export_failed">Не удалось проверить экспорт. Проверьте папку назначения перед повторной попыткой.</string>
     <string name="halo_record_chapters">Главы</string>
     <string name="halo_record_chapters_hint">Границы предложены по паузам и длительности. Выберите главу, чтобы воспроизвести её с начала.</string>
     <string name="halo_record_chapter_number">Глава %1$d</string>

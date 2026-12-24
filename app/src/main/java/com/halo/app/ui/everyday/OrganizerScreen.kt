@@ -448,6 +448,9 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                     }
                 }
             }
+            if (!kids && dateMode && layoutDraft == null && !setup) item("daily-book") {
+                com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.HABIT)
+            }
             if (!kids && dateMode && layoutDraft == null && !setup) item("phone-busy") {
                 PlannerBusyTimes(agendaDay, zone, syncRevision) { setup = true }
             }

@@ -65,6 +65,7 @@ internal fun HomeAnswerOriginChip(origin: HomeAnswerOrigin, providerName: String
                 val source = listOfNotNull(provider, safeReplyIdentity(modelId)).distinct().joinToString(" · ")
                 if (source.isNotBlank()) Text(source, style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(replyOrigin.explanation))
+                ReplyToolAvailability()
                 if (actions.isNotEmpty()) Text(uiText("Actions for this reply"), style = MaterialTheme.typography.titleSmall)
                 actions.forEach { action ->
                     val name = safeReplyIdentity(action.toolId)?.let { id ->
@@ -85,4 +86,31 @@ internal fun HomeShareReview(onDismiss: () -> Unit, onShare: () -> Unit) {
         text = { Text(stringResource(R.string.halo_share_message_info)) },
         confirmButton = { TextButton(onShare) { Text(stringResource(R.string.halo_family_share)) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } })
+}
+
+@Composable
+private fun ReplyToolAvailability() {
+    var open by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val graph = com.halo.app.di.ManualDependencyGraph
+    TextButton({ open = !open }) { Text(uiText(if (open) "Hide available actions" else "Check available actions")) }
+    if (open) {
+        var result by remember(refresh) { mutableStateOf<HomeToolCatalogSnapshot?>(null) }
+        var failed by remember(refresh) { mutableStateOf(false) }
+        LaunchedEffect(refresh) {
+            try { result = graph.inspectHomeActions() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+        }
+        Text(uiText("Current availability. Actions taken for this reply are listed separately."),
+            style = MaterialTheme.typography.bodySmall)
+        if (failed) Text(uiText("Check access on the unlocked phone."))
+        else if (result == null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        result?.entries?.filter { it.status != HomeToolStatus.IN_DEVELOPMENT }?.forEach { entry ->
+            Text(stringResource(entry.descriptor.title) + " · " + stringResource(entry.status.label),
+                style = MaterialTheme.typography.titleSmall)
+            if (entry.status != HomeToolStatus.READY) Text(stringResource(entry.reason.text),style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton({ refresh++ }) { Text(uiText("Refresh")) }
+    }
 }

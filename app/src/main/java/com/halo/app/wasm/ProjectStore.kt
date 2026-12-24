@@ -56,11 +56,7 @@ internal class ProjectStore(private val root: File) {
             .map { it.relativeTo(folder.directory).invariantSeparatorsPath }.filter(::editable).sorted().toList()
     }
 
-    private fun editable(path: String) = path.substringAfterLast('/').lowercase() in
-        setOf("readme", "license", "makefile", "dockerfile", "notice", "changelog", "authors") ||
-        path.substringAfterLast('.').lowercase() in
-        setOf("packages","deps","py","js","cjs","c","cpp","h","hpp","go","rs","md","txt","kt","kts","java","json","toml","ts",
-            "tsx","jsx","css","html","xml","yaml","yml","csv","sh","swift","dart","gradle","mod","sql","rb")
+    private fun editable(path: String) = com.halo.app.data.workspace.PreviewFormats.text(path)
 
     private fun target(folder: Folder, path: String): File {
         require(folder.directory.parentFile == root && path.length in 1..512 && editable(path))

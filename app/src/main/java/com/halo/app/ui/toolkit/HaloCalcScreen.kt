@@ -588,6 +588,9 @@ private fun <T> ConversionMenu(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CalcGraph() {
+    var gallery by rememberSaveable { mutableStateOf(false) }
+    TextButton({ gallery = !gallery }) { Text(com.halo.app.language.uiText(if (gallery) "Close gallery" else "Interactive examples")) }
+    if (gallery) com.halo.app.ui.cards.PlotGallery()
     var formula by rememberSaveable { mutableStateOf("x^2") }
     var first by rememberSaveable { mutableStateOf("-10") }
     var last by rememberSaveable { mutableStateOf("10") }
@@ -632,6 +635,7 @@ internal fun CalcGraph() {
     if (samples.isNotEmpty()) {
         val point = trace.takeIf { it in samples.indices } ?: (samples.size / 2)
         val selected = samples[point]
+        com.halo.app.ui.cards.PlotSheet(remember(samples) { samples.map { it.x to it.y } })
         CalcGraphCanvas(samples, point, { trace = it }, label = stringResource(R.string.halo11_tool_calc_graph_summary, formula))
         Slider(point.toFloat(), { trace = it.roundToInt() }, valueRange = 0f..samples.lastIndex.toFloat(),
             modifier = Modifier.semantics { contentDescription = formula })

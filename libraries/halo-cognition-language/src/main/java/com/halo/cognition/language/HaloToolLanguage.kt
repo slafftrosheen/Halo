@@ -117,6 +117,13 @@ object HaloToolLanguage {
         SavedSearchContinuation.parse(s) ?: HaloInstrumentLanguage.continuation(s) ?: CalculationStep.parse(s)
 
     private fun parse(s: String): HaloLocalRead? {
+        val book = when (s) {
+            "show habits", "show my habits", "list my habits", "покажи привычки", "pokaż nawyki", "parādi ieradumus" -> "HABIT"
+            "show belongings", "show my belongings", "list my items", "покажи вещи", "pokaż rzeczy", "parādi lietas" -> "ITEM"
+            "show my expenses", "show expenses", "list my expenses", "покажи расходы", "pokaż wydatki", "parādi izdevumus" -> "EXPENSE"
+            else -> null
+        }
+        if (book != null) return HaloLocalRead(HaloRequest.BOOK,recordKind = book)
         parseContinuation(s)?.let { return it }
         localStatus(s)?.let { return it }
         SavedSearchArea.parse(s)?.let { return it }

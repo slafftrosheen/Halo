@@ -35,6 +35,9 @@ internal class HaloRecordCapture(private val context: Context) {
     private val stopRequested = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val activeSamples = AtomicInteger()
+    // Peak level in the same PCM frames already authorized for this recording.
+    private val peak = AtomicInteger()
+    fun takePeak() = peak.getAndSet(0)
     private var captionJob: Job? = null
     @Volatile private var claim: String? = null
     fun owns(token: String) = claim == token
@@ -177,8 +180,10 @@ internal class HaloRecordCapture(private val context: Context) {
                                         return@collect
                                     }
                                     val count = frame.samples.size.coerceAtMost(maxSamples - recordedSamples)
+                                    var framePeak = 0
                                     for (index in 0 until count) {
                                         val sample = frame.samples[index]
+                                        framePeak = maxOf(framePeak,kotlin.math.abs(sample.toInt()))
                                         output.writeShort(java.lang.Short.reverseBytes(sample).toInt())
                                         if (captions?.isActive == true) {
                                             if (captionCount == 0) captionOffset = recordedSamples
@@ -191,6 +196,7 @@ internal class HaloRecordCapture(private val context: Context) {
                                         }
                                         recordedSamples++
                                     }
+                                    peak.updateAndGet { maxOf(it,framePeak) }
                                     activeSamples.set(recordedSamples)
                                 }
                                 if (mayCapture()) { microphone.stop(); needsStart = true }

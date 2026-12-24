@@ -19,7 +19,7 @@ internal fun Interpretation.keepResult(): HaloRequest? {
 
 internal val localReadTools = setOf("halo_source_query", "halo_source_get", "halo_search_notebook",
     "halo_get_workspace_object", "halo_organizer_query", "halo_clock_query", "halo_calc_evaluate",
-    "halo_record_status", "halo_focus_status", "halo_discover_tools",
+    "halo_record_status", "halo_daily_list", "halo_focus_status", "halo_discover_tools",
     "halo_calc_convert", "halo_measure_outline", "halo_search_memory", "halo_read_memory") + inventoryReadTools
 
 internal fun Interpretation.directMemory(): String? {
@@ -96,6 +96,7 @@ private fun HaloLocalRead.nativeRead(): NativeRead? {
             spec.recordKind?.let { put("kind", it) }
         })
         HaloRequest.CLOCKS -> read("halo_clock_query", mapOf("compact" to true, "limit" to 5))
+        HaloRequest.BOOK -> spec.recordKind?.let { read("halo_daily_list",mapOf("kind" to it)) }
         HaloRequest.RECORD -> read("halo_record_status")
         HaloRequest.FOCUS -> read("halo_focus_status")
         HaloRequest.CALCULATE -> read("halo_calc_evaluate", mapOf("expression" to spec.topic))
@@ -794,6 +795,7 @@ internal fun nativeReadResponse(request: NativeCapabilityRequest, details: Strin
         "halo_search_notebook" -> if (request.arguments["related"] == true) relatedReply(page) else libraryPage(page)
         "halo_source_get", "halo_get_workspace_object", "halo_read_memory" -> detail(page, request.arguments, request.operation)?.display
         "halo_clock_query", "halo_organizer_query" -> plannerPage(page, request.arguments, request.operation == "halo_clock_query")
+        "halo_daily_list" -> dailyBookReply(page,request.arguments["kind"] as? String)
         "halo_record_status" -> page["phase"].pretty()?.let { if (it == "Idle") "The recorder is idle." else "Recorder · $it" }
         "halo_focus_status" -> when (page["active"]) {
             false -> "No Focus session is running."
@@ -878,4 +880,26 @@ private fun Any?.decimalLabel(): String? {
     val value = raw.toBigDecimalOrNull()?.takeIf { it.scale() in -520..520 } ?: return null
     val rounded = value.round(java.math.MathContext(14)).stripTrailingZeros()
     return if (rounded.precision() - rounded.scale() in -6..16) rounded.toPlainString() else rounded.toEngineeringString()
+}
+
+private fun dailyBookReply(page: Map<*,*>,kind: String?): String? {
+    val count = (page["count"] as? Number)?.toInt() ?: return null
+    val entries = page["rows"] as? List<*> ?: return null
+    val title = when (kind) { "HABIT" -> "Habits"; "ITEM" -> "Belongings"; "EXPENSE" -> "Expenses"; else -> return null }
+    if (count !in 0..3000 || entries.size > 6 || entries.size > count) return null
+    return buildString {
+        append("$title · $count")
+        if (kind == "EXPENSE") (page["totals"] as? Map<*,*>)?.forEach { (currency,total) -> append("\n$currency  $total") }
+        for (entry in entries) {
+            val row = entry as? Map<*,*> ?: return null
+            val name = row["title"] as? String ?: return null
+            append("\n• ").append(name.take(96))
+            when (kind) {
+                "ITEM" -> append(" · ").append(row["place"] ?: return null)
+                "EXPENSE" -> append(" · ").append(row["amount"] ?: return null).append(" ").append(row["currency"] ?: return null)
+                "HABIT" -> (row["recentDates"] as? List<*>)?.firstOrNull()?.let { append(" · ").append(it) }
+            }
+        }
+        if (entries.size < count) append("\n…")
+    }
 }

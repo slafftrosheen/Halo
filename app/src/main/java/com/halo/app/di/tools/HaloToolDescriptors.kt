@@ -810,6 +810,9 @@ object HaloToolDescriptors {
             com.halo.app.di.tools.host.HaloPauseTools.descriptor(definition)
         com.halo.app.di.tools.host.AlbumFindTools.FIND -> com.halo.app.di.tools.host.AlbumFindTools.descriptor(definition)
         com.halo.app.di.tools.host.MerchantCheckoutTools.OPEN -> com.halo.app.di.tools.host.MerchantCheckoutTools.descriptor(definition)
+        in com.halo.app.di.tools.host.InlineReviewTools.names -> com.halo.app.di.tools.host.InlineReviewTools.descriptor(definition)
+        in com.halo.app.di.tools.host.DailyBookTools.names ->
+            com.halo.app.di.tools.host.DailyBookTools.descriptor(definition)
         com.halo.app.di.tools.host.FocusTools.STATUS, com.halo.app.di.tools.host.FocusTools.START,
         com.halo.app.di.tools.host.FocusTools.END, com.halo.app.di.tools.host.FocusTools.COMPLETE ->
             com.halo.app.di.tools.host.FocusTools.descriptor(definition)
@@ -841,6 +844,7 @@ object HaloToolDescriptors {
                 resultEncoding = com.halo.runtime.cognition.tools.ToolResultEncoding.TEXT,
                 resultSchema = mapOf("type" to "string"), limitations = setOf(
                     "Transient built-in example only. Only a separate local gesture may run exact reviewed source and input.")))
+        in com.halo.app.wasm.ProjectInspectTools.names -> com.halo.app.wasm.ProjectInspectTools.descriptor(definition)
         in com.halo.app.wasm.ScriptReviewTools.names -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             keywords = setOf("script", "review", "cancel", "status", "source", "chat", "python", "javascript", definition.name.substringAfterLast('_')),
