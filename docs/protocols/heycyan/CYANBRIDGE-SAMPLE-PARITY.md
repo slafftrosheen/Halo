@@ -41,6 +41,10 @@ This is a feature comparison for Halo on Android. A working screen or a successf
 
 See [Live preview and background transfer](LIVE-AND-SYNC.md) for supported transports, user steps, test boundaries and device acceptance checks. These are explicit, local camera and file actions. A chat request, an advertisement or a voice wake event cannot start them.
 
+### Local inspection and transfer controls
+
+The [camera and transfer guide](LIVE-AND-SYNC.md) covers local code detection on still and live samples, reviewing a single eligible original, and stopping automatic copy after a quiet interval. Frame uses the documented selection of camera parameters with a single exposure. No additional HeyCyan command or firmware capability is inferred. See the [app-wide comparison](../../engineering/ONEBOX-APP-MAP.md) for reuse in Scan and chat.
+
 ## Remaining differences from CyanBridge
 
 | Area | Existing Halo path and remaining work |

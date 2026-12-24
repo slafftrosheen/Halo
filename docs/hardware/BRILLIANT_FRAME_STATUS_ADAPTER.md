@@ -39,9 +39,9 @@ Halo sends **no** break (`0x03`), reset (`0x04`), `frame.update`, file write, ca
 The [manufacturer camera API](https://docs.brilliant.xyz/frame/frame-sdk-lua/#camera) describes square JPEG capture, auto exposure, readiness polling and incremental reads. The [Bluetooth protocol](https://docs.brilliant.xyz/frame/frame-sdk-bluetooth-specs/) defines the binary response marker and payload limit. FramePhoto and BrilliantFrameDriver implement the following transaction.
 
 1. With the verified Frame selected and ready, tap **Frame photo** and confirm one exposure. A link needs capacity for at least 180 payload bytes. Halo consumes the reviewed source version under the workflow lock. Each write rechecks the active connection and foreground authorization.
-2. Run ten exposure updates at least 100 ms apart. Request one 512 × 512 JPEG at HIGH quality. Poll readiness at most 30 times, then request one bounded binary chunk per exchange until an empty payload. The driver tags each reply with a new random nonce and accepts only the current reply. No shutter replay, file write, callback, reset or long-running script.
-3. Enforce a 60-second transaction deadline, 512 KiB receive bound, 4,096 read limit, JPEG boundaries and a 512 × 512 Android decode. The preview and review use decoded pixels. A failure during an uncertain transaction retires the link. A shutter already dispatched may finish.
-4. Use **Inspect frame** for a 2× center crop. The local recognizer and review use the displayed sample. Closing discards the preview. Continuing to temporary review encodes one JPEG, with no automatic Library save, upload or claim about the original file. End the review before another request.
+2. Run ten exposure updates at least 100 ms apart. In the confirmation dialog, select 512 × 512 (default) or 720 × 720, and a sensor offset of −140, 0 (default) or +140. Request one JPEG at HIGH quality with those fixed options. Transfer time may increase at 720. Poll readiness at most 30 times, then request one bounded binary chunk per exchange until an empty payload. The driver tags each reply with a new random nonce and accepts only the current reply. No shutter replay, file write, callback, reset or long-running script.
+3. Enforce a 60-second transaction deadline, 512 KiB receive bound, 4,096 read limit, JPEG boundaries and an Android decode matching both dimensions requested. The preview and review use decoded pixels. A failure during an uncertain transaction retires the link. A shutter already dispatched may finish.
+4. Use **Inspect frame** for a 2× center crop. The local recognizer and review use the displayed sample. Codes mode displays text locally and never offers to send its result to the display. Closing discards the preview. Continuing to temporary review encodes one JPEG, with no automatic Library save, upload or claim about the original file. End the review before another request.
 
 A busy Frame program or a camera already in power-save mode may prevent capture. Halo does not interrupt that program or force a camera power setting. Physical image quality, timing, power and firmware support remain unverified.
 
@@ -58,7 +58,7 @@ The [manufacturer display API](https://docs.brilliant.xyz/frame/frame-sdk-lua/#d
 | Case | Expected observation | Result |
 |---|---|---|
 | Reviewed text | Verify one chosen page in isolation, legibility, four-second hold, blanking, link loss and exit. Confirm no writes from a stale or cancelled prompt. | NOT_RUN |
-| Frame photo | Check exposure, received dimensions, shutter count, orientation, progress and review on a ready idle pair | NOT_RUN |
+| Frame photo | Check both resolutions at all three offsets including image orientation, exposure, shutter count, transfer time and review on a ready idle pair | NOT_RUN |
 | Interrupt warmup, transfer or review | Verify no second shutter or reconnect replay, check discard and confirm only reviewed content reaches Library | NOT_RUN |
 | Idle, unbonded Frame selected explicitly | Android pairing; exact GATT/MTU; three replies; READY; saved identity | NOT_RUN |
 | Measure tilt | One nonce-correlated result. Compare displayed angles against a known orientation. A small MTU must still allow basic status. | NOT_RUN |
