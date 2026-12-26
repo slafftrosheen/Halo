@@ -68,6 +68,8 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
     var reload by remember { mutableIntStateOf(0) }
     var kind by remember { mutableStateOf(initial) }
     var today by remember { mutableStateOf(LocalDate.now()) }
+    var search by remember(kind) { mutableStateOf(false) }
+    var query by remember(kind) { mutableStateOf("") }
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var edit by remember { mutableStateOf(receipt?.let { text ->
         val guess = receiptGuess(text)
@@ -103,7 +105,8 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
         scope.launch {
             try {
                 state = DailyBook.access(context.noBackupFilesDir,expected,change,::verify)
-                if (change.action == BookAction.EXPENSE) month = YearMonth.from(change.day)
+                if (change.action in setOf(BookAction.EXPENSE,BookAction.CORRECT)) month = YearMonth.from(change.day)
+                if (edit != null) { query = ""; search = false }
                 edit = null
             } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
             finally { busy = false }
@@ -117,8 +120,13 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
     val rows = remember(state,kind,month) { state?.rows.orEmpty().filter {
         it.kind == kind && (kind != BookKind.EXPENSE || YearMonth.from(it.day) == month)
     } }
-    val totals = remember(state,month,kind) {
-        if (kind == BookKind.EXPENSE) state?.breakdown(month).orEmpty() else emptyMap()
+    val matching = remember(rows,query) { if (query.isBlank()) rows else rows.filter { it.matches(query.trim()) } }
+    val limits = remember(state,month) { state?.limits.orEmpty().filter { it.month == month }.associateBy { it.currency } }
+    val totals = remember(state,month,kind,limits) {
+        if (kind == BookKind.EXPENSE) {
+            val groups = state?.breakdown(month).orEmpty()
+            (groups.keys + limits.keys).sorted().associateWith { groups[it].orEmpty() }
+        } else emptyMap()
     }
     Dialog({ if (!busy) { if (edit != null && receipt == null) edit = null else close() } },
         properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn)) {
@@ -127,6 +135,9 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(uiText(title(kind)), Modifier.weight(1f),style = MaterialTheme.typography.headlineSmall)
+                    if (edit == null) TextButton({ search = !search; query = "" },enabled = !busy) {
+                        Text(uiText(if (search) "Reset" else "Find"))
+                    }
                     TextButton(close,enabled = !busy) { Text(uiText("Close")) }
                 }
                 if (state == null || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -136,7 +147,7 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                 }
                 val form = edit
                 if (form != null) {
-                    BookForm(form,today,busy || failed || state == null,form.receipt.isNotEmpty() && state?.rows?.any { it.receipt == form.receipt } == true, { edit = null }, ::submit)
+                    BookForm(form,today,limits,busy || failed || state == null,form.receipt.isNotEmpty() && state?.rows?.any { it.receipt == form.receipt } == true, { edit = null }, ::submit)
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BookKind.entries.forEach { tab ->
@@ -148,21 +159,33 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                         Text(month.toString(),Modifier.weight(1f),style = MaterialTheme.typography.titleMedium)
                         TextButton({ month = month.plusMonths(1) },enabled = month < YearMonth.from(today)) { Text(uiText("Next") + "  ›") }
                     }
+                    if (search) OutlinedTextField(query,{ query = it.take(96) },Modifier.fillMaxWidth(),singleLine = true,
+                        label = { Text(uiText("Search records") + " · " + matching.size) })
                     LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (rows.isEmpty() && state != null) item {
-                            Text(uiText(when(kind) {
+                        if (kind == BookKind.EXPENSE && !search) item {
+                            TextButton({ edit = BookEdit(BookAction.BUDGET,month.atDay(1)) },enabled = !busy && !failed && state != null) {
+                                Text(uiText("Set monthly limit"))
+                            }
+                        }
+                        if (matching.isEmpty() && state != null) item {
+                            if (search) Text(uiText("No matching records")) else Text(uiText(when(kind) {
                                 BookKind.HABIT -> "Add a habit and tap a day to check in or undo."
                                 BookKind.ITEM -> "Keep a location history for keys, equipment and other belongings."
                                 BookKind.EXPENSE -> "Add a purchase or review a receipt in Scan."
                             }))
                         }
-                        if (kind == BookKind.EXPENSE) {
+                        if (kind == BookKind.EXPENSE && !search) {
                             totals.forEach { (currency,groups) ->
-                                item {
+                                item("total-$month-$currency") {
                                     val total = groups.values.sumOf { it }
                                     Surface(shape = MaterialTheme.shapes.large,color = MaterialTheme.colorScheme.surfaceContainer) {
                                         Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text("$currency  ${total.toPlainString()}",style = MaterialTheme.typography.headlineMedium)
+                                            state?.let { current ->
+                                                SpendingReview(current,currency,month,total,limits[currency],!busy && !failed) {
+                                                    if (it.action == BookAction.CLEAR_BUDGET) submit(it) else edit = it
+                                                }
+                                            }
                                             groups.entries.sortedByDescending { it.value }.forEach { (category,value) ->
                                                 Text("$category  ·  ${value.toPlainString()}")
                                                 LinearProgressIndicator(progress = { (value.toDouble()/total.toDouble()).toFloat() },modifier = Modifier.fillMaxWidth())
@@ -186,7 +209,7 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                                                             catch (_: Exception) { failed = true }
                                                             finally { busy = false }
                                                         }
-                                                    },enabled = !busy && !failed) { Text(uiText("Create sheet") + suffix) }
+                                                    },enabled = !busy && !failed) { Text(uiText("Create monthly sheet") + " · " + batch.size + suffix) }
                                                 }
                                             }
                                         }
@@ -194,7 +217,7 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                                 }
                             }
                         }
-                        items(rows,key = { it.id }) { row ->
+                        items(matching,key = { it.id }) { row ->
                             BookItem(row,today,!busy && !failed,::submit,{ edit = it },{ delete = row })
                         }
                     }
@@ -246,7 +269,10 @@ internal fun BookItem(row: BookRow,today: LocalDate,enabled: Boolean,save: (Book
                         }
                     }
                 }
-                if (more) Text(row.checks.sortedDescending().take(31).joinToString(" · "))
+                if (more) {
+                    Text(uiText("Current streak") + " · " + row.streak(today))
+                    Text(row.checks.sortedDescending().take(31).joinToString(" · "))
+                }
             }
             BookKind.ITEM -> {
                 Text(row.moves.last().place,style = MaterialTheme.typography.titleLarge)
@@ -258,29 +284,48 @@ internal fun BookItem(row: BookRow,today: LocalDate,enabled: Boolean,save: (Book
             }
             BookKind.EXPENSE -> Text("${row.day}  ·  ${row.category}  ·  ${row.amount} ${row.currency}")
         }
-        if (more) TextButton(remove,enabled = enabled) { Text(uiText("Remove"),color = MaterialTheme.colorScheme.error) }
+        if (more) {
+            Row {
+                TextButton({
+                    edit(if (row.kind == BookKind.EXPENSE) BookEdit(BookAction.CORRECT,row.day,row.id,row.title,
+                        amount = row.amount,currency = row.currency,category = row.category)
+                    else BookEdit(BookAction.RENAME,today,row.id,row.title))
+                },enabled = enabled) { Text(uiText(if (row.kind == BookKind.EXPENSE) "Edit expense" else "Rename")) }
+                TextButton(remove,enabled = enabled) { Text(uiText("Remove"),color = MaterialTheme.colorScheme.error) }
+            }
+        }
         HorizontalDivider()
     }
 }
 
 @Composable
-private fun BookForm(initial: BookEdit,today: LocalDate,disabled: Boolean,duplicate: Boolean,cancel: () -> Unit,save: (BookEdit) -> Unit) {
+private fun BookForm(initial: BookEdit,today: LocalDate,limits: Map<String,SpendingLimit>,disabled: Boolean,duplicate: Boolean,cancel: () -> Unit,save: (BookEdit) -> Unit) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var date by remember(initial) { mutableStateOf(initial.day.toString()) }
     val parsed = runCatching { LocalDate.parse(date) }.getOrNull()
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (initial.action == BookAction.MOVE) Text(initial.title)
+        val budget = initial.action == BookAction.BUDGET
+        val rename = initial.action == BookAction.RENAME
+        val expense = initial.action in setOf(BookAction.EXPENSE,BookAction.CORRECT)
+        if (budget) Text(uiText("Set monthly limit") + " · " + YearMonth.from(initial.day))
+        else if (initial.action == BookAction.MOVE) Text(initial.title)
         else OutlinedTextField(draft.title,{ draft = draft.copy(title = it.take(96)) },Modifier.fillMaxWidth(),
             label = { Text(uiText("Name")) },singleLine = true)
-        OutlinedTextField(date,{ date = it.take(10) },Modifier.fillMaxWidth(),label = { Text("YYYY-MM-DD") },
+        if (!budget && !rename) OutlinedTextField(date,{ date = it.take(10) },Modifier.fillMaxWidth(),label = { Text("YYYY-MM-DD") },
             singleLine = true,isError = parsed == null || parsed > today)
-        if (initial.action == BookAction.EXPENSE) {
+        val amountValid = remember(draft.amount,draft.currency) { runCatching { moneyValue(draft.amount,draft.currency) }.isSuccess }
+        if (expense || budget) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft.amount,{ draft = draft.copy(amount = it.take(15)) },Modifier.weight(1f),label = { Text(uiText("Amount")) },singleLine = true)
-                OutlinedTextField(draft.currency,{ draft = draft.copy(currency = it.uppercase().take(3)) },Modifier.width(116.dp),label = { Text(uiText("Currency")) },singleLine = true)
+                OutlinedTextField(draft.currency,{ draft = draft.copy(currency = it.uppercase().take(3)) },Modifier.width(116.dp),readOnly = budget && initial.currency.isNotEmpty(),label = { Text(uiText("Currency")) },singleLine = true)
             }
-            OutlinedTextField(draft.category,{ draft = draft.copy(category = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText("Category")) },singleLine = true)
-        } else if (initial.action != BookAction.HABIT) {
+            if (budget) limits[draft.currency]?.let { previous ->
+                Text(uiText("Current limit") + " · " + previous.amount + " " + previous.currency)
+            }
+            if (draft.amount.isNotBlank() && draft.currency.length == 3 && !amountValid)
+                Text(uiText("Check the amount and currency precision."),color = MaterialTheme.colorScheme.error)
+            if (expense) OutlinedTextField(draft.category,{ draft = draft.copy(category = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText("Category")) },singleLine = true)
+        } else if (!rename && initial.action != BookAction.HABIT) {
             OutlinedTextField(draft.place,{ draft = draft.copy(place = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText("Location")) },singleLine = true)
         }
         if (duplicate) {
@@ -289,12 +334,51 @@ private fun BookForm(initial: BookEdit,today: LocalDate,disabled: Boolean,duplic
                 label = { Text(uiText("Record another purchase")) })
         }
         Button({ if (parsed != null) save(draft.copy(day = parsed)) },Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = !disabled && (!duplicate || draft.allowDuplicate) && parsed != null && parsed <= today && draft.title.isNotBlank() &&
+            enabled = !disabled && (!duplicate || draft.allowDuplicate) && parsed != null && parsed <= today && (budget || draft.title.isNotBlank()) &&
                 when (initial.action) {
-                    BookAction.HABIT -> true
-                    BookAction.EXPENSE -> draft.category.isNotBlank() && draft.amount.isNotBlank() && draft.currency.length == 3
+                    BookAction.HABIT, BookAction.RENAME -> true
+                    BookAction.BUDGET -> amountValid
+                    BookAction.CORRECT, BookAction.EXPENSE -> draft.category.isNotBlank() && amountValid
                     else -> draft.place.isNotBlank()
                 }) { Text(uiText("Save")) }
         TextButton(cancel,enabled = !disabled) { Text(uiText("Cancel")) }
     }
+}
+
+@Composable
+private fun SpendingReview(state: BookState,currency: String,month: YearMonth,total: java.math.BigDecimal,
+    limit: SpendingLimit?,enabled: Boolean,edit: (BookEdit) -> Unit) {
+    var chart by remember { mutableStateOf(false) }
+    var clear by remember(limit) { mutableStateOf(false) }
+    if (limit != null) {
+        val maximum = limit.amount.toBigDecimal()
+        val left = maximum - total
+        val over = left.signum() < 0
+        Text(uiText(if (over) "Over limit" else "Remaining") + " · " + left.abs().toPlainString() + " " + currency,
+            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        LinearProgressIndicator(progress = { (total.toDouble()/maximum.toDouble()).toFloat().coerceIn(0f,1f) },
+            modifier = Modifier.fillMaxWidth(),color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        TextButton({ chart = !chart }) { Text(uiText(if (chart) "Less" else "Six months")) }
+        TextButton({ edit(BookEdit(BookAction.BUDGET,month.atDay(1),currency = currency,amount = limit?.amount.orEmpty())) },
+            enabled = enabled) { Text(uiText("Limit") + (limit?.let { " · " + it.amount } ?: "")) }
+        if (limit != null) TextButton({ clear = true },enabled = enabled) { Text(uiText("Remove limit")) }
+    }
+    if (chart) {
+        val history = remember(state,month,currency) { state.trend(month,currency) }
+        val high = history.maxOf { it.second }.toDouble()
+        history.forEach { (period,spent) ->
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(period.toString(),style = MaterialTheme.typography.labelMedium)
+                LinearProgressIndicator(progress = { if (high == 0.0) 0f else (spent.toDouble()/high).toFloat() },modifier = Modifier.weight(1f))
+                Text(spent.toPlainString(),style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+    if (clear && limit != null) AlertDialog({ clear = false },properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text(uiText("Remove limit")) },text = { Text("$month  ·  ${limit.amount} $currency") },
+        confirmButton = { TextButton({ clear = false; edit(BookEdit(BookAction.CLEAR_BUDGET,month.atDay(1),currency = currency,amount = limit.amount)) },
+            enabled = enabled) { Text(uiText("Remove")) } },
+        dismissButton = { TextButton({ clear = false }) { Text(uiText("Cancel")) } })
 }

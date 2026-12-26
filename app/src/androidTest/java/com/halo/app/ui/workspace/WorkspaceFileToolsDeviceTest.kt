@@ -136,7 +136,9 @@ class WorkspaceFileToolsDeviceTest {
         val block = NoteBlock("block", 0, NoteBlockType.CODE, "Name,Value\r\nSynthetic,=1+1", language = WorkspaceTextFormat.CSV.blockLanguage)
         val document = WorkspaceTextDocument(NotebookDocument("fixture", "Synthetic table", 1, listOf(block), WorkspaceLifecycle.ACTIVE, 1, 1), WorkspaceTextFormat.CSV, block)
         compose.setContent {
-            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config, LocalInspectionMode provides true) {
+            // Mirror AppLanguageProvider while keeping the activity as the dialog host.
+            CompositionLocalProvider(LocalResources provides localized.resources,
+                LocalConfiguration provides localized.resources.configuration, LocalInspectionMode provides true) {
                 HaloTheme(fontScale = 2f) {
                     WorkspaceCsvDialog(document, false, false, WorkspaceTextDocuments.HistoryStatus(), { _, _, _ -> }, {}, {}, { dismissed = true })
                 }

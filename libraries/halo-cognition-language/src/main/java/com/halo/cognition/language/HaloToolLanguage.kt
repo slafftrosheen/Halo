@@ -120,7 +120,7 @@ object HaloToolLanguage {
         val book = when (s) {
             "show habits", "show my habits", "list my habits", "покажи привычки", "pokaż nawyki", "parādi ieradumus" -> "HABIT"
             "show belongings", "show my belongings", "list my items", "покажи вещи", "pokaż rzeczy", "parādi lietas" -> "ITEM"
-            "show my expenses", "show expenses", "list my expenses", "покажи расходы", "pokaż wydatki", "parādi izdevumus" -> "EXPENSE"
+            "show my spending limits", "show my budget", "show my expenses", "show expenses", "list my expenses", "покажи расходы", "pokaż wydatki", "parādi izdevumus" -> "EXPENSE"
             else -> null
         }
         if (book != null) return HaloLocalRead(HaloRequest.BOOK,recordKind = book)

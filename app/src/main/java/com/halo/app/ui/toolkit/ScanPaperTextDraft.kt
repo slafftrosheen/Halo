@@ -1,6 +1,10 @@
 package com.halo.app.ui.toolkit
 
 import android.graphics.Bitmap
+import android.graphics.Rect
+import com.halo.app.cross.privateLine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -10,6 +14,26 @@ internal const val MAX_REVIEWED_SCAN_TEXT = 16_000
 
 internal data class ScanPaperText(val text: String, val unreadablePages: Int, val truncated: Boolean,
     val suggestedTitle: String = "")
+
+internal data class PagePrivacy(val boxes: List<Rect>, val unreadable: Boolean, val missedLocations: Int)
+
+internal fun locatePrivateLines(lines: List<HaloScanLine>, width: Int, height: Int): PagePrivacy {
+    require(width > 0 && height > 0)
+    val boxes = linkedSetOf<Rect>()
+    var missed = 0
+    for (line in lines) {
+        if (!privateLine(line.text)) continue
+        val rect = line.position?.let { Rect(it) }
+        if (rect == null || rect.isEmpty || !rect.intersect(0,0,width,height)) {
+            missed++
+            continue
+        }
+        rect.inset(-6,-6)
+        rect.intersect(0,0,width,height)
+        if (boxes.size < 80 || rect in boxes) boxes.add(rect) else missed++
+    }
+    return PagePrivacy(boxes.toList(),lines.none { it.text.isNotBlank() },missed)
+}
 
 /** One immutable paper revision. UI and local tool calls use the same recognizer. */
 internal class ScanPaperTextDraft(
@@ -21,13 +45,39 @@ internal class ScanPaperTextDraft(
     val token: String = UUID.randomUUID().toString()
     val revision: Long = 1
 
+    private val privacyLock = Mutex()
+    private var locations: List<PagePrivacy>? = null
+    private val generations = pages.map { it.generationId }
+
+    fun unchanged() = pages.size == generations.size && pages.indices.all {
+        !pages[it].isRecycled && pages[it].generationId == generations[it]
+    }
+
+    // Only locations are cached. Recognized words never enter a privacy report.
+    suspend fun privacy(onPage: (Int) -> Unit = {}): List<PagePrivacy> = privacyLock.withLock {
+        checkCurrent()
+        locations?.let { return@withLock it }
+        val checked = pages.mapIndexed { index, page ->
+            checkCurrent()
+            onPage(index + 1)
+            val lines = try { scanPaperFrameText(page, ::checkCurrent) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { emptyList() }
+            checkCurrent()
+            locatePrivateLines(lines,page.width,page.height)
+        }
+        checkCurrent()
+        if (checked.none { it.unreadable }) locations = checked
+        checked
+    }
+
     suspend fun read(onPage: (Int) -> Unit = {}): ScanPaperText {
         checkCurrent()
         val results = pages.mapIndexed { index, page ->
             checkCurrent()
             onPage(index + 1)
             try {
-                scanFrameText(page).toScanTranscription()
+                scanPaperFrameText(page, ::checkCurrent).toScanTranscription()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -40,7 +90,7 @@ internal class ScanPaperTextDraft(
 
     private suspend fun checkCurrent() {
         coroutineContext.ensureActive()
-        check(ScanPaperTextSessions.current === this)
+        check(ScanPaperTextSessions.current === this && unchanged())
         validate()
     }
 }

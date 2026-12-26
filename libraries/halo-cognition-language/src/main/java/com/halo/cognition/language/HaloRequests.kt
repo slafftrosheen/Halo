@@ -4,7 +4,7 @@ package com.halo.cognition.language
 enum class HaloRequest(val reason: ToolActionReason = ToolActionReason.WORKSPACE_LOOKUP) {
     SKILLS, SOURCES(ToolActionReason.SOURCE_LOOKUP), ARTICLES(ToolActionReason.SOURCE_LOOKUP),
     LIBRARY, MEMORIES, STUDIO, CANVAS, STUDY_SESSIONS, MAPS, CLOCKS, ROUTINES, SCAN, RECORD, KNOWLEDGE,
-    EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CONVERT, OUTLINE,
+    SCAN_PRIVACY, EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CONVERT, OUTLINE,
     PLANNER, FOCUS, PAGES, DEVICES, PROVIDERS, VOICES, OUTPUT_VOICES, CHATS, PROCEDURES, WIDGETS, TRANSLATE,
     NOTE_EDIT(ToolActionReason.ACTION_INTENT), CANVAS_EDIT(ToolActionReason.ACTION_INTENT),
     STUDIO_EDIT(ToolActionReason.ACTION_INTENT), STUDY_START(ToolActionReason.ACTION_INTENT),
@@ -48,11 +48,22 @@ object HaloRequests {
         fun bind(kind: HaloRequest, vararg patterns: String) {
             for (pattern in patterns) add(Regex(pattern) to kind)
         }
+        bind(HaloRequest.SCAN_PRIVACY,
+            "(?:find|look for|locate) (?:private|sensitive|personal) (?:information|details|data|lines) (?:on|in) (?:my |the |this |the current )?(?:scan|document|paper|scanned pages)",
+            "(?:check|review) (?:this |my |the )?(?:scan|paper|document) for (?:private|sensitive|personal) (?:information|data|details)",
+            "найди личные данные (?:на скане|в документе)", "atrodi personas datus dokumentā", "znajdź dane osobowe w dokumencie")
         bind(HaloRequest.EXCERPT_REVIEW, "(?:review|check) (?:this |my |the )?(?:receipt|transcript|excerpt|scan)(?: .+)?",
             "(?:проверь|покажи) (?:чек|расшифровку)(?: .+)?", "sprawdź paragon(?: .+)?", "pārbaudi čeku(?: .+)?")
         bind(HaloRequest.EXCERPT_COMPARE, "compare (?:these |the )?(?:excerpts|two texts|snippets) .+")
         bind(HaloRequest.PICK_LINE, "(?:pick|choose) (?:one|a line) from .+", "выбери одно из .+", "izvēlies vienu no .+", "wybierz jedno z .+")
+        bind(HaloRequest.BOOK, "(?:show|compare) (?:my )?(?:six month |monthly )?(?:spending|expense) trend(?: in [a-z]{3})?")
         bind(HaloRequest.BOOK_EDIT,
+            "(?:remove|clear) (?:my |the )?(?:monthly )?(?:spending limit|expense limit|budget) .+",
+            "(?:change|set|update) (?:a |my |the )?(?:monthly )?(?:spending limit|expense limit|budget) .+",
+            "(?:rename|correct|edit|update) (?:my |the )?(?:habit|belonging|item|expense|purchase) .+",
+            "(?:измени|исправь|переименуй|установи) (?:привычку|покупку|расход|вещь|лимит расходов|бюджет) .+",
+            "(?:ustaw|zmień) (?:budżet|limit wydatków|wydatek|nawyk) .+",
+            "(?:iestati|maini) (?:budžetu|izdevumu limitu|ieradumu|pirkumu) .+",
             "(?:add|create|start) (?:a |an |my )?(?:daily )?(?:habit|belonging|expense) .+",
             "(?:check in|check off|undo check in) (?:for )?(?:my )?habit .+",
             "(?:record|log) (?:an? )?(?:expense|purchase) .+",

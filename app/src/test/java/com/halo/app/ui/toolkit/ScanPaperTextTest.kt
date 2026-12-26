@@ -65,7 +65,13 @@ class ScanPaperTextTest {
         val descriptors = executor.definitions().map { requireNotNull(HaloToolDescriptors.assistant(it)) }
         val registry = ToolRegistry(listOf(executor), descriptors)
         assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("scan-paper", ScanPaperTextTools.NAMES))).isEmpty())
-        val contract = requireNotNull(registry.descriptor(ScanPaperTextTools.READ)?.operability)
-        assertEquals(setOf("sessionToken", "sourceVersion"), contract.sourceVersionArguments)
+        for (name in listOf(ScanPaperTextTools.READ,ScanPaperTextTools.PRIVACY)) {
+            val contract = requireNotNull(registry.descriptor(name)?.operability)
+            assertEquals(setOf("sessionToken", "sourceVersion"), contract.sourceVersionArguments)
+        }
+        val privacy = requireNotNull(registry.descriptor(ScanPaperTextTools.PRIVACY)?.operability)
+        val output = privacy.resultSchema.getValue("properties") as Map<*,*>
+        assertTrue(output.containsKey("pages"))
+        assertFalse(output.containsKey("text"))
     }
 }

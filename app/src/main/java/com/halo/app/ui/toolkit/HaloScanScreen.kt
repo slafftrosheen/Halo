@@ -130,6 +130,7 @@ fun HaloScanScreen(
     var pdfWasLimited by remember { mutableStateOf(false) }
     var showFoundText by rememberSaveable { mutableStateOf(false) }
     var paperText by remember { mutableStateOf<Pair<ScanPaperTextDraft, ScanPaperText>?>(null) }
+    var paperOriginals by remember { mutableStateOf(emptySet<android.net.Uri>()) }
     var paperPages by remember { mutableStateOf(emptyList<Bitmap>()) }
     var currentPaperPage by remember { mutableIntStateOf(0) }
     var paperSource by remember { mutableStateOf<Bitmap?>(null) }
@@ -280,7 +281,7 @@ fun HaloScanScreen(
         visionAnswer = answer
         visionIssue = (result as? ScanVisionResult.Unavailable)?.issue
         if (identify) label = answer?.text ?: labelFrame(bitmap)
-        else lines = answer?.text?.let(::scanModelParagraphs) ?: scanFrameText(bitmap)
+        else lines = answer?.text?.let(::scanModelParagraphs) ?: if (mode == HaloScanMode.DOCUMENT) scanPaperFrameText(bitmap) else scanFrameText(bitmap)
     }
 
     fun reviewScanInChat() {
@@ -462,7 +463,7 @@ fun HaloScanScreen(
         scope.launch {
             try {
                 // OCR supplies positions for the fillable overlay. The vision model can recognize labels that lack punctuation.
-                val textLines = scanFrameText(snapshot)
+                val textLines = scanPaperFrameText(snapshot)
                 val fields = scanWithVision(snapshot, "List only the printed labels of blank fillable fields, one per line. Do not invent fields or repeat any entered value.", 400)
                     ?.lineSequence()?.map { it.trim().trimEnd(':').lowercase(java.util.Locale.ROOT) }?.filter(String::isNotBlank)?.toSet().orEmpty()
                 val positioned = if (fields.isEmpty()) textLines else textLines.map { line ->
@@ -504,6 +505,7 @@ fun HaloScanScreen(
             frame = imported
             paperSource = imported
             if (mode == HaloScanMode.DOCUMENT) {
+                paperOriginals = (if (paperPages.isEmpty()) emptySet() else paperOriginals) + uri
                 paperPages = paperPages + imported
                 currentPaperPage = paperPages.lastIndex
             }
@@ -551,6 +553,7 @@ fun HaloScanScreen(
             reset()
             mode = HaloScanMode.DOCUMENT
             easy = false
+            paperOriginals = (if (base.isEmpty()) emptySet() else paperOriginals) + request.uri
             paperPages = base + pages
             currentPaperPage = base.size
             frame = pages.first()
@@ -634,7 +637,7 @@ fun HaloScanScreen(
         canonicalSourceVersion = (translationReceipt?.sourceVersion ?: paperTextDraft?.revision)?.toString(),
         canonicalToolIds = if (!kidsMode && mode == HaloScanMode.TRANSLATE)
             listOf("halo_scan_translation_status", "halo_scan_keep_translation") else if (paperTextDraft != null)
-            listOf(ScanPaperTextTools.STATUS, ScanPaperTextTools.READ) else emptyList()), pageActions)
+            ScanPaperTextTools.NAMES.toList() else emptyList()), pageActions)
 
     Column(Modifier.fillMaxSize()) {
         ToolZoneHeader(title, onBack, onTitleLongClick = if (kidsMode) null else ({ showOptions = true })) {
@@ -682,6 +685,9 @@ fun HaloScanScreen(
                     frame?.let {
                         com.halo.app.ui.cards.ReadCodeButton(it, scanEnabled)
                         com.halo.app.cross.PictureTools(it)
+                    }
+                    if (paperTextDraft != null && scanEnabled) {
+                        com.halo.app.cross.PaperPrivacyButton(paperTextDraft,currentPaperPage,paperOriginals)
                     }
                     ScanSheetReview(remember(lines) { scanTableText(lines) }, scanEnabled, onOpen)
                 }

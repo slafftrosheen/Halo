@@ -241,7 +241,7 @@ class DefaultSkillRegistry(
                 }, source = SkillSource.BUILT_IN)
         private fun instrumentSkill(): SkillDescriptor {
             val reads = setOf("halo_calc_evaluate", "halo_calc_convert", "halo_calc_graph", "halo_measure_estimate",
-                "halo_measure_outline", "halo_scan_paper_status", "halo_scan_read_paper", "halo_maps_distance",
+                "halo_measure_outline", "halo_scan_paper_status", "halo_scan_read_paper", "halo_scan_privacy_check", "halo_maps_distance",
                 "halo_maps_saved_places", "halo_maps_leave_by", "halo_maps_arrived", "halo_page_plan_sections",
                 "halo_page_list", "halo_page_widget_preview", "halo_page_routine_preview")
             val changes = setOf("halo_maps_keep_place", "halo_maps_go_home", "halo_page_open_saved",

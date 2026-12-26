@@ -15,6 +15,19 @@ class BookLanguageTest {
         assertNull(HaloToolLanguage.localRead("show my expenses and export them"))
     }
 
+    @Test fun existingPaperAndMonthlyRecords() {
+        for (query in listOf("check this scan for personal details", "find sensitive lines in this document",
+            "найди личные данные в документе", "atrodi personas datus dokumentā", "znajdź dane osobowe w dokumencie")) {
+            assertEquals(query,HaloRequest.SCAN_PRIVACY,HaloRequests.match(query))
+        }
+        for (query in listOf("set my monthly budget to 100 EUR","rename my habit Read to Study",
+            "correct the expense lunch","remove my spending limit for EUR","установи бюджет 90 евро")) {
+            assertEquals(query,HaloRequest.BOOK_EDIT,HaloRequests.match(query))
+        }
+        assertEquals(HaloRequest.BOOK,HaloRequests.match("show my spending trend in EUR"))
+        assertEquals("EXPENSE",HaloToolLanguage.localRead("show my budget")?.recordKind)
+    }
+
     @Test fun writesAndInspectionsAreDistinctFromReads() {
         for (request in listOf("add a daily habit walk", "record an expense lunch",
             "check in for my habit run", "move my item keys to desk", "запиши покупку кофе")) {

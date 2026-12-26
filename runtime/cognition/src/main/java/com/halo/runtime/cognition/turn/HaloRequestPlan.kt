@@ -3,7 +3,7 @@ package com.halo.runtime.cognition.turn
 import com.halo.cognition.language.HaloRequest
 
 internal fun workflowNeedsWorkspace(kind: HaloRequest): Boolean = kind in setOf(
-    HaloRequest.BOOK, HaloRequest.BOOK_EDIT, HaloRequest.LIBRARY, HaloRequest.SOURCES, HaloRequest.ARTICLES, HaloRequest.MEMORIES,
+    HaloRequest.SCAN_PRIVACY, HaloRequest.BOOK, HaloRequest.BOOK_EDIT, HaloRequest.LIBRARY, HaloRequest.SOURCES, HaloRequest.ARTICLES, HaloRequest.MEMORIES,
     HaloRequest.STUDIO, HaloRequest.CANVAS, HaloRequest.STUDY_SESSIONS, HaloRequest.DAILY, HaloRequest.BRIEF,
     HaloRequest.NEW_NOTE, HaloRequest.NEW_STUDIO, HaloRequest.NEW_CANVAS, HaloRequest.NEW_REMINDER, HaloRequest.REMEMBER,
     HaloRequest.MAPS, HaloRequest.CLOCKS, HaloRequest.ROUTINES, HaloRequest.SCAN, HaloRequest.RECORD,
@@ -53,8 +53,11 @@ internal fun HaloRequest.readPlan(): GroundedReadPlan? {
         HaloRequest.MAPS -> read("halo_maps_saved_places", "Read only saved places. A saved place is not the user's location.")
         HaloRequest.CLOCKS -> read("halo_clock_query", "Report saved clocks and their zones. Do not change any clock.")
         HaloRequest.ROUTINES -> read("halo_routines_list", "List configured routines. Distinguish enabled from successfully run.", "halo_routine_get")
+        HaloRequest.SCAN_PRIVACY -> read("halo_scan_privacy_check",
+            "Use halo_scan_paper_status first, then its exact token and version. Report only possible matches by page and unreadable or unlocated lines. No mask applied. Advise manual review on every page.",
+            "halo_scan_paper_status")
         HaloRequest.SCAN -> read("halo_scan_paper_status", "Check the current scan. Use its exact returned token and version for OCR.", "halo_scan_read_paper")
-        HaloRequest.BOOK -> read("halo_daily_list", "Select HABIT, ITEM or EXPENSE. Use matching local records. Report currency totals separately.")
+        HaloRequest.BOOK -> read("halo_daily_list", "Select HABIT, ITEM or EXPENSE. Use matching local records. Report currency totals separately. For a six-month spending trend request use trendCurrency, ask for a currency if missing.")
         HaloRequest.PROJECT_LOOKUP -> read("halo_project_find", "Search only the currently open local project. Return file and line numbers.")
         HaloRequest.PROJECT_COMPARE -> read("halo_project_compare", "Compare two exact selected relative paths from the current local project.")
         HaloRequest.EXCERPT_REVIEW -> read("halo_review_excerpt",
@@ -110,8 +113,8 @@ internal fun HaloRequest.actionTools(): ActionTools? = when (this) {
             "Check the saved Organizer record. Delivery requires a separate scheduling receipt.")
     HaloRequest.REMEMBER -> ActionTools(listOf("halo_remember", "halo_search_memory"),
         "Use halo_remember for an explicit fact only after the normal approval. A proposed or temporary memory is not a saved fact.")
-    HaloRequest.BOOK_EDIT -> edit("Read halo_daily_list first. Request kind HABIT, ITEM or EXPENSE. Use its exact version and record ID. Use a confirmed local date, never guess a currency or a location. Ask which entry if ambiguous. After confirmation report changed only on a verified receipt.",
-        "halo_daily_list","halo_habit_create","halo_habit_check_in","halo_habit_undo","halo_item_add","halo_item_move","halo_item_undo_move","halo_expense_record")
+    HaloRequest.BOOK_EDIT -> edit("Read halo_daily_list first. Request kind HABIT, ITEM or EXPENSE. Use its exact version and record ID. Use a confirmed local date, never guess a currency or a location. Preserve other fields on correction. For limits read unfiltered expenses for the same month first and disclose the previous limit. Ask which entry if ambiguous. After confirmation report changed only on a verified receipt.",
+        "halo_daily_list","halo_habit_create","halo_habit_check_in","halo_habit_undo","halo_item_add","halo_item_move","halo_item_undo_move","halo_expense_record","halo_expense_correct","halo_daily_rename","halo_expense_limit","halo_expense_clear_limit")
     HaloRequest.START_FOCUS, HaloRequest.END_FOCUS -> ActionTools(listOf("halo_focus_status",
         if (this == HaloRequest.START_FOCUS) "halo_focus_start" else "halo_focus_end"),
         "Check the current Focus session before changing it, then report the verified state.")

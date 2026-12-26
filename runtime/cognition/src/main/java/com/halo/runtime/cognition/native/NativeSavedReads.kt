@@ -890,6 +890,9 @@ private fun dailyBookReply(page: Map<*,*>,kind: String?): String? {
     return buildString {
         append("$title · $count")
         if (kind == "EXPENSE") (page["totals"] as? Map<*,*>)?.forEach { (currency,total) -> append("\n$currency  $total") }
+        if (kind == "EXPENSE") (page["limits"] as? Map<*,*>)?.forEach { (currency,limit) ->
+            append("\nLimit · $currency  $limit")
+        }
         for (entry in entries) {
             val row = entry as? Map<*,*> ?: return null
             val name = row["title"] as? String ?: return null

@@ -44,26 +44,32 @@ import kotlinx.coroutines.*
 internal fun privateLine(value: String) = Regex("""(?iu)(\S+@\S+\.\S+|(?:\d[ ().+\-/]*){7,}|iban|passport|address|адрес|pase|adrese|password|pin code|пароль|hasło)""").containsMatchIn(value)
 
 // The PDF writer only sees already flattened pixels. Never add OCR, source objects or attachments.
-internal fun picturePdf(image: Bitmap): ByteArray {
+internal fun picturePdf(image: Bitmap): ByteArray = flattenedPdf(1) { image }
+
+internal fun flattenedPdf(count: Int, pageAt: (Int) -> Bitmap): ByteArray {
+    require(count in 1..com.halo.app.ui.toolkit.SCAN_PAGE_LIMIT)
     val document = PdfDocument()
     return try {
-        val scale = 842.0 / maxOf(image.width,image.height)
-        val width = maxOf(1,(image.width * scale).roundToInt())
-        val height = maxOf(1,(image.height * scale).roundToInt())
-        val page = document.startPage(PdfDocument.PageInfo.Builder(width,height,1).create())
-        try {
-            page.canvas.drawBitmap(image,null,Rect(0,0,width,height),Paint(Paint.FILTER_BITMAP_FLAG))
-        } finally { document.finishPage(page) }
+        repeat(count) { index ->
+            val image = pageAt(index)
+            val scale = 842.0 / maxOf(image.width,image.height)
+            val width = maxOf(1,(image.width * scale).roundToInt())
+            val height = maxOf(1,(image.height * scale).roundToInt())
+            val page = document.startPage(PdfDocument.PageInfo.Builder(width,height,index+1).create())
+            try {
+                page.canvas.drawBitmap(image,null,Rect(0,0,width,height),Paint(Paint.FILTER_BITMAP_FLAG))
+            } finally { document.finishPage(page) }
+        }
         ByteArrayOutputStream().use { document.writeTo(it); it.toByteArray() }
     } finally { document.close() }
 }
 
 internal data class PictureResult(val image: Bitmap,val bytes: ByteArray,val palette: List<Int>)
-internal fun pictureCopy(input: Bitmap, areas: List<Rect>, crop: Rect?, limit: Int): PictureResult {
+internal fun flattenPage(input: Bitmap, areas: List<Rect>, crop: Rect? = null): Bitmap {
     val rect = crop ?: Rect(0,0,input.width,input.height)
     require(rect.width() > 0 && rect.height() > 0 && Rect(0,0,input.width,input.height).contains(rect))
     require(input.width.toLong()*input.height <= 16000000)
-    var output = Bitmap.createBitmap(rect.width(),rect.height(),Bitmap.Config.ARGB_8888)
+    val output = Bitmap.createBitmap(rect.width(),rect.height(),Bitmap.Config.ARGB_8888)
     Canvas(output).apply {
         drawColor(Color.WHITE)
         drawBitmap(input,rect,Rect(0,0,rect.width(),rect.height()),null)
@@ -71,6 +77,11 @@ internal fun pictureCopy(input: Bitmap, areas: List<Rect>, crop: Rect?, limit: I
         translate(-rect.left.toFloat(),-rect.top.toFloat())
         for (area in areas) drawRect(area,paint)
     }
+    return output
+}
+
+internal fun pictureCopy(input: Bitmap, areas: List<Rect>, crop: Rect?, limit: Int): PictureResult {
+    var output = flattenPage(input,areas,crop)
     var quality = 95
     repeat(18) {
         val bytes = ByteArrayOutputStream().use { buffer ->
@@ -111,7 +122,7 @@ internal fun PictureTools(image: Bitmap, source: Uri? = null, comparison: Bitmap
     }
 }
 
-private data class Marking(val areas: List<Rect> = emptyList(),val crop: Rect? = null)
+internal data class Marking(val areas: List<Rect> = emptyList(),val crop: Rect? = null)
 
 @Composable
 internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close: () -> Unit,initialTab: Int = 0) {
@@ -251,7 +262,7 @@ internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close:
 }
 
 @Composable
-private fun MarkImage(image: Bitmap,marks: Marking,tab: Int,apply: (Rect) -> Unit) {
+internal fun MarkImage(image: Bitmap,marks: Marking,tab: Int,apply: (Rect) -> Unit) {
     var origin by remember { mutableStateOf<Offset?>(null) }
     var end by remember { mutableStateOf(Offset.Zero) }
     val ratio = image.width.toFloat()/image.height

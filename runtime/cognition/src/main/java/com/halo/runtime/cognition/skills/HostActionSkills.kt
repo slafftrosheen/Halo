@@ -9,7 +9,7 @@ import com.halo.sdk.runtime.skills.SkillToolDefinition
 internal fun hostActionSkills(): List<SkillDescriptor> = listOf(
     hostActionSkill(
         "halo.workspace.actions", "Workspace actions", SkillCategory.WORKSPACE,
-        "Inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
+        "Manage habits, belongings, expenses and limits, inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
         SkillRisk.READ_ONLY to listOf(
             "halo_review_excerpt", "halo_compare_excerpts", "halo_pick_line",
             "halo_daily_list", "halo_memory_page_connections", "halo_record_status", "halo_scan_translation_status",
@@ -17,6 +17,7 @@ internal fun hostActionSkills(): List<SkillDescriptor> = listOf(
         ),
         SkillRisk.REVERSIBLE to listOf(
             "halo_habit_create", "halo_habit_check_in", "halo_habit_undo", "halo_item_add", "halo_item_move", "halo_item_undo_move", "halo_expense_record",
+            "halo_expense_correct", "halo_daily_rename", "halo_expense_limit", "halo_expense_clear_limit",
             "halo_memory_page_link", "halo_memory_page_tag", "halo_record_stop",
             "halo_scan_keep_translation", "halo_album_find", "halo_library_update_item_or_suggestion",
         ),

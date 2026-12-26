@@ -45,8 +45,33 @@ internal fun ScanSheetReview(text: String, enabled: Boolean, open: (String) -> U
     var savedRoute by androidx.compose.runtime.saveable.rememberSaveable(source?.digest) { mutableStateOf<String?>(null) }
     val request = androidx.compose.runtime.saveable.rememberSaveable(source?.digest) { java.util.UUID.randomUUID().toString() }
     val title = stringResource(R.string.astra_scan)
-    if (enabled && !busy && !attempted && text.isNotBlank())
-        com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE, receipt = text)
+    if (enabled && !busy && !attempted && text.isNotBlank()) {
+        com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE, receipt = text) { monthTitle, csv ->
+            if (!busy && !attempted) {
+                val grant = HaloRecordAuthority.current(Graph.haloPause)
+                grant.verify(context,Graph.haloPause)
+                requireAdultToolkit(context,expectedFamily)
+                expanded = true
+                attempted = true
+                busy = true
+                scope.launch {
+                    try {
+                        grant.verify(context,Graph.haloPause)
+                        val sheet = Graph.workspaceTextDocuments.create(monthTitle,
+                            com.halo.app.data.workspace.WorkspaceTextFormat.CSV,csv)
+                        grant.verify(context,Graph.haloPause)
+                        check(Graph.workspaceTextDocuments.current(sheet.id,sheet.revision).text == csv)
+                        val route = Graph.workspaceContinuity.sheetRoute(sheet.id,sheet.revision)
+                        grant.verify(context,Graph.haloPause)
+                        savedRoute = route
+                        open(route)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* The same Library recovery applies to both sheet paths. */ }
+                    finally { busy = false }
+                }
+            }
+        }
+    }
     if (source == null) OutlinedButton({ expanded = !expanded }, enabled = enabled && !busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(if (expanded) uiText("Close") else title)

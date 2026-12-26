@@ -43,13 +43,22 @@ internal class DailyBookTools(private val context: Context, private val foregrou
             val change = if (query) null else {
                 val action = actions.getValue(name)
                 require(args.keys == fields(action).keys)
-                BookEdit(action,if (action == BookAction.UNDO_MOVE) LocalDate.now() else LocalDate.parse(field("date")),field("id"),field("title"),field("place"),
+                val date = when {
+                    "month" in args -> YearMonth.parse(field("month")).atDay(1)
+                    "date" in args -> LocalDate.parse(field("date"))
+                    else -> LocalDate.now()
+                }
+                BookEdit(action,date,field("id"),field("title"),field("place"),
                     field("amount"),field("currency"),field("category"))
             }
-            if (query) require(args.keys.all { it in setOf("kind","query","month","offset","version") })
+            if (query) require(args.keys.all { it in setOf("kind","query","month","offset","version","trendCurrency") })
             val kind = if (query) BookKind.valueOf(field("kind")) else null
             val filter = field("query").trim().also { require(it.length <= 96) }
             val month = if ("month" in args) YearMonth.parse(field("month")) else YearMonth.now()
+            val trend = field("trendCurrency").uppercase()
+            if (trend.isNotEmpty()) {
+                require(kind == BookKind.EXPENSE && filter.isEmpty() && java.util.Currency.getInstance(trend).defaultFractionDigits >= 0)
+            }
             val offset = if ("offset" in args) (args["offset"] as Number).toDouble().also {
                 require(it in 0.0..3000.0 && it % 1 == 0.0)
             }.toInt() else 0
@@ -58,19 +67,20 @@ internal class DailyBookTools(private val context: Context, private val foregrou
             val state = DailyBook.access(context.noBackupFilesDir,expected,change,::verify)
             val output = JSONObject().put("version",state.version).put("today",LocalDate.now().toString())
             if (change != null) {
-                val id = change.id.ifEmpty { state.version }
+                val budget = change.action in setOf(BookAction.BUDGET,BookAction.CLEAR_BUDGET)
+                val id = if (budget) "$month/${change.currency.uppercase()}" else change.id.ifEmpty { state.version }
                 output.put("id",id).put("changed",state.version != expected)
-                    .put("present",state.rows.any { it.id == id })
+                    .put("present",if (budget) state.limits.any { it.id == id } else state.rows.any { it.id == id })
             } else {
                 val found = state.rows.filter { it.kind == kind && (kind != BookKind.EXPENSE || YearMonth.from(it.day) == month) &&
-                    (it.title.contains(filter,true) || it.category.contains(filter,true) || it.moves.lastOrNull()?.place?.contains(filter,true) == true) }
+                    it.matches(filter) }
                 val rows = JSONArray()
                 found.drop(offset).take(6).forEach {
                     val record = JSONObject().put("id",it.id).put("title",it.title).put("date",it.day.toString())
                     when(it.kind) {
                         BookKind.ITEM -> record.put("place",it.moves.last().place)
                             .put("previous",it.moves.dropLast(1).lastOrNull()?.place.orEmpty())
-                        BookKind.HABIT -> record.put("recentDates",JSONArray(it.checks.sortedDescending().take(7).map { day -> day.toString() }))
+                        BookKind.HABIT -> record.put("streak",it.streak(LocalDate.now())).put("recentDates",JSONArray(it.checks.sortedDescending().take(7).map { day -> day.toString() }))
                         BookKind.EXPENSE -> record.put("amount",it.amount).put("currency",it.currency).put("category",it.category)
                     }
                     rows.put(record)
@@ -81,7 +91,17 @@ internal class DailyBookTools(private val context: Context, private val foregrou
                     found.groupBy { it.currency }.forEach { (currency,items) ->
                         totals.put(currency,items.sumOf { it.amount.toBigDecimal() }.toPlainString())
                     }
-                    output.put("totals",totals)
+                    output.put("totals",totals).put("month",month.toString())
+                    if (filter.isEmpty()) {
+                        val limits = JSONObject()
+                        state.limits.filter { it.month == month }.forEach { limits.put(it.currency,it.amount) }
+                        output.put("limits",limits)
+                        if (trend.isNotEmpty()) {
+                            val amounts = JSONObject()
+                            state.trend(month,trend).forEach { (period,total) -> amounts.put(period.toString(),total.toPlainString()) }
+                            output.put("trend",amounts).put("trendCurrency",trend)
+                        }
+                    }
                 }
             }
             verify()
@@ -95,23 +115,28 @@ internal class DailyBookTools(private val context: Context, private val foregrou
         private val actions = mapOf("halo_habit_create" to BookAction.HABIT,"halo_habit_check_in" to BookAction.CHECK,
             "halo_habit_undo" to BookAction.UNCHECK,"halo_item_add" to BookAction.ITEM,
             "halo_item_move" to BookAction.MOVE,"halo_item_undo_move" to BookAction.UNDO_MOVE,
-            "halo_expense_record" to BookAction.EXPENSE)
+            "halo_expense_record" to BookAction.EXPENSE,"halo_expense_correct" to BookAction.CORRECT,
+            "halo_daily_rename" to BookAction.RENAME,"halo_expense_limit" to BookAction.BUDGET,
+            "halo_expense_clear_limit" to BookAction.CLEAR_BUDGET)
         val names = actions.keys + LIST
         private val text = mapOf("type" to "string","minLength" to 1,"maxLength" to 96)
-        private fun fields(action: BookAction) = (listOf("version","date").filterNot { it == "date" && action == BookAction.UNDO_MOVE } + when(action) {
+        private fun fields(action: BookAction) = (listOf("version","date").filterNot { it == "date" && action in setOf(BookAction.UNDO_MOVE,BookAction.RENAME,BookAction.BUDGET,BookAction.CLEAR_BUDGET) } + when(action) {
             BookAction.HABIT -> listOf("title")
             BookAction.ITEM -> listOf("title","place")
             BookAction.EXPENSE -> listOf("title","amount","category","currency")
             BookAction.MOVE -> listOf("id","place")
+            BookAction.CORRECT -> listOf("id","title","amount","category","currency")
+            BookAction.RENAME -> listOf("id","title")
+            BookAction.BUDGET, BookAction.CLEAR_BUDGET -> listOf("month","amount","currency")
             else -> listOf("id")
         }).associateWith { text }
         private fun tool(id: String,description: String,properties: Map<String,Any>,required: List<String> = properties.keys.toList()) =
             ToolDefinition(id,id,description,mapOf("type" to "object","properties" to properties,
                 "required" to required,"additionalProperties" to false))
         internal val catalogue = listOf(tool(LIST,
-            "Read local Planner habits, belongings with locations or Sheets expenses and currency totals. Six rows per page. Use YYYY-MM for expenses, default this month. Pass version for subsequent offsets.",
+            "Read local Planner habits, belongings with locations or Sheets expenses and currency totals. Omit query for monthly limits. For six monthly totals ending in month, include trendCurrency as one ISO code without a query. Habit streak includes consecutive days through today or yesterday. Six rows per page. Use YYYY-MM for expenses, default this month. Pass version for subsequent offsets.",
             mapOf("kind" to mapOf("type" to "string","enum" to BookKind.entries.map { it.name }),
-                "version" to text,"month" to text,"query" to text,"offset" to mapOf("type" to "integer","minimum" to 0,"maximum" to 3000)),listOf("kind"))) +
+                "version" to text,"month" to text,"query" to text,"trendCurrency" to text,"offset" to mapOf("type" to "integer","minimum" to 0,"maximum" to 3000)),listOf("kind"))) +
             actions.map { (id,action) ->
                 val summary = when(action) {
                     BookAction.HABIT -> "Add a daily habit."
@@ -120,6 +145,10 @@ internal class DailyBookTools(private val context: Context, private val foregrou
                     BookAction.UNCHECK -> "Undo the chosen day's habit check-in."
                     BookAction.MOVE -> "Save a new location for this belonging."
                     BookAction.UNDO_MOVE -> "Revert the latest location change."
+                    BookAction.CORRECT -> "Correct one expense. Keep its exact ID, receipt and any unchanged fields from the list."
+                    BookAction.RENAME -> "Rename one habit or belonging. Keep its history."
+                    BookAction.CLEAR_BUDGET -> "Remove the exact existing ISO currency limit for YYYY-MM with the amount from the current unfiltered list. Leaves expenses intact."
+                    BookAction.BUDGET -> "Set or replace the monthly spending limit for one ISO currency. Read all limits first. Use month YYYY-MM. No future months."
                     BookAction.EXPENSE -> "Add one reviewed expense to the local monthly ledger with decimal amount and ISO currency code."
                     else -> error("Unsupported action")
                 }
@@ -130,10 +159,10 @@ internal class DailyBookTools(private val context: Context, private val foregrou
             if (definition.name !in names) return null
             val read = definition.name == LIST
             val create = actions[definition.name] in listOf(BookAction.HABIT,BookAction.ITEM,BookAction.EXPENSE)
-            val shape = if (read) mapOf("version" to "string","today" to "string","count" to "integer","rows" to "array","totals" to "object")
+            val shape = if (read) mapOf("version" to "string","today" to "string","count" to "integer","rows" to "array","totals" to "object","month" to "string","limits" to "object","trend" to "object","trendCurrency" to "string")
                 else mapOf("version" to "string","today" to "string","id" to "string","changed" to "boolean","present" to "boolean")
             return ToolDescriptor(id = ToolId(definition.name),definition = definition,category = ToolCategory.HOST_CONTROL,
-                keywords = setOf("habit","check in","belonging","location","expense","receipt","planner","привычка","расход","izdevumi","wydatek"),
+                keywords = setOf("habit","check in","belonging","location","expense","receipt","budget","limit","rename","correct","planner","привычка","расход","izdevumi","wydatek"),
                 security = if (read) ToolSecurityPolicy.READ_ONLY else ToolSecurityPolicy(ToolRiskClass.REVERSIBLE,
                     ConfirmationPolicy.ALWAYS,ReplaySafety.NEVER_REPLAY),
                 execution = ToolExecutionPolicy(maxOutputChars = 16000),

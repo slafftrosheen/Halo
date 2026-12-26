@@ -170,6 +170,19 @@ internal suspend fun readScanWithVision(bitmap: Bitmap, allowRemote: Boolean = t
 internal fun scanModelParagraphs(text: String): List<HaloScanLine> = text.split(Regex("\\n\\s*\\n"))
     .map(String::trim).filter(String::isNotEmpty).take(100).mapIndexed { index, paragraph -> HaloScanLine(paragraph, null, index) }
 
+// Native OCR can change the generation ID even on a read. Never lend it the
+// reviewed page, whose generation guards edits between review and export.
+internal suspend fun scanPaperFrameText(page: Bitmap, validate: suspend () -> Unit = {}): List<HaloScanLine> {
+    val input = withContext(Dispatchers.Default) { requireNotNull(page.copy(Bitmap.Config.ARGB_8888, false)) }
+    try {
+        validate()
+        return scanFrameText(input)
+    } finally {
+        // scanFrameText awaits the native task even on cancellation.
+        input.recycle()
+    }
+}
+
 internal suspend fun scanFrameText(bitmap: Bitmap): List<HaloScanLine> {
     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     try {
@@ -229,7 +242,7 @@ internal fun captureFileUri(context: Context, file: File) =
 internal suspend fun keepScanPdf(context: Context, pages: List<Bitmap>): String {
     require(pages.size in 1..8)
     val transcripts = pages.map { bitmap ->
-        try { readScanWithVision(bitmap) ?: scanFrameText(bitmap).joinToString("\n") { it.text }.take(12_000) }
+        try { readScanWithVision(bitmap) ?: scanPaperFrameText(bitmap).joinToString("\n") { it.text }.take(12_000) }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { "" }
     }

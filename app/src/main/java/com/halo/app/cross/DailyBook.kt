@@ -22,7 +22,39 @@ internal data class BookRow(val id: String, val kind: BookKind, val title: Strin
     val category: String = "", val currency: String = "", val amount: String = "",
     val checks: Set<LocalDate> = emptySet(), val moves: List<Move> = emptyList(), val receipt: String = "")
 
-internal data class BookState(val version: String = "empty", val rows: List<BookRow> = emptyList()) {
+internal data class SpendingLimit(val month: YearMonth, val currency: String, val amount: String) {
+    val id get() = "$month/$currency"
+}
+
+internal fun moneyValue(input: String,currency: String): BigDecimal {
+    val digits = Currency.getInstance(currency.uppercase()).defaultFractionDigits
+    require(digits in 0..4)
+    val amount = input.trim().replace(',','.')
+    require(amount.matches(Regex("[0-9]{1,10}(\\.[0-9]{1,4})?")))
+    return amount.toBigDecimal().setScale(digits,java.math.RoundingMode.UNNECESSARY).also { require(it.signum() > 0) }
+}
+
+internal fun BookRow.streak(today: LocalDate): Int {
+    val start = if (today in checks) today else today.minusDays(1)
+    var days = 0
+    while (start.minusDays(days.toLong()) in checks) days++
+    return days
+}
+
+internal fun BookRow.matches(term: String) = title.contains(term,true) || category.contains(term,true) ||
+    currency.equals(term,true) || moves.lastOrNull()?.place?.contains(term,true) == true
+
+internal data class BookState(val version: String = "empty", val rows: List<BookRow> = emptyList(),
+    val limits: List<SpendingLimit> = emptyList()) {
+    fun trend(end: YearMonth, currency: String): List<Pair<YearMonth,BigDecimal>> {
+        val byMonth = rows.filter { it.kind == BookKind.EXPENSE && it.currency == currency }
+            .groupBy { YearMonth.from(it.day) }
+        return (5L downTo 0L).map { offset ->
+            val month = end.minusMonths(offset)
+            month to byMonth[month].orEmpty().sumOf { it.amount.toBigDecimal() }
+        }
+    }
+
     fun breakdown(month: YearMonth): Map<String, Map<String, BigDecimal>> =
         rows.filter { it.kind == BookKind.EXPENSE && YearMonth.from(it.day) == month }
             .groupBy { it.currency }.toSortedMap().mapValues { (_, rows) ->
@@ -35,7 +67,33 @@ internal data class BookState(val version: String = "empty", val rows: List<Book
         fun field(text: String): String = text.trim().also {
             require(it.length in 1..96 && it.none { c -> c.isISOControl() || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' })
         }
+        fun expense(template: BookRow): BookRow = template.copy(
+            title = field(change.title),day = change.day,currency = change.currency.uppercase(),
+            amount = moneyValue(change.amount,change.currency).toPlainString(),category = field(change.category))
         val update = when (change.action) {
+            BookAction.BUDGET, BookAction.CLEAR_BUDGET -> {
+                val month = YearMonth.from(change.day)
+                val code = Currency.getInstance(change.currency.uppercase()).currencyCode
+                val previous = limits.singleOrNull { it.month == month && it.currency == code }
+                if (change.action == BookAction.CLEAR_BUDGET) {
+                    require(previous != null && previous.amount == moneyValue(change.amount,code).toPlainString())
+                    return copy(version = next,limits = limits - previous)
+                }
+                val limit = SpendingLimit(month,code,moneyValue(change.amount,code).toPlainString())
+                if (limit == previous) return this
+                require(previous != null || limits.size < 1200)
+                return copy(version = next, limits = limits.filterNot { it.id == limit.id } + limit)
+            }
+            BookAction.RENAME -> {
+                require(row != null && row.kind != BookKind.EXPENSE)
+                val title = field(change.title)
+                require(rows.none { it.kind == row.kind && it.id != row.id && it.title.equals(title,true) })
+                row.copy(title = title)
+            }
+            BookAction.CORRECT -> {
+                require(row != null && row.kind == BookKind.EXPENSE)
+                expense(row)
+            }
             BookAction.HABIT, BookAction.ITEM, BookAction.EXPENSE -> {
                 require(change.id.isEmpty() && rows.size < 3000)
                 val kind = BookKind.valueOf(change.action.name)
@@ -48,13 +106,7 @@ internal data class BookState(val version: String = "empty", val rows: List<Book
                     BookKind.EXPENSE -> {
                         require(change.receipt.isEmpty() || (change.receipt.matches(Regex("[0-9a-f]{64}")) &&
                             (change.allowDuplicate || rows.none { it.receipt == change.receipt })))
-                        val code = Currency.getInstance(change.currency.uppercase())
-                        require(code.defaultFractionDigits in 0..4)
-                        val amount = change.amount.replace(',','.')
-                        require(amount.matches(Regex("[0-9]{1,10}(\\.[0-9]{1,4})?")))
-                        val value = amount.toBigDecimal().setScale(code.defaultFractionDigits, java.math.RoundingMode.UNNECESSARY)
-                        require(value.signum() > 0)
-                        new.copy(currency = code.currencyCode, amount = value.toPlainString(), category = field(change.category), receipt = change.receipt)
+                        expense(new.copy(receipt = change.receipt))
                     }
                 }
             }
@@ -76,14 +128,15 @@ internal data class BookState(val version: String = "empty", val rows: List<Book
             }
             BookAction.REMOVE -> {
                 require(row != null)
-                return BookState(next, rows - row)
+                return copy(version = next, rows = rows - row)
             }
         }
-        return BookState(next, listOf(update) + rows.filterNot { it.id == update.id })
+        if (row == update) return this
+        return copy(version = next, rows = listOf(update) + rows.filterNot { it.id == update.id })
     }
 }
 
-internal enum class BookAction { HABIT, ITEM, EXPENSE, CHECK, UNCHECK, MOVE, UNDO_MOVE, REMOVE }
+internal enum class BookAction { HABIT, ITEM, EXPENSE, CHECK, UNCHECK, MOVE, UNDO_MOVE, REMOVE, RENAME, CORRECT, BUDGET, CLEAR_BUDGET }
 internal data class BookEdit(val action: BookAction, val day: LocalDate, val id: String = "",
     val title: String = "", val place: String = "", val amount: String = "", val currency: String = "", val category: String = "",
     val receipt: String = "", val allowDuplicate: Boolean = false)
@@ -117,7 +170,10 @@ internal fun BookState.encodeBook(): ByteArray {
         .put("receipt",r.receipt).put("day",r.day.toString()).put("amount",r.amount).put("currency",r.currency).put("category",r.category)
         .put("checks",JSONArray(r.checks.map { it.toString() }))
         .put("moves",JSONArray(r.moves.map { JSONObject().put("day",it.date.toString()).put("place",it.place) })))
-    return JSONObject().put("version",version).put("rows",data).toString().encodeToByteArray()
+    val budgets = JSONArray(limits.map {
+        JSONObject().put("month",it.month.toString()).put("currency",it.currency).put("amount",it.amount)
+    })
+    return JSONObject().put("version",version).put("rows",data).put("limits",budgets).toString().encodeToByteArray()
 }
 
 internal fun decodeBook(bytes: ByteArray): BookState {
@@ -128,6 +184,8 @@ internal fun decodeBook(bytes: ByteArray): BookState {
             LocalDate.parse(obj.getString("day")),obj.getString("category"),obj.getString("currency"),
             obj.getString("amount"),List(dates.length()) { LocalDate.parse(dates.getString(it)) }.toSet(),
             obj.getJSONArray("moves").objects().map { Move(LocalDate.parse(it.getString("day")),it.getString("place")) },obj.optString("receipt",""))
+    }, (if (doc.has("limits")) doc.getJSONArray("limits").objects() else emptyList()).map {
+        SpendingLimit(YearMonth.parse(it.getString("month")),it.getString("currency"),it.getString("amount"))
     })
 }
 

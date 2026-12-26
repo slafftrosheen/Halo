@@ -65,6 +65,65 @@ class CrossAppTest {
         assertEquals(all,decodeBook(all.encodeBook()))
     }
 
+    @Test fun correctionsPreserveReceiptAndMonthlyLimits() {
+        val march = YearMonth.from(today)
+        val add = BookEdit(BookAction.EXPENSE,today,title = "Bus",amount = "2.50",currency = "EUR",
+            category = "Travel",receipt = receiptKey("ride"))
+        val budget = BookEdit(BookAction.BUDGET,today,currency = "EUR",amount = "120")
+        val first = BookState().apply(add,today,"ride").apply(budget,today,"v2")
+        val corrected = first.apply(add.copy(action = BookAction.CORRECT,id = "ride",amount = "5,55",receipt = ""),today,"v3")
+        assertEquals(first.rows.single().receipt,corrected.rows.single().receipt)
+        assertEquals("ride",corrected.rows.single().id)
+        assertEquals("5.55",corrected.trend(march,"EUR").last().second.toPlainString())
+        assertEquals("120.00",corrected.limits.single().amount)
+        assertEquals(corrected,decodeBook(corrected.encodeBook()))
+        assertSame(corrected,corrected.apply(budget,today,"ignored"))
+        val other = corrected.apply(add.copy(currency = "USD",receipt = ""),today,"usd")
+        assertEquals("5.55",other.trend(march,"EUR").last().second.toPlainString())
+        assertEquals("2.50",other.trend(march,"USD").last().second.toPlainString())
+        assertEquals(march.minusMonths(5),other.trend(march,"USD").first().first)
+        val remove = budget.copy(action = BookAction.CLEAR_BUDGET)
+        assertTrue(runCatching { other.apply(remove.copy(amount = "80"),today,"wrong") }.isFailure)
+        val cleared = other.apply(remove,today,"cleared")
+        assertTrue(cleared.limits.isEmpty())
+        assertEquals(other.rows,cleared.rows)
+        assertTrue(runCatching { moneyValue("1.20","JPY") }.isFailure)
+        assertTrue(runCatching { other.apply(budget.copy(amount = "-12"),today,"bad") }.isFailure)
+        val oldJson = """{"version":"legacy","rows":[]}""".encodeToByteArray()
+        assertTrue(decodeBook(oldJson).limits.isEmpty())
+    }
+
+    @Test fun habitRenameKeepsCheckInsAndLocationHistory() {
+        val first = BookEdit(BookAction.HABIT,today.minusDays(7),title = "Read")
+        val record = BookState().apply(first,today,"id")
+            .apply(BookEdit(BookAction.CHECK,today.minusDays(2),"id"),today,"v2")
+            .apply(BookEdit(BookAction.CHECK,today.minusDays(1),"id"),today,"v3")
+            .apply(BookEdit(BookAction.RENAME,today,"id","Study"),today,"v4")
+        assertTrue(record.rows.single().matches("STUD"))
+        assertEquals(2,record.rows.single().streak(today))
+        assertEquals(0,record.rows.single().streak(today.plusDays(1)))
+        assertTrue(runCatching { record.apply(first.copy(title = "STUDY"),today,"id2") }.isFailure)
+        val bag = record.apply(BookEdit(BookAction.ITEM,today,title = "Bag",place = "Door"),today,"bag")
+            .apply(BookEdit(BookAction.MOVE,today,"bag",place = "Office"),today,"v5")
+            .apply(BookEdit(BookAction.RENAME,today,"bag","Backpack"),today,"v6")
+        assertTrue(bag.rows.first().matches("office"))
+        assertEquals(2,bag.rows.first().moves.size)
+    }
+
+    @Test fun dailyRegistryRequiresExplicitApprovalForEveryMutation() = runBlocking {
+        val host = DailyBookTools(org.robolectric.RuntimeEnvironment.getApplication()) { true }
+        val definitions = host.definitions()
+        val registry = ToolRegistry(listOf(host),definitions.map { requireNotNull(HaloToolDescriptors.assistant(it)) })
+        assertTrue(registry.operabilityReport(listOf(ToolFeatureOperability("daily",DailyBookTools.names))).isEmpty())
+        for (name in DailyBookTools.names - DailyBookTools.LIST) {
+            val descriptor = requireNotNull(registry.descriptor(name))
+            assertEquals(setOf("version"),descriptor.operability?.sourceVersionArguments)
+            assertEquals(ReplaySafety.NEVER_REPLAY,descriptor.security.replaySafety)
+            val call = com.halo.sdk.provider.ToolCall("test",name,emptyMap())
+            assertTrue(host.execute(call) is ToolExecutionResult.Rejected)
+        }
+    }
+
     @Test fun staleEditsAndRevocation() = runBlocking {
         val root = folder.newFolder()
         val add = BookEdit(BookAction.HABIT,today,title = "Read")
