@@ -75,7 +75,9 @@ internal fun HaloRecordExportFlow(
     val wavePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(HaloRecordExportFormat.AUDIO.mimeType), ::complete)
     val textPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(HaloRecordExportFormat.TRANSCRIPT.mimeType), ::complete)
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(HaloRecordExportFormat.SUBTITLES.mimeType), ::complete)
-    if (show && audio != null && selection != null) HaloRecordExportMenu(captions.isNotEmpty(), onChoose = { format ->
+    val vttPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(HaloRecordExportFormat.WEBVTT.mimeType), ::complete)
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(HaloRecordExportFormat.TIMELINE.mimeType), ::complete)
+    if (show && audio != null && selection != null) HaloRecordExportMenu(haloRecordCaptionLines(captions,selection).any { it.text.isNotBlank() }, onChoose = { format ->
         onClose()
         if (allowReview) {
             val payload: String? = if (format == HaloRecordExportFormat.AUDIO) null
@@ -100,6 +102,8 @@ internal fun HaloRecordExportFlow(
                     HaloRecordExportFormat.AUDIO -> wavePicker.launch(name)
                     HaloRecordExportFormat.TRANSCRIPT -> textPicker.launch(name)
                     HaloRecordExportFormat.SUBTITLES -> subtitlePicker.launch(name)
+                    HaloRecordExportFormat.WEBVTT -> vttPicker.launch(name)
+                    HaloRecordExportFormat.TIMELINE -> csvPicker.launch(name)
                 }
             } catch (_: Exception) {
                 pending = null
@@ -121,7 +125,18 @@ private suspend fun saveRecordExport(context: Context, destination: Uri, ticket:
         val stream = java.security.DigestOutputStream(raw,expected)
         val text: String? = review.payload
         if (text == null) writeHaloRecordWave(review.audio, review.window, stream, ::allowed)
-        else stream.write(text.encodeToByteArray())
+        else {
+            val bytes = text.encodeToByteArray()
+            var offset = 0
+            while (offset < bytes.size) {
+                currentCoroutineContext().ensureActive()
+                allowed()
+                check(review.audio.isCurrent())
+                val count = minOf(32768,bytes.size-offset)
+                stream.write(bytes,offset,count)
+                offset += count
+            }
+        }
         stream.flush()
     }
     allowed()

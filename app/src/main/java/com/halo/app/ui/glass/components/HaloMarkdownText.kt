@@ -64,13 +64,13 @@ fun HaloMarkdownText(
                 val pins = if (rich && block.language.equals("halo-map", true))
                     remember(block) { parseChatMap(block.text) } else null
                 val plot = rich && block.isPlot()
-                if (deck != null || pins != null || plot) visualCount++
+                if (deck != null || pins != null || plot || (rich && block.language.lowercase() in setOf("csv","json","halo-palette","srt","vtt","webvtt"))) visualCount++
                 key(LocalChatTableOwner.current, index, block.language) {
                     when {
                         deck != null -> ChatDeck(deck)
                         pins != null -> ChatMap(pins)
                         plot -> com.halo.app.ui.cards.ChatPlot(block.text)
-                        else -> CodeBlock(block.text, block.language, allowWebContent && ready, ready && inChat)
+                        else -> CodeBlock(block.text, block.language, allowWebContent && ready, ready && inChat, rich)
                     }
                 }
                 continue
@@ -199,7 +199,7 @@ internal fun splitHaloMarkdown(markdown: String): List<HaloMarkdownBlock> = buil
 }
 
 @Composable
-private fun CodeBlock(code: String, language: String, allowWebContent: Boolean, tools: Boolean) {
+private fun CodeBlock(code: String, language: String, allowWebContent: Boolean, tools: Boolean, rich: Boolean) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var showPreview by remember(code) { mutableStateOf(false) }
@@ -226,7 +226,26 @@ private fun CodeBlock(code: String, language: String, allowWebContent: Boolean, 
                 Text(stringResource(if (wrap) R.string.preview_unwrap else R.string.preview_wrap))
             }
         }
-        if (tools && !showPreview) BoxForTextTools(code)
+        if (tools && !showPreview) {
+            BoxForTextTools(code)
+            if (rich) key(code) {
+                val mode = when (language.lowercase()) {
+                    "csv" -> com.halo.app.cross.DataMode.CSV
+                    "json" -> com.halo.app.cross.DataMode.JSON
+                    "vtt","webvtt","srt" -> com.halo.app.cross.DataMode.CUES
+                    "halo-palette" -> com.halo.app.cross.DataMode.COLORS
+                    else -> null
+                }
+                if (mode != null) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    com.halo.app.cross.InlineDataButton(code,initial = mode,label = when (mode) {
+                        com.halo.app.cross.DataMode.CSV -> "Explore table"
+                        com.halo.app.cross.DataMode.JSON -> "Explore JSON"
+                        com.halo.app.cross.DataMode.CUES -> "Subtitles"
+                        else -> "Contrast and gradients"
+                    })
+                }
+            }
+        }
         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (showPreview && canPreview) {
             AndroidView(factory = { context ->

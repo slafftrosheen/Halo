@@ -4,6 +4,7 @@ package com.halo.cognition.language
 enum class HaloRequest(val reason: ToolActionReason = ToolActionReason.WORKSPACE_LOOKUP) {
     SKILLS, SOURCES(ToolActionReason.SOURCE_LOOKUP), ARTICLES(ToolActionReason.SOURCE_LOOKUP),
     LIBRARY, MEMORIES, STUDIO, CANVAS, STUDY_SESSIONS, MAPS, CLOCKS, ROUTINES, SCAN, RECORD, KNOWLEDGE,
+    CUE_PREVIEW, TEXT_PASS, CSV_PREVIEW, JSON_PREVIEW, COLOR_PAIR,
     SCAN_PRIVACY, EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CONVERT, OUTLINE,
     PLANNER, FOCUS, PAGES, DEVICES, PROVIDERS, VOICES, OUTPUT_VOICES, CHATS, PROCEDURES, WIDGETS, TRANSLATE,
     NOTE_EDIT(ToolActionReason.ACTION_INTENT), CANVAS_EDIT(ToolActionReason.ACTION_INTENT),
@@ -48,6 +49,23 @@ object HaloRequests {
         fun bind(kind: HaloRequest, vararg patterns: String) {
             for (pattern in patterns) add(Regex(pattern) to kind)
         }
+        bind(HaloRequest.CUE_PREVIEW,
+            "(?:check|search|inspect|review|explore) (?:these |the )?(?:subtitles|webvtt|srt|vtt)(?: .+)?",
+            "(?:проверь субтитры|pārbaudi subtitrus|sprawdź napisy)(?: .+)?")
+        bind(HaloRequest.TEXT_PASS,
+            "(?:count (?:the )?words in|estimate (?:the )?reading time for|remove duplicate lines from|sort (?:these |the )?lines in|extract (?:the )?links from|mask sensitive lines in|clean (?:the )?spacing in|make a checklist from) .+",
+            "(?:посчитай слова в|удали повторяющиеся строки из|извлеки ссылки из|скрой личные данные в тексте) .+",
+            "(?:saskaiti vārdus|izvelc saites no|noņem dublikātus no) .+",
+            "(?:policz słowa w|usuń duplikaty z|wyodrębnij linki z) .+")
+        bind(HaloRequest.CSV_PREVIEW,
+            "(?:inspect|summari[sz]e|analyse|analyze|sort|filter|total) (?:this |the )?csv(?: .+)?",
+            "(?:проверь|проанализируй|отсортируй|analizē|pārbaudi|sprawdź|przeanalizuj) csv(?: .+)?")
+        bind(HaloRequest.JSON_PREVIEW,
+            "(?:inspect|explore|validate|list fields in|find fields in|check) (?:this |the )?json(?: .+)?",
+            "(?:проверь|покажи поля|pārbaudi|sprawdź) json(?: .+)?")
+        bind(HaloRequest.COLOR_PAIR,
+            "(?:check|compare|calculate|measure) (?:the )?(?:colou?r )?contrast (?:of |between |for )?.+",
+            "(?:проверь контраст|pārbaudi kontrastu|sprawdź kontrast) .+")
         bind(HaloRequest.SCAN_PRIVACY,
             "(?:find|look for|locate) (?:private|sensitive|personal) (?:information|details|data|lines) (?:on|in) (?:my |the |this |the current )?(?:scan|document|paper|scanned pages)",
             "(?:check|review) (?:this |my |the )?(?:scan|paper|document) for (?:private|sensitive|personal) (?:information|data|details)",

@@ -50,7 +50,7 @@ internal fun textCard(input: String,theme: Int): Pair<Bitmap,ByteArray> {
 internal fun TextDeskButton(source: String) {
     if (!Graph.crossToolsAvailable) return
     var show by remember(source) { mutableStateOf(false) }
-    if (source.isNotBlank()) TextButton({ show = true }) { Text(uiText("Reading and text cards")) }
+    if (source.isNotBlank()) TextButton({ show = true }) { Text(uiText("Reading, text and data")) }
     if (show) TextDesk(source) { show = false }
 }
 
@@ -60,25 +60,26 @@ internal fun TextDesk(source: String,close: () -> Unit) {
     val ready by Graph.kidsPreferences.loadedState.collectAsState()
     val kids by Graph.kidsPreferences.enabled.collectAsState()
     if (!ready || kids) { LaunchedEffect(Unit) { close() }; return }
-    var tab by remember { mutableIntStateOf(0) }
-    Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn)) {
+    var tab by remember(source) { mutableIntStateOf(0) }
+    key(source) { Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(close) { Text(uiText("Close")) }
-                    listOf("Read along","Text card","Pick one").forEachIndexed { index,name ->
+                    listOf("Read along","Text and data","Text card","Pick one").forEachIndexed { index,name ->
                         FilterChip(index == tab,{ tab = index },label = { Text(uiText(name)) })
                     }
                 }
                 when (tab) {
                     0 -> ReadAlong(source)
-                    1 -> QuoteCopy(source)
-                    2 -> PickOne(source)
+                    1 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { DataWorkbench(source) }
+                    2 -> QuoteCopy(source)
+                    3 -> PickOne(source)
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable

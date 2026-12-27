@@ -41,4 +41,10 @@ class ChatVisualizationHintTest {
         assertTrue(chatVisualizationHint("Make flashcards")!!.contains("## Flip"))
         assertNull(chatVisualizationHint("I have a question about photography"))
     }
+
+    @Test fun dataFencesAreExplicitAndSeparateFromCode() {
+        assertTrue(chatVisualizationHint("Make a color palette for a cafe")!!.contains("halo-palette"))
+        assertTrue(chatVisualizationHint("Show an interactive CSV table")!!.contains("closed csv"))
+        assertFalse(chatVisualizationHint("Make a Python color palette editor").orEmpty().contains("halo-palette"))
+    }
 }

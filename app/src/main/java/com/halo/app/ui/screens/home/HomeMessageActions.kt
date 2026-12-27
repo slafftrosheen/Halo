@@ -25,7 +25,7 @@ internal fun HomeMessageActions(onCopy: () -> Unit, onShare: () -> Unit,
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text(uiText("Copy")) }, onClick = { expanded = false; onCopy() })
             DropdownMenuItem(text = { Text(uiText("Share")) }, onClick = { expanded = false; onShare() })
-            if (!reading.isNullOrBlank()) DropdownMenuItem(text = { Text(uiText("Reading and text cards")) },
+            if (!reading.isNullOrBlank()) DropdownMenuItem(text = { Text(uiText("Reading, text and data")) },
                 onClick = { expanded = false; textOpen = true })
             onRead?.let { action -> DropdownMenuItem(text = { Text(uiText("Read aloud")) }, onClick = { expanded = false; action() }) }
             onSave?.let { action -> DropdownMenuItem(text = { Text(uiText("Save to Notebook")) }, onClick = { expanded = false; action() }) }

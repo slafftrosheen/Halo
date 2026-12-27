@@ -9,8 +9,9 @@ import com.halo.sdk.runtime.skills.SkillToolDefinition
 internal fun hostActionSkills(): List<SkillDescriptor> = listOf(
     hostActionSkill(
         "halo.workspace.actions", "Workspace actions", SkillCategory.WORKSPACE,
-        "Manage habits, belongings, expenses and limits, inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
+        "Explore CSV and JSON, review colors and text, manage habits, belongings, expenses and limits, inspect and link memory pages, update Library items, find photos, translate text, control an active recording and prepare a file export.",
         SkillRisk.READ_ONLY to listOf(
+            "halo_inspect_captions", "halo_transform_excerpt", "halo_explore_csv", "halo_inspect_json", "halo_color_pair",
             "halo_review_excerpt", "halo_compare_excerpts", "halo_pick_line",
             "halo_daily_list", "halo_memory_page_connections", "halo_record_status", "halo_scan_translation_status",
             "halo_translate_text", "halo_file_export_status",

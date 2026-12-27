@@ -127,8 +127,9 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
                         Text(stringResource(R.string.preview_plain), style = MaterialTheme.typography.labelMedium)
                         ChatDeck(item.slides)
                     }
-                    is Preview.Archive -> ArchivePreview(item.rows)
+                    is Preview.Archive -> ArchivePreview(item.rows,source.uri)
                     is Preview.Text -> {
+                        com.halo.app.cross.InlineDataButton(item.sample,source.uri)
                         TextPreviewTools(item.sample.take(16384), truncated = item.sample.length > 16384)
                         var expanded by remember { mutableStateOf(false) }
                         val excerpt = remember(item) { item.sample.lineSequence().take(12).joinToString("\n").take(1024) }

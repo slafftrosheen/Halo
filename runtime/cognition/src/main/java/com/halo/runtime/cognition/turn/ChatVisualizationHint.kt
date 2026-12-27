@@ -29,6 +29,10 @@ internal fun chatVisualizationHint(request: String): String? {
         if (htmlRequest.containsMatchIn(text) && programIntent.containsMatchIn(text))
             return "Use a closed html or svg Markdown fence for the requested static preview. " +
                 "Use inline CSS only. Scripts, navigation, external resources and network access are disabled."
+        if (Regex("""(?iu)\b(colou?r palette|gradient palette|палитр\p{L}* цветов|krāsu palet\p{L}*|palet\p{L}* kolorów)\b""").containsMatchIn(text))
+            return "Use a closed halo-palette Markdown fence with 2 to 12 distinct #RRGGBB colors, one per line. Put the background first and text second for interactive contrast and gradients."
+        if (Regex("""(?iu)\b(interactive csv|csv table|таблиц\p{L}* csv|csv tabul\p{L}*|tabel\p{L}* csv)\b""").containsMatchIn(text))
+            return "For interactive data, put a rectangular table with a header in a closed csv Markdown fence. Use commas, quote embedded delimiters and escape double quotes by doubling. No formulas. Up to 64 columns, 1000 rows and 16000 characters."
         if (deckRequest.containsMatchIn(text)) return "For a requested slide deck, use one closed Markdown fence labelled halo-slides. " +
             "Start each slide with # Title then up to 8 short lines using - for bullets. Separate slides with --- alone on a line. " +
             "Use at most 24 slides in the user's language. This renders in chat only."

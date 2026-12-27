@@ -7,6 +7,8 @@ import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -242,5 +244,58 @@ class CrossDeviceTest {
         }
         compose.onNodeWithText("Line").performClick().assertIsSelected()
         compose.onNodeWithText("Wave").performClick().assertIsSelected()
+    }
+
+    @Test fun tableFromJsonSwitchesToChartAt320dp() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    DataWorkbench("""[{"Item":"Tea","Amount":-2},{"Item":"Coffee","Amount":7}]""",initial = DataMode.JSON)
+                }
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Table").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Table").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Amount").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Amount").onFirst().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Bar chart").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Bar chart").performScrollTo().performClick()
+        compose.onNodeWithText("Tea  ·  -2").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Coffee  ·  7").performScrollTo().performClick()
+        compose.onNodeWithText("Item  ·  Coffee",substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun colorCssAndPixelsAgreeWithDirection() {
+        val png = gradientPng(Color.RED,Color.BLUE,true)
+        val decoded = BitmapFactory.decodeByteArray(png,0,png.size)
+        assertEquals(1200,decoded.width)
+        assertEquals(600,decoded.height)
+        assertTrue(Color.red(decoded.getPixel(1100,0)) > 250)
+        assertTrue(Color.blue(decoded.getPixel(50,599)) > 250)
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    DataWorkbench("#FF0000\n#0000FF",initial = DataMode.COLORS)
+                }
+            }
+        }
+        compose.onNodeWithText("Vertical").performScrollTo().performClick()
+        compose.onNodeWithText("Swap colors").performScrollTo().performClick()
+        compose.onNodeWithText("linear-gradient(180deg, #0000FF, #FF0000)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun excerptToolsRespectLocalAuthorityAndReturnComputedResults() = runBlocking {
+        val host = com.halo.app.di.tools.host.InlineReviewTools(InstrumentationRegistry.getInstrumentation().targetContext) { true }
+        val call = ToolCall("csv","halo_explore_csv",mapOf("text" to "Day,Value\nMon,4\nTue,9",
+            "column" to "2","filter" to "","order" to "DESC"))
+        assertTrue(host.execute(call) is ToolExecutionResult.Rejected)
+        withContext(RunToolScope(AgentRunId("remote"),targetIsLocal = false)) {
+            assertTrue(host.execute(call) is ToolExecutionResult.Rejected)
+        }
+        withContext(RunToolScope(AgentRunId("local"))) {
+            val result = host.execute(call) as ToolExecutionResult.Success
+            assertEquals("13",JSONObject(result.output).getString("total"))
+            assertEquals("9",JSONObject(result.output).getJSONArray("preview").getString(0))
+        }
     }
 }

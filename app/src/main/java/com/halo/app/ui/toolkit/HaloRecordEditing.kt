@@ -113,6 +113,8 @@ internal enum class HaloRecordExportFormat(val nameWithExtension: String, val mi
     AUDIO("Voice recording.wav", "audio/wav"),
     TRANSCRIPT("Voice recording.txt", "text/plain"),
     SUBTITLES("Voice recording.srt", "application/x-subrip"),
+    WEBVTT("Voice recording.vtt", "text/vtt"),
+    TIMELINE("Voice recording.csv", "text/csv"),
 }
 
 internal data class HaloRecordExportReview(val audio: HaloRecordAudio, val window: HaloRecordWindow,
@@ -125,6 +127,8 @@ internal fun haloRecordTextExport(captions: List<HaloRecordCaption>, window: Hal
     format: HaloRecordExportFormat, speakerPrefix: String): String {
     require(format != HaloRecordExportFormat.AUDIO)
     val lines = haloRecordCaptionLines(captions, window)
+    val vtt = format == HaloRecordExportFormat.WEBVTT
+    val csv = format == HaloRecordExportFormat.TIMELINE
     return buildString {
         var index = 0
         lines.forEachIndexed { position, caption ->
@@ -133,7 +137,18 @@ internal fun haloRecordTextExport(captions: List<HaloRecordCaption>, window: Hal
             val words = caption.text.replace(Regex("\\s+"), " ").trim()
             if (words.isBlank() || end <= start) return@forEachIndexed
             val line = caption.speaker?.let { "$speakerPrefix $it: $words" } ?: words
-            if (format == HaloRecordExportFormat.SUBTITLES) {
+            if (vtt) {
+                if (index++ == 0) append("WEBVTT\n\n")
+                append(haloSubtitleClock(start).replace(',','.')).append(" --> ")
+                append(haloSubtitleClock(end).replace(',','.')).append('\n')
+                append(line.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")).append("\n\n")
+            } else if (csv) {
+                if (index++ == 0) append("Start ms,End ms,Speaker,Text\r\n")
+                val safe = if (words.trimStart { it.isWhitespace() || it == '\uFEFF' }.firstOrNull() in
+                    setOf('=','+','-','@','＝','＋','－','＠')) "'$words" else words
+                append(start).append(',').append(end).append(',').append(caption.speaker?.toString().orEmpty()).append(',')
+                append('"').append(safe.replace("\"","\"\"")).append("\"\r\n")
+            } else if (format == HaloRecordExportFormat.SUBTITLES) {
                 append(++index).append('\n')
                 append(haloSubtitleClock(start)).append(" --> ").append(haloSubtitleClock(end)).append('\n')
                 append(line).append("\n\n")

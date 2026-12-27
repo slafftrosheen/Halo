@@ -39,4 +39,16 @@ class BookLanguageTest {
         assertEquals(HaloRequest.PICK_LINE, HaloRequests.match("pick one from tea or coffee"))
         assertEquals(HaloRequest.PROJECT_COMPARE, HaloRequests.match("compare a with b in the project"))
     }
+
+    @Test fun excerptOperationsRouteFromTextAndFinalSpeech() {
+        for ((request,route) in listOf(
+            "check color contrast between black and white" to HaloRequest.COLOR_PAIR,
+            "inspect this CSV" to HaloRequest.CSV_PREVIEW,
+            "проверь json" to HaloRequest.JSON_PREVIEW,
+            "sprawdź napisy" to HaloRequest.CUE_PREVIEW,
+            "remove duplicate lines from this list" to HaloRequest.TEXT_PASS,
+            "saskaiti vārdus šajā tekstā" to HaloRequest.TEXT_PASS
+        )) assertEquals(request,route,HaloRequests.match(request))
+        assertNotEquals(HaloRequest.JSON_PREVIEW,HaloRequests.match("explain how json works"))
+    }
 }

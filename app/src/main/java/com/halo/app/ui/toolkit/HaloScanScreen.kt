@@ -881,6 +881,7 @@ fun HaloScanScreen(
                             }
                         } else null
                         ScanReadableText(scanText, spoken, highContrast) { read(scanText, it) }
+                        if (!kidsMode && !magnifier) com.halo.app.cross.TextDeskButton(scanText)
                         if (magnifier) Text(uiText("Highlighted words can help you check a label."),
                             style = MaterialTheme.typography.bodySmall)
                     }

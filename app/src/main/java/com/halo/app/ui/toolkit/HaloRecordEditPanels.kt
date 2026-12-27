@@ -91,7 +91,7 @@ internal fun HaloRecordExportMenu(hasWords: Boolean, onChoose: (HaloRecordExport
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             HaloRecordExportFormat.entries.forEach { format ->
                 OutlinedButton(onClick = { onChoose(format) }, enabled = format == HaloRecordExportFormat.AUDIO || hasWords,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(format.label())) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(format.label()) }
             }
             if (!hasWords) Text(stringResource(R.string.halo_record_export_no_words), style = MaterialTheme.typography.bodySmall)
         }
@@ -101,7 +101,7 @@ internal fun HaloRecordExportMenu(hasWords: Boolean, onChoose: (HaloRecordExport
 @Composable
 internal fun HaloRecordExportDialog(review: HaloRecordExportReview, onSave: () -> Unit, onClose: () -> Unit) {
     val lines = remember(review.payload) { review.payload?.lines().orEmpty() }
-    AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(review.format.label())) }, text = {
+    AlertDialog(onDismissRequest = onClose, title = { Text(review.format.label()) }, text = {
         val payload = review.payload
         if (payload == null) Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.halo_record_export_audio_copy))
@@ -144,8 +144,11 @@ internal fun HaloRecordChaptersPanel(chapters: List<HaloRecordChapter>, renamed:
     }, confirmButton = { TextButton(onClose) { Text(uiText("Done")) } })
 }
 
+@Composable
 private fun HaloRecordExportFormat.label() = when (this) {
-    HaloRecordExportFormat.AUDIO -> R.string.halo_record_export_wave
-    HaloRecordExportFormat.TRANSCRIPT -> R.string.halo_record_export_txt
-    HaloRecordExportFormat.SUBTITLES -> R.string.halo_record_export_srt
+    HaloRecordExportFormat.AUDIO -> stringResource(R.string.halo_record_export_wave)
+    HaloRecordExportFormat.TRANSCRIPT -> stringResource(R.string.halo_record_export_txt)
+    HaloRecordExportFormat.SUBTITLES -> stringResource(R.string.halo_record_export_srt)
+    HaloRecordExportFormat.WEBVTT -> uiText("WebVTT subtitles")
+    HaloRecordExportFormat.TIMELINE -> uiText("CSV timeline")
 }

@@ -47,7 +47,21 @@ class WorkspaceTextFormatsTest {
         assertEquals(WorkspaceTextFormat.MARKDOWN, WorkspaceTextFormat.fromFile("notes.MD", "application/octet-stream"))
         assertEquals(WorkspaceTextFormat.TXT, WorkspaceTextFormat.fromFile("notes.txt", "text/plain"))
         assertNull(WorkspaceTextFormat.fromFile("book.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
-        assertNull(WorkspaceTextFormat.fromFile("script.js", "application/javascript"))
+        assertNull(WorkspaceTextFormat.fromFile("script.js.exe", "application/octet-stream"))
+        assertNull(WorkspaceTextFormat.fromFile("program.wasm", "application/wasm"))
+        assertNull(WorkspaceTextFormat.fromFile("script.js", "application/x-executable"))
         assertNull(WorkspaceTextFormat.fromLanguage("csv"))
+    }
+
+    @Test fun sourceCodeAndSubtitlePreviewsStayLiteral() {
+        assertEquals(WorkspaceTextFormat.TXT,WorkspaceTextFormat.fromFile("script.js","application/javascript"))
+        assertNull(WorkspaceTextFormat.fromLanguage("javascript"))
+        val source = "document.title = '<b>literal</b>'"
+        assertEquals(source,WorkspaceTextEncoding.decode(WorkspaceTextEncoding.encode(source)))
+        assertTrue(runCatching { WorkspaceTextEncoding.decode(byteArrayOf(77,90,0,1)) }.isFailure)
+        assertTrue(PreviewFormats.text("captions.SRT","application/octet-stream"))
+        assertTrue(PreviewFormats.text("subtitles","application/x-subrip"))
+        assertTrue(PreviewFormats.text("track.vtt"))
+        assertFalse(PreviewFormats.text("captions.srt.exe"))
     }
 }

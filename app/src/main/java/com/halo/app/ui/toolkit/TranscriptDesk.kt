@@ -53,6 +53,18 @@ internal fun TranscriptDesk(lines: List<HaloRecordCaption>, window: HaloRecordWi
                     OutlinedTextField(query,{ query = it.take(100); selected = -1 },Modifier.fillMaxWidth(),
                         singleLine = true,label = { Text(uiText("Find in transcript")) })
                     LazyColumn(Modifier.weight(1f)) {
+                        if (enabled && visible.isNotEmpty()) item {
+                            val excerpt = remember(visible) {
+                                buildString {
+                                    for (entry in visible) {
+                                        if (isNotEmpty()) append('\n')
+                                        append(entry.value.text)
+                                        if (length > com.halo.app.cross.EXCERPT_LIMIT) break
+                                    }
+                                }
+                            }
+                            com.halo.app.cross.InlineDataButton(excerpt, label = "Tools for matching lines")
+                        }
                         itemsIndexed(visible,key = { _,row -> row.index }) { _, indexed ->
                             val (index,row) = indexed
                             Row {

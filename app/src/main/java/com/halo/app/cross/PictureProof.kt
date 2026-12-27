@@ -41,7 +41,18 @@ import com.halo.app.language.uiText
 import com.halo.app.di.ManualDependencyGraph as Graph
 import kotlinx.coroutines.*
 
-internal fun privateLine(value: String) = Regex("""(?iu)(\S+@\S+\.\S+|(?:\d[ ().+\-/]*){7,}|iban|passport|address|адрес|pase|adrese|password|pin code|пароль|hasło)""").containsMatchIn(value)
+private val privateMarker = Regex("""(?iu)(?:\d[ ().+\-/]*){7}|iban|passport|address|адрес|pase|adrese|password|pin code|пароль|hasło""")
+private val wordToken = Regex("""\S+""")
+internal fun privateLine(value: String): Boolean {
+    if (privateMarker.containsMatchIn(value)) return true
+    if ('@' !in value) return false
+    return wordToken.findAll(value).any {
+        val token = it.value
+        val at = token.indexOf('@',startIndex = 1)
+        val dot = token.lastIndexOf('.',startIndex = token.length - 2)
+        at > 0 && dot > at+1
+    }
+}
 
 // The PDF writer only sees already flattened pixels. Never add OCR, source objects or attachments.
 internal fun picturePdf(image: Bitmap): ByteArray = flattenedPdf(1) { image }
@@ -248,6 +259,11 @@ internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close:
                             }
                             Text(uiText("Flattened image. Original metadata and location are omitted."),style = MaterialTheme.typography.bodySmall)
                             PaletteReview(proof.palette)
+                            var colorsOpen by remember(proof) { mutableStateOf(false) }
+                            TextButton({ colorsOpen = !colorsOpen }) {
+                                Text(uiText(if (colorsOpen) "Close" else "Contrast and gradients"))
+                            }
+                            if (colorsOpen) ColorWorkbench(proof.palette,source)
                             val png = limit == 0
                             if (pdf) ExportCopy(output,"Halo-page.pdf","application/pdf",source)
                             else ExportCopy(output,if (png) "Halo-copy.png" else "Halo-copy.jpg",

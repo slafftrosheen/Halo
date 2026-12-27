@@ -65,7 +65,7 @@ internal fun readArchive(input: InputStream, checkActive: () -> Unit): List<Arch
 }
 
 @Composable
-internal fun ArchivePreview(files: List<ArchiveRow>) = key(files) {
+internal fun ArchivePreview(files: List<ArchiveRow>,source: android.net.Uri? = null) = key(files) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<ArchiveRow?>(null) }
     val matches = remember(query) { files.filter { it.name.contains(query.trim(), true) } }
@@ -84,6 +84,7 @@ internal fun ArchivePreview(files: List<ArchiveRow>) = key(files) {
     selected?.let { row ->
         val text = row.sample.orEmpty().take(16384)
         Text(row.name, style = MaterialTheme.typography.titleSmall)
+        key(row.name) { com.halo.app.cross.InlineDataButton(text,source,truncated = row.size > 16384) }
         TextPreviewTools(text, truncated = row.size > 16384)
         SelectionContainer {
             Text(text, Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
