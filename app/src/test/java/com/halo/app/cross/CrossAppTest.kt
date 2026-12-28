@@ -1,6 +1,7 @@
 package com.halo.app.cross
 
 import android.app.Application
+import com.halo.cognition.language.ScenarioKind
 import com.halo.app.data.workspace.PreviewFormats
 import com.halo.app.di.tools.HaloToolDescriptors
 import com.halo.app.di.tools.host.DailyBookTools
@@ -283,5 +284,131 @@ class CrossAppTest {
             val call = com.halo.sdk.provider.ToolCall("test",id,mapOf("text" to "test"))
             assertTrue(host.execute(call) is ToolExecutionResult.Rejected)
         }
+    }
+
+    @Test fun splitAmountsAlwaysConserveMinorUnits() {
+        for ((currency,amount) in listOf("USD" to "70.01","JPY" to "91","KWD" to "1.012")) {
+            for (people in listOf(1,2,3,7,99)) {
+                val result = scenarioResult(ScenarioKind.SPLIT,listOf(amount,currency,people.toString(),"7.5"))
+                val shares = result.table.rows.map { it[1].toBigDecimal() }
+                val expected = result.values[0].second.substringBefore(" ").toBigDecimal()
+                assertEquals(expected,shares.reduce { a,b -> a+b })
+                assertTrue(shares.first()-shares.last() <= expected.ulp())
+                assertEquals(people,result.table.rows.size)
+                assertEquals(result.table,DataGrid.csv(result.table.safeCsv()))
+            }
+        }
+        val example = scenarioResult(ScenarioKind.SPLIT,listOf("21.50","EUR","3","10"))
+        assertEquals(listOf("7.89","7.88","7.88"),example.table.rows.map { it[1] })
+        for (fields in listOf(listOf("1.11","JPY","3","0"),listOf("100","EUR","0","0"),
+            listOf("-21","EUR","1","0"),listOf("1","EUR","2","200")))
+            assertTrue(runCatching { scenarioResult(ScenarioKind.SPLIT,fields) }.isFailure)
+    }
+
+    @Test fun roundedPaymentsAlwaysSettleAndExtraChangesComparison() {
+        fun plan(rate: String,extra: String) = scenarioResult(ScenarioKind.LOAN,listOf("10000","EUR",rate,"36",extra))
+        val fixed = plan("5","0")
+        assertEquals("299.71",fixed.table.rows.first()[1])
+        val early = plan("5","70")
+        assertTrue(early.table.rows.size < fixed.table.rows.size)
+        assertTrue(early.values.toMap().getValue("Interest saved").substringBefore(" ").toBigDecimal().signum() > 0)
+        for (item in listOf(fixed, early,plan("0","0"),plan("0","20000"))) {
+            assertEquals("0.00",item.table.rows.last()[4])
+            assertEquals("10000.00".toBigDecimal(),item.table.rows.sumOf { it[2].toBigDecimal() })
+            assertEquals(item.values.toMap()["Total paid"],item.table.rows.sumOf { it[1].toBigDecimal() }.toPlainString()+" EUR")
+        }
+        assertEquals("0.00 EUR",plan("0","0").values.toMap()["Total interest"])
+        assertTrue(runCatching { scenarioResult(ScenarioKind.LOAN,listOf("1000","EUR","1","601","0")) }.isFailure)
+    }
+
+    @Test fun dateBoundsLeapDaysAndWeekendsAreExplicit() {
+        val span = scenarioResult(ScenarioKind.DATES,listOf("2024-02-28","2024-03-04","false"))
+        assertEquals(listOf("5","3","2"),span.values.map { it.second })
+        assertEquals(2,span.table.rows.size)
+        val same = listOf("2024-03-03","2024-03-03")
+        assertEquals(0,scenarioResult(ScenarioKind.DATES,same+"false").table.rows.size)
+        assertEquals("1",scenarioResult(ScenarioKind.DATES,same+"true").values.last().second)
+        assertTrue(runCatching { scenarioResult(ScenarioKind.DATES,listOf("2024-01-02","2024-01-01","false")) }.isFailure)
+        assertTrue(runCatching { scenarioResult(ScenarioKind.DATES,listOf("2000-01-01","2024-01-01","true")) }.isFailure)
+    }
+
+    @Test fun calculationFencesAndRegisteredOperationsShareArguments() {
+        for ((kind,seed) in listOf(ScenarioKind.SPLIT to "70.01|USD|7|8",
+            ScenarioKind.DISPLAY to "FFE2B8",ScenarioKind.ELEMENT to "Fe",ScenarioKind.PACE to "600|120",ScenarioKind.DICE to "2|6|7",
+            ScenarioKind.MILESTONE to "2024-02-29|2027-01-01",
+            ScenarioKind.LOAN to "10000|EUR|5|36|20",ScenarioKind.DATES to "2026-03-01|2026-04-02|true")) {
+            val args = requireNotNull(scenarioSeed(kind,seed))
+            val response = InlineReviewTools.inspect(kind.tool,kind.arguments(args))
+            assertEquals(scenarioResult(kind,args).summary(kind),response.getString("summary"))
+            assertEquals(seed,response.getString("seed"))
+            assertNull(scenarioSeed(kind,seed+"\nmore"))
+            assertNull(scenarioSeed(kind,seed+"|extra"))
+            assertTrue(runCatching { InlineReviewTools.inspect(kind.tool,kind.arguments(args)+("action" to "save")) }.isFailure)
+        }
+    }
+
+    @Test fun allElementsAreSearchableAndTableCoordinatesAreUnique() {
+        assertEquals(118,elements.size)
+        assertEquals(118,elements.map { it.row to it.column }.distinct().size)
+        for (element in elements) {
+            val value = elementReport(element.name)
+            assertEquals(value.values,elementReport(element.symbol).values)
+            assertEquals(value.values,elementReport(element.z.toString()).values)
+            assertTrue(value.table.rows.any { it[0] == element.symbol })
+        }
+        assertEquals("55.845",elementReport("iron").values.last().second)
+        assertEquals("—",elementReport("Og").values.last().second)
+        assertNull(scenarioSeed(ScenarioKind.ELEMENT,"0"))
+    }
+
+    @Test fun oddsUseOutcomeCountsAndLimitBothDimensions() {
+        val result = diceOdds(listOf("2","6","7"))
+        assertEquals("6",result.table.rows[5][1])
+        assertEquals(36L,result.table.rows.sumOf { it[1].toLong() })
+        assertEquals(25600000000L,diceOdds(listOf("8","20","80")).table.rows.sumOf { it[1].toLong() })
+        for (bad in listOf("0|6|1","9|2|10","2|21|42","3|4|13","2|6|1","2|6|7.5")) {
+            assertNull(scenarioSeed(ScenarioKind.DICE,bad))
+        }
+    }
+
+    @Test fun milestoneReturnsToLeapDayAndSupportsFutureEvents() {
+        val days = milestone(listOf("2024-02-29","2027-02-28"))
+        assertEquals(listOf("2027-02-28","3","0"),days.table.rows.first())
+        assertEquals("2028-02-29",days.table.rows[1][0])
+        assertEquals("31",milestone(listOf("2027-02-01","2027-01-01")).values.first().second)
+        assertNull(scenarioSeed(ScenarioKind.MILESTONE,"2023-02-29|2024-01-01"))
+    }
+
+    @Test fun cueBoundariesAndDurationsRespectText() {
+        val plan = rehearsal(listOf("600","120"))
+        assertEquals("5:00",plan.values.first().second)
+        assertEquals(listOf("5:00","600","0"),plan.table.rows.last())
+        assertEquals("0:01",rehearsal(listOf("1","100")).values.first().second)
+        assertNull(scenarioSeed(ScenarioKind.PACE,"600|0"))
+        val text = "Hello world\n晚安\n" + "a".repeat(47) + "📚" + "b".repeat(47)
+        val cues = scriptCues(text)
+        assertEquals(2,cues[1].units)
+        assertEquals(text.replace("\n",""),cues.joinToString("") { it.text })
+        assertTrue(cues.none { it.text.last().isHighSurrogate() })
+    }
+
+    @Test fun parcelLogUsesTheVersionedItemHistoryAndUndo() {
+        val today = java.time.LocalDate.of(2026,12,24)
+        val saved = BookState().apply(BookEdit(BookAction.ITEM,today,title = PARCEL_PREFIX+"Books",place = "Ordered"),today,"v1")
+        val item = saved.rows.single()
+        assertTrue(item.isParcel)
+        val updated = saved.apply(BookEdit(BookAction.MOVE,today,item.id,place = "In transit"),today,"v2")
+        val restored = decodeBook(updated.encodeBook())
+        assertEquals("In transit",restored.rows.single().moves.last().place)
+        assertTrue(restored.rows.single().matches("books"))
+        val undo = restored.apply(BookEdit(BookAction.UNDO_MOVE,today,item.id),today,"v3")
+        assertEquals(item,undo.rows.single())
+    }
+    @Test fun noteFrequencyRequiresSingleValidKey() {
+        val value = InlineReviewTools.inspect(InlineReviewTools.PITCH,mapOf("text" to "A4"))
+        assertEquals(440.0,value.getDouble("hz"),0.000001)
+        assertEquals(220.0,keyPitch("A3"),0.000001)
+        assertEquals(277.18,keyPitch("C#4"),0.01)
+        for (invalid in listOf("A0","E#4","C5 D5","C#","x3")) assertTrue(runCatching { keyPitch(invalid) }.isFailure)
     }
 }

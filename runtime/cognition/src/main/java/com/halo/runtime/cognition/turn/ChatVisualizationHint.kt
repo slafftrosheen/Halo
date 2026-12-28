@@ -33,6 +33,24 @@ internal fun chatVisualizationHint(request: String): String? {
             return "Use a closed halo-palette Markdown fence with 2 to 12 distinct #RRGGBB colors, one per line. Put the background first and text second for interactive contrast and gradients."
         if (Regex("""(?iu)\b(interactive csv|csv table|таблиц\p{L}* csv|csv tabul\p{L}*|tabel\p{L}* csv)\b""").containsMatchIn(text))
             return "For interactive data, put a rectangular table with a header in a closed csv Markdown fence. Use commas, quote embedded delimiters and escape double quotes by doubling. No formulas. Up to 64 columns, 1000 rows and 16000 characters."
+        if (Regex("""(?iu)\b(piano key|piano keyboard|клавиша пианино|klavieru taustiņš|klawisz pianina)\b""").containsMatchIn(text))
+            return "For one piano key use a closed halo-piano fence with a single note C2 to B6. Use # for sharps. The keyboard starts muted. Never include a sequence."
+        if (Regex("""(?iu)\b(screen colou?r|screen check|цвет экрана|ekrāna krāsa|kolor ekranu)\b""").containsMatchIn(text))
+            return "For one requested display color use a closed halo-screen fence with six hexadecimal RGB digits, no hash. User opens the swatch by touch. Do not claim hardware diagnosis."
+        if (Regex("""(?iu)\b(periodic table|chemical element|таблица менделеева|periodiskā tabula|układ okresowy)\b""").containsMatchIn(text))
+            return "Use a closed halo-element fence with one line containing a single element symbol or atomic number. Ask which element if missing."
+        if (Regex("""(?iu)\b(dice odds|dice probability|вероятность суммы|kauliņu varbūtība|szanse na sumę)\b""").containsMatchIn(text))
+            return "Use a closed halo-dice fence with one line dice count|sides per die|target sum. Use 1-8 dice and 2-20 sides. Ask for missing numbers."
+        if (Regex("""(?iu)\b(reading time|speaking time|время чтения|lasīšanas laiks|czas czytania)\b""").containsMatchIn(text))
+            return "Use a closed halo-pace fence with one line words|words per minute when both are given. No playback."
+        if (Regex("""(?iu)\b(anniversary|milestone countdown|годовщина|gadadiena|rocznica)\b""").containsMatchIn(text))
+            return "Use a closed halo-milestone fence with one line event date|as of date in YYYY-MM-DD format. Ask for missing dates."
+        if (Regex("""(?iu)\b(loan calculator|mortgage calculator|loan estimate|loan comparison|кредитный калькулятор|kredīta kalkulators|kalkulator kredytu)\b""").containsMatchIn(text))
+            return "Use a closed halo-loan fence with one line principal|ISO currency|annual percent|months|extra per month. Fixed rate, monthly, no fees. Ask for missing values. Use 0 for omitted extra. Use digits and decimal dots, no labels or percent sign."
+        if (Regex("""(?iu)\b(split (?:the |a )?bill|bill splitter|раздели сч[её]т|sadali rēķinu|podziel rachunek)\b""").containsMatchIn(text))
+            return "Use a closed halo-split fence with one line amount|ISO currency|people|tip percent. Ask for missing values, 0 for omitted tip. Use only digits and decimal dots for numbers. No payment is made."
+        if (Regex("""(?iu)\b(date calculator|weekdays between|days between|сколько дней между|dienas starp|ile dni między)\b""").containsMatchIn(text))
+            return "For two explicit dates use a closed halo-dates fence with one line YYYY-MM-DD|YYYY-MM-DD|false, or true to include the end date. Do not invent dates."
         if (deckRequest.containsMatchIn(text)) return "For a requested slide deck, use one closed Markdown fence labelled halo-slides. " +
             "Start each slide with # Title then up to 8 short lines using - for bullets. Separate slides with --- alone on a line. " +
             "Use at most 24 slides in the user's language. This renders in chat only."

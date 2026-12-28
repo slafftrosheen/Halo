@@ -47,4 +47,11 @@ class ChatVisualizationHintTest {
         assertTrue(chatVisualizationHint("Show an interactive CSV table")!!.contains("closed csv"))
         assertFalse(chatVisualizationHint("Make a Python color palette editor").orEmpty().contains("halo-palette"))
     }
+
+    @Test fun calculationCardsDoNotOverrideCode() {
+        assertTrue(chatVisualizationHint("Show a loan calculator")!!.contains("halo-loan"))
+        assertTrue(chatVisualizationHint("Split a bill")!!.contains("halo-split"))
+        assertTrue(chatVisualizationHint("Date calculator")!!.contains("halo-dates"))
+        assertFalse(chatVisualizationHint("Write a Python loan calculator").orEmpty().contains("halo-loan"))
+    }
 }

@@ -426,6 +426,11 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         model.create(title, WorkspaceTextFormat.CSV, csv)
                     }
                 }
+                item("calculation-sheet") {
+                    if (!state.busy) com.halo.app.cross.ScenarioButton(toSheet = { title,csv ->
+                        model.create(title,WorkspaceTextFormat.CSV,csv)
+                    })
+                }
                 item("sheet-library") {
                     if (library.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (library.failed) {

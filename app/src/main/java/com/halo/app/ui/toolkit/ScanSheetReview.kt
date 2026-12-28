@@ -46,7 +46,7 @@ internal fun ScanSheetReview(text: String, enabled: Boolean, open: (String) -> U
     val request = androidx.compose.runtime.saveable.rememberSaveable(source?.digest) { java.util.UUID.randomUUID().toString() }
     val title = stringResource(R.string.astra_scan)
     if (enabled && !busy && !attempted && text.isNotBlank()) {
-        com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE, receipt = text) { monthTitle, csv ->
+        val createReviewedSheet: (String,String) -> Unit = { monthTitle, csv ->
             if (!busy && !attempted) {
                 val grant = HaloRecordAuthority.current(Graph.haloPause)
                 grant.verify(context,Graph.haloPause)
@@ -71,6 +71,8 @@ internal fun ScanSheetReview(text: String, enabled: Boolean, open: (String) -> U
                 }
             }
         }
+        com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.EXPENSE,receipt = text,toSheet = createReviewedSheet)
+        com.halo.app.cross.ScenarioButton(receipt = text,toSheet = createReviewedSheet)
     }
     if (source == null) OutlinedButton({ expanded = !expanded }, enabled = enabled && !busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

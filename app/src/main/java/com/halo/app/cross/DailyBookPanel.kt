@@ -54,6 +54,9 @@ internal fun DailyBookButton(initial: BookKind, receipt: String? = null, toSheet
     if (opened) BookPanel(initial,receipt,toSheet) { opened = false }
 }
 
+internal const val PARCEL_PREFIX = "Parcel · "
+internal val BookRow.isParcel get() = kind == BookKind.ITEM && title.startsWith(PARCEL_PREFIX)
+
 @Composable
 private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,String) -> Unit)?, close: () -> Unit) {
     val context = LocalContext.current
@@ -67,6 +70,7 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
     var failed by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var kind by remember { mutableStateOf(initial) }
+    var parcels by remember { mutableStateOf(false) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     var search by remember(kind) { mutableStateOf(false) }
     var query by remember(kind) { mutableStateOf("") }
@@ -117,8 +121,8 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
         BookKind.ITEM -> "Belongings"
         BookKind.EXPENSE -> "Expenses"
     }
-    val rows = remember(state,kind,month) { state?.rows.orEmpty().filter {
-        it.kind == kind && (kind != BookKind.EXPENSE || YearMonth.from(it.day) == month)
+    val rows = remember(state,kind,month,parcels) { state?.rows.orEmpty().filter {
+        it.kind == kind && (!parcels || it.isParcel) && (kind != BookKind.EXPENSE || YearMonth.from(it.day) == month)
     } }
     val matching = remember(rows,query) { if (query.isBlank()) rows else rows.filter { it.matches(query.trim()) } }
     val limits = remember(state,month) { state?.limits.orEmpty().filter { it.month == month }.associateBy { it.currency } }
@@ -134,7 +138,7 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(uiText(title(kind)), Modifier.weight(1f),style = MaterialTheme.typography.headlineSmall)
+                    Text(uiText(if (parcels) "Parcels" else title(kind)), Modifier.weight(1f),style = MaterialTheme.typography.headlineSmall)
                     if (edit == null) TextButton({ search = !search; query = "" },enabled = !busy) {
                         Text(uiText(if (search) "Reset" else "Find"))
                     }
@@ -151,8 +155,9 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BookKind.entries.forEach { tab ->
-                            FilterChip(tab == kind,{ kind = tab },label = { Text(uiText(title(tab))) })
+                            FilterChip(tab == kind && !parcels,{ parcels = false; kind = tab; search = false; query = "" },label = { Text(uiText(title(tab))) })
                         }
+                        FilterChip(parcels,{ kind = BookKind.ITEM; parcels = true; search = false; query = "" },label = { Text(uiText("Parcels")) })
                     }
                     if (kind == BookKind.EXPENSE) Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ month = month.minusMonths(1) },enabled = month > YearMonth.of(1900,1)) { Text("‹  " + uiText("Previous")) }
@@ -162,12 +167,15 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                     if (search) OutlinedTextField(query,{ query = it.take(96) },Modifier.fillMaxWidth(),singleLine = true,
                         label = { Text(uiText("Search records") + " · " + matching.size) })
                     LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (parcels) item {
+                            Text(uiText("Local delivery log. Use a nickname and enter each update yourself."),style = MaterialTheme.typography.bodyMedium)
+                        }
                         if (kind == BookKind.EXPENSE && !search) item {
                             TextButton({ edit = BookEdit(BookAction.BUDGET,month.atDay(1)) },enabled = !busy && !failed && state != null) {
                                 Text(uiText("Set monthly limit"))
                             }
                         }
-                        if (matching.isEmpty() && state != null) item {
+                        if (matching.isEmpty() && state != null && (!parcels || search)) item {
                             if (search) Text(uiText("No matching records")) else Text(uiText(when(kind) {
                                 BookKind.HABIT -> "Add a habit and tap a day to check in or undo."
                                 BookKind.ITEM -> "Keep a location history for keys, equipment and other belongings."
@@ -221,10 +229,10 @@ private fun BookPanel(initial: BookKind, receipt: String?, toSheet: ((String,Str
                             BookItem(row,today,!busy && !failed,::submit,{ edit = it },{ delete = row })
                         }
                     }
-                    Button({ edit = BookEdit(BookAction.valueOf(kind.name),today) },Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    Button({ edit = BookEdit(BookAction.valueOf(kind.name),today,title = if (parcels) PARCEL_PREFIX else "") },Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         enabled = !busy && !failed && state != null) { Text(uiText(when(kind) {
                             BookKind.HABIT -> "Add habit"
-                            BookKind.ITEM -> "Add item"
+                            BookKind.ITEM -> if (parcels) "Add parcel" else "Add item"
                             BookKind.EXPENSE -> "Add expense"
                         })) }
                 }
@@ -276,10 +284,10 @@ internal fun BookItem(row: BookRow,today: LocalDate,enabled: Boolean,save: (Book
             }
             BookKind.ITEM -> {
                 Text(row.moves.last().place,style = MaterialTheme.typography.titleLarge)
-                TextButton({ edit(BookEdit(BookAction.MOVE,today,row.id,row.title)) },enabled = enabled) { Text(uiText("Move")) }
+                TextButton({ edit(BookEdit(BookAction.MOVE,today,row.id,row.title)) },enabled = enabled) { Text(uiText(if (row.isParcel) "Log status" else "Move")) }
                 if (more) {
                     row.moves.asReversed().take(50).forEach { Text("${it.date}   ${it.place}") }
-                    if (row.moves.size > 1) TextButton({ save(BookEdit(BookAction.UNDO_MOVE,today,row.id)) },enabled = enabled) { Text(uiText("Undo move")) }
+                    if (row.moves.size > 1) TextButton({ save(BookEdit(BookAction.UNDO_MOVE,today,row.id)) },enabled = enabled) { Text(uiText(if (row.isParcel) "Undo status" else "Undo move")) }
                 }
             }
             BookKind.EXPENSE -> Text("${row.day}  ·  ${row.category}  ·  ${row.amount} ${row.currency}")
@@ -300,7 +308,8 @@ internal fun BookItem(row: BookRow,today: LocalDate,enabled: Boolean,save: (Book
 
 @Composable
 private fun BookForm(initial: BookEdit,today: LocalDate,limits: Map<String,SpendingLimit>,disabled: Boolean,duplicate: Boolean,cancel: () -> Unit,save: (BookEdit) -> Unit) {
-    var draft by remember(initial) { mutableStateOf(initial) }
+    val parcel = initial.action in setOf(BookAction.ITEM,BookAction.MOVE,BookAction.RENAME) && initial.title.startsWith(PARCEL_PREFIX)
+    var draft by remember(initial) { mutableStateOf(if (parcel) initial.copy(title = initial.title.removePrefix(PARCEL_PREFIX)) else initial) }
     var date by remember(initial) { mutableStateOf(initial.day.toString()) }
     val parsed = runCatching { LocalDate.parse(date) }.getOrNull()
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -309,8 +318,8 @@ private fun BookForm(initial: BookEdit,today: LocalDate,limits: Map<String,Spend
         val expense = initial.action in setOf(BookAction.EXPENSE,BookAction.CORRECT)
         if (budget) Text(uiText("Set monthly limit") + " · " + YearMonth.from(initial.day))
         else if (initial.action == BookAction.MOVE) Text(initial.title)
-        else OutlinedTextField(draft.title,{ draft = draft.copy(title = it.take(96)) },Modifier.fillMaxWidth(),
-            label = { Text(uiText("Name")) },singleLine = true)
+        else OutlinedTextField(draft.title,{ draft = draft.copy(title = it.take(if (parcel) 96-PARCEL_PREFIX.length else 96)) },Modifier.fillMaxWidth(),
+            label = { Text(uiText(if (parcel) "Parcel nickname" else "Name")) },singleLine = true)
         if (!budget && !rename) OutlinedTextField(date,{ date = it.take(10) },Modifier.fillMaxWidth(),label = { Text("YYYY-MM-DD") },
             singleLine = true,isError = parsed == null || parsed > today)
         val amountValid = remember(draft.amount,draft.currency) { runCatching { moneyValue(draft.amount,draft.currency) }.isSuccess }
@@ -326,14 +335,20 @@ private fun BookForm(initial: BookEdit,today: LocalDate,limits: Map<String,Spend
                 Text(uiText("Check the amount and currency precision."),color = MaterialTheme.colorScheme.error)
             if (expense) OutlinedTextField(draft.category,{ draft = draft.copy(category = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText("Category")) },singleLine = true)
         } else if (!rename && initial.action != BookAction.HABIT) {
-            OutlinedTextField(draft.place,{ draft = draft.copy(place = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText("Location")) },singleLine = true)
+            if (parcel) Strip {
+                listOf("Ordered","In transit","Ready for pickup","Delivered").forEach { label ->
+                    val translated = uiText(label)
+                    FilterChip(draft.place == translated,{ draft = draft.copy(place = translated) },label = { Text(translated) })
+                }
+            }
+            OutlinedTextField(draft.place,{ draft = draft.copy(place = it.take(96)) },Modifier.fillMaxWidth(),label = { Text(uiText(if (parcel) "Delivery status" else "Location")) },singleLine = true)
         }
         if (duplicate) {
             Text(uiText("A receipt with this text is already saved."),color = MaterialTheme.colorScheme.error)
             FilterChip(draft.allowDuplicate,{ draft = draft.copy(allowDuplicate = !draft.allowDuplicate) },
                 label = { Text(uiText("Record another purchase")) })
         }
-        Button({ if (parsed != null) save(draft.copy(day = parsed)) },Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        Button({ if (parsed != null) save(draft.copy(day = parsed,title = if (parcel) PARCEL_PREFIX+draft.title.trim() else draft.title)) },Modifier.fillMaxWidth().heightIn(min = 52.dp),
             enabled = !disabled && (!duplicate || draft.allowDuplicate) && parsed != null && parsed <= today && (budget || draft.title.isNotBlank()) &&
                 when (initial.action) {
                     BookAction.HABIT, BookAction.RENAME -> true

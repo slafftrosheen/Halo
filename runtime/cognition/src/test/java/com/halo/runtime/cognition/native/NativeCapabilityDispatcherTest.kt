@@ -24,7 +24,7 @@ class NativeCapabilityDispatcherTest {
     @Test fun exactPersonalRequestsRunOnceThroughRegisteredOwnersWithoutModelOrPermissionShortcuts() = runTest {
         val store = Store()
         val coordinator = DefaultAgentRunCoordinator(store, backgroundScope)
-        val ids = setOf("halo_organizer_create", "halo_source_query", "halo_source_get",
+        val ids = setOf(*ScenarioKind.entries.map { it.tool }.toTypedArray(),"halo_organizer_create", "halo_source_query", "halo_source_get",
             "halo_search_notebook", "halo_get_workspace_object", "halo_organizer_query",
             "halo_create_note", "halo_calc_convert", "halo_calc_evaluate", "halo_measure_outline", "halo_search_memory", "halo_read_memory", "halo_remember",
             "halo_maps_saved_places", "halo_study_sessions", "halo_routines_list", "halo_page_list")
@@ -67,6 +67,12 @@ class NativeCapabilityDispatcherTest {
                             """{"id":"n2","version":"v2","title":"Estimate","kind":"NOTE","text":"Cost per unit","offset":9}"""
                         else """{"id":"n2","version":"v2","title":"Estimate","kind":"NOTE","text":"2 + 3 = 5","nextOffset":9}""",
                         ActionTruth.CONFIRMED)
+                    "halo_screen_color","halo_dice_odds","halo_milestone","halo_reading_time","halo_element",
+                    "halo_split_bill","halo_loan_estimate","halo_date_span" -> {
+                        val kind = requireNotNull(ScenarioKind.forTool(toolCall.functionName))
+                        val seed = kind.fields.joinToString("|") { toolCall.arguments.getValue(it).toString() }
+                        ToolExecutionResult.Success(toolCall.id,toolCall.functionName,"""{"seed":"$seed","summary":"Verified calculation"}""")
+                    }
                     "halo_calc_evaluate" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
                         """{"expression":"1 / 3","value":"0.3333333333333333333333333333333333"}""", ActionTruth.CONFIRMED)
                     "halo_calc_convert" -> ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
@@ -197,6 +203,22 @@ class NativeCapabilityDispatcherTest {
             assertTrue((row["time"] as Map<*, *>)["start"].toString().endsWith("T08:45"))
         }
         suspend fun checkCalculation(input: Source) {
+            for ((kind,prompt) in listOf(ScenarioKind.SPLIT to "Split 23 EUR between 3 people",
+                ScenarioKind.DISPLAY to "Screen color warm",
+                ScenarioKind.DICE to "Odds of 7 with 2d6",
+                ScenarioKind.ELEMENT to "Element iron",
+                ScenarioKind.PACE to "Read 600 words at 120 wpm",
+                ScenarioKind.MILESTONE to "Anniversary 2024-02-29 as of 2027-01-01",
+                ScenarioKind.LOAN to "Loan 1200 EUR at 3 percent for 12 months",
+                ScenarioKind.DATES to "Weekdays between 2027-01-01 and 2027-02-01")) {
+                val prior = calls.size
+                val calc = requireNotNull(dispatcher.dispatch(workspace.copy(source = input,transcript = prompt)))
+                assertEquals(prior+1,calls.size)
+                assertEquals(kind.tool,calc.request.operation)
+                assertEquals("Verified calculation",calc.responseText())
+                assertNotEquals("Verified calculation",nativeReadResponse(calc.request,
+                    """{"seed":"changed","summary":"Verified calculation"}"""))
+            }
             val question = workspace.copy(source = input, transcript = "Calculate 1 / 3")
             val result = requireNotNull(dispatcher.dispatch(question))
             remember(result, "")

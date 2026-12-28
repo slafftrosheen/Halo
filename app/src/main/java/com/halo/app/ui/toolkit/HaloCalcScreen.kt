@@ -196,6 +196,10 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
                 }
                 CalcPane.GRAPH -> drafts.SaveableStateProvider(selected.name) { CalcGraph() }
             }
+            if (!child && !saving && (editing || selected == CalcPane.UNITS)) {
+                com.halo.app.cross.ScenarioButton(amount = exactResult?.toBigDecimalOrNull()?.toPlainString(),
+                    toNote = { title,body -> reviewDraft = CalcLibraryDraft(title,body) })
+            }
         }
         fun paneAction(pane: CalcPane) = HaloInstrumentAction({ select(pane) }, selected = selected == pane, paneLabel = pane.label)
         HaloInstrumentBar("calc", mapOf(

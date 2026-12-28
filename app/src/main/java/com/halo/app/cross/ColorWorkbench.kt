@@ -94,6 +94,7 @@ internal fun ColorWorkbench(colors: List<Int>,uri: Uri?, export: Boolean = true)
             }
         }
         if (start != null && end != null) {
+            ScreenCheckButton(colorLabel(start).removePrefix("#"))
             Strip {
                 FilterChip(!vertical,{ vertical = false },label = { Text(uiText("Horizontal")) })
                 FilterChip(vertical,{ vertical = true },label = { Text(uiText("Vertical")) })

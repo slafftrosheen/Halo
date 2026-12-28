@@ -315,7 +315,10 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                     }
                 }
                 MeasurePane.LEVEL -> if (!paused.paused) {
-                    if (adult) FieldSensors()
+                    if (adult) {
+                        FieldSensors()
+                        if (!busy) com.halo.app.cross.ScreenCheckButton()
+                    }
                     MeasureLevel(tilt, tiltLabel, onReading = { reading ->
                         if (reading == null) holdLevel = false
                         if (!holdLevel) tilt = reading

@@ -63,10 +63,17 @@ fun HaloMarkdownText(
                     remember(block) { parseChatSlides(block.text) } else null
                 val pins = if (rich && block.language.equals("halo-map", true))
                     remember(block) { parseChatMap(block.text) } else null
+                val calculator = if (rich) com.halo.cognition.language.ScenarioKind.forFence(block.language) else null
+                val seed = if (calculator != null && com.halo.app.cross.canUseScenarios())
+                    remember(calculator,block.text) { com.halo.app.cross.scenarioSeed(calculator,block.text) } else null
+                val pitch = if (rich && block.language.equals("halo-piano",true) && com.halo.app.cross.canUseScenarios())
+                    block.text.trim().takeIf { runCatching { com.halo.app.cross.keyPitch(it) }.isSuccess } else null
                 val plot = rich && block.isPlot()
-                if (deck != null || pins != null || plot || (rich && block.language.lowercase() in setOf("csv","json","halo-palette","srt","vtt","webvtt"))) visualCount++
+                if (deck != null || pins != null || seed != null || pitch != null || plot || (rich && block.language.lowercase() in setOf("csv","json","halo-palette","srt","vtt","webvtt"))) visualCount++
                 key(LocalChatTableOwner.current, index, block.language) {
                     when {
+                        pitch != null -> com.halo.app.cross.PitchKeys(pitch)
+                        seed != null && calculator != null -> com.halo.app.cross.ScenarioCard(calculator,seed)
                         deck != null -> ChatDeck(deck)
                         pins != null -> ChatMap(pins)
                         plot -> com.halo.app.ui.cards.ChatPlot(block.text)

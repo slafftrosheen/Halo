@@ -110,6 +110,14 @@ internal fun SavedArticleBody(state: CollectorState, article: ArticleFact, time:
         if (text.isBlank()) Text(uiText("The publisher supplied a title only. Open the publisher to read more."))
         else key(state.source.id, state.source.version, state.snapshot?.contentRevision, article.id) {
             SourceArticleReader(copy.original, text)
+            if (!kids && state.snapshot?.contentRevision != null && text.length <= 64000 && com.halo.app.cross.canUseScenarios()) {
+                val payload = remember(article,text) {
+                    listOf(article.title,article.publisher,text).joinToString("\n\n").encodeToByteArray()
+                }
+                com.halo.app.cross.ExportCopy(payload,"Halo-article.txt","text/plain",
+                    label = if (copy.full) "Save article text" else "Save excerpt",
+                    checkRevision = { validateArticleRevision(state,article) })
+            }
         }
     }
     if (pictures.isNotEmpty()) {
@@ -330,6 +338,10 @@ private fun ArticleViewerWindow(
 private suspend fun validateArticlePictureSource(state: CollectorState, article: ArticleFact, adult: Long) {
     Graph.kidsPreferences.requireAdultAction(adult)
     check(Graph.articlePictureSettings.visible.value)
+    validateArticleRevision(state,article)
+}
+
+private suspend fun validateArticleRevision(state: CollectorState, article: ArticleFact) {
     val live = requireNotNull(Graph.collectorRepository.state(state.source.id))
     check(live.source.version == state.source.version && live.snapshot?.contentRevision == state.snapshot?.contentRevision)
     check((live.snapshot?.payload as? CollectorPayload.Articles)?.items?.any { it == article } == true)

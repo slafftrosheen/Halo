@@ -1,6 +1,11 @@
 package com.halo.app.cross
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -67,15 +72,16 @@ internal fun TextDesk(source: String,close: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(close) { Text(uiText("Close")) }
-                    listOf("Read along","Text and data","Text card","Pick one").forEachIndexed { index,name ->
+                    listOf("Read along","Practice","Text and data","Text card","Pick one").forEachIndexed { index,name ->
                         FilterChip(index == tab,{ tab = index },label = { Text(uiText(name)) })
                     }
                 }
                 when (tab) {
                     0 -> ReadAlong(source)
-                    1 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { DataWorkbench(source) }
-                    2 -> QuoteCopy(source)
-                    3 -> PickOne(source)
+                    1 -> PracticeScript(source)
+                    2 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { DataWorkbench(source) }
+                    3 -> QuoteCopy(source)
+                    4 -> PickOne(source)
                 }
             }
         }
@@ -105,7 +111,7 @@ private fun ColumnScope.ReadAlong(source: String) {
     SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
         Text(source,fontSize = font.sp,lineHeight = (font*1.45f).sp)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Strip {
         FilledTonalButton({ playing = !playing }) { Text(uiText(if (playing) "Pause" else "Scroll")) }
         TextButton({ playing = false; scope.launch { scroll.scrollTo(0) } }) { Text(uiText("Reset")) }
         TextButton({ font = if (font < 42) font + 6 else 22f }) { Text("Aa · " + font.toInt()) }
@@ -152,4 +158,104 @@ private fun PickOne(source: String) {
         Text(picked,style = MaterialTheme.typography.headlineSmall)
         TextButton({ draft = (1..6).joinToString("\n") }) { Text(uiText("Use a six-sided die")) }
     }
+}
+
+internal data class ScriptCue(val text: String,val units: Int)
+private val speechUnit = Regex("""[一-鿿ぁ-ヿ]|[^\s一-鿿ぁ-ヿ]+""")
+
+internal fun scriptCues(source: String): List<ScriptCue> {
+    require(source.length in 1..64000)
+    return buildList {
+        for (line in source.lineSequence()) {
+            val words = speechUnit.findAll(line).toList()
+            var start = 0
+            while (start < words.size) {
+                val from = words[start].range.first
+                var end = start
+                while (end < words.size && end-start < 10 && words[end].range.last-from < 62) end++
+                if (end == start) {
+                    // Preserve long identifiers and URLs without splitting surrogate pairs.
+                    val word = words[start].value
+                    var cursor = 0
+                    while (cursor < word.length) {
+                        var last = minOf(cursor+48,word.length)
+                        if (last < word.length && word[last-1].isHighSurrogate() && word[last].isLowSurrogate()) last--
+                        add(ScriptCue(word.substring(cursor,last),1))
+                        cursor = last
+                    }
+                    end++
+                } else {
+                    add(ScriptCue(line.substring(from,words[end-1].range.last+1),end-start))
+                }
+                start = end
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun ColumnScope.PracticeScript(source: String) {
+    val cues = remember(source) { if (source.length in 1..64000) scriptCues(source) else emptyList() }
+    if (cues.isEmpty()) {
+        Text(uiText("Choose a shorter excerpt to preview."))
+        return
+    }
+    var index by remember(source) { mutableIntStateOf(0) }
+    var playing by remember(source) { mutableStateOf(false) }
+    var mirror by remember { mutableStateOf(false) }
+    var banner by remember { mutableStateOf(false) }
+    var pace by remember { mutableIntStateOf(120) }
+    var font by remember { mutableIntStateOf(28) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _,event -> if (event == Lifecycle.Event.ON_PAUSE) playing = false }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val cue = cues[index]
+    val scroll = rememberScrollState()
+    LaunchedEffect(index) { scroll.scrollTo(0) }
+    LaunchedEffect(playing,index,pace,banner) {
+        if (playing && !banner) {
+            delay(maxOf(900L,60000L*cue.units/pace))
+            if (index < cues.lastIndex && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) index++
+            else playing = false
+        }
+    }
+    val sign = remember(source) { source.replace(Regex("""\s+""")," ").trim() }
+    Strip {
+        FilterChip(!banner,{ banner = false; playing = false }, label = { Text(uiText("Practice")) })
+        FilterChip(banner,{ banner = true; playing = false },label = { Text(uiText("Marquee")) })
+        FilterChip(mirror,{ mirror = !mirror },label = { Text(uiText("Mirror text")) })
+        TextButton({ font = if (font < 40) font+6 else 22 }) { Text("Aa · $font") }
+    }
+    Surface(Modifier.fillMaxWidth().weight(1f),shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.inverseSurface,contentColor = MaterialTheme.colorScheme.inverseOnSurface) {
+        Box(Modifier.padding(12.dp).graphicsLayer { scaleX = if (mirror) -1f else 1f },
+            contentAlignment = Alignment.Center) {
+            if (banner) {
+                val motion = if (playing) Modifier.basicMarquee(iterations = Int.MAX_VALUE,
+                    velocity = pace.dp,initialDelayMillis = 0) else Modifier.horizontalScroll(rememberScrollState())
+                Text(sign,modifier = motion,maxLines = 1,softWrap = false,fontSize = font.sp,lineHeight = (font+8).sp)
+            } else {
+                Text(cue.text,Modifier.verticalScroll(scroll),fontSize = font.sp,
+                    lineHeight = (font*1.25f).sp,textAlign = TextAlign.Center)
+            }
+        }
+    }
+    if (!banner) {
+        LinearProgressIndicator(progress = { (index+1f)/cues.size },modifier = Modifier.fillMaxWidth())
+        Text("${index+1} / ${cues.size}  ·  $pace " + uiText("Words per minute"),style = MaterialTheme.typography.labelLarge)
+    }
+    Strip {
+        if (!banner) TextButton({ playing = false; index-- },enabled = index > 0) { Text(uiText("Previous")) }
+        FilledTonalButton({
+            if (!playing && index == cues.lastIndex && !banner) index = 0
+            playing = !playing
+        }) { Text(uiText(if (playing) "Pause" else "Play")) }
+        if (!banner) TextButton({ playing = false; index++ },enabled = index < cues.lastIndex) { Text(uiText("Next")) }
+        TextButton({ playing = false; index = 0; pace = 120; font = 28; mirror = false }) { Text(uiText("Reset")) }
+    }
+    Slider(pace.toFloat(),{ pace = it.toInt() },valueRange = 40f..260f)
 }

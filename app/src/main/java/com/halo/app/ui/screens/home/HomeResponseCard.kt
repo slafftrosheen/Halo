@@ -75,6 +75,8 @@ internal fun HomeResponseCard(uiState: HomeUiState, responseText: String, isActi
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(displayedText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
                 }
+                if (answer?.source == ResponsePresentationSource.COMMITTED_CONVERSATION && !answer.playbackControl)
+                    com.halo.app.cross.NativeScenarioCard(cardQuestion,displayedText)
             } else if (uiState.sessionState is CognitiveSessionState.Streaming) {
                 Text(responseText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
             } else {

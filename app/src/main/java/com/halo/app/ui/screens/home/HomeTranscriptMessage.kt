@@ -75,6 +75,8 @@ internal fun HomeTranscriptMessage(identity: String, text: String, user: Boolean
                         Text(stringResource(if (showFullReply) R.string.halo_chat_show_cards else R.string.halo_chat_show_full_answer))
                     }
                 }
+                if (!user && nativeReply && photoReply == null && !playbackControl)
+                    com.halo.app.cross.NativeScenarioCard(cardQuestion,text)
                 if (photoReply == null && !showFullReply) answerCards?.invoke()
                 voiceReadAlong?.invoke()
             }

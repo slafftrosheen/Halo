@@ -4,7 +4,7 @@ package com.halo.cognition.language
 enum class HaloRequest(val reason: ToolActionReason = ToolActionReason.WORKSPACE_LOOKUP) {
     SKILLS, SOURCES(ToolActionReason.SOURCE_LOOKUP), ARTICLES(ToolActionReason.SOURCE_LOOKUP),
     LIBRARY, MEMORIES, STUDIO, CANVAS, STUDY_SESSIONS, MAPS, CLOCKS, ROUTINES, SCAN, RECORD, KNOWLEDGE,
-    CUE_PREVIEW, TEXT_PASS, CSV_PREVIEW, JSON_PREVIEW, COLOR_PAIR,
+    SCENARIO, CUE_PREVIEW, TEXT_PASS, CSV_PREVIEW, JSON_PREVIEW, COLOR_PAIR,
     SCAN_PRIVACY, EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CONVERT, OUTLINE,
     PLANNER, FOCUS, PAGES, DEVICES, PROVIDERS, VOICES, OUTPUT_VOICES, CHATS, PROCEDURES, WIDGETS, TRANSLATE,
     NOTE_EDIT(ToolActionReason.ACTION_INTENT), CANVAS_EDIT(ToolActionReason.ACTION_INTENT),
@@ -29,6 +29,7 @@ object HaloRequests {
 
     fun simpleSourceRequest(text: String): HaloRequest? {
         if (text.length !in 3..180 || ConversationSemantics.answerFromModel(text)) return null
+        if (ScenarioRequest.parse(text) != null) return HaloRequest.SCENARIO
         val command = ConversationSemantics.commandText(text).lowercase().replace(spaces, " ")
         return when {
             headlines.matches(command) -> HaloRequest.ARTICLES

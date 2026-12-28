@@ -20,7 +20,7 @@ internal fun Interpretation.keepResult(): HaloRequest? {
 internal val localReadTools = setOf("halo_source_query", "halo_source_get", "halo_search_notebook",
     "halo_get_workspace_object", "halo_organizer_query", "halo_clock_query", "halo_calc_evaluate",
     "halo_record_status", "halo_daily_list", "halo_focus_status", "halo_discover_tools",
-    "halo_calc_convert", "halo_measure_outline", "halo_search_memory", "halo_read_memory") + inventoryReadTools
+    "halo_calc_convert", "halo_measure_outline", "halo_search_memory", "halo_read_memory") + inventoryReadTools + ScenarioKind.entries.map { it.tool }
 
 internal fun Interpretation.directMemory(): String? {
     if (source !in setOf(Source.USER, Source.MICROPHONE) || confidence < 0.8f ||
@@ -37,6 +37,9 @@ internal fun Interpretation.directNote(): LiteralNote? {
 internal fun Interpretation.directHaloRead(): NativeRead? {
     if (source !in setOf(Source.USER, Source.MICROPHONE) || confidence < 0.8f) return null
     val reason = (intent as? ToolActionIntent)?.reason ?: return null
+    if (reason == HaloRequest.SCENARIO.reason && metadata["nativeSequence"] != "true") {
+        ScenarioRequest.parse(transcript)?.let { return NativeRead(HaloRequest.SCENARIO,it.kind.tool,it.arguments) }
+    }
     val spec = HaloToolLanguage.localRead(transcript)?.takeIf {
         it.kind.reason == reason && !it.needsPrevious
     } ?: return null
@@ -789,6 +792,12 @@ internal fun nativeReadResponse(request: NativeCapabilityRequest, details: Strin
     if (request.operation == "halo_source_query")
         return sourceReadResponse(details, request.arguments["view"].toString(), request.arguments)
     val page = parsePage(details) ?: return unavailable
+    ScenarioKind.forTool(request.operation)?.let { kind ->
+        if (request.arguments.keys != kind.fields.toSet()) return unavailable
+        val expected = kind.fields.joinToString("|") { request.arguments[it] as? String ?: "" }
+        if (expected != page["seed"]) return unavailable
+        return page["summary"].label(600) ?: unavailable
+    }
     return when (request.operation) {
         "halo_search_memory" -> if (request.arguments["compact"] == true && request.arguments["intent"] == "CURRENT")
             memoryReply(page) else null

@@ -25,6 +25,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
+import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.ui.icons.HaloGlyph
@@ -221,7 +222,27 @@ internal fun HaloToolkitShelf(
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            if (query.isBlank()) PinInstrumentTile(available)
+            if (query.isBlank()) {
+                PinInstrumentTile(available)
+                var suggestion by remember { mutableStateOf<String?>(null) }
+                val suggested = matches.firstOrNull { it.route == suggestion }
+                val choices = matches.filter { it != suggested }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton({
+                        val unused = choices.filter { it.route !in recents && it !in current }
+                        suggestion = unused.ifEmpty { choices }.randomOrNull()?.route
+                    },enabled = choices.isNotEmpty()) { Text(uiText("Suggest a tool")) }
+                    if (recents.isNotEmpty()) TextButton({ recents = emptyList() }) { Text(uiText("Clear recent tools")) }
+                }
+                if (suggested != null) {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer,shape = MaterialTheme.shapes.medium) {
+                        ToolkitActionRow(suggested,shortNames.getValue(suggested),descriptions.getValue(suggested),!opening) {
+                            search = false
+                            open(suggested)
+                        }
+                    }
+                }
+            }
             val recent = if (query.isBlank()) recents.mapNotNull { route ->
                 matches.firstOrNull { it.route == route }
             } else emptyList()

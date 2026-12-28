@@ -169,8 +169,9 @@ private fun JsonPanel(review: JsonReview,uri: Uri?,export: Boolean) {
 }
 
 @Composable
-private fun TablePanel(table: DataGrid, uri: Uri?, export: Boolean,headers: Boolean = true,kind: String = "Fields") {
-    var column by remember { mutableIntStateOf(0) }
+internal fun TablePanel(table: DataGrid, uri: Uri?, export: Boolean,headers: Boolean = true,kind: String = "Fields",
+    initialColumn: Int = 0, skipTotals: Set<Int> = emptySet()) {
+    var column by remember { mutableIntStateOf(initialColumn) }
     var order by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var page by remember(query,column,order) { mutableIntStateOf(0) }
@@ -200,7 +201,8 @@ private fun TablePanel(table: DataGrid, uri: Uri?, export: Boolean,headers: Bool
     val (view,stats) = result ?: run { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     if (stats.isNotEmpty()) {
         val labels = listOf("Total","Average","Min","Max").map { uiText(it) }
-        Text(labels.zip(stats).joinToString("   ") { (label,value) -> "$label  $value" },
+        val visibleStats = labels.zip(stats).drop(if (column in skipTotals) 1 else 0)
+        Text(visibleStats.joinToString("   ") { (label,value) -> "$label  $value" },
             style = MaterialTheme.typography.titleSmall,color = MaterialTheme.colorScheme.primary)
     }
     Page(view.rows.size,page) { page = it }

@@ -1,6 +1,7 @@
 package com.halo.app.cross
 
 import android.graphics.Bitmap
+import com.halo.cognition.language.ScenarioKind
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
@@ -297,5 +298,123 @@ class CrossDeviceTest {
             assertEquals("13",JSONObject(result.output).getString("total"))
             assertEquals("9",JSONObject(result.output).getJSONArray("preview").getString(0))
         }
+    }
+
+    @Test fun splitCardEditsAndResetsWithoutSavingAt320dp() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    ScenarioCard(ScenarioKind.SPLIT,listOf("84","EUR","4","10"))
+                }
+            }
+        }
+        fun checkShare(amount: String) {
+            compose.waitUntil(6000) { compose.onAllNodesWithText(amount,substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(amount,substring = true).performScrollTo().assertIsDisplayed()
+        }
+        checkShare("23.10 EUR")
+        compose.onNodeWithText("4").performScrollTo().performTextReplacement("3")
+        checkShare("30.80 EUR")
+        compose.onNodeWithText("Reset").performScrollTo().performClick()
+        checkShare("23.10 EUR")
+    }
+
+    @Test fun receiptFromLocalOwnerOpensMatchingLoanCardOnly() {
+        val fields = listOf("10000","EUR","5","36","70")
+        val summary = scenarioResult(ScenarioKind.LOAN,fields).summary(ScenarioKind.LOAN)
+        val scroll = androidx.compose.foundation.ScrollState(0)
+        compose.setContent {
+            HaloTheme(darkTheme = false,palette = HaloPalette(HaloAccent.BLUE),fontScale = 1.4f) {
+                Column(Modifier.width(320.dp).verticalScroll(scroll)) {
+                    NativeScenarioCard("Loan 10000 EUR at 5 percent for 36 months with 70 extra",summary)
+                    NativeScenarioCard("Loan 8000 EUR at 5 percent for 36 months with 70 extra",summary)
+                }
+            }
+        }
+        compose.waitUntil(6000) { compose.onAllNodesWithText("369.71 EUR").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("369.71 EUR").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("8000").assertDoesNotExist()
+        compose.onNodeWithText("Payment schedule",substring = true).performScrollTo().performClick()
+        compose.waitUntil(6000) { compose.onAllNodesWithText("Bar chart").fetchSemanticsNodes().isNotEmpty() }
+        // The switch is in a horizontal strip inside the vertically scrolling chat.
+        val chart = compose.onNodeWithText("Bar chart")
+        compose.onNodeWithText("141682.19",substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Max  9671.96",substring = true).assertExists()
+        val y = chart.fetchSemanticsNode().positionInRoot.y
+        compose.runOnIdle { scroll.dispatchRawDelta(y - scroll.viewportSize / 3f) }
+        chart.assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("1  ·  9671.96").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun calculationsAreLocalOnlyAndInputsAreVerified() = runBlocking {
+        val host = com.halo.app.di.tools.host.InlineReviewTools(InstrumentationRegistry.getInstrumentation().targetContext) { true }
+        val call = ToolCall("dates",ScenarioKind.DATES.tool,
+            ScenarioKind.DATES.arguments(listOf("2024-02-28","2024-03-04","true")))
+        withContext(RunToolScope(AgentRunId("remote"),targetIsLocal = false)) {
+            assertTrue(host.execute(call) is ToolExecutionResult.Rejected)
+        }
+        withContext(RunToolScope(AgentRunId("local"))) {
+            val result = host.execute(call) as ToolExecutionResult.Success
+            assertEquals("4",JSONObject(result.output).getJSONObject("values").getString("Weekdays"))
+        }
+    }
+
+    @Test fun elementBrowserAndDiceWorkAtNarrowWidth() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    ScenarioCard(ScenarioKind.ELEMENT,listOf("Fe"))
+                    ScenarioCard(ScenarioKind.DICE,listOf("2","6","7"))
+                }
+            }
+        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Fe  ·  iron").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("All 118 elements").performClick()
+        compose.onNodeWithContentDescription("1 hydrogen").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("H  ·  hydrogen").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Hide elements").performScrollTo().performClick()
+        compose.onNodeWithText("Roll dice").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Clear rolls").assertIsEnabled().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Clear rolls").assertIsNotEnabled()
+    }
+    @Test fun rehearsalAdvancesAndResetsWithoutAutoplay() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp)) { PracticeScript("First line\nSecond line") }
+            }
+        }
+        compose.onNodeWithText("First line").assertIsDisplayed()
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Second line").assertIsDisplayed()
+        compose.onNodeWithText("Reset").performScrollTo().performClick()
+        compose.onNodeWithText("First line").assertIsDisplayed()
+    }
+
+    @Test fun screenPreviewNeedsASeparateTap() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    ScenarioCard(ScenarioKind.DISPLAY,listOf("12AB34"))
+                }
+            }
+        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Show solid color").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("#12AB34").assertDoesNotExist()
+        compose.onNodeWithText("Show solid color").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("#12AB34").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("#12AB34").assertDoesNotExist()
+    }
+
+    @Test fun keyboardOpensSilentlyWithTheSelectedPitch() {
+        compose.setContent {
+            HaloTheme(darkTheme = true,palette = HaloPalette(HaloAccent.BLUE)) {
+                Column(Modifier.width(320.dp)) { PitchKeys("A4") }
+            }
+        }
+        compose.onNodeWithText("Sound").assertIsNotSelected()
+        compose.onNodeWithText("A4  ·  440.00 Hz").assertIsDisplayed()
+        compose.onNodeWithText("D4").performClick()
+        compose.onNodeWithText("D4  ·  293.66 Hz").assertIsDisplayed()
+        compose.onNodeWithText("Sound").assertIsNotSelected()
     }
 }

@@ -51,4 +51,31 @@ class BookLanguageTest {
         )) assertEquals(request,route,HaloRequests.match(request))
         assertNotEquals(HaloRequest.JSON_PREVIEW,HaloRequests.match("explain how json works"))
     }
+
+    @Test fun exactCalculationInputsHaveOneShapeAcrossLanguages() {
+        for (request in listOf("split 82.40 euros between 3 people with 10 percent tip",
+            "Раздели 82.40 евро на 3 человек с 10 процентов чаевых", "Sadali 82.40 eiro uz 3 ar 10%",
+            "Podziel 82.40 EUR na 3 osoby z 10%")) {
+            assertEquals(request,HaloRequest.SCENARIO,HaloRequests.match(request))
+            assertEquals(listOf("82.40","EUR","3","10"),ScenarioRequest.parse(request)?.arguments?.values?.toList())
+        }
+        assertEquals("36",ScenarioRequest.parse("estimate a loan of 9500 EUR at 4.5% for 3 years with 25 extra")?.arguments?.get("months"))
+        assertEquals("true",ScenarioRequest.parse("Days between 2028-02-27 and 2028-03-01 inclusive")?.arguments?.get("includeEnd"))
+        for (request in listOf("split a bill", "split 10 between us", "loan 2000 EUR", "split 20 EUR by 4 and pay", "days between my meetings"))
+            assertNull(request,ScenarioRequest.parse(request))
+    }
+
+    @Test fun explicitStudyAndDisplayRequestsOnly() {
+        for ((request,kind) in listOf(
+            "элемент 26" to ScenarioKind.ELEMENT, "szanse 7 na 2d6" to ScenarioKind.DICE,
+            "gadadiena 2024-02-29 uz 2027-01-01" to ScenarioKind.MILESTONE,
+            "screen color warm" to ScenarioKind.DISPLAY, "600 слов по 120 слов в минуту" to ScenarioKind.PACE)) {
+            assertEquals(request,kind,ScenarioRequest.parse(request)?.kind)
+            assertEquals(request,HaloRequest.SCENARIO,HaloRequests.match(request))
+        }
+        for (request in listOf("Open the periodic table", "Never show screen color red",
+            "Odds of 7 with 2d6 then share", "Read my private script", "Anniversary from calendar")) {
+            assertNull(request,ScenarioRequest.parse(request))
+        }
+    }
 }

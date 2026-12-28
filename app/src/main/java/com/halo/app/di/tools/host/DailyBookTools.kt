@@ -134,16 +134,16 @@ internal class DailyBookTools(private val context: Context, private val foregrou
             ToolDefinition(id,id,description,mapOf("type" to "object","properties" to properties,
                 "required" to required,"additionalProperties" to false))
         internal val catalogue = listOf(tool(LIST,
-            "Read local Planner habits, belongings with locations or Sheets expenses and currency totals. Omit query for monthly limits. For six monthly totals ending in month, include trendCurrency as one ISO code without a query. Habit streak includes consecutive days through today or yesterday. Six rows per page. Use YYYY-MM for expenses, default this month. Pass version for subsequent offsets.",
+            "Read local Planner habits, belongings with locations (ITEM with query Parcel for delivery logs), or Sheets expenses and currency totals. Omit query for monthly limits. For six monthly totals ending in month, include trendCurrency as one ISO code without a query. Habit streak includes consecutive days through today or yesterday. Six rows per page. Use YYYY-MM for expenses, default this month. Pass version for subsequent offsets.",
             mapOf("kind" to mapOf("type" to "string","enum" to BookKind.entries.map { it.name }),
                 "version" to text,"month" to text,"query" to text,"trendCurrency" to text,"offset" to mapOf("type" to "integer","minimum" to 0,"maximum" to 3000)),listOf("kind"))) +
             actions.map { (id,action) ->
                 val summary = when(action) {
                     BookAction.HABIT -> "Add a daily habit."
-                    BookAction.ITEM -> "Record a belonging and its current storage place."
+                    BookAction.ITEM -> "Record a belonging and its current storage place. For a manually logged parcel use title prefix 'Parcel · ' plus a nickname and place for the supplied status. Never infer status or use tracking numbers."
                     BookAction.CHECK -> "Check in once for the chosen habit and date."
                     BookAction.UNCHECK -> "Undo the chosen day's habit check-in."
-                    BookAction.MOVE -> "Save a new location for this belonging."
+                    BookAction.MOVE -> "Save a new location for this belonging or user-reported status for a parcel. No carrier lookup."
                     BookAction.UNDO_MOVE -> "Revert the latest location change."
                     BookAction.CORRECT -> "Correct one expense. Keep its exact ID, receipt and any unchanged fields from the list."
                     BookAction.RENAME -> "Rename one habit or belonging. Keep its history."
@@ -162,7 +162,7 @@ internal class DailyBookTools(private val context: Context, private val foregrou
             val shape = if (read) mapOf("version" to "string","today" to "string","count" to "integer","rows" to "array","totals" to "object","month" to "string","limits" to "object","trend" to "object","trendCurrency" to "string")
                 else mapOf("version" to "string","today" to "string","id" to "string","changed" to "boolean","present" to "boolean")
             return ToolDescriptor(id = ToolId(definition.name),definition = definition,category = ToolCategory.HOST_CONTROL,
-                keywords = setOf("habit","check in","belonging","location","expense","receipt","budget","limit","rename","correct","planner","привычка","расход","izdevumi","wydatek"),
+                keywords = setOf("parcel","delivery log","habit","check in","belonging","location","expense","receipt","budget","limit","rename","correct","planner","привычка","расход","izdevumi","wydatek"),
                 security = if (read) ToolSecurityPolicy.READ_ONLY else ToolSecurityPolicy(ToolRiskClass.REVERSIBLE,
                     ConfirmationPolicy.ALWAYS,ReplaySafety.NEVER_REPLAY),
                 execution = ToolExecutionPolicy(maxOutputChars = 16000),
