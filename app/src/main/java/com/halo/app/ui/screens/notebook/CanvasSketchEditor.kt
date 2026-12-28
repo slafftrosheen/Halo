@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.horizontalScroll
 import com.halo.app.R
 import com.halo.app.language.uiText
 import com.halo.app.ui.canvas.v13.InkSheets
@@ -86,61 +86,61 @@ internal fun CanvasSketchPadDialog(
         if (multiSheet) onSheetDraft(next) else onDraft(next.first())
     }
     LaunchedEffect(Unit) { onSelectionChanged(null) }
-    AlertDialog(
-        modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false,
-            securePolicy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit),
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(uiText("Sketch")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (multiSheet) {
-                    Text(stringResource(R.string.mk13_sheet_n, sheetNumber + sheet),
-                        style = MaterialTheme.typography.labelLarge)
-                    if (sheets.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { sheet--; onSelectionChanged(null) }, enabled = sheet > 0) { Text(uiText("Previous")) }
-                        TextButton(onClick = { sheet++; onSelectionChanged(null) }, enabled = sheet < sheets.lastIndex) { Text(uiText("Next")) }
-                        TextButton(onClick = { overview = !overview }) { Text(stringResource(R.string.mk13_see_all)) }
-                    }
-                    if (sheetNumber + sheets.size - 1 >= InkSheets.CALM_NOTE_AT)
-                        Text(stringResource(R.string.mk13_sheets_calm), style = MaterialTheme.typography.bodySmall)
-                    if (rollover > 0) key(rollover) {
-                        Halo13Animation(Halo13Motion.SHEET_NEXT, Modifier.fillMaxWidth().height(54.dp))
-                    }
-                }
-                if (overview) {
-                    for (encoded in sheets) CanvasSketchPreview(encoded, Modifier.fillMaxWidth().height(128.dp))
-                } else key(sheet) {
-                    val sheetSource = remember { sheets[sheet] }
-                    CanvasInkSurface(sheetSource, onChanged = { encoded ->
-                        publish(sheets.toMutableList().apply { set(sheet, encoded) })
-                    }, selectionOwnerId = selectionOwnerId.takeIf { sheet == 0 },
-                        selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true,
-                        onSelectionChanged = onSelectionChanged, onSaveSelection = onSaveSelection,
-                        continueOnNewSheet = if (multiSheet) ({ encoded ->
-                            if (sheet != sheets.lastIndex || sheets.size >= sheetLimit) false
-                            else {
-                                publish(sheets + encoded)
-                                sheet = sheets.lastIndex
-                                rollover++
-                                true
-                            }
-                        }) else null)
-                }
-                Text(stringResource(R.string.ink_draft_help), style = MaterialTheme.typography.bodySmall)
-                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (saveFailed) Text(stringResource(R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
+    InkWorkspace(uiText("Sketch"), secure, { if (!saving) onDismiss() }, actions = {
+        TextButton(onClick = onDismiss, enabled = !saving) { Text(uiText("Cancel")) }
+        val documents = remember(sheets) { sheets.map(InkCodec::decode) }
+        com.halo.app.ui.components.HaloActionButton(onClick = {
+            if (onSaveSheets != null) onSaveSheets(sheets.filterIndexed { index, _ ->
+                index == 0 && editingExisting || documents[index]?.strokes?.isNotEmpty() == true
+            }) else onSave(sheets.first())
+        }, enabled = !saving && documents.all { it != null } &&
+            (editingExisting || documents.any { it?.strokes?.isNotEmpty() == true })) { Text(uiText("Save")) }
+    }) { expanded ->
+        if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (saveFailed) Text(stringResource(R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
+        if (multiSheet) {
+            Text(stringResource(R.string.mk13_sheet_n, sheetNumber + sheet),
+                style = MaterialTheme.typography.labelLarge)
+            if (sheets.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { sheet--; onSelectionChanged(null) }, enabled = sheet > 0) { Text(uiText("Previous")) }
+                TextButton(onClick = { sheet++; onSelectionChanged(null) }, enabled = sheet < sheets.lastIndex) { Text(uiText("Next")) }
+                TextButton(onClick = { overview = !overview }) { Text(stringResource(R.string.mk13_see_all)) }
             }
-        },
-        confirmButton = {
-            val documents = remember(sheets) { sheets.map(InkCodec::decode) }
-            com.halo.app.ui.components.HaloActionButton(onClick = {
-                if (onSaveSheets != null) onSaveSheets(sheets.filterIndexed { index, _ ->
-                    index == 0 && editingExisting || documents[index]?.strokes?.isNotEmpty() == true
-                }) else onSave(sheets.first())
-            }, enabled = !saving && documents.all { it != null } &&
-                (editingExisting || documents.any { it?.strokes?.isNotEmpty() == true })) { Text(uiText("Save")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(uiText("Cancel")) } },
-    )
+            if (sheetNumber + sheets.size - 1 >= InkSheets.CALM_NOTE_AT)
+                Text(stringResource(R.string.mk13_sheets_calm), style = MaterialTheme.typography.bodySmall)
+            if (rollover > 0) key(rollover) {
+                Halo13Animation(Halo13Motion.SHEET_NEXT, Modifier.fillMaxWidth().height(54.dp))
+            }
+        }
+        if (overview) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+                items(sheets.size) { index ->
+                    TextButton(onClick = { sheet = index; overview = false; onSelectionChanged(null) }) {
+                        Column {
+                            Text(stringResource(R.string.mk13_sheet_n, sheetNumber + index))
+                            CanvasSketchPreview(sheets[index], Modifier.fillMaxWidth().height(128.dp))
+                        }
+                    }
+                }
+            }
+        } else key(sheet) {
+            val sheetSource = remember { sheets[sheet] }
+            CanvasInkSurface(sheetSource, onChanged = { encoded ->
+                publish(sheets.toMutableList().apply { set(sheet, encoded) })
+            }, selectionOwnerId = selectionOwnerId.takeIf { sheet == 0 },
+                selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true, immersive = expanded,
+                onSelectionChanged = onSelectionChanged, onSaveSelection = onSaveSelection,
+                continueOnNewSheet = if (multiSheet) ({ encoded ->
+                    if (sheet != sheets.lastIndex || sheets.size >= sheetLimit) false
+                    else {
+                        publish(sheets + encoded)
+                        sheet = sheets.lastIndex
+                        rollover++
+                        true
+                    }
+                }) else null)
+        }
+
+        if (!expanded) Text(stringResource(R.string.ink_draft_help), style = MaterialTheme.typography.bodySmall)
+    }
 }

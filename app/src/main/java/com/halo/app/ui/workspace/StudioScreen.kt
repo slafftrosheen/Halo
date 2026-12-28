@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
 import com.halo.app.data.studio.*
-import com.halo.app.data.workspace.CanvasImageFormat
+import com.halo.app.ui.instruments.editorLabel
 import com.halo.app.data.workspace.WorkspaceFile
 import com.halo.app.ui.screens.notebook.CanvasAnnotatedFilePreview
 import com.halo.app.ui.screens.notebook.InkMode
@@ -100,7 +100,12 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         onDispose { token?.let(viewModel.service::detachProject) }
     }
     val defaultName = stringResource(R.string.studio_new_project)
-    var pngReview by remember(projectId) { mutableStateOf<StudioProject?>(null) }
+    var exportReview by remember(projectId) { mutableStateOf<StudioExportRequest?>(null) }
+    fun reviewExport(kind: StudioOutput) { project?.let { exportReview = StudioExportRequest(it, kind) } }
+    var focused by rememberSaveable(projectId) { mutableStateOf(false) }
+    var projectColors by remember(projectId) { mutableStateOf(false) }
+    val colorTools = com.halo.app.cross.canUseScenarios()
+    LaunchedEffect(colorTools) { if (!colorTools) projectColors = false }
     var discardTarget by remember(projectId) { mutableStateOf<StudioProject?>(null) }
     val requestDiscard: () -> Unit = { if (!busy) discardTarget = viewModel.state.value.project }
     var naming by rememberSaveable(projectId) { mutableStateOf<String?>(null) }
@@ -118,7 +123,6 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     var cropOnly by remember(projectId) { mutableStateOf(false) }
     var choosingShape by remember(projectId) { mutableStateOf(false) }
     var combineRevision by remember(projectId) { mutableStateOf<Long?>(null) }
-    var vectorExport by remember(projectId) { mutableStateOf(false) }
     var vectorEditing by remember(projectId) { mutableStateOf<Triple<Long, StudioLayer?, StudioShape>?>(null) }
     var moveTarget by remember(projectId) { mutableStateOf<Pair<StudioProject, StudioLayer>?>(null) }
     var eyedropper by remember(projectId) { mutableStateOf<StudioProject?>(null) }
@@ -245,8 +249,8 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         }) },
         selectionIds = listOfNotNull(selectedLayerId),
         helpDescription = stringResource(R.string.zone5_help_studio),
-        guidanceBlocked = pngReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
-            background != null || transforms != null || choosingShape || combineRevision != null || vectorExport || vectorEditing != null || moveTarget != null || eyedropper != null ||
+        guidanceBlocked = exportReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
+            background != null || transforms != null || choosingShape || combineRevision != null || projectColors || vectorEditing != null || moveTarget != null || eyedropper != null ||
             fillTarget != null || pixelTarget != null || eraseTarget != null || wheelOpen || symmetryOpen || paletteOpen ||
             referenceOpen || lightTarget != null || layers || removingLayer != null || historyOpen || activeInk != null || state.aiReview || state.output != null,
         completedGuideIds = buildSet {
@@ -286,7 +290,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         ) else listOf(
             ShellPageAction("page.studio.add-layer", stringResource(R.string.zone5_add_layer), HaloGlyph.NOTE, !busy) { addingLayer = true },
             ShellPageAction("page.studio.layers", stringResource(R.string.studio_layers), HaloGlyph.NOTE, !busy) { layers = true },
-            ShellPageAction("page.studio.export", stringResource(R.string.studio_export_png), HaloGlyph.FILE, !busy) { pngReview = project },
+            ShellPageAction("page.studio.export", stringResource(R.string.studio_export_png), HaloGlyph.FILE, !busy) { reviewExport(StudioOutput.PNG) },
             ShellPageAction("page.studio.versions", stringResource(R.string.studio_versions), HaloGlyph.ACTIVITY, !busy, showVersions),
             ShellPageAction("page.studio.rename", uiText("Rename"), HaloGlyph.NOTE, !busy) { nameProject("rename") },
             ShellPageAction("page.studio.save", stringResource(R.string.studio_save), HaloGlyph.NOTE, !busy && project.hasUnsavedChanges) { viewModel.save() },
@@ -307,7 +311,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             },
             ShellPageAction("page.studio.new", stringResource(R.string.studio_presets), HaloGlyph.NOTE, !busy) { naming = "new" },
             ShellPageAction("page.studio.copy", stringResource(R.string.studio_save_as), HaloGlyph.FILE, !busy) { nameProject("copy") },
-            ShellPageAction("page.studio.export-jpeg", stringResource(R.string.studio_export_jpeg), HaloGlyph.FILE, !busy) { viewModel.export(CanvasImageFormat.JPEG, project) },
+            ShellPageAction("page.studio.export-jpeg", stringResource(R.string.studio_export_jpeg), HaloGlyph.FILE, !busy) { reviewExport(StudioOutput.JPEG) },
             ShellPageAction("page.studio.discard", stringResource(R.string.studio_discard), HaloGlyph.TRASH,
                 !busy && project.hasUnsavedChanges, requestDiscard),
         )
@@ -316,18 +320,14 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         preferredIds.indexOf(action.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
     }
     BindShellPageActions(pageOwner, if (canvasLibrary) sortedActions else sortedActions + editPage)
-    pngReview?.let { target ->
-        var rendered by remember(target.id, target.revision) { mutableStateOf(false) }
-        val current = projectId == target.id && projectRevision == target.revision
-        StudioAlertDialog(onDismissRequest = { pngReview = null }, title = { Text(stringResource(R.string.studio_export_png)) }, text = {
-            if (current) StudioDocumentPreview(viewModel.service, target.session.current,
-                Modifier.fillMaxWidth().height(220.dp), source = target, onRendered = { rendered = true })
-            else Text(stringResource(R.string.zone5_document_changed))
-        }, confirmButton = { Button(enabled = !busy && current && rendered, onClick = {
-            pngReview = null; viewModel.export(CanvasImageFormat.PNG, target)
-        }) { Text(stringResource(R.string.studio_export_png)) } }, dismissButton = {
-            TextButton(onClick = { pngReview = null }) { Text(stringResource(R.string.studio_cancel)) }
-        })
+    exportReview?.let { request ->
+        val target = request.source
+        StudioExportReview(viewModel.service, request, projectId == target.id && projectRevision == target.revision,
+            busy, close = { exportReview = null }) { output ->
+            exportReview = null
+            if (output.image != null) viewModel.export(output.image, target)
+            else viewModel.exportProject(requireNotNull(output.project), target)
+        }
     }
     discardTarget?.let { target ->
         StudioAlertDialog(onDismissRequest = { discardTarget = null },
@@ -371,7 +371,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         referencePickOwner = null
         if (uri != null && owner != null) viewModel.importReference(uri, owner, ::pinReference)
     }
-    BackHandler(project != null && lookDraft == null) { if (!busy) viewModel.closeProject() }
+    BackHandler(project != null && lookDraft == null) { if (focused) focused = false else if (!busy) viewModel.closeProject() }
     LaunchedEffect(projectRevision, pendingInk, state.error) {
         val id = pendingInk
         if (project != null && id != null && project.session.current.layers.any { it.id == id }) {
@@ -386,7 +386,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     }
     if (shellOwnsOrb) com.halo.app.ui.presence.BindShellUtilityBand(pageOwner, includesStatus = project != null) {
         com.halo.app.ui.screens.notebook.ToolZoneHeader(projectTitle ?: stringResource(if (canvasLibrary) R.string.zone5_tool_canvas else R.string.zone5_tool_studio),
-            onBack = { if (project != null) viewModel.closeProject() else onBack() }, enabled = !busy,
+            onBack = { if (focused) focused = false else if (project != null) viewModel.closeProject() else onBack() }, enabled = !busy,
             onTitleClick = if (project != null) ({ nameProject("rename") }) else null,
             subtitle = project?.let { pageOwner.statusLabel + " · " + stringResource(R.string.zone5_graphics_dimensions,
                 it.session.current.width, it.session.current.height, it.session.current.layers.size) },
@@ -399,15 +399,15 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     onBackground = { background = project }, onPresets = { naming = "new" },
                     onSaveAs = { nameProject("copy") }, onVersions = showVersions,
                     onDiscard = requestDiscard,
-                    onExportPng = { pngReview = project },
-                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG, project) },
+                    onExportPng = { reviewExport(StudioOutput.PNG) },
+                    onExportJpeg = { reviewExport(StudioOutput.JPEG) },
                     onAiDraft = { onAiDraft(project) },
-                    onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
+                    onVectorExport = { reviewExport(StudioOutput.HALO) }, onCustomize = { if (studioLook != null) customize() })
         }
     }
     Scaffold(containerColor = com.halo.app.ui.theme.haloWorkspaceBackground(), topBar = {
         if (!shellOwnsOrb) TopAppBar(title = { Text(projectTitle ?: stringResource(if (canvasLibrary) R.string.zone5_tool_canvas else R.string.zone5_tool_studio), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = { if (project != null) viewModel.closeProject() else onBack() }, enabled = !busy) {
+            navigationIcon = { IconButton(onClick = { if (focused) focused = false else if (project != null) viewModel.closeProject() else onBack() }, enabled = !busy) {
                 HaloIcon(R.drawable.ic_halo_action_back, stringResource(R.string.studio_close))
             } }, actions = {
                 if (project != null) IconButton(onClick = viewModel::save, enabled = !busy && project.hasUnsavedChanges) {
@@ -417,10 +417,10 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     onBackground = { background = project }, onPresets = { naming = "new" },
                     onSaveAs = { nameProject("copy") }, onVersions = showVersions,
                     onDiscard = requestDiscard,
-                    onExportPng = { pngReview = project },
-                    onExportJpeg = { viewModel.export(CanvasImageFormat.JPEG, project) },
+                    onExportPng = { reviewExport(StudioOutput.PNG) },
+                    onExportJpeg = { reviewExport(StudioOutput.JPEG) },
                     onAiDraft = { onAiDraft(project) },
-                    onVectorExport = { vectorExport = true }, onCustomize = { if (studioLook != null) customize() })
+                    onVectorExport = { reviewExport(StudioOutput.HALO) }, onCustomize = { if (studioLook != null) customize() })
                 if (project == null && !canvasLibrary) TextButton(onClick = ::customize,
                     enabled = !busy && studioLook != null) { Text(studioSettingsLabel) }
             })
@@ -438,7 +438,31 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 val imageLayer = document.layers.firstOrNull { it.id == document.selectedLayerId && it.kind == StudioLayerKind.IMAGE && it.visible }
                 val hasArtwork = document.background ushr 24 != 0 || document.layers.any { it.visible && it.opacity > 0 }
                 val editablePixels = selectedLayer != null && selectedLayer.visible && selectedLayer.opacity > 0
-                HaloInstrumentBar("studio", mapOf(
+                StudioDeskHeading(document, focused, { focused = !focused }, ready, pendingPigment,
+                    colors = if (colorTools) ({ projectColors = true }) else null,
+                    export = { reviewExport(StudioOutput.PNG) })
+                if (pixelSelection != null) {
+                    val selectionName = uiText("Pixel selection")
+                    StudioSelectedPixelActions(
+                        ready, canAdd, editablePixels,
+                        onCopy = { viewModel.applyPixels(project.revision, StudioPixelEdit.Apply(StudioPixelOperation.COPY, selectionName), pixelSelection) },
+                        onErase = { eraseTarget = pixelSelection },
+                        onClear = { viewModel.edit(project.revision, "clear_pixel_selection") },
+                    )
+                }
+                StudioWorkbench(viewModel.service, project, !ready, ::draw, { add(StudioLayerKind.TEXT, textName) },
+                    { choosingShape = true }, ::pickPicture,
+                    { layers = true }, ::openImageTransforms,
+                    { id -> viewModel.command(project.revision, StudioCommand.Select(id)) },
+                    { layer -> editing = StudioLayerEdit(project.revision, layer) }, Modifier.weight(1f),
+                    appearance = appearance, focused = focused, onUndo = { viewModel.edit(project.revision, "undo") },
+                    onRedo = { viewModel.edit(project.revision, "redo") },
+                    pixelSelection = pixelSelection?.mask, reference = {
+                        pinnedReference?.let { file ->
+                            StudioReferenceOverlay(file, referenceOpacity, ::unpinReference, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                        }
+                    })
+                if (!focused) HaloInstrumentBar("studio", mapOf(
                     "studio.move" to HaloInstrumentAction({ selectedLayer?.let { moveTarget = project to it } }, ready && selectedLayer != null),
                     "studio.rectangle_ellipse_select" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.MARQUEE }, ready),
                     "studio.lasso" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.LASSO }, ready),
@@ -465,27 +489,6 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     "studio.quick_palette" to HaloInstrumentAction({ paletteOpen = true }, ready && canAdd),
                     "studio.fix_the_light_halo" to HaloInstrumentAction({ imageLayer?.let { lightTarget = project to it } }, ready && canAdd && imageLayer != null),
                 ), primary = "studio.brush")
-                if (pixelSelection != null) {
-                    val selectionName = uiText("Pixel selection")
-                    StudioSelectedPixelActions(
-                        ready, canAdd, editablePixels,
-                        onCopy = { viewModel.applyPixels(project.revision, StudioPixelEdit.Apply(StudioPixelOperation.COPY, selectionName), pixelSelection) },
-                        onErase = { eraseTarget = pixelSelection },
-                        onClear = { viewModel.edit(project.revision, "clear_pixel_selection") },
-                    )
-                }
-                StudioWorkbench(viewModel.service, project, !ready, ::draw, { add(StudioLayerKind.TEXT, textName) },
-                    { choosingShape = true }, ::pickPicture,
-                    { layers = true }, ::openImageTransforms,
-                    { id -> viewModel.command(project.revision, StudioCommand.Select(id)) },
-                    { layer -> editing = StudioLayerEdit(project.revision, layer) }, Modifier.weight(1f),
-                    appearance = appearance, onUndo = { viewModel.edit(project.revision, "undo") },
-                    onRedo = { viewModel.edit(project.revision, "redo") },
-                    pixelSelection = pixelSelection?.mask, reference = {
-                        pinnedReference?.let { file ->
-                            StudioReferenceOverlay(file, referenceOpacity, ::unpinReference, Modifier.align(Alignment.TopEnd).padding(6.dp))
-                        }
-                    })
             } else LazyColumn(Modifier.fillMaxSize().testTag("studio-content"), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.loading) item { CircularProgressIndicator(); Text(stringResource(R.string.studio_loading)) }
@@ -604,16 +607,18 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             title = if (mode == "rename") uiText("Rename") else stringResource(R.string.studio_project_name))
     }
     handoff?.let { (id, revision) -> WorkspaceContinueSheet(id, revision) { handoff = null } }
-    if (vectorExport && project != null) com.halo.app.ui.zone6.Zone6ButtonSheet(uiText("Export project"), { vectorExport = false }) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            StudioProjectFormat.entries.forEach { format ->
-                TextButton(onClick = { vectorExport = false; viewModel.exportProject(format) },
-                    enabled = !busy && StudioProjectExport.allows(project.session.current, format)) {
-                    Text(format.name)
-                }
+    if (projectColors && colorTools && document != null) {
+        com.halo.app.ui.zone6.Zone6ButtonSheet(editorLabel("Project colors"), { projectColors = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                val colors = (listOfNotNull(pendingPigment) + document.layers.asReversed().map { it.color } +
+                    listOf(document.background, 0xFFF7F4EE.toInt(), 0xFF18203A.toInt())).distinct()
+                com.halo.app.cross.ColorWorkbench(colors, null, export = false,
+                    usePigment = if (busy || document.layers.size >= StudioDocument.MAX_LAYERS) null else { color ->
+                        pendingPigment = color
+                        swatches = studioRecentPigments(swatches, color)
+                        projectColors = false
+                    })
             }
-            Text(uiText("SVG and DXF use vector shapes. PDF uses the document scale. A Halo package keeps editable layers."),
-                style = MaterialTheme.typography.bodySmall)
         }
     }
     if (choosingShape && project != null) com.halo.app.ui.zone6.Zone6ButtonSheet(uiText("Vector studio"), { choosingShape = false }) {

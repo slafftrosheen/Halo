@@ -30,10 +30,7 @@ class StudioRenderer(private val context: Context, private val files: WorkspaceF
         var owned: Bitmap? = null
         try {
             val result = rendering.withPermit { withContext(Dispatchers.IO) {
-                val edge = min(document.recipe.maxEdge, if (preview) 640 else 4096)
-                val scale = min(1f, edge.toFloat() / maxOf(document.width, document.height))
-                val width = (document.width * scale).roundToInt().coerceAtLeast(1)
-                val height = (document.height * scale).roundToInt().coerceAtLeast(1)
+                val (width, height) = document.rasterBounds(preview)
                 val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 owned = output
                 output.eraseColor(document.background)
@@ -215,4 +212,11 @@ class StudioRenderer(private val context: Context, private val files: WorkspaceF
 
     private fun StudioRect.pixels(width: Int, height: Int) = RectF(x * width / 1000f, y * height / 1000f,
         (x + this.width) * width / 1000f, (y + this.height) * height / 1000f)
+}
+
+/** Studio scales the artboard before cropping. Use identical rounding for the export inspector. */
+internal fun StudioDocument.rasterBounds(preview: Boolean): Pair<Int, Int> {
+    val edge = min(recipe.maxEdge, if (preview) 640 else 4096)
+    val scale = min(1f, edge.toFloat() / maxOf(width, height))
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }

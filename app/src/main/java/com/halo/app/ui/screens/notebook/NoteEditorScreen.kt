@@ -904,6 +904,13 @@ fun NoteEditorScreen(
                 EditorToolbar(state, canNavigateNote, { openNavigator(false) }, { showFindBar = true },
                     viewModel::undo, viewModel::redo, showStatus = true)
             }
+            val excerpt = state.selection?.let { selection ->
+                state.blocks.firstOrNull { it.id == selection.blockId }?.let { block ->
+                    val range = selection.normalized(block.text.length)
+                    if (range.isEmpty) null else block.text.substring(range.start, range.end)
+                }
+            }
+            val deskSource = excerpt ?: state.displayBody
             if (!showFindBar) HaloInstrumentBar("notes", mapOf(
                 "notes.draw" to HaloInstrumentAction({
                     failedDrawing = false
@@ -941,7 +948,9 @@ fun NoteEditorScreen(
                 }, insertEnabled && noteAppearance.dictation),
                 "notes.templates" to HaloInstrumentAction({ showTemplates = true }, insertEnabled),
                 "notes.export" to HaloInstrumentAction({ exportDialog = true }, canExport, working = exporting),
-            ), primary = "notes.paragraph_styles")
+            ), primary = "notes.paragraph_styles", selectionOnly = excerpt != null,
+                textSource = if (state.mode != EditorMode.SOURCE && !state.isGenerating && deskSource.isNotBlank())
+                    ({ deskSource }) else null)
             val selection = state.selection
             val selectedIndex = state.blocks.indexOfFirst { it.id == selection?.blockId }
             val readFromSelection = if (selection != null && selectedIndex >= 0) {

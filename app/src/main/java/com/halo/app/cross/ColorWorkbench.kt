@@ -42,7 +42,8 @@ internal fun gradientCss(first: Int,last: Int,vertical: Boolean) =
     "linear-gradient(" + (if (vertical) "180" else "90") + "deg, ${colorLabel(first)}, ${colorLabel(last)})"
 
 @Composable
-internal fun ColorWorkbench(colors: List<Int>,uri: Uri?, export: Boolean = true) = key(colors) {
+internal fun ColorWorkbench(colors: List<Int>,uri: Uri?, export: Boolean = true,
+    usePigment: ((Int) -> Unit)? = null) = key(colors) {
     val choices = (colors + listOf(0xff18483c.toInt(),0xfffcf4e2.toInt(),0xffcb9451.toInt(),
         0xff2a3a51.toInt(),0xff000000.toInt(),0xffffffff.toInt())).distinct()
     var first by remember { mutableStateOf(colorLabel(choices[0])) }
@@ -94,6 +95,9 @@ internal fun ColorWorkbench(colors: List<Int>,uri: Uri?, export: Boolean = true)
             }
         }
         if (start != null && end != null) {
+            if (usePigment != null) Button({ usePigment(if (background) start else end) }, Modifier.fillMaxWidth()) {
+                Text(com.halo.app.ui.instruments.editorLabel("Use for drawing") + " · " + if (background) first else last)
+            }
             ScreenCheckButton(colorLabel(start).removePrefix("#"))
             Strip {
                 FilterChip(!vertical,{ vertical = false },label = { Text(uiText("Horizontal")) })

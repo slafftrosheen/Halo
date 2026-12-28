@@ -2,8 +2,7 @@ package com.halo.app.ui.workspace
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import com.halo.app.ui.screens.notebook.InkWorkspace
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -39,38 +38,41 @@ internal fun StudioInkDialog(service: StudioService, session: StudioInkSession,
     }
     DisposableEffect(session) { onDispose { selectionJob?.cancel(); service.detachInkSelectionOwner(session.ownerToken) } }
     // The renderer may still hold published pixels after this composition leaves.
-    StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(layer.name) }, text = {
-        Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.studio_ink_help), style = MaterialTheme.typography.bodySmall)
-            when {
-                failed -> Text(stringResource(R.string.studio_failed_ink), color = MaterialTheme.colorScheme.error)
-                previewFailed -> Text(stringResource(R.string.studio_preview_error), color = MaterialTheme.colorScheme.error)
-                background == null -> CircularProgressIndicator()
-                else -> Box {
-                    CanvasInkSurface(initial = layer.ink, onChanged = { encoded ->
-                        session.submit(encoded)
-                        if (layer.symmetry != null) previewInk = encoded
-                    }, background = background?.asImageBitmap(),
-                    selectionOwnerId = project.id, selectionPageId = layer.id, selectionBaseRevision = project.revision.toString(),
-                    strokeColor = Color(layer.color), strokeWidthFraction = service.inkWidthFraction(project.session.current, layer),
-                    initialMode = initialMode,
-                    hardPencil = layer.pencil,
-                    showBrushes = true,
-                    onSelectionChanged = { context ->
-                        selectionJob?.cancel()
-                        if (context == null) service.clearSelection(project.id, session.ownerToken)
-                        else selectionJob = scope.launch {
-                            if (!session.awaitPersisted() || !service.publishSelection(project.id, layer.id, project.revision,
-                                    session.ownerToken, context, session.persistedRevision))
-                                service.clearSelection(project.id, session.ownerToken)
-                        }
-                    })
-                    reference()
-                }
-            }
-            if (layer.symmetry != null) StudioSymmetryPreview(service, project.session.current, layer.copy(ink = previewInk))
-        }
-    }, confirmButton = {
+    var symmetryPreview by remember(session) { mutableStateOf(false) }
+    InkWorkspace(layer.name, secure = true, onDismiss = onDismiss, actions = {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.studio_close)) }
         if (failed) TextButton(onClick = onSaveCopy) { Text(stringResource(R.string.studio_save_as)) }
-    }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.studio_close)) } })
+        if (layer.symmetry != null) FilterChip(symmetryPreview, { symmetryPreview = !symmetryPreview },
+            label = { Text(com.halo.app.language.uiText("Symmetry preview")) })
+    }) { expanded ->
+        when {
+            failed -> Text(stringResource(R.string.studio_failed_ink), color = MaterialTheme.colorScheme.error)
+            previewFailed -> Text(stringResource(R.string.studio_preview_error), color = MaterialTheme.colorScheme.error)
+            background == null -> CircularProgressIndicator()
+            else -> Box(if (expanded) Modifier.weight(1f) else Modifier) {
+                CanvasInkSurface(initial = layer.ink, onChanged = { encoded ->
+                    session.submit(encoded)
+                    if (layer.symmetry != null) previewInk = encoded
+                }, background = background?.asImageBitmap(),
+                selectionOwnerId = project.id, selectionPageId = layer.id, selectionBaseRevision = project.revision.toString(),
+                strokeColor = Color(layer.color), strokeWidthFraction = service.inkWidthFraction(project.session.current, layer),
+                initialMode = initialMode,
+                hardPencil = layer.pencil,
+                showBrushes = true, immersive = expanded,
+                onSelectionChanged = { context ->
+                    selectionJob?.cancel()
+                    if (context == null) service.clearSelection(project.id, session.ownerToken)
+                    else selectionJob = scope.launch {
+                        if (!session.awaitPersisted() || !service.publishSelection(project.id, layer.id, project.revision,
+                                session.ownerToken, context, session.persistedRevision))
+                            service.clearSelection(project.id, session.ownerToken)
+                    }
+                })
+                reference()
+            }
+        }
+        if (symmetryPreview && layer.symmetry != null) {
+            StudioSymmetryPreview(service, project.session.current, layer.copy(ink = previewInk))
+        }
+    }
 }

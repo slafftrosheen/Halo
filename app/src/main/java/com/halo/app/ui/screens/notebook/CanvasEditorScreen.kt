@@ -1199,7 +1199,13 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 }
             }
             if (!kidsMode) {
-                HaloInstrumentBar("canvas", instrumentActions, primary = "canvas.pen_highlighter")
+                val textCards = state.nodes.filter {
+                    (if (state.selectionMode) it.id in state.selectedNodeIds else it.id == state.selectedNodeId) &&
+                        it.type in setOf(CanvasNodeType.TEXT, CanvasNodeType.STICKY) && it.text.isNotBlank()
+                }
+                HaloInstrumentBar("canvas", instrumentActions, primary = "canvas.pen_highlighter",
+                    selectionOnly = true, textSource = if (!connecting && textCards.isNotEmpty())
+                        ({ textCards.joinToString("\n\n") { it.text } }) else null)
                 if (state.selectionMode && !connecting) CanvasSelectionBar(
                     count = state.selectedNodeIds.size, total = state.nodes.size, enabled = canAct,
                     onSelectAll = viewModel::selectAll, onClear = { viewModel.selectNode(null) },

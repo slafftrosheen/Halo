@@ -391,6 +391,9 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                     val totalFormula = "=SUM($totalColumn$totalFirst:$totalColumn${table.rows.size})"
                     val previousTotal = "=SUM($totalColumn$totalFirst:$totalColumn${table.rows.size - 1})"
                     val alreadyTotalled = table.rows.lastOrNull()?.getOrNull(activeColumn) == previousTotal
+                    val useRange = rangeMode && !selectedRows.isEmpty() && !selectedColumns.isEmpty() &&
+                        selectedRows.first >= 0 && selectedRows.last < table.rows.size &&
+                        selectedColumns.first >= 0 && selectedColumns.last < columnCount
                     HaloInstrumentBar("sheets", mapOf(
                         "sheets.cell_select_range" to HaloInstrumentAction({ toggleRange() }, ready, selected = rangeMode),
                         "sheets.formula_bar" to HaloInstrumentAction({ openFormula(SheetDialog.FORMULA) }, ready && formulaTarget != null),
@@ -412,7 +415,22 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         "sheets.remove_duplicates" to HaloInstrumentAction({ dialog = SheetDialog.DUPLICATES }, ready && table.rows.size > (if (header) 2 else 1)),
                         "sheets.sheet_tabs" to HaloInstrumentAction({ dialog = SheetDialog.TABS }, ready),
                         "sheets.import_export" to HaloInstrumentAction({ dialog = SheetDialog.FILE }, ready),
-                    ), primary = "sheets.add_up_button")
+                    ), primary = "sheets.add_up_button", selectionOnly = useRange,
+                        textSource = if (!ready || !hasData) null else ({
+                            if (!useRange) document.text else buildString {
+                                // Ragged rows can make a padded rectangle larger than the source.
+                                // Stop only after the preview limit so DataWorkbench disables partial exports.
+                                for (row in selectedRows) {
+                                    if (row != selectedRows.first) append("\r\n")
+                                    for (col in selectedColumns) {
+                                        if (col != selectedColumns.first) append(',')
+                                        val cell = table.rows[row].getOrNull(col).orEmpty()
+                                        append('"').append(cell.replace("\"", "\"\"")).append('"')
+                                    }
+                                    if (length > com.halo.app.cross.EXCERPT_LIMIT) break
+                                }
+                            }
+                        }))
                 } else SheetStartActions(state.busy, openCreate, chooseCsv)
                 state.output?.let { saved -> Text(uiText("Saved a copy of %1\$s in Workspace.", saved.displayName)) }
                 if (!shell) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

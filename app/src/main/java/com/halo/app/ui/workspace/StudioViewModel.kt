@@ -256,9 +256,11 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
         attachAfterOperation(restored.id)
     }
 
-    internal fun exportProject(format: StudioProjectFormat) {
-        val project = mutable.value.project ?: return
-        operation(StudioOperation.EXPORT) {
+    internal fun exportProject(format: StudioProjectFormat, project: StudioProject) {
+        if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision) {
+            reportError(StudioOperation.EXPORT, StudioFailureReason.CHANGED); return
+        }
+        operation(StudioOperation.EXPORT, expected = project) {
             val output = service.exportProject(project.id, project.revision, format)
             val sourceReceipt = project.id + ":" + project.revision
             savedState["studioExportedSource"] = sourceReceipt

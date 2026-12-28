@@ -5,6 +5,8 @@ import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Build
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -75,6 +77,7 @@ internal fun CanvasInkSurface(
     showBrushes: Boolean = false,
     ghostGuide: (DrawScope.(Rect) -> Unit)? = null,
     mirrorCopies: Int = 1,
+    immersive: Boolean = false,
     continueOnNewSheet: ((String) -> Boolean)? = null,
 ) {
     val sourceAspect = background?.let { (it.width * 1000f / it.height).roundToInt() } ?: aspectMilli
@@ -265,9 +268,9 @@ internal fun CanvasInkSurface(
     fun undo() { cancelGestures(true); if (editor.undo()) publish { editor.redo() } }
     fun redo() { cancelGestures(true); if (editor.redo()) publish() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(if (immersive) Modifier.fillMaxSize() else Modifier, verticalArrangement = Arrangement.spacedBy(if (immersive) 2.dp else 8.dp)) {
         if (!readable) Text(stringResource(R.string.ink_unreadable), color = MaterialTheme.colorScheme.error)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(InkMode.DRAW to R.string.ink_draw, InkMode.ERASE to R.string.ink_erase,
                 InkMode.PAN to R.string.ink_pan).plus(
                 if (!selectionOwnerId.isNullOrBlank()) listOf(InkMode.SELECT to R.string.ink_select) else emptyList()
@@ -278,11 +281,12 @@ internal fun CanvasInkSurface(
         }
         val height = (LocalConfiguration.current.screenHeightDp * 0.42f).coerceIn(180f, 440f).dp
         val inkColor = strokeColor ?: if (background != null) Color.Black else MaterialTheme.colorScheme.onSurface
-        if (showBrushes && readable && mode == InkMode.DRAW) CanvasBrushOptions(inkColor.toArgb()) { editor.nextBrush = it }
+        if (showBrushes && readable) CanvasBrushOptions(inkColor.toArgb(), mode == InkMode.DRAW) { editor.nextBrush = it }
         else SideEffect { editor.nextBrush = null }
         val selectionColor = MaterialTheme.colorScheme.primary
-        Canvas(Modifier.fillMaxWidth().height(height).clipToBounds()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+        val paper = MaterialTheme.colorScheme.surfaceVariant
+        Canvas(Modifier.fillMaxWidth().then(if (immersive) Modifier.weight(1f) else Modifier.height(height)).clipToBounds()
+            .background(if (immersive) Color(0xFF262629) else paper)
             .focusRequester(focus)
             .onPreviewKeyEvent { event ->
                 if (!readable || event.type != KeyEventType.KeyDown || !event.isCtrlPressed) false else when (event.key) {
@@ -398,6 +402,7 @@ internal fun CanvasInkSurface(
             }) {
             val rect = bounds()
             withTransform({ translate(pan.x, pan.y); scale(zoom, zoom, rect.center) }) {
+                if (immersive) drawRect(paper, rect.topLeft, rect.size)
                 background?.let { image ->
                     drawImage(image, dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
                         dstSize = IntSize(rect.width.roundToInt().coerceAtLeast(1), rect.height.roundToInt().coerceAtLeast(1)))
@@ -437,7 +442,7 @@ internal fun CanvasInkSurface(
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { undo() }, enabled = readable && editor.canUndo) { Text(stringResource(R.string.ink_undo)) }
             TextButton(onClick = { redo() }, enabled = readable && editor.canRedo) { Text(stringResource(R.string.ink_redo)) }
             TextButton(onClick = { cancelGestures(true); if (editor.clear()) publish() }, enabled = readable && preview.strokes.isNotEmpty()) {
@@ -462,7 +467,7 @@ internal fun CanvasInkSurface(
         } else if (mode == InkMode.SELECT) {
             Text(stringResource(R.string.ink_selection_help), style = MaterialTheme.typography.bodySmall)
         }
-        Text(stringResource(R.string.ink_input_help), style = MaterialTheme.typography.bodySmall)
+        if (!immersive) Text(stringResource(R.string.ink_input_help), style = MaterialTheme.typography.bodySmall)
         if (editor.limitReached) {
             Text(stringResource(if (multiSheet) R.string.mk13_sheets_calm else R.string.ink_capacity),
                 color = if (multiSheet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)

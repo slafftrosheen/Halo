@@ -60,26 +60,26 @@ internal fun TextDeskButton(source: String) {
 }
 
 @Composable
-internal fun TextDesk(source: String,close: () -> Unit) {
+internal fun TextDesk(source: String, initialTab: Int = 0, csv: Boolean = false, close: () -> Unit) {
     if (!Graph.crossToolsAvailable) return
     val ready by Graph.kidsPreferences.loadedState.collectAsState()
     val kids by Graph.kidsPreferences.enabled.collectAsState()
     if (!ready || kids) { LaunchedEffect(Unit) { close() }; return }
-    var tab by remember(source) { mutableIntStateOf(0) }
+    var tab by remember(source, initialTab) { mutableIntStateOf(initialTab) }
     key(source) { Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(close) { Text(uiText("Close")) }
-                    listOf("Read along","Practice","Text and data","Text card","Pick one").forEachIndexed { index,name ->
+                    if (!csv) listOf("Read along","Practice","Text and data","Text card","Pick one").forEachIndexed { index,name ->
                         FilterChip(index == tab,{ tab = index },label = { Text(uiText(name)) })
                     }
                 }
                 when (tab) {
                     0 -> ReadAlong(source)
                     1 -> PracticeScript(source)
-                    2 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { DataWorkbench(source) }
+                    2 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { DataWorkbench(source, initial = if (csv) DataMode.CSV else null) }
                     3 -> QuoteCopy(source)
                     4 -> PickOne(source)
                 }

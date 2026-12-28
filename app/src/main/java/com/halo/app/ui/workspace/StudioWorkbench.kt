@@ -49,28 +49,39 @@ internal fun StudioWorkbench(service: StudioService, project: StudioProject, bus
     onLayers: () -> Unit, onTransform: () -> Unit, onSelect: (String) -> Unit, onEdit: (StudioLayer) -> Unit,
     modifier: Modifier = Modifier, appearance: StudioAppearance = StudioAppearance(), onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
+    focused: Boolean = false,
     pixelSelection: StudioPixelMask? = null,
     reference: @Composable BoxScope.() -> Unit = {}) {
     val document = project.session.current
     val selected = document.layers.firstOrNull { it.id == document.selectedLayerId }
     val viewport = remember(project.id) { StudioViewport() }
     val easy = com.halo.app.ui.theme.rememberVisualPreferences().viewMode == com.halo.app.ui.theme.HaloViewMode.EASY
-    if (com.halo.app.ui.presence.LocalShellHaloOrb.current) {
+    if (com.halo.app.ui.presence.LocalShellHaloOrb.current || focused) {
         Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (easy && appearance.leftHanded) StudioEasyActions(busy, project.session.undo.isNotEmpty(), project.session.redo.isNotEmpty(), onDraw, onText, onImage, onUndo, onRedo)
-            val desk = MaterialTheme.colorScheme.surfaceContainerHighest
-            val dot = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f)
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clip(MaterialTheme.shapes.medium)
-                .background(desk).drawBehind { drawStudioPaper(StudioPaper.DOTS, dot) }.padding(12.dp),
-                contentAlignment = Alignment.Center) {
-                val ratio = document.width.toFloat() / document.height
-                val width = minOf(maxWidth, maxHeight * ratio)
-                StudioArtworkFrame(service, project, appearance, Modifier.width(width).height(width / ratio)
-                    .shadow(4.dp, RoundedCornerShape(2.dp)), pixelSelection, viewport, reference)
+            if (!focused && easy && appearance.leftHanded) StudioEasyActions(busy, project.session.undo.isNotEmpty(), project.session.redo.isNotEmpty(), onDraw, onText, onImage, onUndo, onRedo)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val showLayers = !focused && !easy && maxWidth >= 740.dp && maxHeight >= 210.dp
+                val panel: @Composable () -> Unit = {
+                    StudioLayerRail(document, busy, onSelect, onEdit, onLayers)
+                }
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (showLayers && appearance.leftHanded) panel()
+                    val desk = androidx.compose.ui.graphics.Color(0xFF262629)
+                    val dot = androidx.compose.ui.graphics.Color.White.copy(alpha = .13f)
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(22.dp))
+                        .background(desk).drawBehind { if (!focused) drawStudioPaper(StudioPaper.DOTS, dot) }
+                        .padding(if (focused) 4.dp else 12.dp), contentAlignment = Alignment.Center) {
+                        val ratio = document.width.toFloat() / document.height
+                        val width = minOf(maxWidth, maxHeight * ratio)
+                        if (width > 0.dp) StudioArtworkFrame(service, project, appearance, Modifier.width(width).height(width / ratio)
+                            .shadow(9.dp, RoundedCornerShape(2.dp)), pixelSelection, viewport, reference)
+                    }
+                    if (showLayers && !appearance.leftHanded) panel()
+                }
             }
-            if (!easy) StudioControlStrip(document, viewport, busy, project.session.undo.isNotEmpty(),
+            if (!focused && !easy) StudioControlStrip(document, viewport, busy, project.session.undo.isNotEmpty(),
                 project.session.redo.isNotEmpty(), onUndo, onRedo, onLayers, onSelect, onEdit)
-            if (easy && !appearance.leftHanded) StudioEasyActions(busy, project.session.undo.isNotEmpty(), project.session.redo.isNotEmpty(), onDraw, onText, onImage, onUndo, onRedo)
+            if (!focused && easy && !appearance.leftHanded) StudioEasyActions(busy, project.session.undo.isNotEmpty(), project.session.redo.isNotEmpty(), onDraw, onText, onImage, onUndo, onRedo)
         }
         return
     }
