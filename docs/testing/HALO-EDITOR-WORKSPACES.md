@@ -56,9 +56,9 @@ Each row names three checks to run against one editor. Use synthetic, local data
 
 ## Build and source evidence
 
-The Android debug build uses the same workspace layout for Notes and Canvas. Separate Compose slots keep menu, review, controls and content code out of the parent method. This resolves the oversized Canvas method. The December 30 compiler output contained 24,655 bytes of JVM instructions in `CanvasEditorScreen` and 20,170 in `NoteEditorScreen`. The app module needed more than the earlier 7 GiB compiler heap on this workstation. For this build the Gradle client requested a 12 GiB maximum and one worker. This is a local build setting.
+The Android debug build uses the same workspace layout for Notes and Canvas. Separate Compose slots keep menu, review, controls and content code out of the parent method. This resolves the oversized Canvas method. The first December 30 phone build contained 24,655 bytes of JVM instructions in `CanvasEditorScreen` and 20,170 in `NoteEditorScreen`. The app module needed more than the earlier 7 GiB compiler heap on this workstation. For this build the Gradle client requested a 12 GiB maximum and one worker. This is a local build setting.
 
-All 943 editor string keys have English, Russian, Latvian and Polish values. The 299 instrument guide entries carry searchable names and guidance. A Picsart layout check of the translated Notes and Layers headings and stacked confirmation controls at 320 dp and doubled type scale found no overlaps. It measured a layout model. Android rendering needs physical inspection.
+All 950 editor string keys have English, Russian, Latvian and Polish values with matching format arguments. The 299 instrument guide entries carry searchable names and guidance. A Picsart layout check of the translated Notes and Layers headings and stacked confirmation controls at 320 dp and doubled type scale found no overlaps. The revised Canvas mode selector and saved passage actions passed 32 label containment checks at 375 dp with a 0.92 font scale and 320 dp with doubled text. The narrow design allows the longer Polish and Latvian actions to wrap. These are geometry checks on public labels in a layout model. Android rendering needs physical inspection.
 
 Before the switch to hardware-only testing, 15 language and runtime checks passed in `BookLanguageTest`, `HaloRequestsTest`, `FileEditingToolProvenanceTest` and `ToolOperabilityReviewTest`. The simulated Android test suite did not run. The wider workspace registry, fixture and role scenarios remain open unless separately recorded below. A request matching a language rule does not establish speech recognition, real provider execution or a saved edit.
 
@@ -71,3 +71,38 @@ See the local check results below. All rows in the ownership matrix still requir
 | Align cards on my Canvas | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | Replace one reviewed passage and copy it to a new board | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | Preview the last ten seconds of this recording | NOT_RUN | NOT_RUN | Local only | Local only | NOT_RUN |
+
+## December 30 · first phone pass
+
+The debug APK from [the editor implementation](https://github.com/slafftrosheen/Halo/commit/5577caedaa093b58be55a753561e0c63e40f5cb2) built with `:app:assembleDebug` and passed Android v2 signature verification. The local release copy, build output and installed base package on a physical Xiaomi 2406APNFAG running Android 17 (API 37, ARM64) matched byte for byte. SHA-256 `CAD9E2D7AD51534E74A6AD75FA16D441D2A30AB87899A111260636EF415786B8`. The installation was an in-place update. The compiler companion was already installed and unchanged. The packaged editor labels, action definitions and ICC profile matched the source files.
+
+The phone was set to English with a 375 dp wide portrait window and 0.92 font scale. The test used a new local note and a new board. These observations refer to touch and keyboard input through Android. None of the following rows establish assistant or speech execution.
+
+| Interaction on this phone | Observed result |
+| --- | --- |
+| Write a paragraph, select 29 characters and choose **Use selection → Add to Canvas → New board** | Halo reported a saved card and source link. **Open saved card** selected the text card on the new board. List view showed a note and text card with one connection each. |
+| Search Canvas tools for Layers, select **Back one**, reset, preview again and apply | Reset disabled Apply again. Committing moved the selected card behind its source. Undo enabled Redo and Redo made Undo available again. |
+| Choose the linked note in List and open the source | The original test paragraph reopened with both occurrences of the word intact. |
+| Match two whole words, open Replace all, exclude the second result and apply | The preview and saved paragraph changed only the first occurrence. One match remained. Undo restored the original wording and Redo restored the chosen replacement. |
+| Start a tool search in Notes | **Failed on this APK.** Opening the keyboard dismissed the sheet and typing could enter the test note. The test note was corrected before the handoff. |
+| Inspect the narrow Canvas toolbar and saved passage receipt | **Needs correction on this APK.** Board wrapped mid-word, the last command was clipped and the success receipt still offered Cancel. The two layers had the same title. |
+
+The phone pass did not exercise a live model, a microphone, glasses, a stylus, a real document export or a cloud provider. The Android emulator is excluded from editor acceptance.
+
+## December 30 · corrected build ready for the phone
+
+The [follow-up editor changes](https://github.com/slafftrosheen/Halo/commit/cc7b777effff66135a49126fd2be1a02b1d6f129) keep the Notes tool chooser mounted when the keyboard opens. Canvas measures the translated Board and List tabs, moves excess actions into More and identifies each layer by type. The saved passage receipt offers **Open saved card** and **Return to text**. Connections show both endpoints before a removal and recheck locks and content when saving.
+
+A single Gradle invocation completed `:app:assembleDebug` and `:app:assembleDebugAndroidTest`. Both packages passed Android v2 signature verification with the same debug signer. The local copies match the build outputs. The app contains the updated connection UI, history and layer actions, and the packaged labels, skill definitions and ICC profile match their source files. The instrumentation APK includes `LinkedEditorsDeviceTest`. This was a working-tree build. Its embedded source marker is `5577caedaa09+dirty` because compilation started before the follow-up commit. Use the digests below to distinguish these APKs from the earlier phone build.
+
+| Saved package | SHA-256 | Physical result |
+| --- | --- | --- |
+| Halo debug · `com.aistudio.braintool.xkqzps` | `1D3C6AABE1486F2F1379634BB77A853599C83484F3C88F79AADA4E870B911D06` | Update deferred |
+| Instrumentation · `com.aistudio.braintool.xkqzps.test` | `6D1462C7E11ACC69C4210DF7B0E86B58274FF94012BF9E44DA9A0878B7354E6C` | Installation and execution deferred |
+
+The phone retained the earlier tested build at handoff. No emulator or desktop test was substituted. The [phone runner](../../tools/hil/README.md#linked-editors-on-a-physical-phone) verifies installed packages and can run the isolated editor case on a named device. This is separate from the hands-on checks.
+
+1. Reopen the linked note and board after the in-place update. Check that the selected source and excerpt remain distinct and that Board, List, Undo, Redo and More fit.
+2. In Notes, open Tools with the keyboard visible, type a search and close the chooser. Confirm the search never appears in the paragraph. Compare a marked version with a new edit and restore one paragraph.
+3. Save a new excerpt, use Return to text, reopen the board and follow the connection in both directions. Cancel disconnection and verify the link remains. On a disposable pair, disconnect and undo, then reopen the board.
+4. Check the same permissions, outdated source rejection, order and persistence through the isolated case. Keep speech and provider acceptance separate.

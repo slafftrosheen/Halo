@@ -1,6 +1,7 @@
 <#
 Verify the debug APK on a named phone. -Install replaces a changed APK in place.
 -CheckEditors additionally checks the test APK and runs only the isolated linked-editor case.
+-SavedAppSha256 selects the saved release copy. With -CheckEditors, also supply -SavedTestSha256.
 Building and installation are separate. No phone or compiler data is cleared.
 #>
 [CmdletBinding()]
@@ -8,10 +9,18 @@ param(
     [string]$Serial = $env:HALO_HIL_SERIAL,
     [string]$Sdk = (Join-Path $PSScriptRoot '../../.local-android/sdk'),
     [switch]$Install,
-    [switch]$CheckEditors
+    [switch]$CheckEditors,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SavedAppSha256,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SavedTestSha256
 )
 $ErrorActionPreference = 'Stop'
 if (!$Serial) { throw 'Specify a physical phone with -Serial or HALO_HIL_SERIAL.' }
+if ($SavedTestSha256 -and (!$SavedAppSha256 -or !$CheckEditors)) {
+    throw 'The saved test digest requires both the saved app digest and -CheckEditors.'
+}
+if ($SavedAppSha256 -and $CheckEditors -and !$SavedTestSha256) {
+    throw 'Supply the matching saved test digest. Do not mix build outputs and saved packages.'
+}
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $adb = (Resolve-Path -LiteralPath (Join-Path $Sdk 'platform-tools/adb.exe')).Path
 . (Join-Path $PSScriptRoot 'Assert-HaloPhone.ps1')
@@ -29,6 +38,10 @@ $package = 'com.aistudio.braintool.xkqzps'
 $runner = "$package.test/androidx.test.runner.AndroidJUnitRunner"
 $paths = [ordered]@{ $package = 'app/build/outputs/apk/debug/app-debug.apk' }
 if ($CheckEditors) { $paths["$package.test"] = 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk' }
+if ($SavedAppSha256) {
+    $paths[$package] = 'releases/halo-beta-phone.apk'
+    if ($CheckEditors) { $paths["$package.test"] = '.local-android/halo-project-tests.apk' }
+}
 
 function Get-HaloInstalledDigest([string]$Id) {
     $location = & $adb -s $Serial shell pm path $Id |
@@ -46,6 +59,11 @@ $certificate = $null
 $hashes = @{}
 foreach ($id in $paths.Keys) {
     $file = (Resolve-Path -LiteralPath (Join-Path $root $paths[$id])).Path
+    $hashes[$id] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    if ($SavedAppSha256) {
+        $expected = if ($id -eq $package) { $SavedAppSha256 } else { $SavedTestSha256 }
+        if ($hashes[$id] -ne $expected) { throw "Saved package changed for $id. Review the current APKs." }
+    }
     $cert = & $signer verify --print-certs $file
     if ($LASTEXITCODE -ne 0) { throw "Invalid signature for $id" }
     $digest = @($cert | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest: [0-9a-f]{64}$' })
@@ -55,7 +73,6 @@ foreach ($id in $paths.Keys) {
     if ($LASTEXITCODE -ne 0 -or !($manifest | Where-Object { $_.StartsWith("package: name='$id'") })) {
         throw "Unexpected package in $file"
     }
-    $hashes[$id] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 }
 
 foreach ($id in $paths.Keys) {

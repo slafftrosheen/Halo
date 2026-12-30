@@ -45,6 +45,8 @@ With no switches the script only verifies the installed main package against the
 
 `-CheckEditors` also verifies the test package and runs only `LinkedEditorsDeviceTest`. Finish active work first because instrumentation restarts Halo. This case uses a disposable database, two synthetic notes and a linked board. It covers the tool registry, comparison permissions, revision checks, layer order, connection locks, undo and database reopen. See the [editor phone record](../../docs/testing/HALO-EDITOR-WORKSPACES.md) for user interface and speech coverage.
 
+For an archived phone build, supply `-SavedAppSha256` with the recorded digest of `releases/halo-beta-phone.apk`. When running `-CheckEditors` on this build, provide `-SavedTestSha256` with the corresponding digest of `.local-android/halo-project-tests.apk` too. This is the complete debug instrumentation package. The script runs only the linked editor case. It verifies the requested pair before installation and works after the Gradle outputs have been cleaned.
+
 ## Scripts
 
 ```text
