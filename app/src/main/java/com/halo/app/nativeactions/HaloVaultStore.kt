@@ -32,6 +32,7 @@ internal data class VaultPaper(
     val photo: Boolean = false,
     val folder: String = "",
     val text: String = "",
+    val hiddenInSearch: Boolean = false,
 ) {
     fun validate() {
         require(UUID.fromString(id).toString() == id)
@@ -168,7 +169,8 @@ internal class HaloVaultStore(context: Context) {
                 fun date(key: String) = row.optString(key).takeIf(String::isNotBlank)?.let(LocalDate::parse)
                 VaultPaper(row.getString("name"), VaultPaperKind.valueOf(row.getString("kind")),
                     date("bought"), date("ends"), date("remind"), row.getString("id"), row.getLong("revision"),
-                    row.getBoolean("photo"), row.optString("folder"), row.optString("text")).also { it.validate(); require(it.revision > 0) }
+                    row.getBoolean("photo"), row.optString("folder"), row.optString("text"),
+                    row.optBoolean("hiddenInSearch", false)).also { it.validate(); require(it.revision > 0) }
             }.also { rows -> require(rows.distinctBy(VaultPaper::id).size == rows.size) }
         } finally { plain.fill(0) }
     }
@@ -179,6 +181,7 @@ internal class HaloVaultStore(context: Context) {
                 .put("ends", row.ends?.toString()).put("remind", row.remind?.toString()).put("id", row.id)
                 .put("revision", row.revision).put("photo", row.photo).put("folder", row.folder)
                 .put("text", row.text.takeIf(String::isNotEmpty))
+                .apply { if (row.hiddenInSearch) put("hiddenInSearch", true) }
         }).toString().toByteArray(Charsets.UTF_8)
         try {
             require(plain.size <= maxIndex - headerBytes - 16)

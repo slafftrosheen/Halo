@@ -55,7 +55,7 @@ internal fun offlineMapSearch(raw: String): Pair<String, Boolean> {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloOfflineMapScreen(onBack: () -> Unit, placeId: String? = null, downloadsFirst: Boolean = false,
-    initialQuery: String = "") {
+    initialQuery: String = "", initialProfile: OrganicMapsTravelMode = OrganicMapsTravelMode.WALK, displayGuide: Boolean = false) {
     val context = LocalContext.current
     val paused by Graph.haloPause.state.collectAsStateWithLifecycle()
     val canUse = !paused.paused && Graph.kidsPreferences.loadedState.value && !Graph.kidsPreferences.enabled.value
@@ -66,14 +66,15 @@ internal fun HaloOfflineMapScreen(onBack: () -> Unit, placeId: String? = null, d
         when (val readiness = provider) {
             HaloOfflineMapEngine.Readiness.Loading -> if (canUse) LinearProgressIndicator(Modifier.fillMaxWidth())
             HaloOfflineMapEngine.Readiness.Failed -> Text(stringResource(R.string.halo11_offline_unavailable), Modifier.padding(16.dp))
-            is HaloOfflineMapEngine.Readiness.Ready -> if (canUse) HaloOfflineMapBody(readiness.sdk, placeId, downloadsFirst, initialQuery)
+            is HaloOfflineMapEngine.Readiness.Ready -> if (canUse) HaloOfflineMapBody(readiness.sdk, placeId, downloadsFirst, initialQuery, initialProfile, displayGuide)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HaloOfflineMapBody(sdk: OrganicMaps, placeId: String?, downloadsFirst: Boolean, initialQuery: String) {
+private fun HaloOfflineMapBody(sdk: OrganicMaps, placeId: String?, downloadsFirst: Boolean, initialQuery: String,
+                               initialProfile: OrganicMapsTravelMode, displayGuide: Boolean) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val lifecycle = owner.lifecycle
@@ -98,7 +99,12 @@ private fun HaloOfflineMapBody(sdk: OrganicMaps, placeId: String?, downloadsFirs
     val initial = remember(initialQuery) { offlineMapSearch(initialQuery) }
     var query by rememberSaveable(initialQuery) { mutableStateOf(initial.first) }
     var openNow by rememberSaveable(initialQuery) { mutableStateOf(initial.second) }
-    var profile by rememberSaveable { mutableIntStateOf(0) }
+    var profile by rememberSaveable(initialProfile) { mutableIntStateOf(when (initialProfile) {
+        OrganicMapsTravelMode.WALK -> 0
+        OrganicMapsTravelMode.BIKE -> 1
+        OrganicMapsTravelMode.DRIVE -> 2
+        OrganicMapsTravelMode.TRANSIT -> 3
+    }) }
     var readyToRender by remember { mutableStateOf(false) }
     var graphicsFailed by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
@@ -187,6 +193,13 @@ private fun HaloOfflineMapBody(sdk: OrganicMaps, placeId: String?, downloadsFirs
         LazyColumn(Modifier.fillMaxWidth().weight(1f),
         verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item("map-credit") { HaloOfflineMapCredits() }
+        if (displayGuide && !regionMode && !routing) item("output-guide") {
+            val state by Graph.externalDisplayPresenter.state.collectAsStateWithLifecycle()
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large) {
+                Text(stringResource(if (state.endpoints.isEmpty()) R.string.editor_map_screen else R.string.editor_map_share_turn),
+                    modifier = Modifier.fillMaxWidth().padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         if (routing) item("turn") {
             val next = navigation
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

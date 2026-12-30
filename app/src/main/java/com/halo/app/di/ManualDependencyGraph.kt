@@ -741,7 +741,14 @@ object ManualDependencyGraph {
     val workspaceTextDocuments by lazy { com.halo.app.data.workspace.WorkspaceTextDocuments(applicationContext, appDatabase,
         notebookRepository, notebookDocumentRepository, workspaceFileRepository, workspaceRepository, workspaceMediaAiPolicy) }
     val workspaceFileReceipts by lazy { com.halo.app.data.workspace.WorkspaceFileReceipts(appDatabase, notebookRepository, notebookDocumentRepository) }
-    val workspaceMediaFiles by lazy { com.halo.app.data.workspace.WorkspaceMediaFiles(applicationContext, workspaceFileRepository, workspaceFileVersions, workspaceFileReceipts) }
+    val workspaceMediaFiles by lazy {
+        com.halo.app.data.workspace.WorkspaceMediaFiles(applicationContext, workspaceFileRepository,
+            workspaceFileVersions, workspaceFileReceipts, videoAccess = {
+                val guard = com.halo.app.ui.toolkit.HaloRecordAuthority.current(haloPause)
+                val verify: () -> Unit = { guard.verify(applicationContext, haloPause) }
+                verify
+            })
+    }
     val workspaceFileAnnotations by lazy { com.halo.app.data.workspace.WorkspaceFileAnnotations(applicationContext, appDatabase,
         notebookRepository, notebookDocumentRepository, workspaceFileRepository, workspaceFileVersions) }
     val workspaceFileTools by lazy { com.halo.app.data.workspace.WorkspaceFileTools(appDatabase, workspaceTextDocuments, workspaceMediaFiles,
@@ -1284,7 +1291,8 @@ object ManualDependencyGraph {
             exactStudyStarter = { sourceId, sourceVersion -> studyUseCases.startExactMaterial(sourceId, sourceVersion, workspaceContext::versionFor) },
             studyActions = com.halo.app.di.tools.WorkspaceStudyActions(appDatabase, studyRepository, studyUseCases),
             noteActions = com.halo.app.di.tools.WorkspaceNoteActions(appDatabase, notebookDocumentRepository, notebookUseCases, workspaceContext,
-                drawings = notebookDrawingLinks),
+                drawings = notebookDrawingLinks, canvases = notebookCanvasRepository,
+                permitsComparison = workspaceMediaAiPolicy::permitsObject),
             notePurgeActions = com.halo.app.di.tools.WorkspaceNotePurgeActions(notebookUseCases),
             noteAttachmentActions = com.halo.app.di.tools.WorkspaceNoteAttachmentActions(notebookAssetRepository),
             remoteInk = com.halo.app.di.tools.RemoteInkActions(crossDeviceInk),
@@ -1423,7 +1431,7 @@ object ManualDependencyGraph {
                     foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
                 com.halo.app.di.tools.host.HaloScanTranslationTools(applicationContext.resources) {
-                    foregroundUnlocked() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
+                    foregroundUnlocked() && !isHaloPaused() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value
                 },
                 com.halo.app.di.tools.host.ScanPaperTextTools {
                     foregroundUnlocked() && !isHaloPaused() && kidsPreferences.loadedState.value && !kidsPreferences.enabled.value

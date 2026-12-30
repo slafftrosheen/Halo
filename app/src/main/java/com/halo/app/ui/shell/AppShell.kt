@@ -884,9 +884,13 @@ fun AppShell(
                 }
                 composable("measure") {
                     if (kidsReady && !kidsMode) com.halo.app.ui.toolkit.HaloMeasureScreen(
+                        onCanvas = { id, node ->
+                            navigateSafely("notebook/canvas/${android.net.Uri.encode(id)}?nodeId=${android.net.Uri.encode(node)}")
+                        },
                         onBack = { if (!navController.popBackStack()) navigateSafely("home") })
                 }
-                composable("maps?placeId={placeId}&eventId={eventId}&occurrenceStart={occurrenceStart}", arguments = listOf(
+                composable("maps?placeId={placeId}&eventId={eventId}&occurrenceStart={occurrenceStart}&pane={pane}", arguments = listOf(
+                    navArgument("pane") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("placeId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("eventId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("occurrenceStart") { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -898,7 +902,12 @@ fun AppShell(
                         com.halo.app.ui.toolkit.HaloMapsScreen(
                             onBack = { if (!navController.popBackStack()) navigateSafely("home") },
                             placeId = entry.arguments?.getString("placeId"), eventId = entry.arguments?.getString("eventId"),
-                            occurrenceStart = original,
+                            occurrenceStart = original, startInPhotos = entry.arguments?.getString("pane") == "photos",
+                            accessToken = entry.arguments?.getString("pane")?.takeIf { it.startsWith("access-") }?.removePrefix("access-"),
+                            onGuidance = { place, profile, display ->
+                                val target = place?.let { "&placeId=${android.net.Uri.encode(it)}" }.orEmpty()
+                                navigateSafely("maps/offline?downloads=false$target&profile=${profile.name}&display=$display")
+                            },
                             onOffline = { place, downloads, query ->
                                 val target = place?.let { "&placeId=${android.net.Uri.encode(it)}" }.orEmpty()
                                 val search = query?.let { "&q=${android.net.Uri.encode(it)}" }.orEmpty()
@@ -906,7 +915,9 @@ fun AppShell(
                             })
                     }
                 }
-                composable("maps/offline?downloads={downloads}&placeId={placeId}&q={q}", arguments = listOf(
+                composable("maps/offline?downloads={downloads}&placeId={placeId}&q={q}&profile={profile}&display={display}", arguments = listOf(
+                    navArgument("profile") { type = NavType.StringType; defaultValue = "WALK" },
+                    navArgument("display") { type = NavType.BoolType; defaultValue = false },
                     navArgument("downloads") { type = NavType.BoolType; defaultValue = false },
                     navArgument("placeId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -914,7 +925,11 @@ fun AppShell(
                     if (kidsReady && !kidsMode) com.halo.app.ui.toolkit.HaloOfflineMapScreen(
                         { if (!navController.popBackStack()) navigateSafely("maps") },
                         placeId = entry.arguments?.getString("placeId"), downloadsFirst = entry.arguments?.getBoolean("downloads") == true,
-                        initialQuery = entry.arguments?.getString("q").orEmpty())
+                        initialQuery = entry.arguments?.getString("q").orEmpty(),
+                        initialProfile = com.halo.app.ui.toolkit.OrganicMapsTravelMode.entries.firstOrNull {
+                            it.name == entry.arguments?.getString("profile")
+                        } ?: com.halo.app.ui.toolkit.OrganicMapsTravelMode.WALK,
+                        displayGuide = entry.arguments?.getBoolean("display") == true)
                 }
                 composable(Screen.Home.route) { homeEntry ->
                     androidx.activity.compose.BackHandler(enabled = kidsMode) { }
@@ -1250,6 +1265,8 @@ fun AppShell(
                                 imageService = ManualDependencyGraph.workspaceImageService,
                                 study = ManualDependencyGraph.studyUseCases,
                                 structuredResults = ManualDependencyGraph.notebookStructuredResults,
+                                canvasOwner = ManualDependencyGraph.notebookCanvasRepository,
+                                permitsAi = ManualDependencyGraph.workspaceMediaAiPolicy::permitsObject,
                             )
                         )
                         NoteEditorScreen(
@@ -1279,6 +1296,10 @@ fun AppShell(
                             onExportCopy = if (kidsMode) null else { id, revision, format ->
                                 check(ManualDependencyGraph.kidsPreferences.loadedState.value && !ManualDependencyGraph.kidsPreferences.enabled.value)
                                 ManualDependencyGraph.workspaceTextDocuments.exportNote(id, revision, format)
+                            },
+                            onExportReadingCopy = if (kidsMode) null else { id, revision, language ->
+                                check(ManualDependencyGraph.kidsPreferences.loadedState.value && !ManualDependencyGraph.kidsPreferences.enabled.value)
+                                ManualDependencyGraph.workspaceTextDocuments.exportReadingCopy(id, revision, language)
                             },
                             onExportPaginatedNote = if (kidsMode) null else { id, revision, comments, first, last ->
                                 check(ManualDependencyGraph.kidsPreferences.loadedState.value && !ManualDependencyGraph.kidsPreferences.enabled.value)
@@ -1327,6 +1348,7 @@ fun AppShell(
                             } else null,
                             onStartVoiceMode = requestVoiceModeFromSurface, activeTools = ManualDependencyGraph.activeStudyToolsOwner,
                             startingCardId = entry.arguments?.getString("cardId"),
+                            onExamPlanSaved = { id, start -> navigateSafely(EverydayRoutes.organizer(id, start)) },
                             rehearsalFamily = ManualDependencyGraph.kidsPreferences) { navController.popBackStack() }
                     }
                 }

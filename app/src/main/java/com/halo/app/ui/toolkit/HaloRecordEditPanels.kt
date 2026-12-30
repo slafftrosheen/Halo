@@ -18,69 +18,67 @@ import com.halo.app.R
 import com.halo.app.language.uiText
 import kotlinx.coroutines.CancellationException
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HaloRecordTrimPanel(audio: HaloRecordAudio, initial: HaloRecordWindow, onClose: () -> Unit,
-    onApply: (HaloRecordWindow, Boolean) -> Unit) {
-    var selection by remember(audio, initial) { mutableStateOf(initial) }
+internal fun HaloRecordTrimPanel(audio: HaloRecordAudio, initial: HaloRecordWindow, allowed: () -> Boolean,
+    onClose: () -> Unit, suggested: HaloRecordWindow? = null, onApply: (HaloRecordWindow) -> Unit) {
+    var selection by remember(audio, initial, suggested) { mutableStateOf(suggested ?: initial) }
     var peaks by remember(audio) { mutableStateOf<List<Float>?>(null) }
     var failed by remember(audio) { mutableStateOf(false) }
+    var playbackFailed by remember(audio) { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val clip = remember(audio) { HaloRecordDraft(audio.file, audio.durationMs / 1000) }
+    val preview = rememberHaloRecordTransport(owner.lifecycle, clip, audio, selection,
+        allowed = { allowed() && audio.isCurrent() }, onFailure = { playbackFailed = true })
+    DisposableEffect(owner, preview) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) preview.release()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(audio) {
         try { peaks = readHaloRecordWaveform(audio) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }
     }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.halo_record_trim_title), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.halo_record_trim_description))
-            if (failed) Text(stringResource(R.string.halo_record_trim_unavailable))
-            peaks?.let { values ->
-                val selected = MaterialTheme.colorScheme.primary
-                val outside = MaterialTheme.colorScheme.outlineVariant
-                Canvas(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp)) {
-                    val barWidth = size.width / values.size
-                    values.forEachIndexed { index, peak ->
-                        val x = (index + .5f) * barWidth
-                        val instant = (index + .5f) * audio.durationMs / values.size
-                        val length = (size.height * peak / 2f).coerceAtLeast(1.dp.toPx())
-                        drawLine(if (instant >= selection.startMs && instant <= selection.endMs) selected else outside,
-                            Offset(x, center.y - length), Offset(x, center.y + length), strokeWidth = barWidth * .68f)
-                    }
+    com.halo.app.ui.instruments.EditorReview(stringResource(R.string.halo_record_trim_title), onClose,
+        confirm = stringResource(R.string.halo_record_trim_apply), enabled = !failed && peaks != null && !editing,
+        onApply = {
+            preview.release()
+            if (allowed() && audio.isCurrent()) onApply(selection) else failed = true
+        }) {
+        if (suggested != null) {
+            Text(stringResource(R.string.editor_clip_suggestion, clipClock(initial.startMs), clipClock(initial.endMs)),
+                style = MaterialTheme.typography.bodyMedium)
+            if (selection != initial && !editing) TextButton(onClick = {
+                preview.release()
+                selection = initial
+            }) { Text(stringResource(R.string.editor_clip_return)) }
+        } else Text(stringResource(R.string.halo_record_trim_description), style = MaterialTheme.typography.bodyMedium)
+        if (failed) Text(stringResource(R.string.halo_record_trim_unavailable), color = MaterialTheme.colorScheme.error)
+        if (playbackFailed) Text(stringResource(R.string.editor_clip_unavailable), color = MaterialTheme.colorScheme.error)
+        peaks?.let { values ->
+            val selected = MaterialTheme.colorScheme.primary
+            val outside = MaterialTheme.colorScheme.outlineVariant
+            val playing = preview.playing || preview.preparing
+            Canvas(Modifier.fillMaxWidth().height(78.dp).padding(horizontal = 8.dp)) {
+                val barWidth = size.width / values.size
+                values.forEachIndexed { index, peak ->
+                    val x = (index + .5f) * barWidth
+                    val instant = (index + .5f) * audio.durationMs / values.size
+                    val length = (size.height * peak / 2f).coerceAtLeast(1.dp.toPx())
+                    drawLine(if (instant >= selection.startMs && instant <= selection.endMs) selected else outside,
+                        Offset(x, center.y - length), Offset(x, center.y + length), strokeWidth = barWidth * .68f)
+                }
+                if (playing) {
+                    val x = size.width * preview.position / audio.durationMs
+                    drawLine(selected, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
                 }
             }
-            fun change(start: Int = selection.startMs, end: Int = selection.endMs) { selection = audio.checkedWindow(start, end) }
-            RangeSlider(value = selection.startMs.toFloat()..selection.endMs.toFloat(), onValueChange = { range ->
-                val start = haloRecordTrimHandle(range.start, audio.durationMs)
-                val end = if (range.endInclusive == audio.durationMs.toFloat()) audio.durationMs else haloRecordTrimHandle(range.endInclusive, audio.durationMs)
-                if (end - start >= minOf(MIN_RECORD_TRIM_MS, audio.durationMs)) change(start, end)
-            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), valueRange = 0f..audio.durationMs.toFloat(), enabled = !failed)
-            Text(stringResource(R.string.halo_record_trim_start, haloRecordControlClock(selection.startMs)), fontFamily = FontFamily.Monospace)
-            HaloTrimNudge(onEarlier = { change(start = selection.startMs - 100) }, onLater = { change(start = selection.startMs + 100) }, enabled = !failed)
-            Text(stringResource(R.string.halo_record_trim_end, haloRecordControlClock(selection.endMs)), fontFamily = FontFamily.Monospace)
-            HaloTrimNudge(onEarlier = { if (selection.durationMs > MIN_RECORD_TRIM_MS) change(end = selection.endMs - 100) },
-                onLater = { change(end = selection.endMs + 100) }, enabled = !failed)
-            OutlinedButton(onClick = { onApply(selection, true) }, enabled = !failed, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.halo_record_trim_listen))
-            }
-            Button(onClick = { onApply(selection, false) }, enabled = !failed, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.halo_record_trim_apply))
-            }
-            TextButton(onClick = { selection = audio.fullWindow }, enabled = selection != audio.fullWindow,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.halo_record_trim_restore)) }
-        }
-    }
-}
-
-@Composable
-private fun HaloTrimNudge(onEarlier: () -> Unit, onLater: () -> Unit, enabled: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(onClick = onEarlier, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.halo_record_trim_earlier))
-        }
-        TextButton(onClick = onLater, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.halo_record_trim_later))
+            MediaRangeControls(selection, audio.durationMs, !failed, playing, preview.position,
+                onChange = { selection = it }, onPlay = { playbackFailed = false; preview.select(it, true) },
+                onStop = { if (playing) preview.release() }, onEditing = { editing = it })
         }
     }
 }

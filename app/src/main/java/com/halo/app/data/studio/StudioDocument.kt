@@ -44,6 +44,7 @@ data class StudioLayer(
     val pencil: Boolean = false,
     val symmetry: StudioSymmetry? = null,
     val vector: StudioVectorGeometry? = null,
+    val tone: StudioTone? = null,
 ) {
     fun requireValid() {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,100}")))
@@ -54,7 +55,7 @@ data class StudioLayer(
         require(text.length <= 2000 && brightness in -1000..1000 && contrast in 0..3000 && saturation in 0..3000)
         if (kind == StudioLayerKind.IMAGE) {
             requireNotNull(source).let { require(com.halo.app.data.workspace.WorkspaceActionIds.isValid(it.objectId) && it.version.length in 1..200) }
-        } else require(source == null)
+        } else require(source == null && tone == null)
         if (kind == StudioLayerKind.INK) require(InkCodec.decode(ink) != null) else require(ink.isEmpty())
         require(!pencil || kind == StudioLayerKind.INK)
         require(symmetry == null || kind == StudioLayerKind.INK)

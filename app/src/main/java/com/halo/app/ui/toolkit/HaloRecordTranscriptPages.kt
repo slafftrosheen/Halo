@@ -51,7 +51,7 @@ internal fun RecordSpeakerSelection(captions: List<HaloRecordCaption>, speaker: 
             stringResource(R.string.record_line_count, captions.size)) { onSelect(null) }
         val prefix = uiText("Speaker")
         for ((key, count) in counts) {
-            RecordChoice("$prefix $key", speaker == key.toString(),
+            RecordChoice(captions.first { it.speaker == key }.speakerLabel(prefix).orEmpty(), speaker == key.toString(),
                 stringResource(R.string.record_line_count, count)) { onSelect(key.toString()) }
         }
     }
@@ -73,7 +73,7 @@ internal fun RecordContextLine(line: HaloRecordCaption, translated: String?, eas
     Surface(shape = MaterialTheme.shapes.small, color = colors.surface, contentColor = colors.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(listOfNotNull(recordTime(line.startMs), line.speaker?.let { "$prefix $it" }).joinToString(" · "),
+            Text(listOfNotNull(recordTime(line.startMs), line.speakerLabel(prefix)).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium)
             Text(line.text, style = style)
             if (translated != null) Text(translated, style = style, color = colors.primary)

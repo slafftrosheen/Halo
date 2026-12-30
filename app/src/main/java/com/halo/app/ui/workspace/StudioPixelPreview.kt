@@ -62,15 +62,17 @@ internal class StudioArtworkInput(
 internal fun StudioPixelPreview(
     bitmap: Bitmap, ready: Boolean, input: StudioArtworkInput,
     mask: StudioPixelMask?, outline: List<StudioArtPoint>, ellipse: Boolean = false, marquee: Boolean = false,
+    samples: List<StudioArtPoint> = emptyList(), radius: Float? = null, fitPane: Boolean = false,
 ) {
     val latestInput by rememberUpdatedState(input)
     val ink = MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val ratio = bitmap.width.toFloat() / bitmap.height
-        val width = minOf(maxWidth, maxOf(248.dp * ratio, 32.dp))
-        val height = (width / ratio).coerceIn(32.dp, 248.dp)
+        val limit = if (fitPane && constraints.hasBoundedHeight) maxHeight else 248.dp
+        val width = minOf(maxWidth, maxOf(limit * ratio, 1.dp))
+        val height = (width / ratio).coerceIn(1.dp, maxOf(1.dp, limit))
         Box(Modifier.width(width).height(height).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .pointerInput(bitmap, ready, input.gesture) {
+            .pointerInput(bitmap.width, bitmap.height, ready, input.gesture) {
                 if (!ready) return@pointerInput
                 fun point(offset: Offset) = StudioArtPoint((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                     (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f))
@@ -109,6 +111,16 @@ internal fun StudioPixelPreview(
             }) {
             Image(bitmap.asImageBitmap(), uiText("Artwork preview"), Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             if (mask != null) StudioSelectionOverlay(mask, Modifier.matchParentSize())
+            if (samples.isNotEmpty()) Canvas(Modifier.matchParentSize()) {
+                for (p in samples) {
+                    val point = Offset(p.x * size.width, p.y * size.height)
+                    val ring = radius?.times(maxOf(size.width, size.height)) ?: 7.dp.toPx()
+                    drawCircle(Color.Black, ring, point, style = Stroke(3.dp.toPx()))
+                    drawCircle(Color.White, ring, point, style = Stroke(1.5.dp.toPx()))
+                    drawCircle(Color.Black, 2.dp.toPx(), point)
+                    drawCircle(Color.White, 1.dp.toPx(), point)
+                }
+            }
             if (outline.size >= 2) Canvas(Modifier.matchParentSize()) {
                 fun offset(p: StudioArtPoint) = Offset(p.x * size.width, p.y * size.height)
                 val first = offset(outline.first())

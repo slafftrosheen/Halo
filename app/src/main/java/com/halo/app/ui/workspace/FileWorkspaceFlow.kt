@@ -31,7 +31,7 @@ import java.util.Locale
 
 internal enum class FileWorkspaceFilter(@param:StringRes val label: Int) {
     ALL(R.string.file_flow_all), NOTES(R.string.file_flow_notes), FILES(R.string.file_flow_files),
-    TABLES(R.string.file_flow_tables), PDF(R.string.file_flow_pdf), IMAGES(R.string.file_flow_images),
+    TABLES(R.string.file_flow_tables), PDF(R.string.file_flow_pdf), IMAGES(R.string.file_flow_images), VIDEO(R.string.editor_video),
 }
 
 internal data class FileWorkspaceRow(
@@ -51,6 +51,7 @@ internal fun fileWorkspaceIndex(objects: List<WorkspaceObject>, files: List<Work
             item.type != WorkspaceObjectType.FILE -> return@mapNotNull null
             source?.mimeType == "application/pdf" -> FileWorkspaceFilter.PDF
             source?.mimeType?.startsWith("image/") == true -> FileWorkspaceFilter.IMAGES
+            source?.mimeType?.startsWith("video/") == true -> FileWorkspaceFilter.VIDEO
             else -> FileWorkspaceFilter.FILES
         }
         val unavailable = source != null && source.availability !in setOf(
@@ -83,7 +84,7 @@ internal fun fileWorkspaceMatches(index: List<FileWorkspaceRow>, query: String, 
 
 internal enum class FileWorkspaceStep(@param:StringRes val label: Int) {
     EDIT(R.string.file_flow_edit), TABLE(R.string.file_flow_table), COPY(R.string.file_flow_copy),
-    IMAGE(R.string.file_flow_image_tools), PDF(R.string.file_flow_extract), OPEN(R.string.file_flow_open),
+    IMAGE(R.string.file_flow_image_tools), PDF(R.string.file_flow_extract), VIDEO(R.string.editor_video_trim), OPEN(R.string.file_flow_open),
 }
 
 /** Metadata decides which button is useful. Execution still requires the source owner's version checks. */
@@ -101,6 +102,7 @@ internal fun fileWorkspaceStep(state: WorkspaceFileToolsState): FileWorkspaceSte
                     WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL) -> FileWorkspaceStep.OPEN
                 file.mimeType == "application/pdf" -> FileWorkspaceStep.PDF
                 file.mimeType.startsWith("image/") -> FileWorkspaceStep.IMAGE
+                file.mimeType in videoTypes -> FileWorkspaceStep.VIDEO
                 WorkspaceTextFormat.fromFile(file.displayName, file.mimeType) != null -> FileWorkspaceStep.COPY
                 else -> FileWorkspaceStep.OPEN
             }
@@ -202,6 +204,7 @@ internal fun FileWorkspaceEntry(row: FileWorkspaceRow, enabled: Boolean, onOpen:
                         FileWorkspaceFilter.NOTES -> R.string.file_flow_note
                         FileWorkspaceFilter.PDF -> R.string.file_flow_pdf
                         FileWorkspaceFilter.IMAGES -> R.string.file_flow_image
+                        FileWorkspaceFilter.VIDEO -> R.string.editor_video
                         else -> R.string.file_flow_file
                     })
                     Text("$kind · $date", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

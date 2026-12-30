@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
+import com.halo.app.ui.instruments.EditorReview
+import com.halo.app.ui.instruments.EditorStrip
 import com.halo.app.data.studio.StudioArtPoint
 import com.halo.app.data.studio.StudioDocument
 import com.halo.app.data.studio.StudioPixelEdit
@@ -47,6 +49,9 @@ internal enum class StudioPixelTool(val instrumentId: String, val label: String)
     LASSO("studio.lasso", "Lasso"),
     WAND("studio.magic_wand", "Magic wand"),
     SUBJECT("studio.select_subject", "Select subject"),
+    SKY("studio.select_sky", "Select sky"),
+    RANGE("studio.colour_range", "Colour range"),
+    REFINE("studio.refine_edge", "Refine edge"),
     SMUDGE("studio.smudge_blend", "Smudge / blend"),
 }
 
@@ -56,7 +61,12 @@ private class StudioSelectionDraft(val tool: StudioPixelTool) {
     var contiguous by mutableStateOf(true)
     var sampleAll by mutableStateOf(tool != StudioPixelTool.WAND)
     var feather by mutableIntStateOf(0)
-    var tolerance by mutableIntStateOf(12)
+    var tolerance by mutableIntStateOf(if (tool == StudioPixelTool.SKY) 28 else 12)
+    var falloff by mutableIntStateOf(8)
+    var shift by mutableIntStateOf(0)
+    var samples by mutableStateOf(emptyList<StudioArtPoint>())
+    var showMask by mutableStateOf(true)
+    fun resetSeed() { seed = null; finishedCombine = null }
     var refine by mutableIntStateOf(3)
     private var combine by mutableStateOf(StudioSelectionCombine.REPLACE)
     var trace by mutableStateOf<List<StudioArtPoint>>(emptyList())
@@ -67,11 +77,16 @@ private class StudioSelectionDraft(val tool: StudioPixelTool) {
     private var finishedCombine by mutableStateOf<StudioSelectionCombine?>(null)
 
     fun input(): StudioArtworkInput {
-        val tap = tool == StudioPixelTool.WAND || tool == StudioPixelTool.SUBJECT || polygon
+        val tap = tool !in setOf(StudioPixelTool.MARQUEE, StudioPixelTool.LASSO) || polygon
         return StudioArtworkInput(if (tap) StudioArtGesture.TAP else StudioArtGesture.DRAG,
             onStart = { point, modifier ->
                 when {
-                    tool == StudioPixelTool.WAND || tool == StudioPixelTool.SUBJECT -> {
+                    tool == StudioPixelTool.REFINE -> Unit
+                    tool == StudioPixelTool.RANGE -> {
+                        if (samples.size < 8 && point !in samples) samples = samples + point
+                        finishedCombine = modifier
+                    }
+                    tap && !polygon -> {
                         seed = point
                         finishedCombine = modifier
                     }
@@ -120,6 +135,9 @@ private class StudioSelectionDraft(val tool: StudioPixelTool) {
             StudioPixelTool.MARQUEE -> if (completed.size == 2) StudioSelectionRequest.Marquee(completed[0], completed[1], ellipse) else null
             StudioPixelTool.LASSO -> if (completed.size >= 3) StudioSelectionRequest.Lasso(completed) else null
             StudioPixelTool.WAND -> seed?.let { StudioSelectionRequest.Wand(it, tolerance, contiguous) }
+            StudioPixelTool.SKY -> StudioSelectionRequest.Sky(seed, tolerance)
+            StudioPixelTool.RANGE -> if (samples.isEmpty()) null else StudioSelectionRequest.Range(samples, tolerance, falloff)
+            StudioPixelTool.REFINE -> StudioSelectionRequest.Refine(shift)
             StudioPixelTool.SUBJECT -> StudioSelectionRequest.Subject(refine, seed)
             StudioPixelTool.SMUDGE -> null
         } ?: return null
@@ -155,7 +173,7 @@ internal fun StudioSelectionDialog(
         val selection = request ?: return@produceState
         delay(70)
         value = withContext(Dispatchers.Default) {
-            val mask = studioPixelMask(image, selection.shape, selection.feather, maxOf(document.width, document.height))
+            val mask = studioPixelMask(image, selection.shape, selection.feather, maxOf(document.width, document.height), before)
             StudioMaskPreview(image, before, selection, mask?.combined(before, selection.combine))
         }
     }
@@ -163,24 +181,46 @@ internal fun StudioSelectionDialog(
     val progress = bitmap != null && request != null && measured == null
     val useMask = measured?.mask
     val canKeep = useMask != null && (useMask.hasSelection || request?.combine == StudioSelectionCombine.SUBTRACT && before != null)
-    StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(uiText(tool.label)) }, text = {
-        Column(Modifier.heightIn(max = 530.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(uiText(selectionInstruction(tool, draft.polygon)))
-            when {
-                loaded?.failed == true -> Text(stringResource(R.string.studio_preview_error), color = MaterialTheme.colorScheme.error)
-                bitmap == null -> CircularProgressIndicator()
-                else -> StudioPixelPreview(bitmap, ready, draft.input(), useMask ?: before, draft.trace, draft.ellipse,
-                    marquee = tool == StudioPixelTool.MARQUEE)
-            }
-            if (progress && tool == StudioPixelTool.SUBJECT) CircularProgressIndicator(color = Color(0xff62bb9b))
-            if (measured != null && useMask == null) Text(uiText("Subject edges are unclear. Tap the subject or draw a selection."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!ready) Text(stringResource(R.string.zone5_document_changed))
-            StudioSelectionOptions(draft, ready, layerId != null, before != null)
+    val (title, help) = when (tool) {
+        StudioPixelTool.SKY -> R.string.editor_studio_sky to R.string.editor_studio_sky_tip
+        StudioPixelTool.RANGE -> R.string.editor_studio_range to R.string.editor_studio_range_tip
+        StudioPixelTool.REFINE -> R.string.editor_studio_refine to R.string.editor_studio_edge_tip
+        else -> null to null
+    }
+    EditorReview(title?.let { stringResource(it) } ?: uiText(tool.label), onDismiss, uiText("Keep selection"),
+        enabled = ready && canKeep && (tool != StudioPixelTool.REFINE || draft.shift != 0 || draft.feather != 0),
+        onApply = { request?.let(onApply) }) {
+        Text(help?.let { stringResource(it) } ?: uiText(selectionInstruction(tool, draft.polygon)))
+        when {
+            loaded?.failed == true -> Text(stringResource(R.string.studio_preview_error), color = MaterialTheme.colorScheme.error)
+            bitmap == null -> CircularProgressIndicator()
+            else -> StudioPixelPreview(bitmap, ready && tool != StudioPixelTool.REFINE, draft.input(),
+                if (draft.showMask) useMask ?: before else null, draft.trace, draft.ellipse,
+                marquee = tool == StudioPixelTool.MARQUEE, samples = draft.samples)
         }
-    }, confirmButton = {
-        TextButton(onClick = { request?.let(onApply) }, enabled = ready && canKeep) { Text(uiText("Keep selection")) }
-    }, dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } })
+        EditorStrip {
+            FilterChip(draft.showMask, { draft.showMask = !draft.showMask },
+                label = { Text(stringResource(R.string.editor_studio_show_selection)) })
+            if (tool == StudioPixelTool.RANGE) {
+                Text(stringResource(R.string.editor_studio_samples, draft.samples.size))
+                TextButton({ draft.samples = draft.samples.dropLast(1) }, enabled = draft.samples.isNotEmpty()) {
+                    Text(stringResource(R.string.editor_studio_sample_undo))
+                }
+            }
+            if (tool == StudioPixelTool.SKY) TextButton(draft::resetSeed) { Text(uiText("Reset")) }
+            if (progress) CircularProgressIndicator()
+        }
+        when {
+            !ready -> Text(stringResource(R.string.zone5_document_changed), color = MaterialTheme.colorScheme.error)
+            measured != null && useMask == null -> Text(when (tool) {
+                StudioPixelTool.SKY -> stringResource(R.string.editor_studio_sky_fail)
+                StudioPixelTool.REFINE -> stringResource(R.string.editor_studio_need_mask)
+                else -> uiText("Subject edges are unclear. Tap the subject or draw a selection.")
+            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            useMask?.hasSelection == false -> Text(stringResource(R.string.editor_studio_empty_selection))
+        }
+        StudioSelectionOptions(draft, ready, layerId != null, before != null)
+    }
 }
 
 private fun selectionInstruction(tool: StudioPixelTool, polygon: Boolean): String = when (tool) {
@@ -189,7 +229,7 @@ private fun selectionInstruction(tool: StudioPixelTool, polygon: Boolean): Strin
         else "Draw a loop around the area you want to select."
     StudioPixelTool.WAND -> "Tap a colour to select similar pixels."
     StudioPixelTool.SUBJECT -> "Halo looks for the main subject on this phone. Tap the subject to help refine the selection."
-    StudioPixelTool.SMUDGE -> ""
+    else -> ""
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -205,8 +245,8 @@ private fun StudioSelectionOptions(draft: StudioSelectionDraft, ready: Boolean, 
                 FilterChip(!draft.polygon, { draft.changeLasso(false) }, label = { Text(uiText("Freehand")) }, enabled = ready)
                 FilterChip(draft.polygon, { draft.changeLasso(true) }, label = { Text(uiText("Polygon")) }, enabled = ready)
             }
-            StudioPixelTool.WAND -> {
-                FilterChip(draft.contiguous, { draft.contiguous = !draft.contiguous }, label = { Text(uiText("Connected pixels")) }, enabled = ready)
+            StudioPixelTool.WAND, StudioPixelTool.SKY, StudioPixelTool.RANGE -> {
+                if (draft.tool == StudioPixelTool.WAND) FilterChip(draft.contiguous, { draft.contiguous = !draft.contiguous }, label = { Text(uiText("Connected pixels")) }, enabled = ready)
                 FilterChip(draft.sampleAll || !hasLayer, { draft.sampleAll = !draft.sampleAll },
                     label = { Text(uiText("Sample all layers")) }, enabled = ready && hasLayer)
             }
@@ -216,7 +256,7 @@ private fun StudioSelectionOptions(draft: StudioSelectionDraft, ready: Boolean, 
     if (draft.tool == StudioPixelTool.LASSO && draft.polygon) {
         TextButton(draft::closePolygon, enabled = ready && draft.trace.size >= 3) { Text(uiText("Close shape")) }
     }
-    if (hasPrevious) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (hasPrevious && draft.tool != StudioPixelTool.REFINE) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((mode, label) in listOf(
             StudioSelectionCombine.REPLACE to "Replace selection", StudioSelectionCombine.ADD to "Add to selection",
             StudioSelectionCombine.SUBTRACT to "Subtract from selection",
@@ -225,11 +265,19 @@ private fun StudioSelectionOptions(draft: StudioSelectionDraft, ready: Boolean, 
         }
     }
     when (draft.tool) {
-        StudioPixelTool.MARQUEE, StudioPixelTool.LASSO -> {
+        StudioPixelTool.MARQUEE, StudioPixelTool.LASSO, StudioPixelTool.REFINE -> {
+            if (draft.tool == StudioPixelTool.REFINE) {
+                Text(stringResource(R.string.editor_studio_shift, draft.shift))
+                Slider(draft.shift.toFloat(), { draft.shift = it.roundToInt() }, valueRange = -50f..50f, enabled = ready)
+            }
             Text(uiText("Feather %1\$d px", draft.feather))
             Slider(draft.feather.toFloat(), { draft.feather = it.roundToInt() }, valueRange = 0f..200f, enabled = ready)
         }
-        StudioPixelTool.WAND -> {
+        StudioPixelTool.WAND, StudioPixelTool.SKY, StudioPixelTool.RANGE -> {
+            if (draft.tool == StudioPixelTool.RANGE) {
+                Text(stringResource(R.string.editor_studio_falloff, draft.falloff))
+                Slider(draft.falloff.toFloat(), { draft.falloff = it.roundToInt() }, valueRange = 0f..100f, enabled = ready)
+            }
             Text(uiText("Tolerance %1\$d%%", draft.tolerance))
             Slider(draft.tolerance.toFloat(), { draft.tolerance = it.roundToInt() }, valueRange = 0f..100f, enabled = ready)
         }

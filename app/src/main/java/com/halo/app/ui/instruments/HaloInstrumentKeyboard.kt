@@ -28,6 +28,7 @@ internal object HaloInstrumentKeyboard {
         val handler = owners[activity]?.values?.lastOrNull { it.active() } ?: return false
         if (event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed &&
             event.keyCode in setOf(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_K)) {
+            if (event.keyCode == KeyEvent.KEYCODE_K && handler.invoke(event)) return true
             handler.openHelp()
             return true
         }

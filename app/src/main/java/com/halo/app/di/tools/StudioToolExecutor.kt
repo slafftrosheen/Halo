@@ -39,12 +39,15 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
     private val coordinate = mapOf("type" to "integer", "minimum" to 0, "maximum" to 1000)
     private val percent = mapOf("type" to "integer", "minimum" to 0, "maximum" to 100)
     private val pixelFields = mapOf(
-        "shape" to mapOf("type" to "string", "enum" to listOf("rectangle", "ellipse", "lasso", "wand", "subject")),
+        "selectionId" to id,
+        "effect" to mapOf("type" to "string", "enum" to StudioRetouchKind.entries.map { it.id }),
+        "shape" to mapOf("type" to "string", "enum" to listOf("rectangle", "ellipse", "lasso", "wand", "subject", "sky", "colour_range", "refine_edge")),
         "points" to mapOf("type" to "array", "minItems" to 1, "maxItems" to 384,
             "items" to schema(mapOf("x" to coordinate, "y" to coordinate))),
         "feather" to mapOf("type" to "integer", "minimum" to 0, "maximum" to 200),
         "combine" to mapOf("type" to "string", "enum" to listOf("REPLACE", "ADD", "SUBTRACT")),
         "tolerance" to percent, "contiguous" to mapOf("type" to "boolean"), "sampleAll" to mapOf("type" to "boolean"),
+        "falloff" to percent, "shift" to mapOf("type" to "integer", "minimum" to -50, "maximum" to 50),
         "edgeRefine" to mapOf("type" to "integer", "minimum" to 0, "maximum" to 10),
         "strength" to percent, "radius" to mapOf("type" to "integer", "minimum" to 4, "maximum" to 120),
         "wetMix" to mapOf("type" to "boolean"),
@@ -64,6 +67,19 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
         "nodes" to mapOf("type" to "array", "minItems" to 2, "maxItems" to 128, "items" to schema(
             listOf("x", "y", "inX", "inY", "outX", "outY").associateWith { fraction }, listOf("x", "y"))),
     ), listOf("kind"))
+    private val tone = schema(StudioTone().fields.keys.associateWith { key ->
+        val range = when (key) {
+            "gamma" -> 20..400
+            "black" -> 0..254
+            "white" -> 1..255
+            "hue" -> -180..180
+            "chroma", "lightness" -> -100..100
+            "darkRgb", "lightRgb" -> 0..0xffffff
+            "mix" -> 0..100
+            else -> 0..255
+        }
+        mapOf("type" to "integer", "minimum" to range.first, "maximum" to range.last)
+    }, emptyList())
     private val fields = schema(changes + mapOf(
         "horizontal" to mapOf("type" to "string", "enum" to StudioHorizontalAlignment.entries.map { it.name }),
         "vertical" to mapOf("type" to "string", "enum" to StudioVerticalAlignment.entries.map { it.name }),
@@ -79,7 +95,7 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
         "fraction" to mapOf("type" to "number", "minimum" to .01, "maximum" to .99),
         "vector" to vector, "dpi" to mapOf("type" to "integer", "minimum" to 36, "maximum" to 1200),
         "layerId" to mapOf("anyOf" to listOf(id, mapOf("type" to "null"))),
-        "changes" to schema(changes, emptyList()),
+        "changes" to schema(changes, emptyList()), "tone" to tone,
         "ink" to mapOf("type" to "string", "maxLength" to 262144),
         "index" to mapOf("type" to "integer", "minimum" to 0, "maximum" to 31),
         "objectId" to id, "version" to revision,
@@ -111,11 +127,11 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
             "contour" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOURS - 1),
             "nodeOffset" to mapOf("type" to "integer", "minimum" to 0, "maximum" to StudioVectorGeometry.MAX_CONTOUR_NODES - 1),
         ), listOf("projectId")),
-        definition("halo_studio_edit", "Edit a local draft using its exact observed revision. Bounds/mask/crop use thousandths. Add requires name; add_text also text; add_ink/set_ink use bounded portable Ink encoding. add_shape/edit_shape accept vector kind and geometry: corners starting at top left clockwise, sides, innerRadius, startAngle, nonzero signed sweep, stroke, dash, closed and path nodes. A same-kind edit preserves omitted geometry. Use duplicate_layer with layerId and optional name to make an editable copy directly above the unlocked source. Use position_layer with layerId and horizontal and/or vertical alignment of its unrotated frame to the artboard. Optional signed offsetX and offsetY in artboard thousandths apply after alignment, or nudge without alignment. The receipt gives the selected layer ID. update_layer uses layerId and changes; transforms are global. Local pixel tools require the project open in Studio. select_pixels takes shape and explicit points in thousandths (two corners, lasso vertices, or a wand seed; subject can infer a foreground without points). Smudge takes an explicit points path. Ask for a gesture or explicit coordinates when needed. Copy and erase act on the current pixel selection. Use combine_shapes with layerId as the target, otherLayerId, and WELD, TRIM, or INTERSECT as shapeOperation. TRIM removes the second shape from the target. Sources are kept hidden by default. For path edits use zero-based contour and node indexes and explicit 0 to 1 coordinates. Read vectorLayerId first. Stale revisions are rejected.",
+        definition("halo_studio_edit", "Edit a local draft using its exact observed revision. Bounds/mask/crop use thousandths. Add requires name; add_text also text; add_ink/set_ink use bounded portable Ink encoding. add_shape/edit_shape accept vector kind and geometry: corners starting at top left clockwise, sides, innerRadius, startAngle, nonzero signed sweep, stroke, dash, closed and path nodes. A same-kind edit preserves omitted geometry. Use duplicate_layer with layerId and optional name to make an editable copy directly above the unlocked source. Use position_layer with layerId and horizontal and/or vertical alignment of its unrotated frame to the artboard. Optional signed offsetX and offsetY in artboard thousandths apply after alignment, or nudge without alignment. The receipt gives the selected layer ID. update_layer uses layerId and changes; transforms are global. adjust_photo takes layerId and tone for the entire image. Use partial settings. gamma in hundredths, curve outputs shadows/middle/lights at 64/128/192, chroma and lightness relative, hue in degrees, gradient endpoints darkRgb/lightRgb in 24-bit RGB and mix in percent. Optional name keeps a new editable layer and hides the original. Local pixel tools require the project open in Studio. select_pixels takes shape and explicit points in thousandths (two corners, lasso vertices, or a wand seed; subject can infer a foreground without points). Sky estimates blue sky connected to the top edge, or flood-fills one tapped colour. colour_range takes 1 to 8 samples, tolerance and falloff percentages. refine_edge applies shift (-50..50) and feather in pixels to the active mask. Read selectionId again before edits. Pass it for refine_edge or retouch_pixels when there is a selection. Retouch creates a named raster layer from the selected layer and hides the original. Set name, effect, strength (1..100). patch uses source then target points, liquify_gentle uses drag endpoints, frequency_soften takes no points. Optional radius is 4..120 artboard pixels. lut_import needs a pinned .cube objectId and sourceVersion and no points or radius. Smudge takes an explicit points path. Ask for a gesture or explicit coordinates when needed. Copy and erase act on the current pixel selection. Use combine_shapes with layerId as the target, otherLayerId, and WELD, TRIM, or INTERSECT as shapeOperation. TRIM removes the second shape from the target. Sources are kept hidden by default. For path edits use zero-based contour and node indexes and explicit 0 to 1 coordinates. Read vectorLayerId first. Stale revisions are rejected.",
             mapOf("projectId" to id, "revision" to revision, "operation" to mapOf("type" to "string", "enum" to listOf(
-                "add_text", "add_rectangle", "add_ellipse", "add_ink", "set_ink", "update_layer", "delete_layer", "duplicate_layer", "move_layer", "position_layer", "select_layer",
+                "add_text", "add_rectangle", "add_ellipse", "add_ink", "set_ink", "adjust_photo", "update_layer", "delete_layer", "duplicate_layer", "move_layer", "position_layer", "select_layer",
                 "transform", "resize", "background", "undo", "redo", "restore_version", "import_image", "delete_selected_ink",
-                "select_pixels", "clear_pixel_selection", "copy_selected_pixels", "erase_selected_pixels", "smudge_pixels",
+                "select_pixels", "clear_pixel_selection", "copy_selected_pixels", "erase_selected_pixels", "smudge_pixels", "retouch_pixels",
                 "add_shape", "edit_shape", "set_resolution", "combine_shapes", "move_path_node",
                 "split_path_segment", "delete_path_node", "reverse_path_contour")), "fields" to fields)),
         definition("halo_studio_save", "Save a local draft as a version, save a separate copy, rename, or discard draft changes. Copy/rename require title. Exact revision required.",
@@ -238,7 +254,8 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                             .put("visible", layer.visible).put("locked", layer.locked).put("opacity", layer.opacity)
                             .put("color", "#" + layer.color.toUInt().toString(16).padStart(8, '0')).put("fontSize", layer.fontSize)
                             .put("rotation", layer.rotation).put("canCombineShape", layer.canCombineShape())
-                            .put("vectorShape", layer.vector?.shape?.name ?: JSONObject.NULL)
+                            .put("tone", layer.tone?.let { JSONObject(it.fields) } ?: JSONObject.NULL)
+                        .put("vectorShape", layer.vector?.shape?.name ?: JSONObject.NULL)
                             .put("vectorGeometry", layer.vector?.let { shape -> JSONObject()
                                 .put("kind", shape.shape.name).put("corners", JSONArray(shape.corners))
                                 .put("sides", shape.sides).put("innerRadius", shape.innerRadius.toDouble())
@@ -257,7 +274,7 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                                 .put("opacity", preset.opacity).put("blend", preset.blend.name))
                         }
                     })
-                    result.put("pixelSelectionActive", studio.currentPixelSelection(project.id, project.revision) != null)
+                    describeMask(result, project)
                     studio.selectedInk(project.id)?.takeIf { it.projectRevision == project.revision }?.let { selected -> result.put("inkSelection", JSONObject()
                         .put("layerId", selected.layerId).put("projectRevision", selected.projectRevision)
                         .put("sourceRevision", selected.selection.sourceRevision).put("strokeCount", selected.selection.selectedStrokeIds.size)
@@ -270,7 +287,7 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                     val fields = args["fields"]; require(fields is Map<*, *> && fields.keys.all { it is String })
                     val values = fields.entries.associate { (key, value) -> key as String to value }
                     val project = studio.edit(objectId("projectId"), number("revision"), string("operation"), values)
-                    return success(summary(project).put("pixelSelectionActive", studio.currentPixelSelection(project.id, project.revision) != null))
+                    return success(describeMask(summary(project), project))
                 }
                 "halo_studio_save" -> {
                     exact(setOf("projectId", "revision", "action"), setOf("title"))
@@ -322,6 +339,11 @@ class StudioToolExecutor(private val studio: StudioService) : ToolExecutor {
                 .put("inX", n.incomingX.toDouble()).put("inY", n.incomingY.toDouble())
                 .put("outX", n.outgoingX.toDouble()).put("outY", n.outgoingY.toDouble())
             })))
+    }
+
+    private fun describeMask(result: JSONObject, project: StudioProject): JSONObject {
+        val current = studio.currentPixelSelection(project.id, project.revision)
+        return result.put("pixelSelectionActive", current != null).put("selectionId", current?.selectionId ?: JSONObject.NULL)
     }
 
     private fun summary(project: StudioProject) = JSONObject().put("projectId", project.id).put("revision", project.revision)

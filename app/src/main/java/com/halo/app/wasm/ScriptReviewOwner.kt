@@ -14,7 +14,8 @@ import java.util.UUID
 internal object CommandQualification { const val enabled = false }
 
 internal class TurnScript(val chat: String, val turn: String, val version: String, val language: CommandLanguage,
-    val source: String, val starter: Boolean = false, val project: CodeProject? = null) {
+    val source: String, val starter: Boolean = false, val project: CodeProject? = null,
+    val sourceDocument: ProjectStore.Document? = null) {
     fun draft(input: String) = CommandDraft(chat, version, language, source, input, project)
     companion object {
         private val delimiter = Regex("(?m)^([^\\r\\n]*(?:```|~~~)[^\\r\\n]*)\\r?$")
@@ -60,7 +61,11 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     fun available(language: CommandLanguage, project: Boolean = false) = host.available(language, project)
     val projects = ProjectStore(java.io.File(context.noBackupFilesDir, "coding"))
     class Desk(val chat: String, val allowed: () -> Boolean, val folder: ProjectStore.Folder?, val example: CodeProject?,
-        val focus: String, val packages: ProjectPackages.Plan?)
+        val focus: String, val packages: ProjectPackages.Plan?) {
+        data class DraftCounts(val open: Int, val changed: Int, val outsideLimit: Int)
+        // No names, draft bytes or selection offsets may leave the editor via the status tool.
+        @Volatile var counts: DraftCounts? = null
+    }
     private var signedIn: Pair<String, GitHubProjects.Account>? = null
     @Synchronized fun account(chat: String): GitHubProjects.Account? =
         signedIn?.takeIf { it.first == chat && it.second.valid() }?.second
@@ -124,11 +129,11 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
         mutable.value?.takeIf { it.script.project != null }?.let { dismiss(it.id) }
         desk.value = null
     }
-    @Synchronized fun reviewProject(d: Desk, snapshot: CodeProject) {
+    @Synchronized fun reviewProject(d: Desk, snapshot: CodeProject, document: ProjectStore.Document? = null) {
         check(desk.value === d && d.allowed() && mutable.value == null)
         val version = UUID.randomUUID().toString()
         open(TurnScript(d.chat, "project-$version", version, snapshot.language,
-            snapshot.files.getValue(snapshot.entry), starter = true, project = snapshot), version) {
+            snapshot.files.getValue(snapshot.entry), starter = true, project = snapshot, sourceDocument = document), version) {
             desk.value === d && d.allowed()
         }
     }
@@ -202,6 +207,13 @@ internal class ScriptReviewOwner(context: Context, private val resolve: suspend 
     suspend fun confirm(review: Review, input: String) {
         val source = if (review.script.starter) review.script else source(review.script.chat, review.script.turn)
         val job = currentCoroutineContext().job
+        val document = source.sourceDocument
+        if (document != null) {
+            val same = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                review.allowed() && projects.matchesBuild(document, requireNotNull(source.project))
+            }
+            if (!same) throw ProjectSourceChanged()
+        }
         val draft = CommandDraft(source.chat, review.editVersion, source.language, review.text, input, source.project)
         val ticket = synchronized(this) {
             require(mutable.value === review && !review.started && running == null && source.version == review.script.version && review.allowed() && current(source))

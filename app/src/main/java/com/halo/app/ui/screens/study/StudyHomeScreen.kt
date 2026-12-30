@@ -121,10 +121,19 @@ fun StudyHomeScreen(
             reviewedPhotoTicket = null
             onCoachToStudy(note.id)
         }
+        var planning by remember(coachAuthority) { mutableStateOf(false) }
+        if (planning && canPlanExam) StudyExamPlanSheet(courses = courseCollections,
+            initialTitle = stringResource(R.string.editor_coach_schedule), authority = requireAuthority,
+            onDismiss = { planning = false }, onSaved = { id, start ->
+                planning = false
+                reviewedPhotoTicket = null
+                photoCoachRevision = null
+                onExamPlanSaved?.invoke(id, start)
+            })
         LocalPhotoCoachSheet(child = false, allowed = { runCatching(requireAuthority).isSuccess },
             onDismiss = { photoCoachRevision = null; reviewedPhotoTicket = null }, targets = targets,
             reviewedPhotoTicket = reviewedPhotoTicket, onReviewedPhotoConsumed = { reviewedPhotoTicket = null },
-            onStudyText = prepareStudyText,
+            onStudyText = prepareStudyText, onPlan = if (canPlanExam) ({ planning = true }) else null,
             keepCard = { lesson, question, answer ->
                 model.keepPhotoCoachCard(lesson, question, answer, requireAuthority)
             })

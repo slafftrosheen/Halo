@@ -58,9 +58,21 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var restMinutes by rememberSaveable { mutableIntStateOf(durations.getInt("rest", 5).coerceIn(1, 120)) }
     var edit by remember { mutableStateOf(false) }
     var editBlocks by remember { mutableStateOf(false) }
-    var finish by remember(session?.version) { mutableStateOf(false) }
-    var reflection by remember(session?.version) { mutableStateOf("") }
-    var takeBreak by remember(session?.version) { mutableStateOf(false) }
+    val drafts: FocusDrafts = androidx.lifecycle.viewmodel.compose.viewModel()
+    val family by ManualDependencyGraph.kidsPreferences.enabled.collectAsStateWithLifecycle()
+    val pause by ManualDependencyGraph.haloPause.state.collectAsStateWithLifecycle()
+    var soundVersion by remember { mutableStateOf<String?>(null) }
+    var audioFailure by remember { mutableStateOf(false) }
+    var sound by rememberSaveable { mutableStateOf(SleepSound.RAIN) }
+    var level by rememberSaveable { mutableFloatStateOf(.45f) }
+    var editBreak by remember { mutableStateOf(false) }
+    LaunchedEffect(family, pause.paused) {
+        if (family || pause.paused) {
+            drafts.clearPrivateState()
+            soundVersion = null
+            editBreak = false
+        }
+    }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var left by remember(session?.version) { mutableLongStateOf(session?.left() ?: 0L) }
@@ -77,7 +89,12 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
     }
     LaunchedEffect(session?.version) {
+        if (soundVersion != session?.version) soundVersion = null
+        if (session == null && drafts.panel == FocusPanel.SOUND) drafts.panel = null
         if (session != null) {
+            if (session?.rest == true) editBreak = false
+            if (drafts.finishing?.version != session?.version) drafts.discard()
+            if (drafts.panel == FocusPanel.GOAL) drafts.panel = null
             edit = false
             editBlocks = false
         }
@@ -99,14 +116,38 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     })
     val primaryAction = {
         safely {
-            if (active == null) owner.start(minutes, quiet && systemAccess)
+            if (active == null) {
+                owner.start(minutes, quiet && systemAccess, goal = drafts.goal.takeIf(String::isNotBlank))
+                drafts.goal = ""
+            }
             else check(owner.end(active.version))
         }
     }
-    val showFinish = {
-        reflection = ""
-        takeBreak = false
-        finish = true
+    val canEdit = !family && !pause.paused && !busy && !edit && !editBlocks && !editBreak &&
+        drafts.finishing == null && drafts.panel == null
+    val playing = soundVersion != null && active?.version == soundVersion
+    fun showGoal() {
+        drafts.editing = drafts.goal
+        drafts.panel = FocusPanel.GOAL
+    }
+    fun showFinish() {
+        if (active != null && !active.rest) drafts.begin(active, note?.sessionId)
+    }
+    if (!pause.paused && !family) {
+        if (active != null && playing) FocusSound(active, sound, level) { failed ->
+            soundVersion = null
+            audioFailure = failed
+        }
+        when (drafts.panel) {
+            FocusPanel.GOAL -> if (active == null) GoalReview(drafts)
+            FocusPanel.LOG -> FocusLog(journal, active?.version, { drafts.panel = null }) { onOpen("screen/brief") }
+            FocusPanel.SOUND -> if (active != null) FocusSoundSheet(sound, { sound = it }, level, playing, { level = it },
+                { drafts.panel = null }, {
+                    audioFailure = false
+                    soundVersion = if (playing) null else active.version
+                })
+            null -> Unit
+        }
     }
     val edition = stringResource(R.string.halo_focus_options)
     val help = stringResource(R.string.halo_focus_help)
@@ -114,10 +155,11 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         canonicalSourceVersion = active?.version, helpDescription = help,
         statusLabel = if (active?.rest == true) stringResource(R.string.halo11_focus_rest)
             else if (active != null) stringResource(R.string.halo_focus_title) else null,
-        guidanceBlocked = edit || editBlocks || finish || busy),
-        listOf(ShellPageAction("page.focus.run", primary, if (active == null) HaloGlyph.PLAY else HaloGlyph.STOP, !busy, primaryAction),
-            ShellPageAction("page.focus.appearance", edition, HaloGlyph.SETTINGS, active == null) { edit = true },
-            ShellPageAction("page.focus.back", stringResource(R.string.sheets_back), HaloGlyph.PREVIOUS, !busy, onBack)))
+        canonicalToolIds = listOf("halo_focus_status", "halo_focus_start", "halo_focus_end", "halo_focus_complete"),
+        guidanceBlocked = !canEdit),
+        listOf(ShellPageAction("page.focus.run", primary, if (active == null) HaloGlyph.PLAY else HaloGlyph.STOP, canEdit, primaryAction),
+            ShellPageAction("page.focus.appearance", edition, HaloGlyph.SETTINGS, active == null && canEdit) { edit = true },
+            ShellPageAction("page.focus.back", stringResource(R.string.sheets_back), HaloGlyph.PREVIOUS, canEdit, onBack)))
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
         item {
@@ -125,15 +167,40 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
         item {
             HaloInstrumentBar("focus", mapOf(
-                "focus.timer" to HaloInstrumentAction(primaryAction, !busy, selected = active != null),
-                "focus.blocks" to HaloInstrumentAction({ editBlocks = true }, !busy && active == null),
-                "focus.quiet" to HaloInstrumentAction({ edit = true }, !busy && active == null, selected = active?.quietApplied ?: (quiet && systemAccess)),
-                "focus.done" to HaloInstrumentAction(showFinish, !busy && active?.rest == false),
+                "focus.timer" to HaloInstrumentAction(primaryAction, canEdit, selected = active != null),
+                "focus.blocks" to HaloInstrumentAction({ editBlocks = true }, canEdit && active == null,
+                    unavailableReason = R.string.editor_focus_next),
+                "focus.quiet" to HaloInstrumentAction({ edit = true }, canEdit && active == null,
+                    selected = active?.quietApplied ?: (quiet && systemAccess), unavailableReason = R.string.editor_focus_next),
+                "focus.done" to HaloInstrumentAction(::showFinish, canEdit && active?.rest == false,
+                    unavailableReason = R.string.editor_focus_needed),
+                "focus.goal" to HaloInstrumentAction(::showGoal, canEdit && active == null,
+                    selected = active?.goal != null || drafts.goal.isNotEmpty(), unavailableReason = R.string.editor_focus_next),
+                "focus.breaks" to HaloInstrumentAction({ editBreak = true }, canEdit && active?.rest != true,
+                    unavailableReason = R.string.editor_focus_next),
+                "focus.quiet_mode" to HaloInstrumentAction({ edit = true }, canEdit && active == null,
+                    selected = active?.quietApplied ?: (quiet && systemAccess), unavailableReason = R.string.editor_focus_next),
+                "focus.ambient_sound" to HaloInstrumentAction({ drafts.panel = FocusPanel.SOUND }, canEdit && active != null,
+                    selected = playing, unavailableReason = R.string.editor_focus_needed),
+                "focus.done_log" to HaloInstrumentAction({ drafts.panel = FocusPanel.LOG }, canEdit),
             ), primary = "focus.timer")
         }
         item {
             FocusClock(active?.durationMinutes ?: minutes, if (active == null) minutes * 60_000L else left,
-                active?.rest == true, deadline = active?.deadlineElapsed)
+                active?.rest == true, deadline = active?.deadlineElapsed, heading = active?.goal)
+            com.halo.app.ui.instruments.EditorStrip {
+                if (active == null) AssistChip(::showGoal, enabled = canEdit,
+                    label = { Text(drafts.goal.ifBlank { stringResource(R.string.editor_focus_set_goal) }, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 212.dp)) })
+                else {
+                    if (playing) AssistChip({ soundVersion = null }, label = { Text(stringResource(R.string.editor_focus_sound_off)) })
+                    FilterChip(playing, { drafts.panel = FocusPanel.SOUND }, enabled = canEdit,
+                        label = { Text(stringResource(if (playing) sound.label else R.string.editor_focus_sound)) })
+                }
+                AssistChip({ drafts.panel = FocusPanel.LOG }, enabled = canEdit,
+                    label = { Text(stringResource(R.string.editor_focus_log)) })
+            }
+            if (audioFailure) Text(stringResource(R.string.editor_focus_no_audio), color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(8.dp))
             if (active == null) {
                 DurationPresets(minutes, listOf(5, 15, 25, 45, 60), !busy, { minutes = it }, { editBlocks = true })
@@ -142,8 +209,8 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 Text(stringResource(R.string.halo_focus_quiet), style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(4.dp))
-            TimerAction(primary, active != null, !busy, primaryAction)
-            if (active?.rest == false) OutlinedButton(showFinish, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            TimerAction(primary, active != null, canEdit, primaryAction)
+            if (active?.rest == false) OutlinedButton(::showFinish, enabled = canEdit, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.timer_finish_options))
             }
             if (error) Text(stringResource(R.string.dailytool_timer_failed), color = MaterialTheme.colorScheme.error)
@@ -206,31 +273,62 @@ internal fun HaloFocusScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             editBlocks = false
         }
     }
-    if (finish && active?.rest == false) AlertDialog(
-        onDismissRequest = { finish = false },
-        title = { Text(stringResource(R.string.halo11_focus_done)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (editBreak && !pause.paused && !family) {
+        var rest by rememberSaveable(restMinutes) { mutableStateOf(restMinutes.toString()) }
+        val value = rest.toIntOrNull()?.takeIf { it in 1..120 }
+        com.halo.app.ui.instruments.EditorReview(stringResource(R.string.editor_focus_break), { editBreak = false },
+            stringResource(R.string.dailytool_apply), enabled = value != null && active?.rest != true, onApply = {
+                restMinutes = requireNotNull(value)
+                durations.edit().putInt("rest", restMinutes).apply()
+                editBreak = false
+            }) {
+            com.halo.app.ui.instruments.EditorStrip {
+                listOf(3, 5, 10, 15, 20).forEach { n ->
+                    FilterChip(value == n, { rest = n.toString() }, label = { Text(stringResource(R.string.dailytool_minutes, n)) })
+                }
+            }
+            TimerMinuteField(stringResource(R.string.dailytool_rest), rest, { rest = it })
+        }
+    }
+    drafts.finishing?.takeUnless { family || pause.paused }?.let { expected ->
+        val current = active == null || active.version == expected.version
+        com.halo.app.ui.instruments.EditorReview(stringResource(R.string.halo11_focus_done), drafts::discard,
+            stringResource(R.string.halo11_focus_finish), busy = busy,
+            enabled = current && (drafts.reflection.isBlank() || note?.sessionId == drafts.previous),
+            onApply = {
+                val text = drafts.reflection.ifBlank { null }
+                val requestedBreak = drafts.takeBreak
+                val previous = drafts.previous
+                safely {
+                    check(owner.finishReview(expected.version, text, previous))
+                    drafts.discard()
+                    if (requestedBreak) owner.start(restMinutes, quiet = false, rest = true)
+                }
+            }) {
+            if (active == null) Text(stringResource(R.string.editor_focus_ended))
             Text(stringResource(R.string.halo11_focus_keep_hint))
-            OutlinedTextField(reflection, {
-                reflection = it.filterNot(Char::isISOControl).take(240)
-            }, label = { Text(stringResource(R.string.halo11_focus_done)) }, singleLine = true)
+            expected.goal?.let { goal ->
+                Text(goal, style = MaterialTheme.typography.titleMedium)
+                TextButton({ drafts.reflection = goal }, enabled = drafts.reflection.isBlank() && !busy) {
+                    Text(stringResource(R.string.editor_focus_copy))
+                }
+            }
+            com.halo.app.ui.components.HaloTextField(drafts.reflection, {
+                drafts.reflection = it.filterNot(Char::isISOControl).take(240)
+            }, enabled = !busy, maxChars = 240, kind = com.halo.app.ui.components.VoiceFieldKind.TEXT,
+                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.halo11_focus_done)) })
+            if (drafts.reflection.isNotBlank() && note != null) Text(stringResource(R.string.editor_focus_replace))
+            if (!current || drafts.reflection.isNotBlank() && note?.sessionId != drafts.previous)
+                Text(stringResource(R.string.editor_changed), color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .toggleable(takeBreak, role = Role.Checkbox, onValueChange = { takeBreak = it }),
+                .toggleable(drafts.takeBreak, enabled = !busy, role = Role.Checkbox, onValueChange = { drafts.takeBreak = it }),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Checkbox(takeBreak, onCheckedChange = null)
+                Checkbox(drafts.takeBreak, onCheckedChange = null)
                 Text(stringResource(R.string.halo11_focus_start_rest, restMinutes))
             }
-        } },
-        confirmButton = { TextButton({
-            finish = false
-            val requestedBreak = takeBreak
-            safely {
-                check(owner.end(active.version, note = reflection.ifBlank { null }))
-                if (requestedBreak) owner.start(restMinutes, quiet = false, rest = true)
-            }
-        }, enabled = !busy) { Text(stringResource(R.string.halo11_focus_finish)) } },
-        dismissButton = { TextButton({ finish = false }) { Text(stringResource(android.R.string.cancel)) } },
-    )
+            if (error) Text(stringResource(R.string.dailytool_timer_failed), color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

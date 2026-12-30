@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,13 +72,14 @@ internal fun studyExamDates(exam: LocalDate, time: LocalTime, days: Int, now: Zo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, authority: () -> Unit, onDismiss: () -> Unit,
+internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, initialCourse: String? = null,
+    initialTitle: String = "", authority: () -> Unit, onDismiss: () -> Unit,
     onSaved: (String, java.time.Instant) -> Unit) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
-    var title by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(initialTitle.take(140)) }
     var examDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var minuteOfDay by rememberSaveable { mutableIntStateOf(18 * 60) }
     var days by rememberSaveable { mutableIntStateOf(5) }
@@ -87,7 +89,7 @@ internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, authority: (
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<android.app.Dialog?>(null) }
-    var courseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var courseId by rememberSaveable { mutableStateOf(initialCourse) }
     var showCourses by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { picker?.dismiss() } }
 
@@ -208,6 +210,10 @@ internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, authority: (
                             val references = course?.lessons.orEmpty().flatMap { it.sourceObjectIds }.distinct()
                             require(references.size <= 50)
                             Graph.appDatabase.withTransaction {
+                                authority()
+                                course?.lessons.orEmpty().forEach { expected ->
+                                    check(Graph.studyUseCases.getSession(expected.id) == expected)
+                                }
                                 val anchor = OrganizerTime(start, end.toLocalDateTime(), reviewedNow.zone.id, endOffset = end.offset)
                                 var record = Graph.organizerUseCases.create(OrganizerKind.EVENT, eventTitle,
                                     details = if (duration != minutes) "$details\n$quickReviewText" else details, time = anchor,
@@ -229,6 +235,7 @@ internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, authority: (
                                     }
                                     if (edit != null) record = Graph.organizerRepository.saveOverride(edit, record.version)
                                 }
+                                authority()
                                 record
                             }
                         }
@@ -244,4 +251,20 @@ internal fun StudyExamPlanSheet(courses: List<HaloStudyCollection>, authority: (
             }
         }
     }
+}
+
+@Composable
+internal fun LessonExamPlan(
+    state: StudyUiState, family: com.halo.app.ui.screens.kids.KidsPreferences, revision: Long, dismiss: () -> Unit,
+    saved: (String, java.time.Instant) -> Unit,
+) {
+    val session = state.session ?: return
+    if (session.learnerLevel != com.halo.sdk.runtime.study.StudyLearnerLevel.ADULT) return
+    val current = HaloStudyCollection("lesson:${session.id}", stringResource(R.string.editor_study_current), listOf(session))
+    val source = remember(session.id) { observeStudyCollections() }
+    val courses by source.collectAsStateWithLifecycle(initialValue = emptyList())
+    StudyExamPlanSheet(listOf(current) + courses.filter { group -> group.lessons.any { it.id == session.id } },
+        initialCourse = current.id, initialTitle = session.goal.orEmpty(),
+        authority = { family.requireAdultAction(revision); Graph.haloPause.requireActive() },
+        onDismiss = dismiss, onSaved = saved)
 }

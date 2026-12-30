@@ -347,34 +347,6 @@ object DocumentReducer {
     }
 }
 
-/** Literal, case-insensitive find/replace over the canonical blocks. */
-object DocumentSearch {
-    fun find(blocks: List<NoteBlock>, query: String): List<DocumentSelection> {
-        if (query.isEmpty()) return emptyList()
-        return blocks.flatMap { block ->
-            if (block.isPendingDeletion()) return@flatMap emptyList()
-            val matches = mutableListOf<DocumentSelection>()
-            var from = 0
-            while (true) {
-                val index = block.text.indexOf(query, from, ignoreCase = true)
-                if (index < 0) break
-                matches += DocumentSelection(block.id, index, index + query.length)
-                from = index + query.length.coerceAtLeast(1)
-            }
-            matches
-        }
-    }
-
-    fun replaceAll(blocks: List<NoteBlock>, query: String, replacement: String): List<NoteBlock> {
-        if (query.isEmpty()) return blocks
-        return blocks.map { block ->
-            if (block.isPendingDeletion()) return@map block
-            val next = block.text.replace(query, replacement, ignoreCase = true)
-            if (next == block.text) block else block.withEditedText(next)
-        }
-    }
-}
-
 enum class InlineStyle(val marker: String, val closingMarker: String = marker) {
     BOLD("**"),
     ITALIC("*"),

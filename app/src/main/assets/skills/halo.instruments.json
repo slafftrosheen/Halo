@@ -29,7 +29,14 @@
     "halo_page_open_widget_review",
     "halo_page_open_routine_review",
     "halo_page_save",
-    "halo_page_remove"
+    "halo_page_remove",
+    "halo_calc_money",
+    "halo_calc_dates",
+    "halo_calc_bits",
+    "halo_measure_height",
+    "halo_measure_angle",
+    "halo_measure_marks",
+    "halo_maps_access_review"
   ],
   "toolDefinitions": [
     { "toolId": "halo_calc_evaluate", "risk": "READ_ONLY", "requiredPermissions": [] },
@@ -54,6 +61,13 @@
     { "toolId": "halo_page_open_widget_review", "risk": "REVERSIBLE", "requiredPermissions": [] },
     { "toolId": "halo_page_open_routine_review", "risk": "REVERSIBLE", "requiredPermissions": [] },
     { "toolId": "halo_page_save", "risk": "REVERSIBLE", "requiredPermissions": [] },
-    { "toolId": "halo_page_remove", "risk": "DESTRUCTIVE", "requiredPermissions": [] }
+    { "toolId": "halo_page_remove", "risk": "DESTRUCTIVE", "requiredPermissions": [] },
+    { "toolId": "halo_calc_money", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_calc_dates", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_calc_bits", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_measure_height", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_measure_angle", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_measure_marks", "risk": "READ_ONLY", "requiredPermissions": [] },
+    { "toolId": "halo_maps_access_review", "risk": "REVERSIBLE", "requiredPermissions": [] }
   ]
 }

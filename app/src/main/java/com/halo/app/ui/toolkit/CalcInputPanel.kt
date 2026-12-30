@@ -224,7 +224,7 @@ private fun CalcNumberPad(enabled: Boolean, editable: Boolean, canClose: Boolean
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CalcFunctions(close: () -> Unit, press: (String) -> Unit) {
+internal fun CalcFunctions(close: () -> Unit, press: (String) -> Unit) {
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

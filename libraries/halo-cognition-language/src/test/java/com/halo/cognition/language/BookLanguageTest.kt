@@ -65,6 +65,41 @@ class BookLanguageTest {
             assertNull(request,ScenarioRequest.parse(request))
     }
 
+    @Test fun reviewedEditorRequestsRouteByActionWithoutAuthorizingExecution() {
+        for ((request, target) in listOf(
+            "compare notes itinerary and actual" to HaloRequest.NOTE_EDIT,
+            "сравни заметки вылет и прилёт" to HaloRequest.NOTE_EDIT,
+            "salīdzini piezīmi marts ar aprīli" to HaloRequest.NOTE_EDIT,
+            "porównaj notatki początek i koniec" to HaloRequest.NOTE_EDIT,
+            "замени юг на север в заметке маршрут" to HaloRequest.NOTE_EDIT,
+            "eksportē piezīmi Siena kā epub" to HaloRequest.NOTE_EXPORT,
+            "align cards on my canvas" to HaloRequest.CANVAS_EDIT,
+            "bring the selected cards to the front on my canvas" to HaloRequest.CANVAS_EDIT,
+            "send the selected card backwards one layer on my canvas" to HaloRequest.CANVAS_EDIT,
+            "перемести карточку на задний план на холсте" to HaloRequest.CANVAS_EDIT,
+            "pārvieto kartīti priekšplānā uz tāfeles" to HaloRequest.CANVAS_EDIT,
+            "przesuń kartę o jedną warstwę w górę na tablicy" to HaloRequest.CANVAS_EDIT,
+            "pokaż trend w arkuszu zakupy" to HaloRequest.SHEET_ANALYSIS,
+            "раздели столбец A в таблице Поставки" to HaloRequest.SHEET_EDIT,
+            "review project drafts" to HaloRequest.PROJECT_REVIEW,
+            "adjust curves in Studio" to HaloRequest.STUDIO_EDIT,
+            "parādi fokusa vēsturi" to HaloRequest.FOCUS_LOG,
+            "prepare a step-free route" to HaloRequest.MAP_ACCESS,
+            "show duration of my video Lake" to HaloRequest.VIDEO_INFO,
+            "mute video Lake" to HaloRequest.VIDEO_CUT,
+            "show the trim range of my recording" to HaloRequest.RECORD_WINDOW,
+            "preview the last ten seconds of this recording" to HaloRequest.RECORD_TRIM,
+            "обрежь запись с 4 до 6 секунд" to HaloRequest.RECORD_TRIM,
+            "parādi ieraksta ilgumu" to HaloRequest.RECORD_WINDOW,
+            "przytnij nagranie od 1 do 8 sekund" to HaloRequest.RECORD_TRIM,
+            "copy pages 3 and 1 from PDF Walks" to HaloRequest.PDF_PAGE_COPY,
+            "скопируй страницы 3 и 1 из PDF Маршрут" to HaloRequest.PDF_PAGE_COPY,
+            "saglabā 2 lapas no pdf Karte" to HaloRequest.PDF_PAGE_COPY,
+            "zapisz strony 2 i 3 z PDF Mapa" to HaloRequest.PDF_PAGE_COPY,
+            "space 4 marks on a shelf" to HaloRequest.GEOMETRY,
+        )) assertEquals(request, target, HaloRequests.match(request))
+    }
+
     @Test fun explicitStudyAndDisplayRequestsOnly() {
         for ((request,kind) in listOf(
             "элемент 26" to ScenarioKind.ELEMENT, "szanse 7 na 2d6" to ScenarioKind.DICE,

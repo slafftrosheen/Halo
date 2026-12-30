@@ -55,6 +55,7 @@ internal fun CoachPhotoIntake(
     onStudyText: (suspend (String) -> Unit)?,
     acceptsQuestion: (LocalCoachProblem) -> Boolean,
     onReviewStarted: () -> Unit,
+    practice: Map<String, HaloInstrumentAction> = emptyMap(),
     onQuestions: (List<LocalCoachProblem>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -375,7 +376,7 @@ internal fun CoachPhotoIntake(
     val problem = issue
     if (problem != null) Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium)
     if (!child && !reading && !acquiring) HaloInstrumentBar("coach",
-        mapOf("coach.capture" to HaloInstrumentAction(::requestCamera)), primary = "coach.capture")
+        practice + mapOf("coach.capture" to HaloInstrumentAction(::requestCamera)), primary = "coach.capture")
 }
 
 private suspend fun decodeCoachPhoto(stream: InputStream, mime: String): Bitmap {

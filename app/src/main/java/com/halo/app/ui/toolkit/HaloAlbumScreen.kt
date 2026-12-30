@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.stateDescription
 import com.halo.app.R
+import com.halo.app.ui.instruments.EditorCompare
+import com.halo.app.ui.instruments.EditorReview
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -94,10 +96,14 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
     var selection by remember { mutableStateOf(emptyList<String>()) }
     var browse by rememberSaveable { mutableStateOf(false) }
     var searchPanel by rememberSaveable { mutableStateOf(false) }
-    var photoEditor by remember { mutableStateOf<Pair<HaloAlbumPhoto, Boolean>?>(null) }
+    val photoEdits: AlbumPhotoEdits = androidx.lifecycle.viewmodel.compose.viewModel()
+    val photoEditor = photoEdits.target
+    var duplicates by rememberSaveable { mutableStateOf(false) }
+    var photoSets by remember { mutableStateOf<String?>(null) }
     var comparingPhoto by remember { mutableStateOf<Pair<HaloAlbumPhoto, HaloAlbumPhoto>?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    val busy by remember(photoEdits) { derivedStateOf { working || photoEdits.saving } }
     var notice by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<HaloAlbumPhoto?>(null) }
     var tagDraft by remember { mutableStateOf("") }
@@ -123,7 +129,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         val revision = pickerAuthority
         pickerAuthority = null
         if (revision != null && values.isNotEmpty()) scope.launch {
-            busy = true
+            working = true
             notice = null
             var kept = 0
             try {
@@ -151,7 +157,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { notice = "Could not add these photos." }
-            finally { busy = false }
+            finally { working = false }
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12), ::addSelected)
@@ -195,7 +201,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
             selection = selection.filter { it in retained }
             selected = selected?.takeIf(::currentSource)
             personReference = personReference?.takeIf(::currentSource)
-            photoEditor = photoEditor?.takeIf { currentSource(it.first) }
+            if (photoEdits.target?.let { !currentSource(it.first) } == true) photoEdits.close()
             comparingPhoto = comparingPhoto?.takeIf { currentSource(it.first) && currentSource(it.second) }
             if (story.any { !currentSource(it) }) {
                 playing = false
@@ -344,37 +350,37 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         }
     }
 
-    fun canEdit(photo: HaloAlbumPhoto) = photo.sourceLink.isBlank() && photo.sourceLicense.isBlank()
+    fun canEdit(photo: HaloAlbumPhoto) = photo.version != null && photo.sourceLink.isBlank() && photo.sourceLicense.isBlank()
 
-    fun savePhotoEdit(photo: HaloAlbumPhoto, edits: AlbumPhotoAdjustments) {
-        if (busy || !canEdit(photo)) return
-        busy = true
-        scope.launch {
-            try {
-                val revision = Graph.kidsPreferences.adultActionRevision()
-                val bytes = withContext(Dispatchers.IO) {
-                    requireCurrentAlbumPhoto(photo)
-                    val original = requireNotNull(loadAlbumBitmap(context, photo.uri, 2800))
-                    try {
-                        val adjusted = edits.render(original)
-                        try {
-                            java.io.ByteArrayOutputStream().use { target ->
-                                check(adjusted.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, target))
-                                target.toByteArray()
-                            }
-                        } finally { if (adjusted !== original) adjusted.recycle() }
-                    } finally { original.recycle() }
-                }
-                val copy = try { index.addEdited(photo, bytes, revision) }
-                finally { bytes.fill(0) }
-                photoRows = index.photos()
+    LaunchedEffect(photoEdits.saved) {
+        val copy = photoEdits.saved ?: return@LaunchedEffect
+        try {
+            requireAdultToolkit(context)
+            val rows = index.photos()
+            photoRows = rows
+            if (rows.any { it.id == copy }) {
                 selection = listOf(copy)
                 selecting = true
-                photoEditor = null
-                notice = "Edited copy kept."
+                notice = context.getString(R.string.editor_copy_kept)
+            }
+            photoEdits.acknowledge(copy)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { notice = context.getString(R.string.editor_copy_refresh) }
+    }
+
+    fun openInStudio(photo: HaloAlbumPhoto) {
+        if (busy || !canEdit(photo) || photo.version == null) return
+        working = true
+        scope.launch {
+            try {
+                val family = requireAdultToolkit(context)
+                requireCurrentAlbumPhoto(photo)
+                requireAdultToolkit(context, family)
+                selected = null
+                onOpen("studio?sourceId=${Uri.encode(photo.id)}&sourceVersion=${Uri.encode(photo.version)}")
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { notice = "Could not save the edited photo."; photoEditor = null }
-            finally { busy = false }
+            catch (_: Exception) { notice = "This photo is no longer available." }
+            finally { working = false }
         }
     }
 
@@ -394,14 +400,16 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
             selecting -> selection.size in 1..5 && chosenPhotos.size == selection.size
             else -> results.isNotEmpty()
         }
-    BindShellPageActions(ShellPageOwner("album", statusLabel = countLabel),
+    BindShellPageActions(ShellPageOwner("album", statusLabel = countLabel, guidanceBlocked = photoSets != null,
+        canonicalToolIds = listOf("halo_album_find")),
         listOf(
             ShellPageAction("page.album.primary", primaryLabel, if (isStory) HaloGlyph.ACTION else HaloGlyph.FILE,
-                primaryEnabled, primary),
+                primaryEnabled && photoSets == null, primary),
             ShellPageAction("page.album.appearance", uiText("Customize"), HaloGlyph.SETTINGS, !busy) { customize = true },
         ))
 
     val lifecycle = LocalLifecycleOwner.current
+    val latestReviewActive by rememberUpdatedState(photoSets != null || busy || editing != null || review != null || photoEditor != null || rendering || exportBusy || isStory)
     LaunchedEffect(lifecycle, context) {
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             HaloAlbumFindRequests.pending.collect { pending ->
@@ -412,6 +420,11 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                             runCatching { Graph.kidsPreferences.requireAdultAction(revision) }.isSuccess
                     }
                 } ?: return@collect
+                if (latestReviewActive) return@collect
+                if (pending?.collection == true) {
+                    if (!isStory) photoSets = phrase
+                    return@collect
+                }
                 playing = false
                 story = emptyList()
                 review = null
@@ -427,6 +440,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                 customize = false
                 query = phrase
                 filter = phrase
+                duplicates = pending?.identicalOnly == true
             }
         }
     }
@@ -443,13 +457,21 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
             TextButton(onClick = { showGuide = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Show me")) }
         }
         HaloInstrumentBar("album", mapOf(
+            "album.shared_sets" to HaloInstrumentAction({ photoSets = "" }, !busy && !loading && !isStory && library.isNotEmpty(),
+                unavailableReason = R.string.editor_sets_empty),
+            "album.duplicates" to HaloInstrumentAction({ duplicates = true }, !busy && !loading && !isStory && results.size >= 2),
+            "album.places_map" to HaloInstrumentAction({ onOpen("maps?pane=photos") }, !busy && !loading && !isStory && library.isNotEmpty()),
+            "album.people" to HaloInstrumentAction({ personSettings = true }, !busy && !loading && !isStory),
+            "album.smart_search" to HaloInstrumentAction({ searchPanel = true }, !busy && !loading && !isStory),
+            "album.edit_in_studio" to HaloInstrumentAction({ singlePhoto?.let(::openInStudio) }, !busy && !isStory &&
+                singlePhoto?.version != null && canEdit(singlePhoto)),
             "album.library_sidebar" to HaloInstrumentAction({ browse = true }, !loading && !isStory),
             "album.search_by_memory" to HaloInstrumentAction({ searchPanel = true }, !loading && !isStory),
             "album.grid_zoom" to HaloInstrumentAction({ showGridZoom = true }, !isStory),
             "album.select" to HaloInstrumentAction(::toggleSelection, !loading && !busy && !photoLibraryEmpty && !isStory, selecting),
-            "album.adjust" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEditor = it to false } },
+            "album.adjust" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEdits.start(it, false) } },
                 !busy && !isStory && singlePhoto?.let(::canEdit) == true),
-            "album.crop" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEditor = it to true } },
+            "album.crop" to HaloInstrumentAction({ singlePhoto?.takeIf(::canEdit)?.let { photoEdits.start(it, true) } },
                 !busy && !isStory && singlePhoto?.let(::canEdit) == true),
             "album.compare" to HaloInstrumentAction({
                 if (selectedEdit != null && selectedOriginal != null) comparingPhoto = selectedEdit to selectedOriginal
@@ -516,6 +538,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                     if (selecting && hidden > 0) Text(stringResource(R.string.album_hidden_choices, hidden),
                         style = MaterialTheme.typography.labelLarge)
                     if (selecting && chosenPhotos.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton({ photoSets = "" }, enabled = !busy) { Text(stringResource(R.string.editor_sets_title)) }
                         TextButton(onClick = { showPickerChoice = true }, enabled = !busy) { Text(uiText("Choose photos")) }
                         TextButton(onClick = { personSettings = true }, enabled = !busy) { Text(uiText("People")) }
                     }
@@ -591,6 +614,13 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         }
     }
 
+    photoSets?.let { initial ->
+        AlbumSetReview(library, chosenPhotos, initial, { photoSets = null }) { ids ->
+            selection = ids
+            selecting = true
+            photoSets = null
+        }
+    }
     if (browse) AlertDialog(onDismissRequest = { browse = false }, title = { Text(uiText("Album library")) },
         text = { Column {
             TextButton(onClick = { query = ""; filter = ""; browse = false }) { Text(uiText("All photos")) }
@@ -607,19 +637,37 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
         text = { com.halo.app.ui.components.HaloTextField(query, { query = it.take(180); filter = query },
             com.halo.app.ui.components.VoiceFieldKind.SEARCH, label = { Text(uiText("Search")) }) },
         confirmButton = { TextButton(onClick = { searchPanel = false }) { Text(uiText("Done")) } })
+    if (duplicates && !isStory && !loading) EditorReview(stringResource(R.string.editor_same_photos), { duplicates = false }) {
+        val groups = remember(results) { identicalPhotos(results) }
+        if (groups.isEmpty()) Text(stringResource(R.string.editor_no_identical))
+        groups.forEach { photos ->
+            Text(stringResource(R.string.editor_copy_count, photos.size), style = MaterialTheme.typography.titleSmall)
+            com.halo.app.ui.instruments.EditorStrip {
+                photos.forEach { photo ->
+                    Surface(onClick = { duplicates = false; selected = photo; tagDraft = photo.tags },
+                        shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Column(Modifier.width(130.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AsyncImage(photo.uri, photo.name, Modifier.fillMaxWidth().height(96.dp), contentScale = ContentScale.Fit)
+                            Text(photo.name, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
     comparingPhoto?.let { (edited, original) ->
-        var showOriginal by remember(edited.id) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { comparingPhoto = null }, title = { Text(uiText("Compare photos")) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val visiblePhoto = if (showOriginal) original else edited
-                AsyncImage(visiblePhoto.uri, visiblePhoto.name, Modifier.fillMaxWidth().height(220.dp),
-                    contentScale = ContentScale.Fit)
-                FilterChip(showOriginal, onClick = { showOriginal = !showOriginal },
-                    label = { Text(uiText(if (showOriginal) "Showing original" else "Show original")) })
-            } }, confirmButton = { TextButton(onClick = { comparingPhoto = null }) { Text(uiText("Done")) } })
+        EditorReview(uiText("Compare photos"), { comparingPhoto = null }) {
+            EditorCompare(uiText("Original"), uiText("Edited copy")) { after ->
+                val item = if (after) edited else original
+                AsyncImage(item.uri, item.name, Modifier.fillMaxWidth().height(270.dp), contentScale = ContentScale.Fit)
+                Text(item.name, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
     photoEditor?.let { (photo, crop) ->
-        HaloAlbumPhotoEditor(photo, crop, busy, onClose = { photoEditor = null }, onSave = { savePhotoEdit(photo, it) })
+        HaloAlbumPhotoEditor(photo, crop, busy, photoEdits.failed, session = photoEdits.session, onClose = photoEdits::close,
+            onSave = { if (!busy) photoEdits.save(context, photo, it) })
     }
     selected?.withVisiblePeople(currentPeople)?.let { photo ->
         AlertDialog(
@@ -635,7 +683,10 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                     if (photo.suggestedPeople.isNotEmpty()) Text(uiText("People matches · %s", photo.suggestedPeople.joinToString(", ")),
                         style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(tagDraft, { tagDraft = it.take(500) }, label = { Text(uiText("Names, places and words")) })
-                    if (canEdit(photo)) TextButton(onClick = { selected = null; photoEditor = photo to false }, enabled = !busy) {
+                    if (canEdit(photo) && photo.version != null) TextButton(onClick = { openInStudio(photo) }, enabled = !busy) {
+                        Text(stringResource(R.string.editor_studio_open))
+                    }
+                    if (canEdit(photo)) TextButton(onClick = { selected = null; photoEdits.start(photo, false) }, enabled = !busy) {
                         Text(uiText("Edit photo"))
                     }
                     TextButton(onClick = {
@@ -680,7 +731,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
             confirmButton = { TextButton(onClick = {
                 val name = personName.trim()
                 personReference = null
-                busy = true
+                working = true
                 notice = null
                 scope.launch {
                     try {
@@ -691,7 +742,7 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (_: AlbumReferenceFaceUnavailable) { notice = "Choose a clear reference photo that shows one person." }
                     catch (_: Exception) { notice = "Could not match this person on this phone." }
-                    finally { busy = false; personProgress = null }
+                    finally { working = false; personProgress = null }
                 }
             }, enabled = !busy && personName.isNotBlank()) { Text(uiText("Match this person")) } },
             dismissButton = { TextButton(onClick = { personReference = null }, enabled = !busy) { Text(uiText("Cancel")) } },
@@ -706,14 +757,14 @@ fun HaloAlbumScreen(onBack: () -> Unit, onOpen: (String) -> Unit, kidsMode: Bool
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(person.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         TextButton(onClick = {
-                            busy = true
+                            working = true
                             scope.launch {
                                 try {
                                     index.removePerson(person.id, Graph.kidsPreferences.adultActionRevision())
                                     photoRows = index.photos()
                                 } catch (cancel: CancellationException) { throw cancel }
                                 catch (_: Exception) { notice = "Could not remove this person from People search." }
-                                finally { busy = false }
+                                finally { working = false }
                             }
                         }, enabled = !busy) { Text(uiText("Remove")) }
                     }

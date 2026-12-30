@@ -19,14 +19,21 @@ import com.halo.app.ui.theme.v13.Halo13Motion
 @Composable
 internal fun LearningHelpLadder(state: StudyUiState, model: StudyViewModel, kids: Boolean = false, guideHint: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
     val enabled = !state.loading && !state.isGenerating && !state.isSubmitting && !state.isFinished
     val height = if (kids) 56.dp else 48.dp
     TextButton(onClick = { model.requestGuidance(TutorStage.HINT) }, enabled = enabled,
         modifier = Modifier.heightIn(min = height).haloTrace(guideHint, MaterialTheme.colorScheme.primary, lapOnAppear = true)) { Text(uiText("Hint")) }
     TextButton(onClick = { open = true }, enabled = enabled,
         modifier = Modifier.heightIn(min = height)) { Text(stringResource(R.string.ln13_help_title)) }
-    if (open) AlertDialog(onDismissRequest = { open = false },
+    if (open) StudyHelpOptions(state, model, kids) { open = false }
+}
+
+@Composable
+internal fun StudyHelpOptions(state: StudyUiState, model: StudyViewModel, kids: Boolean = false, close: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    val enabled = !state.loading && !state.isGenerating && !state.isSubmitting && !state.isFinished
+    val height = if (kids) 56.dp else 48.dp
+    if (!confirm) AlertDialog(onDismissRequest = close,
         title = { Text(stringResource(R.string.ln13_help_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Halo13Animation(Halo13Motion.HELP_LADDER, Modifier.fillMaxWidth().height(64.dp))
@@ -34,18 +41,18 @@ internal fun LearningHelpLadder(state: StudyUiState, model: StudyViewModel, kids
             listOf(R.string.ln13_help_remind to TutorStage.ASK, R.string.ln13_help_hint to TutorStage.HINT,
                 R.string.ln13_help_explain to TutorStage.EXPLAIN, R.string.ln13_help_another_way to TutorStage.ANALOGY,
                 R.string.ln13_help_one_step to TutorStage.PARTIAL_SOLUTION).forEach { (label, stage) ->
-                OutlinedButton(onClick = { open = false; model.requestGuidance(stage) }, enabled = enabled,
+                OutlinedButton(onClick = { close(); model.requestGuidance(stage) }, enabled = enabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = height)) { Text(stringResource(label)) }
             }
-            OutlinedButton(onClick = { open = false; model.submitAttempt() }, enabled = enabled && state.canSubmitAttempt,
+            OutlinedButton(onClick = { close(); model.submitAttempt() }, enabled = enabled && state.canSubmitAttempt,
                 modifier = Modifier.fillMaxWidth().heightIn(min = height)) { Text(stringResource(R.string.ln13_help_check_try)) }
-            TextButton(onClick = { open = false; confirm = true }, enabled = enabled,
+            TextButton(onClick = { confirm = true }, enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = height)) { Text(stringResource(R.string.ln13_help_show_all)) }
-        } }, confirmButton = { TextButton(onClick = { open = false }) { Text(uiText("Not now")) } })
+        } }, confirmButton = { TextButton(onClick = close) { Text(uiText("Not now")) } })
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text(uiText("Show every step?")) },
         text = { Text(stringResource(R.string.ln13_help_show_all_ask)) },
-        confirmButton = { TextButton(onClick = { confirm = false; if (enabled) model.askForSolution() },
+        confirmButton = { TextButton(onClick = { close(); if (enabled) model.askForSolution() },
             enabled = enabled) { Text(stringResource(R.string.ln13_help_show_all)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText("Not now")) } })
 }

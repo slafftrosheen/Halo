@@ -63,6 +63,7 @@ private enum class CalcPane(@StringRes val label: Int) {
     TAPE(R.string.halo11_tool_calc_tape),
     UNITS(R.string.halo11_tool_calc_convert),
     GRAPH(R.string.halo11_tool_calc_graph),
+    MONEY(R.string.editor_calc_money), WORD(R.string.editor_calc_bits), DATES(R.string.editor_calc_dates),
 }
 
 internal data class CalcHistoryLine(val input: String, val value: String)
@@ -120,6 +121,7 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     }
     var history by remember { mutableStateOf(emptyList<CalcHistoryLine>()) }
     var saving by remember { mutableStateOf(false) }
+    var scientific by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
     var reviewDraft by remember { mutableStateOf<CalcLibraryDraft?>(null) }
     var error by remember { mutableIntStateOf(0) }
@@ -164,6 +166,10 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     }
 
     fun select(pane: CalcPane) { selected = pane }
+    val resultActions = CalcResultActions({ value ->
+        update(editor.useOperand(value))
+        select(CalcPane.KEYS)
+    }, if (child || saving) null else ({ reviewDraft = it }))
     val tapeLabel = stringResource(R.string.beta_tape_note)
     val review: ((List<CalcHistoryLine>) -> Unit)? = if (child) null else { lines ->
         if (!saving && lines.isNotEmpty()) reviewDraft = calcHistoryDraft(lines, tapeLabel)
@@ -172,7 +178,7 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         val editing = selected == CalcPane.KEYS || selected == CalcPane.WORDS
         CalcHeader(onBack, if (editing) editor else null, ::update)
-        val scroll = key(selected) { rememberScrollState() }
+        val scroll = CalcPane.entries.map { key(it) { rememberScrollState() } }[selected.ordinal]
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
             .padding(vertical = if (editing) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(if (editing) 6.dp else 10.dp)) {
@@ -195,6 +201,9 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
                         })
                 }
                 CalcPane.GRAPH -> drafts.SaveableStateProvider(selected.name) { CalcGraph() }
+                CalcPane.MONEY -> drafts.SaveableStateProvider(selected.name) { ExactMoneyPane(exactResult ?: expression, resultActions) }
+                CalcPane.WORD -> drafts.SaveableStateProvider(selected.name) { BitWordPane(exactResult ?: expression, resultActions) }
+                CalcPane.DATES -> drafts.SaveableStateProvider(selected.name) { DateMathPane(resultActions) }
             }
             if (!child && !saving && (editing || selected == CalcPane.UNITS)) {
                 com.halo.app.cross.ScenarioButton(amount = exactResult?.toBigDecimalOrNull()?.toPlainString(),
@@ -208,8 +217,20 @@ private fun CalcWorkspace(child: Boolean, onBack: () -> Unit, onCoach: (() -> Un
             "calc.words" to paneAction(CalcPane.WORDS),
             "calc.units" to paneAction(CalcPane.UNITS),
             "calc.graph" to paneAction(CalcPane.GRAPH),
-            "calc.explain" to HaloInstrumentAction(::explain, enabled = explanationEnabled),
+            "calc.explain" to HaloInstrumentAction(::explain, enabled = explanationEnabled, unavailableReason = R.string.editor_calc_need_value),
+        ) + if (child) emptyMap() else mapOf(
+            "calc.scientific" to HaloInstrumentAction({ select(CalcPane.KEYS); scientific = true }, selected = scientific),
+            "calc.graphing" to HaloInstrumentAction({ select(CalcPane.GRAPH) }, selected = selected == CalcPane.GRAPH),
+            "calc.history_tape" to HaloInstrumentAction({ select(CalcPane.TAPE) }, selected = selected == CalcPane.TAPE),
+            "calc.show_steps" to HaloInstrumentAction(::explain, explanationEnabled, unavailableReason = R.string.editor_calc_need_value),
+            "calc.money_exact" to paneAction(CalcPane.MONEY),
+            "calc.programmer" to paneAction(CalcPane.WORD),
+            "calc.date_maths" to paneAction(CalcPane.DATES),
         ), primary = "calc.keys")
+    }
+    if (!child && scientific) CalcFunctions({ scientific = false }) {
+        scientific = false
+        update(editor.key(it))
     }
     if (!child) reviewDraft?.let { draft ->
         val pause = ManualDependencyGraph.haloPause
@@ -595,12 +616,16 @@ internal fun CalcGraph() {
     var gallery by rememberSaveable { mutableStateOf(false) }
     TextButton({ gallery = !gallery }) { Text(com.halo.app.language.uiText(if (gallery) "Close gallery" else "Interactive examples")) }
     if (gallery) com.halo.app.ui.cards.PlotGallery()
+    var comparing by rememberSaveable { mutableStateOf(false) }
+    var second by rememberSaveable { mutableStateOf("2*x") }
+    var values by rememberSaveable { mutableStateOf(false) }
+    var fullRange by rememberSaveable { mutableStateOf(false) }
     var formula by rememberSaveable { mutableStateOf("x^2") }
     var first by rememberSaveable { mutableStateOf("-10") }
     var last by rememberSaveable { mutableStateOf("10") }
     var plotted by rememberSaveable { mutableStateOf(false) }
     var trace by rememberSaveable { mutableIntStateOf(-1) }
-    fun invalidate() { plotted = false; trace = -1 }
+    fun invalidate() { plotted = false; trace = -1; values = false }
     val start = first.trim().replace(',', '.').toDoubleOrNull()
     val end = last.trim().replace(',', '.').toDoubleOrNull()
     val validRange = start != null && end != null && abs(start) <= 1_000_000 &&
@@ -608,6 +633,12 @@ internal fun CalcGraph() {
     val samples = remember(plotted, formula, start, end) {
         if (!plotted || !validRange) emptyList() else try {
             HaloCalcEngine.graph(formula, requireNotNull(start), requireNotNull(end))
+        } catch (_: IllegalArgumentException) { emptyList() }
+        catch (_: ArithmeticException) { emptyList() }
+    }
+    val other = remember(samples, comparing, second) {
+        if (samples.isEmpty() || !comparing) emptyList() else try {
+            HaloCalcEngine.graph(second, requireNotNull(start), requireNotNull(end), samples.size)
         } catch (_: IllegalArgumentException) { emptyList() }
         catch (_: ArithmeticException) { emptyList() }
     }
@@ -620,6 +651,10 @@ internal fun CalcGraph() {
                 onClick = { if (formula != example) { formula = example; invalidate() } })
         }
     }
+    FilterChip(comparing, { comparing = !comparing; invalidate() }, label = { Text(stringResource(R.string.editor_calc_compare)) })
+    if (comparing) OutlinedTextField(second, { second = it.take(180); invalidate() }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(R.string.editor_calc_second)) },
+        isError = plotted && validRange && other.isEmpty())
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(first, { first = it.take(16); invalidate() }, Modifier.weight(1f), singleLine = true,
             isError = plotted && !validRange,
@@ -629,34 +664,68 @@ internal fun CalcGraph() {
             label = { Text(stringResource(R.string.halo11_tool_calc_max)) })
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = { plotted = true; trace = -1 }, enabled = formula.isNotBlank()) {
+        Button(onClick = { plotted = true; trace = -1 }, enabled = formula.isNotBlank() && (!comparing || second.isNotBlank())) {
             Text(stringResource(R.string.halo11_tool_calc_plot))
         }
         if (first != "-10" || last != "10") TextButton(onClick = {
             first = "-10"; last = "10"; invalidate()
         }) { Text(stringResource(R.string.calc_reset_range)) }
     }
-    if (samples.isNotEmpty()) {
+    if (samples.isNotEmpty() && (!comparing || other.isNotEmpty())) {
         val point = trace.takeIf { it in samples.indices } ?: (samples.size / 2)
         val selected = samples[point]
-        com.halo.app.ui.cards.PlotSheet(remember(samples) { samples.map { it.x to it.y } })
-        CalcGraphCanvas(samples, point, { trace = it }, label = stringResource(R.string.halo11_tool_calc_graph_summary, formula))
+        val label = stringResource(R.string.halo11_tool_calc_graph_summary, formula) + if (comparing) " · $second" else ""
+        if (comparing) {
+            Text("━   y = $formula", color = MaterialTheme.colorScheme.primary)
+            Text("┄   y₂ = $second", color = MaterialTheme.colorScheme.tertiary)
+        }
+        CalcGraphCanvas(samples, other, fullRange, point, { trace = it }, label)
         Slider(point.toFloat(), { trace = it.roundToInt() }, valueRange = 0f..samples.lastIndex.toFloat(),
             modifier = Modifier.semantics { contentDescription = formula })
-        val y = selected.y?.toBigDecimal()?.let(HaloCalcEngine::display) ?: stringResource(R.string.halo11_tool_calc_missing_y)
-        Text(stringResource(R.string.halo11_tool_calc_trace, HaloCalcEngine.display(selected.x.toBigDecimal()), y))
+        val missing = stringResource(R.string.halo11_tool_calc_missing_y)
+        fun display(value: Double?) = value?.toBigDecimal()?.let(HaloCalcEngine::display) ?: missing
+        Text(stringResource(R.string.halo11_tool_calc_trace, display(selected.x), display(selected.y)))
+        if (comparing) Text("y₂ = ${display(other[point].y)}", color = MaterialTheme.colorScheme.tertiary)
         Text(stringResource(R.string.halo11_tool_calc_tap_trace), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.editor_calc_graph_note), style = MaterialTheme.typography.bodySmall)
+        com.halo.app.ui.instruments.EditorStrip {
+            FilterChip(fullRange, { fullRange = !fullRange }, label = { Text(stringResource(R.string.editor_calc_all_y)) })
+            FilterChip(values, { values = !values }, label = { Text(stringResource(R.string.editor_calc_graph_values)) })
+        }
+        com.halo.app.ui.cards.PlotSheet(remember(samples) { samples.map { it.x to it.y } },
+            remember(other) { other.map { it.y } })
+        if (values) {
+            Row {
+                Text("x", Modifier.weight(1f))
+                Text("y", Modifier.weight(1f))
+                if (comparing) Text("y₂", Modifier.weight(1f))
+            }
+            com.halo.app.ui.instruments.EditorResultPage(samples.indices.toList()) { i ->
+                Surface(selected = i == point, onClick = { trace = i }, shape = MaterialTheme.shapes.medium,
+                    color = if (i == point) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(display(samples[i].x), Modifier.weight(1f))
+                        Text(display(samples[i].y), Modifier.weight(1f))
+                        if (comparing) Text(display(other[i].y), Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     } else if (plotted) Text(stringResource(if (validRange) R.string.halo11_tool_calc_invalid else R.string.calc_invalid_range),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
-private fun CalcGraphCanvas(samples: List<HaloCalcEngine.Sample>, selected: Int, onSelect: (Int) -> Unit, label: String) {
+private fun CalcGraphCanvas(samples: List<HaloCalcEngine.Sample>, other: List<HaloCalcEngine.Sample>,
+                            fullRange: Boolean, selected: Int, onSelect: (Int) -> Unit, label: String) {
     val axis = MaterialTheme.colorScheme.outline
     val ink = MaterialTheme.colorScheme.primary
-    val ys = remember(samples) { samples.mapNotNull { it.y }.sorted() }
-    val low = ys[ys.size / 40]
-    val high = ys[ys.lastIndex - ys.size / 40]
+    val secondInk = MaterialTheme.colorScheme.tertiary
+    val ys = remember(samples, other) { (samples + other).mapNotNull { it.y }.sorted() }
+    val edge = if (fullRange) 0 else ys.size / 40
+    val low = ys[edge]
+    val high = ys[ys.lastIndex - edge]
     val fit = maxOf(abs(high), abs(low), 1e-300)
     val lowNormalized = low / fit
     val range = high / fit - lowNormalized
@@ -670,19 +739,36 @@ private fun CalcGraphCanvas(samples: List<HaloCalcEngine.Sample>, selected: Int,
         fun x(index: Int) = size.width * index / samples.lastIndex
         fun y(value: Double) = if (range <= 1e-14) size.height / 2
             else (size.height * (1 - (value / fit - lowNormalized) / range)).toFloat()
+        for (i in 1 until 5) {
+            val xGuide = size.width * i / 5
+            val yGuide = size.height * i / 5
+            drawLine(axis.copy(alpha = .18f), Offset(xGuide, 0f), Offset(xGuide, size.height))
+            drawLine(axis.copy(alpha = .18f), Offset(0f, yGuide), Offset(size.width, yGuide))
+        }
         if (0.0 in low..high) drawLine(axis, Offset(0f, y(0.0)), Offset(size.width, y(0.0)))
-        for (index in 1..samples.lastIndex) {
-            val before = samples[index - 1].y
-            val after = samples[index].y
-            if (before == null || after == null) continue
-            val start = y(before)
-            val end = y(after)
-            if (start in 0f..size.height && end in 0f..size.height && abs(start - end) < size.height * .7f)
-                drawLine(ink, Offset(x(index - 1), start), Offset(x(index), end), strokeWidth = 2.dp.toPx())
+        val zero = -samples.first().x / (samples.last().x - samples.first().x)
+        if (zero in 0.0..1.0) {
+            val x0 = (size.width * zero).toFloat()
+            drawLine(axis, Offset(x0, 0f), Offset(x0, size.height))
         }
         drawLine(axis, Offset(x(selected), 0f), Offset(x(selected), size.height))
-        samples[selected].y?.let { y(it) }?.takeIf { it in 0f..size.height }?.let { dot ->
-            drawCircle(ink, radius = 4.dp.toPx(), center = Offset(x(selected), dot))
+        fun curve(series: List<HaloCalcEngine.Sample>, paint: androidx.compose.ui.graphics.Color, dashed: Boolean) {
+            for (index in 1..series.lastIndex) {
+                val before = series[index - 1].y
+                val after = series[index].y
+                if (before == null || after == null || dashed && index % 6 >= 4) continue
+                val start = y(before)
+                val end = y(after)
+                if (start in 0f..size.height && end in 0f..size.height && abs(start - end) < size.height * .7f)
+                    drawLine(paint, Offset(x(index - 1), start), Offset(x(index), end), strokeWidth = 2.dp.toPx())
+            }
+            series[selected].y?.let { y(it) }?.takeIf { it in 0f..size.height }?.let { dot ->
+                if (dashed) drawCircle(paint, radius = 7.dp.toPx(), center = Offset(x(selected), dot),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                else drawCircle(paint, radius = 4.dp.toPx(), center = Offset(x(selected), dot))
+            }
         }
+        curve(samples, ink, false)
+        if (other.isNotEmpty()) curve(other, secondInk, true)
     }
 }

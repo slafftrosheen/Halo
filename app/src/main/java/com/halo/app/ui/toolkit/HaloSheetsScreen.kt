@@ -51,7 +51,7 @@ import com.halo.app.ui.zone6.rememberZone6PageSetting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class SheetDialog { CREATE, SORT, ASK, APPEARANCE, FORMULA, ASK_FORMULA, FILTER, DUPLICATES, TABS, FILE, EXPLAIN, CHART, NUMBER_FORMAT, FREEZE, COLOR_RULE, ENTRY_RULE, FIND, REVIEW }
+private enum class SheetDialog { CREATE, SORT, ASK, APPEARANCE, FORMULA, ASK_FORMULA, FILTER, DUPLICATES, TABS, FILE, EXPLAIN, CHART, NUMBER_FORMAT, FREEZE, COLOR_RULE, ENTRY_RULE, FIND, REVIEW, PIVOT, SERIES, SHARES, SPLIT, RANGES, CHECKS }
 private data class SelectedCell(val revision: Long, val row: Int, val column: Int)
 private data class AxisReview(val rows: IntRange, val columns: IntRange)
 
@@ -120,21 +120,28 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     val colorRule = remember(colorSetting.value) { HaloSheetColorRule.decode(colorSetting.value) }
     val numberFields = remember(numberSetting.value) { numberSetting.value.orEmpty().split('/') }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val tabs: SheetTabs = viewModel()
+    val resume = remember(document?.id) {
+        document?.takeUnless { it.id == objectId && savedState.contains("report.cells") }?.let {
+            tabs.restore(it.id, it.revision)
+        }
+    }
     var scanned by remember(document?.id) { mutableStateOf<ScanSheetSource?>(null) }
-    var scanHeader by rememberSaveable(document?.id) { mutableStateOf<Boolean?>(null) }
+    var scanHeader by remember(document?.id) { mutableStateOf(resume?.header) }
     val header = scanHeader ?: scanned?.header ?: (setting.value != "false")
     val shell = LocalShellHaloOrb.current
     val easy = rememberVisualPreferences().viewMode == HaloViewMode.EASY
     var dialog by remember { mutableStateOf<SheetDialog?>(null) }
     var cell by remember(document?.id) { mutableStateOf<SelectedCell?>(null) }
-    var activeCell by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
-    var rangeAnchor by remember(document?.id, document?.revision) { mutableStateOf<HaloSheetCell?>(null) }
-    var rangeMode by rememberSaveable(document?.id, document?.revision) { mutableStateOf(false) }
-    var visibleFilter by rememberSaveable(document?.id) { mutableStateOf("") }
+    var activeCell by remember(document?.id) { mutableStateOf(resume?.cell) }
+    var rangeAnchor by remember(document?.id, document?.revision) { mutableStateOf(resume?.takeIf { it.revision == document?.revision }?.anchor) }
+    var rangeMode by remember(document?.id, document?.revision) { mutableStateOf(resume?.revision == document?.revision && resume?.selecting == true) }
+    var showFormulas by remember(document?.id) { mutableStateOf(resume?.formulas == true) }
+    var visibleFilter by remember(document?.id) { mutableStateOf(resume?.filter.orEmpty()) }
     val numberFormat = HaloSheetNumberFormat.entries.firstOrNull { it.name == numberFields.getOrNull(0) } ?: HaloSheetNumberFormat.RAW
     val formatDecimals = numberFields.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 6) ?: 2
     val formattedColumn = numberFields.getOrNull(2)?.toIntOrNull() ?: -1
-    var column by rememberSaveable(document?.id) { mutableIntStateOf(0) }
+    var column by remember(document?.id) { mutableIntStateOf(resume?.column ?: 0) }
     var rowFilter by rememberSaveable(document?.id) { mutableStateOf("") }
     var operation by rememberSaveable(document?.id) { mutableStateOf<SheetCalculation?>(null) }
     var savedError by remember { mutableStateOf(false) }
@@ -161,9 +168,9 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     var headingHeight by remember(document?.id) { mutableIntStateOf(0) }
     var viewportHeight by remember { mutableIntStateOf(0) }
     val stickHeadings = viewportHeight == 0 || headingHeight < viewportHeight * .65f
-    var jump by remember(document?.id) { mutableStateOf<HaloSheetCell?>(null) }
+    var jump by remember(document?.id) { mutableStateOf(resume?.cell) }
     var photoUnavailable by remember(document?.id) { mutableStateOf(false) }
-    var restored by rememberSaveable(document?.id) { mutableStateOf(false) }
+    var restored by remember(document?.id) { mutableStateOf(resume != null) }
     LaunchedEffect(document?.id) {
         val source = document ?: return@LaunchedEffect
         val info = try { model.tools.text.scanOrigin(source.id) }
@@ -329,7 +336,16 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         if (!state.busy) { if (rangeMode) stopRange() else goBack() }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    val canSwitch = !state.busy && dialog == null && cell == null
+    if (document != null && table != null) SideEffect {
+        tabs.keep(document.id, SheetTab(document.revision, activeColumn, cursor, anchor, rangeMode,
+            showFormulas, visibleFilter, scanHeader))
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)
+        .sheetTabKeys(canSwitch && document != null, { dialog = SheetDialog.TABS }) {
+            val previous = tabs.recent().firstOrNull { id -> id != document?.id && sheets.any { it.id.value == id } }
+            if (previous != null) model.open(previous) else dialog = SheetDialog.TABS
+        }) {
         if (document != null && table != null) {
             SheetNavigator(table, activeColumn, cursor, anchor, header, visibleFilter, !state.busy,
                 onChoose = { index ->
@@ -365,6 +381,7 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (state.error) Text(stringResource(R.string.file52_error), color = MaterialTheme.colorScheme.error)
                 if (document != null && table != null) {
+                    key(document.id) { SheetTabStrip(document.id, sheets, tabs, canSwitch, { dialog = SheetDialog.TABS }, { model.open(it) }) }
                     val ready = !state.busy
                     if (scanned != null) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -396,40 +413,62 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         selectedColumns.first >= 0 && selectedColumns.last < columnCount
                     HaloInstrumentBar("sheets", mapOf(
                         "sheets.cell_select_range" to HaloInstrumentAction({ toggleRange() }, ready, selected = rangeMode),
-                        "sheets.formula_bar" to HaloInstrumentAction({ openFormula(SheetDialog.FORMULA) }, ready && formulaTarget != null),
-                        "sheets.ask_in_words" to HaloInstrumentAction({ openFormula(SheetDialog.ASK_FORMULA) }, ready && hasData && formulaTarget != null),
+                        "sheets.formula_bar" to HaloInstrumentAction({ openFormula(SheetDialog.FORMULA) }, ready && formulaTarget != null,
+                            unavailableReason = R.string.editor_sheet_need_cell.takeIf { ready }),
+                        "sheets.ask_in_words" to HaloInstrumentAction({ openFormula(SheetDialog.ASK_FORMULA) }, ready && hasData && formulaTarget != null,
+                            unavailableReason = R.string.editor_sheet_need_cell.takeIf { ready }),
                         "sheets.fill_down_series" to HaloInstrumentAction({
                             dialog = SheetDialog.REVIEW
-                        }, ready && selectedRows.first < selectedRows.last, working = state.busy),
+                        }, ready && selectedRows.first < selectedRows.last, working = state.busy,
+                            unavailableReason = R.string.editor_sheet_need_range.takeIf { ready }),
                         "sheets.number_format" to HaloInstrumentAction({ dialog = SheetDialog.NUMBER_FORMAT }, ready),
-                        "sheets.sort" to HaloInstrumentAction({ dialog = SheetDialog.SORT }, ready && hasData),
-                        "sheets.filter" to HaloInstrumentAction({ dialog = SheetDialog.FILTER }, ready && hasData, selected = visibleFilter.isNotBlank()),
-                        "sheets.colour_rules" to HaloInstrumentAction({ dialog = SheetDialog.COLOR_RULE }, ready && hasData, selected = colorRule != null),
-                        "sheets.charts" to HaloInstrumentAction({ dialog = SheetDialog.CHART }, ready && hasData),
+                        "sheets.sort" to HaloInstrumentAction({ dialog = SheetDialog.SORT }, ready && hasData,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.filter" to HaloInstrumentAction({ dialog = SheetDialog.FILTER }, ready && hasData, selected = visibleFilter.isNotBlank(),
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.colour_rules" to HaloInstrumentAction({ dialog = SheetDialog.COLOR_RULE }, ready && hasData, selected = colorRule != null,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.pivot_table" to HaloInstrumentAction({ dialog = SheetDialog.PIVOT }, ready && hasData && columnCount > 1,
+                            unavailableReason = R.string.editor_sheet_need_two.takeIf { ready }),
+                        "sheets.sparklines" to HaloInstrumentAction({ dialog = SheetDialog.SERIES }, ready && hasData,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.who_owes_whom" to HaloInstrumentAction({ dialog = SheetDialog.SHARES }, ready && hasData && columnCount > 1,
+                            unavailableReason = R.string.editor_sheet_need_two.takeIf { ready }),
+                        "sheets.split_text" to HaloInstrumentAction({ dialog = SheetDialog.SPLIT }, ready && columnCount < WorkspaceCsv.MAX_COLUMNS - 1,
+                            unavailableReason = R.string.editor_sheet_need_space.takeIf { ready }),
+                        "sheets.named_ranges" to HaloInstrumentAction({ dialog = SheetDialog.RANGES }, ready),
+                        "sheets.show_formula" to HaloInstrumentAction({ showFormulas = !showFormulas }, ready, selected = showFormulas),
+                        "sheets.data_checks" to HaloInstrumentAction({ dialog = SheetDialog.CHECKS }, ready && hasData,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.conditional_colours" to HaloInstrumentAction({ dialog = SheetDialog.COLOR_RULE }, ready && hasData, selected = colorRule != null,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.freeze_panes" to HaloInstrumentAction({ dialog = SheetDialog.FREEZE }, ready, selected = frozenRows > 0 || frozenColumns > 0),
+                        "sheets.ask_the_table" to HaloInstrumentAction({ dialog = SheetDialog.ASK }, ready && hasData,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.charts" to HaloInstrumentAction({ dialog = SheetDialog.CHART }, ready && hasData,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
                         "sheets.freeze_rows_columns" to HaloInstrumentAction({ dialog = SheetDialog.FREEZE }, ready, selected = frozenRows > 0 || frozenColumns > 0),
                         "sheets.add_up_button" to HaloInstrumentAction({
                             append(WorkspaceCsvCommand.AddTotal(activeColumn, totalFormula), HaloSheetCell(table.rows.size, activeColumn))
-                        }, ready && hasData && !alreadyTotalled && capacity.addRow, working = state.busy),
+                        }, ready && hasData && !alreadyTotalled && capacity.addRow, working = state.busy,
+                            unavailableReason = when {
+                                !hasData -> R.string.editor_sheet_need_rows
+                                alreadyTotalled -> R.string.editor_sheet_totalled
+                                !capacity.addRow -> R.string.editor_sheet_need_room
+                                else -> null
+                            }),
                         "sheets.explain_this_sheet" to HaloInstrumentAction({ dialog = SheetDialog.EXPLAIN }, ready),
-                        "sheets.check_entries" to HaloInstrumentAction({ dialog = SheetDialog.ENTRY_RULE }, ready && hasData, selected = entryRule != null),
-                        "sheets.remove_duplicates" to HaloInstrumentAction({ dialog = SheetDialog.DUPLICATES }, ready && table.rows.size > (if (header) 2 else 1)),
+                        "sheets.check_entries" to HaloInstrumentAction({ dialog = SheetDialog.ENTRY_RULE }, ready && hasData, selected = entryRule != null,
+                            unavailableReason = R.string.editor_sheet_need_rows.takeIf { ready }),
+                        "sheets.remove_duplicates" to HaloInstrumentAction({ dialog = SheetDialog.DUPLICATES }, ready && table.rows.size > (if (header) 2 else 1),
+                            unavailableReason = R.string.editor_sheet_need_pair.takeIf { ready }),
                         "sheets.sheet_tabs" to HaloInstrumentAction({ dialog = SheetDialog.TABS }, ready),
                         "sheets.import_export" to HaloInstrumentAction({ dialog = SheetDialog.FILE }, ready),
-                    ), primary = "sheets.add_up_button", selectionOnly = useRange,
-                        textSource = if (!ready || !hasData) null else ({
-                            if (!useRange) document.text else buildString {
-                                // Ragged rows can make a padded rectangle larger than the source.
-                                // Stop only after the preview limit so DataWorkbench disables partial exports.
-                                for (row in selectedRows) {
-                                    if (row != selectedRows.first) append("\r\n")
-                                    for (col in selectedColumns) {
-                                        if (col != selectedColumns.first) append(',')
-                                        val cell = table.rows[row].getOrNull(col).orEmpty()
-                                        append('"').append(cell.replace("\"", "\"\"")).append('"')
-                                    }
-                                    if (length > com.halo.app.cross.EXCERPT_LIMIT) break
-                                }
-                            }
+                    ), primary = "sheets.add_up_button", selectionOnly = useRange || visibleFilter.isNotBlank(),
+                        textSource = if (!ready || !hasData || rangeMode && !useRange || dataRows.isEmpty()) null else ({
+                            if (!useRange && visibleFilter.isBlank()) document.text else sheetToolText(
+                                table, visibleRows, if (useRange) selectedRows else table.rows.indices,
+                                if (useRange) selectedColumns else 0 until columnCount)
                         }))
                 } else SheetStartActions(state.busy, openCreate, chooseCsv)
                 state.output?.let { saved -> Text(uiText("Saved a copy of %1\$s in Workspace.", saved.displayName)) }
@@ -492,7 +531,9 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         val location = HaloSheetCell(index, col)
                         val selected = cursor == location || index in selectedRows && col in selectedColumns
                         val calculated = formulaGrid?.display(index, col).orEmpty()
-                        val value = if (col == formattedColumn) formatHaloSheetNumber(calculated, numberFormat, formatDecimals) else calculated
+                        val source = table.rows[index].getOrNull(col).orEmpty()
+                        val value = if (showFormulas && source.startsWith('=')) source else if (col == formattedColumn)
+                            formatHaloSheetNumber(calculated, numberFormat, formatDecimals) else calculated
                         val issue = sheetIssue(table.rows[index].getOrNull(col).orEmpty(), calculated, location, entryRule)
                         SheetGridCell(location, value, widthOf(col), sheetNumber(calculated) != null, selected,
                             invalid = issue == SheetIssue.RULE, formulaError = issue == SheetIssue.FORMULA,
@@ -587,9 +628,46 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         }
     }
 
-    if (dialog == SheetDialog.FIND && table != null && document != null) {
+    if (dialog != null && table != null && document != null) {
+        fun openRange(range: SheetAddressRange) {
+            if (!range.allVisible(visibleRows.toSet())) visibleFilter = ""
+            rangeMode = true
+            rangeAnchor = range.first
+            activeCell = range.last
+            column = range.last.column
+            jump = range.last
+            closeReview()
+        }
+        fun goToCell(target: HaloSheetCell) {
+            stopRange()
+            if (target.row !in visibleRows) visibleFilter = ""
+            activeCell = target
+            column = target.column
+            jump = target
+            closeReview()
+        }
+        val selection = if (rangeMode && !selectedRows.isEmpty() && !selectedColumns.isEmpty())
+            SheetAddressRange(HaloSheetCell(selectedRows.first, selectedColumns.first),
+                HaloSheetCell(selectedRows.last, selectedColumns.last)) else null
+        val kind = when (dialog) {
+            SheetDialog.PIVOT -> SheetInsight.PIVOT
+            SheetDialog.SHARES -> SheetInsight.EQUAL_SHARES
+            SheetDialog.SERIES -> SheetInsight.SERIES
+            else -> null
+        }
+        if (kind != null) SheetDataReview(kind, document, table, header,
+            visibleRows.filter { (!header || it != 0) && (selection == null || it in selection.rows) }.toSet(),
+            activeColumn, model, ::closeReview, ::goToCell)
+        if (dialog == SheetDialog.RANGES) SheetRanges(document, table, selection ?: cursor?.let { SheetAddressRange(it, it) },
+            model, state.busy, state.error, ::closeReview, ::openRange)
+        if (dialog == SheetDialog.SPLIT) SheetSplitText(document, table, activeColumn,
+            visibleRows.filter { selection == null || it in selection.rows }.toSet(), model,
+            state.busy, state.error, ::closeReview, ::goToCell)
+    }
+
+    if ((dialog == SheetDialog.FIND || dialog == SheetDialog.CHECKS) && table != null && document != null) {
         key(document.id, document.revision) {
-            SheetFinder(table, visibleRows, enabled = !state.busy, dismiss = { dialog = null }, rule = entryRule,
+            SheetFinder(table, visibleRows, enabled = !state.busy, dismiss = { dialog = null }, rule = entryRule, showIssues = dialog == SheetDialog.CHECKS,
                 onRange = { range ->
                     if (!range.allVisible(visibleRows.toSet())) visibleFilter = ""
                     rangeMode = true
@@ -679,16 +757,8 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         }, enabled = !state.busy && removalCount > 0) { Text(uiText("Remove %1\$d rows", removalCount)) } },
             dismissButton = { TextButton(onClick = { dialog = null }, enabled = !state.busy) { Text(uiText("Cancel")) } })
     }
-    if (dialog == SheetDialog.TABS) Zone6ButtonSheet(uiText("Sheets"), { dialog = null }) {
-        TextButton(onClick = openCreate, enabled = !state.busy) { Text(stringResource(R.string.sheets_create)) }
-        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-            sheets.forEach { item ->
-                TextButton(onClick = { dialog = null; model.open(item.id.value) }, enabled = !state.busy && item.id.value != document?.id) {
-                    Text(item.title.ifBlank { uiText("Untitled sheet") })
-                }
-            }
-        }
-    }
+    if (dialog == SheetDialog.TABS) SheetSwitcher(document?.id, sheets, tabs, !state.busy,
+        close = { dialog = null }, create = openCreate, open = { id -> dialog = null; model.open(id) })
     if (dialog == SheetDialog.FILE) Zone6ButtonSheet(uiText("Import / export"), { dialog = null }) {
         TextButton(onClick = {
             dialog = null
@@ -841,6 +911,8 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         sheetFormulaRange(location, header)?.let { range ->
                             SheetFormulaPicker(range, editable) { value = it }
                         }
+                        if (editingFormula) SheetBookmarkFormulas(remember(document.id, dialog) {
+                            model.tools.text.sheetBookmarks(document.id) }, table, location, editable) { value = it }
                         if (editingFormula) Text(uiText("For example, =SUM(B2:B8) or =B2+B3."))
                     }
                 }

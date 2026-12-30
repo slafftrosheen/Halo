@@ -43,6 +43,7 @@ data class OrganizerPageState(
     val subtasks: List<OrganizerRecord> = emptyList(),
     val calendarEvents: List<OrganizerRecord> = emptyList(),
     val agenda: List<OrganizerOccurrence> = emptyList(), val conflicts: Set<String> = emptySet(),
+    val yearCounts: Map<LocalDate, Int> = emptyMap(),
     val weekCounts: Map<LocalDate, Int> = emptyMap(), val agendaDate: LocalDate? = null,
     val calendarView: String? = null, val calendarDays: Map<LocalDate, List<OrganizerOccurrence>> = emptyMap(),
     val plannerBriefSettings: BriefSettings? = null,
@@ -103,7 +104,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
                     .collectLatest { refresh() }
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { mutable.update { it.copy(loading = false, records = emptyList(), agenda = emptyList(),
-                  calendarDays = emptyMap(), weekCounts = emptyMap(),
+                  calendarDays = emptyMap(), weekCounts = emptyMap(), yearCounts = emptyMap(),
                   selected = null, error = "Your organizer could not be opened. Your saved data is kept; try again.") } }
         }
     }
@@ -118,7 +119,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
         val zone = ZoneId.systemDefault()
         val view = plannerView.value
         val date = if (view == PlannerView.EASY) LocalDate.now(zone) else LocalDate.parse(day.value)
-        val dates = view.dates(date)
+        val dates = if (view == PlannerView.YEAR) PlannerView.MONTH.dates(date) else view.dates(date)
         val windowStart = dates.first().atStartOfDay(zone).toInstant()
         val windowEnd = dates.last().plusDays(1).atStartOfDay(zone).toInstant()
         val active = rows.filter { it.deletedAt == null }
@@ -129,6 +130,9 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
         val selectedOccurrence=if(current != null && selectedOriginal != null) OrganizerRecurrence.exact(current,exceptions[current.id].orEmpty(),selectedOriginal!!,zone) else null
         val words = query.value.lowercase(java.util.Locale.ROOT).split(Regex("\\s+")).filter(String::isNotBlank)
         fun matches(row: OrganizerRecord) = words.all { it in "${row.title}\n${row.details}\n${row.location}".lowercase(java.util.Locale.ROOT) }
+        val annual = if (view == PlannerView.YEAR && !kids) withContext(Dispatchers.Default) {
+            plannerYearCounts(date.year, visible.filter(::matches), exceptions, zone, kind.value == "EVENT")
+        } else emptyMap()
         val calendar = withContext(Dispatchers.Default) {
             val occurrences = mutableListOf<OrganizerOccurrence>()
             visible.forEach { record ->
@@ -173,7 +177,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
             subtasks = current?.let { parent -> active.filter { it.parentId == parent.id } }.orEmpty(),
             trash = if (kids) emptyList() else rows.filter { it.deletedAt != null && matches(it) },
             agenda = calendar.first.getValue(date), agendaDate = date, weekCounts = calendar.second,
-            calendarView = view.key, calendarDays = calendar.first,
+            calendarView = view.key, calendarDays = calendar.first, yearCounts = annual,
             plannerBriefSettings = briefSettings.takeUnless { kids },
             plannerCalendars = calendars,
             conflicts = calendar.third,
@@ -229,7 +233,7 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
             timer = if (kind == OrganizerKind.TIMER) TimerState(300_000, 300_000) else null,
             parentId = parentId, sourceUrl = sourceUrl, sourceLabel = sourceLabel, createdAt = now)
         draft(OrganizerDraft(record, true, title = sourceTitle ?: if (kind in setOf(OrganizerKind.ALARM, OrganizerKind.TIMER)) app.getString(kind.plannerName()) else "",
-            spokenReview = sourceTime != null, spokenDateGuess = sourceTime != null))
+            date = start.toLocalDate().toString(), spokenReview = sourceTime != null, spokenDateGuess = sourceTime != null))
     }
     internal fun previewDictation(value: OrganizerDraft) {
         if (state.value.kids || state.value.busy || state.value.draft != null || !value.creating) return
@@ -418,7 +422,8 @@ class OrganizerViewModel(private val app: HaloApplication, private val saved: Sa
                 .copy(disposition = if (draft.originalOverride?.disposition == OccurrenceDisposition.COMPLETED) OccurrenceDisposition.COMPLETED else OccurrenceDisposition.REPLACED,
                     replacementTime = record.time, replacementTitle = record.title, replacementDetails = record.details, replacementLocation = record.location), draft.base.version)
         else Graph.organizerRepository.save(record, if (draft.creating) null else draft.base.version, draft.resetOccurrences)
-        this@OrganizerViewModel.draft(null); selectedId = value.id; saved["organizer.selected"] = value.id
+        this@OrganizerViewModel.draft(null)
+        open(value.id, draft.occurrence)
         mutable.update { it.copy(notice = "Item saved. Delivery status is shown separately.") }
     }
     fun complete(record: OrganizerRecord, occurrence: OrganizerOccurrence? = null) = work {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -24,7 +25,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.ui.icons.HaloIcon
-import com.halo.app.ui.components.HaloAlertDialog
+import com.halo.app.data.notebook.*
+import com.halo.app.ui.instruments.EditorCompare
+import com.halo.app.ui.instruments.EditorResultPage
+import com.halo.app.ui.instruments.EditorReview
+import com.halo.app.ui.instruments.EditorStrip
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloTextField
 import com.halo.app.ui.components.VoiceFieldKind
@@ -32,9 +37,13 @@ import com.halo.app.ui.components.VoiceFieldKind
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NoteFindBar(state: NoteEditorUiState, onQuery: (String) -> Unit, previous: () -> Unit,
-    next: () -> Unit, onReplaceText: (String) -> Unit, replace: () -> Unit, replaceAll: () -> Unit, onClose: () -> Unit) {
+    next: () -> Unit, onReplaceText: (String) -> Unit, replace: () -> Unit, replaceAll: () -> Unit, onClose: () -> Unit,
+    options: ((NoteFindOptions) -> Unit)? = null,
+    review: ((NoteEditorUiState, List<DocumentSelection>) -> Boolean)? = null,
+) {
     var replaceExpanded by rememberSaveable { mutableStateOf(false) }
-    var confirming by remember(state.blocks, state.findQuery, state.replaceText, state.canReplaceMatches) { mutableStateOf(false) }
+    var confirming by remember(state.blocks, state.revision, state.findQuery, state.replaceText,
+        state.findOptions, state.canReplaceMatches) { mutableStateOf<List<DocumentSelection>?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
     val match = state.currentMatch
@@ -48,6 +57,27 @@ internal fun NoteFindBar(state: NoteEditorUiState, onQuery: (String) -> Unit, pr
                 IconButton(onClick = onClose) {
                     HaloIcon(R.drawable.ic_halo_action_close, uiText("Close find"))
                 }
+            }
+            if (options != null) {
+                val filters = state.findOptions
+                val range = state.selection
+                val block = state.blocks.singleOrNull { it.id == range?.blockId && !it.isPendingDeletion() }
+                val pinned = filters.scope != null
+                EditorStrip {
+                    if (pinned || block != null && range != null && range.start != range.end) {
+                        FilterChip(pinned, onClick = {
+                            if (pinned) options(filters.clearScope())
+                            else if (block != null && range != null) options(filters.copy(
+                                scope = range.normalized(block.text.length), source = block.text))
+                        }, label = { Text(stringResource(R.string.editor_note_scope)) })
+                    }
+                    FilterChip(filters.matchCase, { options(filters.copy(matchCase = !filters.matchCase)) },
+                        label = { Text(stringResource(R.string.editor_note_case)) })
+                    FilterChip(filters.wholeWords, { options(filters.copy(wholeWords = !filters.wholeWords)) },
+                        label = { Text(stringResource(R.string.editor_note_words)) })
+                }
+                if (!filters.current(state.blocks)) Text(stringResource(R.string.editor_note_scope_stale),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             if (state.findQuery.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -90,11 +120,24 @@ internal fun NoteFindBar(state: NoteEditorUiState, onQuery: (String) -> Unit, pr
                         Text(stringResource(R.string.notebook_empty_replacement), Modifier.padding(vertical = 6.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    val overLimit = state.matches.size > DocumentSearch.REVIEW_LIMIT
+                    val editable = match != null && state.blocks.any { it.id == match.blockId && it.acceptsReplacement() }
+                    val canApply = remember(state.blocks, match, state.replaceText) {
+                        editable && match != null && DocumentSearch.prepare(state.blocks, listOf(match), state.replaceText) != null
+                    }
+                    if (overLimit || match != null && !canApply) Text(stringResource(when {
+                        overLimit -> R.string.editor_note_replace_long
+                        !editable -> R.string.editor_note_replace_ref
+                        else -> R.string.editor_note_replace_limit
+                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = replace, enabled = match != null, modifier = Modifier.heightIn(min = 48.dp)) {
+                        FilledTonalButton(onClick = {
+                            if (match != null && state.replaceText.isEmpty()) confirming = listOf(match)
+                            else replace()
+                        }, enabled = canApply, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(uiText("Replace"))
                         }
-                        TextButton(onClick = { confirming = true }, enabled = match != null, modifier = Modifier.heightIn(min = 48.dp)) {
+                        TextButton(onClick = { confirming = state.matches }, enabled = match != null && !overLimit, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.note_find_replace_all))
                         }
                     }
@@ -102,14 +145,64 @@ internal fun NoteFindBar(state: NoteEditorUiState, onQuery: (String) -> Unit, pr
             }
         }
     }
-    if (confirming && state.canReplaceMatches && match != null) {
-        HaloAlertDialog(onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.note_find_replace_all)) },
-            text = { Text(stringResource(if (state.replaceText.isEmpty()) R.string.notebook_remove_matches
-                else R.string.notebook_replace_matches, state.matches.size)) },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; replaceAll() }) { Text(uiText("Replace")) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(uiText("Cancel")) } })
+    confirming?.let { hits ->
+        NoteReplacementReview(state, hits, allowSubset = review != null, close = { confirming = null }) { selected ->
+            if (review != null) {
+                if (review(state, selected)) confirming = null
+            } else {
+                confirming = null
+                if (hits == state.matches) replaceAll() else replace()
+            }
+        }
+    }
+}
+
+private fun NoteBlock.acceptsReplacement() = !isPendingDeletion() && type != NoteBlockType.REFERENCE &&
+    refObjectId == null && language?.startsWith("halo-") != true
+
+@Composable
+private fun NoteReplacementReview(
+    state: NoteEditorUiState, hits: List<DocumentSelection>, allowSubset: Boolean,
+    close: () -> Unit, apply: (List<DocumentSelection>) -> Unit,
+) {
+    val source = remember(state.blocks) { state.blocks.associateBy(NoteBlock::id) }
+    val available = remember(hits, source) { hits.filter { source[it.blockId]?.acceptsReplacement() == true } }
+    var excluded by remember(hits) { mutableStateOf(emptySet<DocumentSelection>()) }
+    val included = remember(excluded, available) { available.filterNot { it in excluded } }
+    val edits = remember(state.blocks, state.replaceText, included) {
+        DocumentSearch.prepare(state.blocks, included, state.replaceText)
+    }
+    val after = remember(edits) { edits?.blocks?.associateBy(NoteBlock::id).orEmpty() }
+    val rows = remember(hits) { hits.withIndex().toList() }
+    EditorReview(stringResource(R.string.note_find_replace_all), close, uiText("Replace"),
+        enabled = edits != null && edits.blocks != state.blocks, onApply = { apply(included) }) {
+        Text(stringResource(R.string.editor_note_replace_n, included.size, hits.size),
+            style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(stringResource(if (state.replaceText.isEmpty()) R.string.notebook_remove_matches
+            else R.string.notebook_replace_matches, included.size))
+        if (included.isNotEmpty() && edits == null) Text(stringResource(R.string.editor_note_replace_limit),
+            color = MaterialTheme.colorScheme.error)
+        if (allowSubset && available.size > 1) EditorStrip {
+            TextButton(onClick = { excluded = emptySet() }) { Text(uiText("Select all")) }
+            TextButton(onClick = { excluded = available.toSet() }) { Text(uiText("Clear")) }
+        }
+        EditorResultPage(rows) { (index, hit) ->
+            val block = source.getValue(hit.blockId)
+            val editable = block.acceptsReplacement()
+            val active = editable && hit !in excluded
+            val label = stringResource(R.string.editor_note_replace_match, index + 1, block.position + 1)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (allowSubset) Checkbox(active, onCheckedChange = {
+                    excluded = if (it) excluded - hit else excluded + hit
+                }, enabled = editable, modifier = Modifier.semantics { contentDescription = label })
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            }
+            if (!editable) Text(stringResource(R.string.editor_note_replace_ref), style = MaterialTheme.typography.bodySmall)
+            val changed = edits?.ranges?.get(hit)
+            if (active && changed != null) EditorCompare { showAfter ->
+                if (showAfter) SelectedTextPreview(after.getValue(hit.blockId).text, changed)
+                else SelectedTextPreview(block.text, hit)
+            } else SelectedTextPreview(block.text, hit)
+        }
     }
 }

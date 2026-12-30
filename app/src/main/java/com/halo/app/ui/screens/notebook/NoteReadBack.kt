@@ -38,7 +38,8 @@ import java.util.UUID
 
 /** Explicit read-back shares the normal playback owner. The displayed section belongs to this note's request. */
 @Composable
-internal fun NoteReadBack(noteId: String, text: String) {
+internal fun NoteReadBack(noteId: String, text: String, chapterId: String? = null,
+    requested: Boolean = false, consumed: () -> Unit = {}, chapters: @Composable () -> Unit = {}) {
     if (LocalInspectionMode.current || text.isBlank()) return
     val reader = remember { Graph.readAloud }
     val state by reader.state.collectAsStateWithLifecycle()
@@ -46,7 +47,7 @@ internal fun NoteReadBack(noteId: String, text: String) {
     val appearance = LocalNotePresentation.current
     val privateSpeech = LocalPrivateSpeech.current
     val registry = remember { Graph.speechSynthesisRegistry }
-    val requestId = remember(noteId, text) { UUID.randomUUID().toString() }
+    val requestId = remember(noteId, text, chapterId) { UUID.randomUUID().toString() }
     val current = state?.takeIf { it.id == requestId }
     var session by remember(requestId) { mutableStateOf<String?>(null) }
     var waiting by remember(requestId) { mutableStateOf(false) }
@@ -55,14 +56,15 @@ internal fun NoteReadBack(noteId: String, text: String) {
     DisposableEffect(requestId) { onDispose { session?.let(reader::stopSession) } }
     key(requestId) {
         val scope = rememberCoroutineScope()
-        TextButton(onClick = {
-            if (current != null) reader.toggle()
+        fun play() {
+            if (waiting) return
+            if (current != null) reader.toggleSession(current.sessionToken)
             else {
                 val providerId = registry.selector.ttsSelection.value.id
                 val provider = registry.providers.firstOrNull { it.metadata.id == providerId }
                 if (providerId != "AUTOMATIC" && provider == null) {
                     failed = true
-                    return@TextButton
+                    return
                 }
                 VoiceFieldCancellation.stop()
                 val epoch = VoiceFieldCancellation.epoch.value
@@ -100,9 +102,29 @@ internal fun NoteReadBack(noteId: String, text: String) {
                     }
                 }
             }
-        }, enabled = !waiting, modifier = Modifier.heightIn(min = 48.dp)) {
+        }
+        LaunchedEffect(requested) {
+            if (requested) {
+                consumed()
+                play()
+            }
+        }
+        com.halo.app.ui.instruments.EditorStrip {
+        TextButton(onClick = ::play, enabled = !waiting, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(if (current == null) stringResource(R.string.note_look_read_back) else uiText(
                 if (current.preparing) "Cancel voice preparation" else if (current.playing) "Pause reading" else "Resume reading"))
+        }
+        if (current != null) TextButton(onClick = { session?.let(reader::stopSession) }) { Text(uiText("Stop")) }
+        if (current != null) {
+            Text("${current.index + 1} / ${current.sections.size}", style = MaterialTheme.typography.labelLarge)
+            TextButton({ reader.sentenceSession(current.sessionToken, -1) }, enabled = current.index > 0) {
+                Text(stringResource(R.string.editor_read_previous))
+            }
+            TextButton({ reader.sentenceSession(current.sessionToken, 1) }, enabled = current.index < current.sections.lastIndex) {
+                Text(stringResource(R.string.editor_read_next))
+            }
+        }
+        chapters()
         }
     }
     if (failed) Text(uiText("Reading aloud is unavailable with the current voice settings."), style = MaterialTheme.typography.bodySmall)
@@ -120,10 +142,13 @@ internal fun NoteReadBack(noteId: String, text: String) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(line, style = appearance.textStyle(MaterialTheme.typography.bodyMedium), maxLines = 6)
                 current.notice?.let { Text(uiText(it), style = MaterialTheme.typography.bodySmall) }
-                if (current.speed > .75 && current.notice == null) TextButton(
-                    onClick = { reader.speed(listOf(1.25, 1.0, .75).first { it < current.speed }) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(uiText("Slower")) }
+                if (current.limited) Text(stringResource(R.string.editor_read_limit), style = MaterialTheme.typography.bodySmall)
+                com.halo.app.ui.instruments.EditorStrip {
+                    for (rate in listOf(.75, 1.0, 1.25, 1.5)) {
+                        androidx.compose.material3.FilterChip(rate == current.speed,
+                            { reader.speedSession(current.sessionToken, rate) }, label = { Text("$rate×") })
+                    }
+                }
             }
         }
     }

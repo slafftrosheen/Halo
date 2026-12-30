@@ -129,6 +129,26 @@ class StudyRepository(
         return requireNotNull(dao.getSession(entity.id)).toRecord()
     }
 
+    /** A reviewed bilingual set is one local lesson or no lesson, including its initial card schedule. */
+    internal suspend fun keepVocabulary(title: String, from: String, to: String, cards: List<Pair<String, String>>,
+                                        verify: () -> Unit): StudySessionRecord = database.withTransaction {
+        verify()
+        require(title.trim().length in 1..100 && title.none(Char::isISOControl))
+        require(from != to && listOf(from, to).all { it.matches(Regex("[a-z]{2,3}")) })
+        require(cards.size in 1..24 && cards.distinct().size == cards.size)
+        val lesson = createSession(emptyList(), null,
+            StudyLanguagePreferences(assignmentLanguage = from, explanationLanguage = to), title)
+        for ((front, back) in cards) {
+            require(front.length in 1..600 && front == front.trim() && back.length in 1..2000 && back == back.trim())
+            require(front.none { it.isISOControl() && it !in "\n\t" } && back.none { it.isISOControl() && it !in "\n\t" })
+            val saved = addPracticeDraft(lesson.id, front, back, null, null, accepted = true)
+            check(saved.accepted && saved.question == front && saved.answer == back)
+        }
+        check(getPracticeItems(lesson.id).size == cards.size)
+        verify()
+        checkNotNull(getSession(lesson.id))
+    }
+
     suspend fun createMaterialSession(sources: List<com.halo.sdk.runtime.study.StudySessionSource>, languages: StudyLanguagePreferences,
         goal: String?, level: com.halo.sdk.runtime.study.StudyLearnerLevel, style: com.halo.sdk.runtime.study.StudySupportStyle,
         policy: com.halo.sdk.runtime.study.StudyKnowledgePolicy, conversationId: String?, runId: String?, interactionId: String?,

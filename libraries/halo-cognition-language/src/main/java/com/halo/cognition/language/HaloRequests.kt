@@ -4,12 +4,14 @@ package com.halo.cognition.language
 enum class HaloRequest(val reason: ToolActionReason = ToolActionReason.WORKSPACE_LOOKUP) {
     SKILLS, SOURCES(ToolActionReason.SOURCE_LOOKUP), ARTICLES(ToolActionReason.SOURCE_LOOKUP),
     LIBRARY, MEMORIES, STUDIO, CANVAS, STUDY_SESSIONS, MAPS, CLOCKS, ROUTINES, SCAN, RECORD, KNOWLEDGE,
+    RECORD_WINDOW, RECORD_TRIM(ToolActionReason.ACTION_INTENT),
     SCENARIO, CUE_PREVIEW, TEXT_PASS, CSV_PREVIEW, JSON_PREVIEW, COLOR_PAIR,
-    SCAN_PRIVACY, EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CONVERT, OUTLINE,
-    PLANNER, FOCUS, PAGES, DEVICES, PROVIDERS, VOICES, OUTPUT_VOICES, CHATS, PROCEDURES, WIDGETS, TRANSLATE,
+    SCAN_PRIVACY, EXCERPT_REVIEW, EXCERPT_COMPARE, PICK_LINE, PROJECT_COMPARE, PROJECT_REVIEW, VIDEO_INFO,
+    PDF_PAGE_COPY(ToolActionReason.ACTION_INTENT), VIDEO_CUT(ToolActionReason.ACTION_INTENT), SHEET_EDIT(ToolActionReason.ACTION_INTENT), NOTE_EXPORT(ToolActionReason.ACTION_INTENT), BOOK, BOOK_EDIT(ToolActionReason.ACTION_INTENT), PROJECT_LOOKUP, DAILY, BRIEF, CALCULATE, CALC_MONEY, CALC_DATES, CALC_BITS, CONVERT, OUTLINE, GEOMETRY,
+    PLANNER, FOCUS, FOCUS_LOG, PAGES, DEVICES, PROVIDERS, VOICES, OUTPUT_VOICES, CHATS, PROCEDURES, WIDGETS, TRANSLATE, PHRASES, VOCABULARY(ToolActionReason.ACTION_INTENT),
     NOTE_EDIT(ToolActionReason.ACTION_INTENT), CANVAS_EDIT(ToolActionReason.ACTION_INTENT),
     STUDIO_EDIT(ToolActionReason.ACTION_INTENT), STUDY_START(ToolActionReason.ACTION_INTENT),
-    SAVE_ARTICLE(ToolActionReason.ACTION_INTENT), SAVE_PLACE(ToolActionReason.ACTION_INTENT),
+    MAP_ACCESS(ToolActionReason.ACTION_INTENT), SAVE_ARTICLE(ToolActionReason.ACTION_INTENT), SAVE_PLACE(ToolActionReason.ACTION_INTENT),
     SAVE_CLOCK(ToolActionReason.ACTION_INTENT), ROUTINE_CHANGE(ToolActionReason.ACTION_INTENT),
     PLAN_CHANGE(ToolActionReason.ACTION_INTENT), NEW_TASK(ToolActionReason.ACTION_INTENT),
     MOD_MEMORY(ToolActionReason.ACTION_INTENT), SHEET_ANALYSIS, GRAPH, DISTANCE, ARTICLE_DETAIL,
@@ -90,7 +92,23 @@ object HaloRequests {
             "(?:добавь|запиши|отметь) (?:привычку|расход|покупку|вещь) .+",
             "(?:dodaj|zapisz) (?:nawyk|wydatek|zakup) .+",
             "(?:pievieno|atzīmē) (?:ieradumu|izdevumu|pirkumu) .+")
+        bind(HaloRequest.MAP_ACCESS,
+            "(?:plan|show|review|prepare|find) (?:me )?(?:a |the )?(?:step[- ]free|wheelchair|wheelchair accessible) route(?: .+)?",
+            "(?:покажи|подготовь|построй) маршрут (?:без ступеней|для коляски)(?: .+)?",
+            "(?:parādi|izveido) maršrutu (?:bez pakāpieniem|ratiņkrēslam)(?: .+)?",
+            "(?:pokaż|zaplanuj) trasę (?:bez schodów|dla wózka)(?: .+)?")
+        bind(HaloRequest.STUDIO_EDIT,
+            "(?:edit|adjust|change|apply|refine|select|retouch|use) (?:the |a |my )?(?:sky|mask|edge|colour range|color range|levels|curves|hsl|gradient map|patch|liquify|lut|frequency soften)(?: .+)? in (?:halo )?studio(?: .+)?",
+            "(?:измени|выдели|настрой|примени) (?:небо|маску|уровни|кривые|карту градиента|цветовой диапазон|lut) в студии(?: .+)?",
+            "(?:atlasi|pielāgo) (?:debesis|līknes|līmeņus|krāsu diapazonu) studijā(?: .+)?",
+            "(?:zaznacz|zmień) (?:niebo|poziomy|krzywe|zakres kolorów) w studio(?: .+)?")
         bind(HaloRequest.PROJECT_LOOKUP,"(?:find|search for) .+ in (?:the |my )?(?:open |current )?(?:coding |code )?project")
+        bind(HaloRequest.PROJECT_REVIEW,
+            "(?:check|show|review|inspect) (?:me )?(?:the |my )?(?:open |current |local )?(?:coding |code )?(?:project|repository|repo) (?:status|changes|dependencies|source pins|diagnostics|issues|problems|unsaved files|drafts)",
+            "how many (?:changed|unsaved) files (?:are there )?in (?:the |my )?(?:open |current )?(?:code |coding )?project",
+            "(?:проверь|покажи) (?:статус|состояние|изменения|зависимости|ошибки|черновики) (?:открытого |текущего )?проекта",
+            "(?:pārbaudi|parādi) (?:atvērtā )?projekta (?:statusu|izmaiņas|atkarības|melnrakstus)",
+            "(?:sprawdź|pokaż) (?:stan|zmiany|zależności|szkice) (?:otwartego )?projektu")
         bind(HaloRequest.PROJECT_COMPARE, "compare .+ (?:with|and) .+ in (?:the |my )?(?:open |current )?project")
         bind(HaloRequest.SKILLS,
             "$LIST $OWN(?:skills|tools|instruments|abilities|capabilities|actions)$WHERE",
@@ -132,6 +150,17 @@ object HaloRequests {
         bind(HaloRequest.CLOCKS, "$LIST $OWN(?:world clocks|saved clocks)")
         bind(HaloRequest.ROUTINES, "$LIST $OWN(?:routines|automations)")
         bind(HaloRequest.SCAN, "(?:read|check|extract (?:the )?text from) (?:this|the current|my current) (?:scan|scanned page|paper)")
+        bind(HaloRequest.RECORD_WINDOW,
+            "(?:show|check|read) (?:me )?(?:the )?(?:duration|trim range|selection) (?:of|in) (?:the |my |this )?(?:open |current )?(?:recording|voice memo|record draft)",
+            "(?:покажи|проверь) (?:длительность|выделение) (?:текущей |открытой )?(?:аудиозаписи|записи)",
+            "(?:parādi|pārbaudi) (?:atvērtā )?ieraksta (?:ilgumu|atlasi)",
+            "(?:pokaż|sprawdź) (?:długość|zaznaczenie) (?:otwartego )?nagrania")
+        bind(HaloRequest.RECORD_TRIM,
+            "(?:trim|clip|select|preview|review) (?:the |my |this )?(?:open |current )?(?:recording|voice memo|record draft) (?:from|between|to|at) .{1,100}",
+            "(?:select|review|preview) (?:the )?(?:first|last) .{1,60} of (?:this |the |my )?(?:recording|voice memo)",
+            "(?:обрежь|выдели) (?:эту |текущую )?(?:аудиозапись|запись) (?:с|от|до) .{1,100}",
+            "(?:apgriez|atlasi) (?:šo |atvērto )?ierakstu no .{1,100}",
+            "(?:przytnij|zaznacz) (?:to |otwarte )?nagranie od .{1,100}")
         bind(HaloRequest.RECORD, "am i recording|is (?:halo |my )?recording (?:active|running)|check (?:my )?recording status")
         bind(HaloRequest.KNOWLEDGE, "$LIST $OWN(?:knowledge packs|offline encyclopedias)")
         bind(HaloRequest.BRIEF, "$LIST $OWN(?:hourly news(?: report)?|daily briefing|saved briefings)")
@@ -146,6 +175,12 @@ object HaloRequests {
         bind(HaloRequest.NEW_STUDIO, "(?:create|make|start) (?:a |one |my )?(?:new )?(?:fixed[- ]size )?(?:canvas poster|studio illustration)(?: .+)?")
         bind(HaloRequest.NEW_CANVAS, "(?:create|make|add) (?:a |one |my )?(?:new )?(?:canvas(?: board)?|board in canvas)(?: .+)?")
         bind(HaloRequest.NEW_STUDIO, "(?:create|make|start) (?:a |one |my )?(?:new )?studio (?:project|design)(?: .+)?")
+        bind(HaloRequest.FOCUS_LOG,
+            "(?:show|summari[sz]e|read) (?:me )?(?:my |the )?(?:focus history|focus log|finished focus sessions)(?: (?:this week|for the last seven days))?",
+            "(?:покажи|прочитай) (?:журнал|историю) фокуса|parādi fokusa vēsturi|pokaż historię skupienia")
+        bind(HaloRequest.START_FOCUS, "(?:start|begin) (?:a |my |the )?(?:[0-9]{1,3}[- ]minute )?focus break(?: for [0-9]{1,3} minutes)?",
+            "(?:начни|запусти) (?:фокус|перерыв) на [0-9]+ минут(?:ы|у)?(?: для .+)?",
+            "sāc (?:fokusu|pārtraukumu) uz [0-9]+ minūtēm|rozpocznij (?:skupienie|przerwę) na [0-9]+ minut(?:y)?")
         bind(HaloRequest.START_FOCUS, "(?:start|begin) (?:a |my |the )?(?:[0-9]{1,3}[- ]minute )?focus (?:timer|session)(?: for .+)?")
         bind(HaloRequest.END_FOCUS, "(?:end|finish|stop) (?:my |the )?focus (?:timer|session)")
         bind(HaloRequest.NEW_REMINDER, "(?:remind me (?:to|about|at|in|on|tomorrow)|(?:set|create|add) (?:a |an |one )?(?:new )?(?:reminder|calendar event|appointment)(?: for)?) .+")

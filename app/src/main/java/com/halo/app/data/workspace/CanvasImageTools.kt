@@ -88,6 +88,7 @@ object CanvasImageTools {
                 val working: Bitmap? = resolver.openInputStream(file.uri)?.use {
                     BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
                         inSampleSize = sample
+                        inMutable = true
                         inPreferredConfig = Bitmap.Config.ARGB_8888
                     })
                 }
@@ -135,10 +136,46 @@ object CanvasImageTools {
                 val resized = Bitmap.createScaledBitmap(current, width, height, true)
                 if (resized !== current) { current.recycle(); working = resized }
             }
+            if (recipe.tuning != PhotoTuning()) {
+                val input = requireNotNull(working)
+                working = tune(input, recipe.tuning)
+                input.recycle()
+            }
             coroutineContext.ensureActive()
             val result = requireNotNull(working)
             working = null
             result
         } finally { working?.takeUnless { it.isRecycled }?.recycle() }
+    }
+
+    /** Rotate into a fixed output and zoom just enough to avoid transparent triangular corners. */
+    private fun tune(source: Bitmap, edit: PhotoTuning): Bitmap {
+        val exposure = edit.light * 1.1f
+        val temperature = edit.warmth * 0.5f
+        val gain = 1f + edit.contrast / 100f
+        val bias = exposure + 127.5f * (1f - gain)
+        val matrix = android.graphics.ColorMatrix().apply {
+            setSaturation(1f + edit.colour / 100f)
+            postConcat(android.graphics.ColorMatrix(floatArrayOf(
+                gain, 0f, 0f, 0f, bias + temperature, 0f, gain, 0f, 0f, bias,
+                0f, 0f, gain, 0f, bias - temperature, 0f, 0f, 0f, 1f, 0f)))
+        }
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.DITHER_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
+        }
+        val w = source.width
+        val h = source.height
+        val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = android.graphics.Canvas(target)
+            if (edit.tilt != 0) {
+                val theta = Math.toRadians(kotlin.math.abs(edit.tilt) / 10.0)
+                val zoom = (kotlin.math.cos(theta) + kotlin.math.sin(theta) * maxOf(w.toDouble() / h, h.toDouble() / w)).toFloat()
+                canvas.scale(zoom, zoom, w / 2f, h / 2f)
+                canvas.rotate(edit.tilt / 10f, w / 2f, h / 2f)
+            }
+            canvas.drawBitmap(source, 0f, 0f, paint)
+            target
+        } catch (failure: Throwable) { target.recycle(); throw failure }
     }
 }

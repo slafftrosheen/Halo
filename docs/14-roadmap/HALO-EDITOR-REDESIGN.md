@@ -37,7 +37,7 @@ Mobitool's [tool registry](https://github.com/vasmarfas/Mobitool/blob/27ce5e6476
 
 For export, PNG keeps alpha and JPEG flattens it. Halo packages cannot currently embed linked sources. The PDF owner rejects linked sources and transformed recipes. SVG and DXF are limited to supported vector content. Review must follow StudioProjectExport.allows and the renderer. Avoid automatically rasterizing an editable project. After writing, identify the resulting file and revision. Offer retry only when a repeat write is safe.
 
-Keep one focused compile after a coherent change. Use a small interaction pass at release boundaries. Verify the signed package separately before an install. Record phone, emulator, stylus and actual speech evidence independently.
+Group compilation and packaging after a coherent change. Verify the signed package before installation. Use physical devices for editor tests. Record phone interactions, pen input, real speech recognition, connected hardware and permitted provider responses separately. If a device is absent, mark the corresponding checks as pending.
 
 ## First code delivery
 
@@ -50,14 +50,55 @@ Keep one focused compile after a coherent change. Use a small interaction pass a
 | Notes and Canvas | Tools opens reading, rehearsal, data cleanup, text cards or choice picking on the selected paragraph range or text and sticky cards. | With no text selection Notes uses the note body. Canvas uses only eligible selected cards. Editing the source still belongs to the original editor. |
 | Sheets | Tools opens a CSV review of the selected rectangle in range mode, otherwise the sheet. | Raw cells remain unchanged. Review uses the existing excerpt cap and disables export of partial results. |
 
-### Next editor work
+## Editor implementation · December 2026
 
-1. **Canvas.** Keep a frame selected while the user changes alignment or layout. Put board navigation and presentation outside the object inspector. Add a before and after preview for multi-image arrangements and one undo for a placement. Restore the board viewport after leaving a sketch.
-2. **Notes.** Move formatting and review to contextual controls for a caret, range or block. Add an explicit replacement preview for cleaned text. Confirm the original block ID, offsets and revision when applying. Retain the source range if a conflict opens. Keep reading controls visible with the keyboard hidden.
-3. **Photos, Scan and PDF.** Keep source thumbnails beside the document. One page inspector owns crop, straighten and OCR. Keep page order distinct from selected pages. Show a flattened preview before a redacted export and check that original text and attachments are absent in the result. Preserve the A2 capture source on an interrupted transfer.
-4. **Record and video.** Share a range selector with timestamps, play selection, reset and duration. Save a separate copy. Keep the original open when a codec is unavailable. Follow a selected caption into Notes without dropping timestamps.
-5. **Projects and Files.** Keep a repository tree beside the active file on wide screens. On small screens return from the tree to the same cursor. Route diff, logs, manifests and dependency errors into a review panel. Preview modifications separately from build, commit and push. Keep compiler execution on the Android toolchain.
-6. **Planner, Study, Maps and remaining workspaces.** Preserve date, course, route and timer state during tool changes. Render unavailable actions with the missing prerequisite. Keep notification scheduling, external map launches, vault access and any remote processing with the existing approval owners.
+These are source milestones. The [verification record](../testing/HALO-EDITOR-WORKSPACES.md) separates local checks from device, spoken and provider acceptance. The catalogue below describes placement. Several entries share an inspector for related work, for example headers and page numbering. Presence in a catalogue says nothing about device support.
+
+### Canvas
+
+- Pick cards with the rectangle, board list or layer search. Use the Inspector to adjust a single card, pin a side panel, or choose alignment, spacing, stacks and frame contents. A smaller board opens the same controls in a sheet. The board center follows a change of dock width. Zoom, Fit, hand pan and presentation remain outside object editing.
+- Each arrangement shows both layouts at one scale. Explicit groups keep their membership throughout a drag. A delayed batch checks positions, locks, linked sources and group edges together. Conflicting positions are reviewed, and moved cards retain independently changed text. Inline text offers both versions and a separate card. Undo and redo retain up to 16 local steps with a memory budget. Whole-board restoration checks the exact stored content.
+- In Layers, select a card without losing the list, jump to it or review the stack from front to back. Move selected siblings by one step or as far as the nearest lock. The preview keeps the relative order of selected cards, holds groups and frames behind ordinary cards and offers Reset. Press Ctrl+[ or Ctrl+] for one step. Add Shift for the back or front. Only an active text editor is temporarily raised. Layer changes use the same undo path as board edits.
+- A sketch, moved card or text edit can outlive a change to its source. Preserve the unsaved work in the review, show the current version and allow an independent copy where supported. Recheck the stored item before writing.
+- Use numeric geometry with frame resizing constraints, basic shape combinations, line styles, trace simplification, lettering on a path or a dimension. The result is a separate editable shape. Tracing starts with a sketch. It does not infer a vector drawing from a photo.
+- Print up to eight independent frames. Inspect the pages, captions and linked sources before saving. Text and ink, supported artwork and linked thumbnails use the print renderer. A linked Studio project must first be rendered to a supported asset. A print set is a flattened copy.
+
+### Notes
+
+- Keep the caret and range while opening formatting, cleanup, comments, inserts or review. Search can be limited to a captured range, match case and whole words, and exclude individual replacements. Check the original revision, block identity and offsets before applying. Protected links and pending deletions retain their boundaries.
+- Compare the current note with earlier edits, a marked checkpoint or another saved note. Consecutive typing shares one Undo step. Up to 100 steps and one checkpoint are available within the editor session. Changed paragraphs can be restored individually when their identities still match. Reordering, additions, deleted blocks, title and page layout are part of a full restore. A separate note is read-only throughout comparison. Recovery drafts remain private to their own editor.
+- Review scanned text by page, correct the recognized copy and choose whether to include a source link. Review long results in sections. Do not truncate them to fit a single paragraph. The insertion remembers where the user started and rejects a replaced selection. The same check applies when returning from drawing or choosing a file.
+- Copy a reviewed passage to a new or saved Canvas with its source link, rehearse it or open Study. Read mode keeps chapter navigation, sentence controls and speaking speed within reach. Playback needs a user action.
+- Conflicts compare saved and local content. For structured notes, choose a base layout and decide each changed block before saving the combined result. Undo restores the stored version. A raw source draft or a literal file keeps the original whole-version choices. A newer write restarts review.
+- Footnotes are editable Markdown, equations use editable symbols and the contents list is a snapshot. EPUB exports reflowable reading text with chapter navigation and local footnote links. Comments, attachments, drawings and printed page furniture stay with the note.
+
+### Assisted editing in Notes and Canvas
+
+Review the exact text before sending it. Choose a permitted local target or allow configured remote use if every source allows it. One request stays with one target. A policy or provider change invalidates the response. The editor never enables tool calls on the draft request. In Canvas the assistant receives numbered cards and relationships within the reviewed set. Source links are kept out of the prompt.
+
+Check the credited model and compare the draft with the original. Regenerate or discard, keep the result separately or apply an eligible replacement. A changed target, lock or new edit invalidates replacement. A separate note contains plain text without resolving model-written object links. Writing and replacing require a decision in the editor.
+
+### Other editors
+
+| Workspace | Implementation and limits |
+| --- | --- |
+| Studio | Preview curves, levels, HSL and a gradient map on the source layer. Refine selections, sample a patch, push a region or soften a frequency band. A local 3D cube is bounded by size and format. The original drawing and output controls remain available. |
+| Album | Use the same framing, straightening, comparison and undo tools from Album, Canvas or Files. Export a separate PNG or JPEG. Find byte-identical images, work in ordered photo sets and review JPEG copies individually before sharing. |
+| Scan, PDF and Files | Review originals separately from page corrections. Adjust crop, tilt, curvature and filter for the selected page before reading. Reorder and rotate a bounded PDF selection, place, resize, undo and redo masks with touch or numeric controls on the rendered images, then reopen the encoded image-only result for inspection. Select archival output explicitly. |
+| Sheets | Switch recent tables, return to a selection only on the same revision, bookmark ranges, show formulas, split a column and check entries. Pivot summaries, mini-trends and equal-share calculations use selected visible data. The original CSV remains the source. |
+| Record and video | Mark a millisecond range, nudge edges, listen or watch, then save a separate copy. Review speaker names and take timestamped passages into Notes. Video export requires a local pin and a supported Android codec. |
+| Projects | Switch between open buffers with retained cursors. Inspect a source tree, declarations, line numbers, replacements, unsaved diffs, manifests and repository history. Review a multi-file save before any separate build or Git action. Toolchain readiness still applies. |
+| Planner and Focus | Navigate three days or a year, inspect repeat dates, zones, travel time and subtasks. A focus goal follows the session. Finish with an optional reflection. Audio is local and opt-in. |
+| Study, Coach and Translate | Practice a selected card deck or missed questions without touching scheduled intervals. Examine an adult lesson plan before scheduling. Rehearse a spoken explanation and review local timing. Translate structured lines, save a note or build vocabulary cards. |
+| Memory and Vault | Inspect fact sources, pin, export and review exact pages before forgetting them. Hide a paper from Vault search or capture it in memory. The unlock timer can be shortened mid-session. |
+| Maps, Measure and Calc | Save ordered stops, review distances and choose an external accessibility route explicitly. Mark angles, spacing or height, then place a measured plan in Canvas. Compare two plots, split money amounts, count dates or inspect integer representations. |
+| Tools | Search in English, Russian, Latvian and Polish, filter by task or readiness, and replace a selected pin. Ctrl+K focuses search. Ctrl+/ opens help. Human confirmation and local access policies still apply after discovery. |
+
+### Further work
+
+1. Exercise pen pressure, two-finger gestures, large text, screen reader navigation, device rotation and camera/codec behavior with real hardware. Record user-tested editing and restart scenarios separately from automated checks.
+2. Keep the compiler companion, provider permissions and family controls visible when a dependency is missing. Measure memory on long documents and image-heavy boards before raising limits.
+3. Prototype layer groups, clipping, perspective, onion skinning, OpenRaster and PSD compatibility separately. Require renderer and file round-trip checks before offering these as compatible formats.
 
 ## Complete instrument placement
 

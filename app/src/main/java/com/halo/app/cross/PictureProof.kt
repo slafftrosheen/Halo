@@ -2,7 +2,6 @@ package com.halo.app.cross
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.pdf.PdfDocument
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -57,23 +56,7 @@ internal fun privateLine(value: String): Boolean {
 // The PDF writer only sees already flattened pixels. Never add OCR, source objects or attachments.
 internal fun picturePdf(image: Bitmap): ByteArray = flattenedPdf(1) { image }
 
-internal fun flattenedPdf(count: Int, pageAt: (Int) -> Bitmap): ByteArray {
-    require(count in 1..com.halo.app.ui.toolkit.SCAN_PAGE_LIMIT)
-    val document = PdfDocument()
-    return try {
-        repeat(count) { index ->
-            val image = pageAt(index)
-            val scale = 842.0 / maxOf(image.width,image.height)
-            val width = maxOf(1,(image.width * scale).roundToInt())
-            val height = maxOf(1,(image.height * scale).roundToInt())
-            val page = document.startPage(PdfDocument.PageInfo.Builder(width,height,index+1).create())
-            try {
-                page.canvas.drawBitmap(image,null,Rect(0,0,width,height),Paint(Paint.FILTER_BITMAP_FLAG))
-            } finally { document.finishPage(page) }
-        }
-        ByteArrayOutputStream().use { document.writeTo(it); it.toByteArray() }
-    } finally { document.close() }
-}
+internal fun flattenedPdf(count: Int, pageAt: (Int) -> Bitmap): ByteArray = ImageOnlyPdf.write(count, pageAt)
 
 internal data class PictureResult(val image: Bitmap,val bytes: ByteArray,val palette: List<Int>)
 internal fun flattenPage(input: Bitmap, areas: List<Rect>, crop: Rect? = null): Bitmap {
@@ -137,7 +120,8 @@ internal data class Marking(val areas: List<Rect> = emptyList(),val crop: Rect? 
 
 @Composable
 internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close: () -> Unit,initialTab: Int = 0) {
-    var history by remember { mutableStateOf(listOf(Marking())) }
+    var history by remember(image) { mutableStateOf(listOf(Marking())) }
+    var redo by remember(image) { mutableStateOf(emptyList<Marking>()) }
     val marks = history.last()
     var tab by remember { mutableIntStateOf(initialTab) }
     var suggestions by remember { mutableStateOf<List<Rect>?>(null) }
@@ -154,11 +138,15 @@ internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close:
                 try {
                     delay(150)
                     value = withContext(Dispatchers.Default) { pictureCopy(image,marks.areas,marks.crop,limit) }
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true } catch (_: OutOfMemoryError) { failed = true }
             }
         }
     }
-    fun mark(change: Marking) { history = (history + change).takeLast(30) }
+    fun mark(change: Marking) {
+        if (change == history.last()) return
+        history = (history + change).takeLast(30)
+        redo = emptyList()
+    }
     fun toggle(rect: Rect) {
         mark(marks.copy(areas = if (rect in marks.areas) marks.areas - rect else marks.areas + rect))
     }
@@ -179,8 +167,10 @@ internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close:
                     MarkImage(image,marks,tab) { rect -> if (tab == 1) mark(marks.copy(crop = rect)) else toggle(rect) }
                     Text(uiText(if (tab == 0) "Drag over anything to hide. Check the whole image before saving."
                         else "Drag to select the area to keep."),style = MaterialTheme.typography.bodySmall)
-                    Row {
-                        TextButton({ history = history.dropLast(1) },enabled = history.size > 1) { Text(uiText("Undo")) }
+                    com.halo.app.ui.instruments.EditorStrip {
+                        if (tab == 0) MaskInspectorButton(image, marks.areas, !detecting) { mark(marks.copy(areas = it)) }
+                        TextButton({ redo = redo + history.last(); history = history.dropLast(1) },enabled = !detecting && history.size > 1) { Text(uiText("Undo")) }
+                        TextButton({ history = history + redo.last(); redo = redo.dropLast(1) }, enabled = !detecting && redo.isNotEmpty()) { Text(uiText("Redo")) }
                         TextButton({ mark(Marking()) },enabled = marks != Marking()) { Text(uiText("Reset")) }
                     }
                     if (tab == 0) {
@@ -265,8 +255,11 @@ internal fun PictureStudio(image: Bitmap,source: Uri?,comparison: Bitmap?,close:
                             }
                             if (colorsOpen) ColorWorkbench(proof.palette,source)
                             val png = limit == 0
-                            if (pdf) ExportCopy(output,"Halo-page.pdf","application/pdf",source)
-                            else ExportCopy(output,if (png) "Halo-copy.png" else "Halo-copy.jpg",
+                            if (pdf) {
+                                if (output != null) ImagePdfPreview(output, listOf(1)) {
+                                    ExportCopy(output, "Halo-page.pdf", "application/pdf", source)
+                                }
+                            } else ExportCopy(output,if (png) "Halo-copy.png" else "Halo-copy.jpg",
                                 if (png) "image/png" else "image/jpeg",source)
                         }
                     }

@@ -19,6 +19,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import com.halo.app.everyday.organizer.OrganizerKind
 import com.halo.app.everyday.organizer.OrganizerOccurrence
+import com.halo.app.R
+import androidx.compose.ui.res.stringResource
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloReadAloud
 import com.halo.app.ui.components.HaloTextField
@@ -42,10 +44,13 @@ import java.util.Locale
 
 internal enum class PlannerView(val key: String, val label: String) {
     DAY("day", "Day view"), WEEK("week", "Week view"), MONTH("month", "Month view"),
+    THREE("three", "Three days"), YEAR("year", "Year"),
     AGENDA("agenda", "Agenda view"), EASY("easy", "Easy view · today only");
 
     fun shift(date: LocalDate, amount: Long): LocalDate = when (this) {
         DAY, EASY -> date.plusDays(amount)
+        THREE -> date.plusDays(amount * 3)
+        YEAR -> date.plusYears(amount)
         WEEK -> date.plusWeeks(amount)
         MONTH -> date.plusMonths(amount)
         AGENDA -> date.plusWeeks(amount * 2)
@@ -53,6 +58,8 @@ internal enum class PlannerView(val key: String, val label: String) {
 
     fun dates(date: LocalDate): List<LocalDate> = when (this) {
         DAY, EASY -> listOf(date)
+        THREE -> List(3) { date.plusDays(it.toLong()) }
+        YEAR -> List(date.lengthOfYear()) { date.withDayOfYear(it + 1) }
         WEEK -> date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).let { first ->
             List(7) { first.plusDays(it.toLong()) }
         }
@@ -68,6 +75,8 @@ internal enum class PlannerView(val key: String, val label: String) {
             android.view.KeyEvent.KEYCODE_2 -> WEEK
             android.view.KeyEvent.KEYCODE_3 -> MONTH
             android.view.KeyEvent.KEYCODE_4 -> AGENDA
+            android.view.KeyEvent.KEYCODE_5 -> THREE
+            android.view.KeyEvent.KEYCODE_6 -> YEAR
             else -> null
         }
     }
@@ -87,13 +96,18 @@ internal fun PlannerDateBar(view: PlannerView, date: LocalDate, today: LocalDate
     val dateLabel = when (view) {
         PlannerView.DAY, PlannerView.EASY -> DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date)
         PlannerView.MONTH -> DateTimeFormatter.ofPattern("LLLL uuuu", locale).format(date)
-        PlannerView.WEEK, PlannerView.AGENDA -> "${short.format(dates.first())} – ${short.format(dates.last())}"
+        PlannerView.YEAR -> date.year.toString()
+        PlannerView.THREE, PlannerView.WEEK, PlannerView.AGENDA -> "${short.format(dates.first())} – ${short.format(dates.last())}"
     }
     val back = uiText(when (view) {
+        PlannerView.THREE -> stringResource(R.string.editor_three_prev)
+        PlannerView.YEAR -> stringResource(R.string.editor_year_prev)
         PlannerView.WEEK -> "Previous week"; PlannerView.MONTH -> "Previous month"; PlannerView.AGENDA -> "Previous two weeks"
         else -> "Previous day"
     })
     val next = uiText(when (view) {
+        PlannerView.THREE -> stringResource(R.string.editor_three_next)
+        PlannerView.YEAR -> stringResource(R.string.editor_year_next)
         PlannerView.WEEK -> "Next week"; PlannerView.MONTH -> "Next month"; PlannerView.AGENDA -> "Next two weeks"
         else -> "Next day"
     })
@@ -116,9 +130,15 @@ internal fun PlannerDateBar(view: PlannerView, date: LocalDate, today: LocalDate
             Text(dateLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             IconButton({ onDate(view.shift(date, 1)) }, enabled = enabled) { HaloIcon(HaloGlyph.NEXT, next) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.halo.app.ui.instruments.EditorStrip {
             TextButton({ onDate(today) }, enabled = enabled) { Text(uiText("Today")) }
             TextButton(onCalendar, enabled = enabled) { Text(uiText("Jump to date")) }
+        }
+        com.halo.app.ui.instruments.EditorStrip {
+            listOf(PlannerView.DAY, PlannerView.THREE, PlannerView.WEEK, PlannerView.MONTH, PlannerView.YEAR,
+                PlannerView.AGENDA).forEach { mode ->
+                FilterChip(mode == view, { onView(mode) }, enabled = enabled, label = { Text(mode.displayName()) })
+            }
         }
     }
 }

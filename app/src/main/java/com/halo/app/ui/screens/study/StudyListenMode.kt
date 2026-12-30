@@ -14,15 +14,17 @@ import com.halo.app.ui.components.*
 /** Chapters are actual saved tutor turns. The shared reader owns focus, consent and media controls. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun StudyListenMode(state: StudyUiState, model: StudyViewModel, onDismiss: () -> Unit) {
+internal fun StudyListenMode(state: StudyUiState, model: StudyViewModel, selectedId: String? = null,
+    onSelect: (String) -> Unit = {}, onDismiss: () -> Unit) {
     val chapters = state.turns.filter { it.failure == null && it.text.isNotBlank() }
-    var selected by rememberSaveable(state.session?.id) { mutableIntStateOf(0) }
-    var question by rememberSaveable(state.session?.id) { mutableStateOf("") }
-    val index = selected.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+    val index = chapters.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    var question by rememberSaveable(state.session?.id, chapters.getOrNull(index)?.id) { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    LaunchedEffect(index) { scroll.scrollTo(0) }
     val chapter = chapters.getOrNull(index)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.94f)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(uiText("Listen to this lesson"), style = MaterialTheme.typography.titleLarge)
                 Text(uiText("Chapters use saved lesson steps. You can always read their full text here."),
@@ -40,9 +42,9 @@ internal fun StudyListenMode(state: StudyUiState, model: StudyViewModel, onDismi
                             sourceIds = sources.orEmpty())
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { VoiceFieldCancellation.stop(); selected = index - 1 }, enabled = index > 0,
+                        OutlinedButton(onClick = { VoiceFieldCancellation.stop(); chapters.getOrNull(index - 1)?.let { onSelect(it.id) } }, enabled = index > 0,
                             modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Previous chapter")) }
-                        OutlinedButton(onClick = { VoiceFieldCancellation.stop(); selected = index + 1 }, enabled = index < chapters.lastIndex,
+                        OutlinedButton(onClick = { VoiceFieldCancellation.stop(); chapters.getOrNull(index + 1)?.let { onSelect(it.id) } }, enabled = index < chapters.lastIndex,
                             modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Next chapter")) }
                     }
                     HaloTextField(value = question, onValueChange = { question = it.take(2000) },

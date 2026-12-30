@@ -1,6 +1,11 @@
 package com.halo.app.data.workspace
 
 import com.halo.app.di.tools.*
+import com.halo.app.di.tools.host.HaloRecordControls
+import com.halo.app.ui.toolkit.HaloRecordWindow
+import com.halo.app.ui.toolkit.HaloRecordWindows
+import com.halo.runtime.cognition.agent.AgentRunId
+import kotlinx.coroutines.withContext
 import com.halo.app.data.study.StudyRepository
 import com.halo.app.study.*
 import com.halo.runtime.cognition.tools.*
@@ -17,6 +22,41 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class WorkspaceOperabilityTest {
+    @Test fun recordTrimProposalUsesOneLocalLeaseAndNeverPlaysOrWrites() = runBlocking {
+        var access = true
+        val owner = HaloRecordControls { access }
+        val definitions = owner.definitions().map { requireNotNull(HaloToolDescriptors.assistant(it)) }
+        val registry = ToolRegistry(listOf(owner), definitions)
+        assertTrue(registry.operabilityReport(
+            listOf(ToolFeatureOperability("record-edit", HaloRecordControls.NAMES))).isEmpty())
+        val policy = requireNotNull(registry.descriptor(HaloRecordControls.REVIEW)).security
+        assertEquals(ReplaySafety.NEVER_REPLAY, policy.replaySafety)
+        val windows = mutableListOf<HaloRecordWindow>()
+        val release = HaloRecordWindows.bind(4000, HaloRecordWindow(0, 4000), { access }) { windows += it }
+        try {
+            val query = ToolCall("window", HaloRecordControls.WINDOW, emptyMap())
+            withContext(RunToolScope(AgentRunId("remote"), targetIsLocal = false)) {
+                assertTrue(owner.execute(query) is ToolExecutionResult.Rejected)
+            }
+            withContext(RunToolScope(AgentRunId("local"))) {
+                val result = JSONObject((owner.execute(query) as ToolExecutionResult.Success).output)
+                assertEquals(setOf("reviewToken", "sourceVersion", "durationMs", "startMs", "endMs", "reviewRequested"),
+                    result.keys().asSequence().toSet())
+                fun propose(end: Int = 2550) = ToolCall("preview", HaloRecordControls.REVIEW, mapOf(
+                    "startMs" to 1250, "endMs" to end, "sourceVersion" to result.getLong("sourceVersion"),
+                    "reviewToken" to result.getString("reviewToken")))
+                assertTrue(owner.execute(propose(4001)) is ToolExecutionResult.Rejected)
+                assertTrue(owner.execute(propose(1260)) is ToolExecutionResult.Rejected)
+                access = false
+                assertTrue(owner.execute(propose()) is ToolExecutionResult.Rejected)
+                access = true
+                assertTrue(owner.execute(propose()) is ToolExecutionResult.Success)
+                assertTrue(owner.execute(propose()) is ToolExecutionResult.Rejected)
+                assertEquals(listOf(HaloRecordWindow(1250, 2550)), windows)
+            }
+        } finally { release() }
+    }
+
     @Test fun assistantCanLinkOnlyAnObservedSketchOnTheExactBoard() = runBlocking {
         WorkspaceFileToolsFixture().use { f ->
             val context = f.contextOwner()

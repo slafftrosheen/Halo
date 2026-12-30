@@ -66,6 +66,10 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val family by Graph.kidsPreferences.enabled.collectAsStateWithLifecycle()
     val ready by Graph.kidsPreferences.loadedState.collectAsStateWithLifecycle()
+    val preferences = remember(context) { context.getSharedPreferences("halo_vault_screen", Context.MODE_PRIVATE) }
+    var minutes by remember { mutableIntStateOf(preferences.getInt("lock_minutes", 5).takeIf { it in vaultMinutes } ?: 5) }
+    var limit by remember { mutableStateOf<VaultLimit?>(null) }
+    var panel by remember { mutableStateOf<VaultPanel?>(null) }
     var session by remember { mutableStateOf<VaultSession?>(null) }
     var papers by remember { mutableStateOf(emptyList<VaultPaper>()) }
     var draft by remember { mutableStateOf<VaultEdit?>(null) }
@@ -94,6 +98,8 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
     fun lock() {
         session?.close()
         session = null
+        limit = null
+        panel = null
         papers = emptyList()
         searchQuery = ""
         searchOpen = false
@@ -109,6 +115,16 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
         if (signal == null && legacyTicket == null && approval == null) busy = false
     }
 
+    LaunchedEffect(session, limit, minutes) {
+        val token = session ?: return@LaunchedEffect
+        val current = limit ?: return@LaunchedEffect
+        while (current.left() > 0) delay(current.left())
+        if (session === token) {
+            ticket++
+            lock()
+            alert = R.string.editor_vault_timed_out
+        }
+    }
     LifecycleResumeEffect(Unit) {
         resumed = true
         onPauseOrDispose { resumed = false; lock() }
@@ -157,15 +173,19 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
         var adopted = false
         try {
             check(verified.ticket == ticket && SystemClock.elapsedRealtime() - verified.elapsed in 0..10_000L)
+            val timer = VaultLimit(minutes)
             val data = withContext(Dispatchers.IO) {
                 val familyRevision = Graph.kidsPreferences.adultActionRevision()
                 opened = store.finishUnlock(verified.crypto ?: store.prepareUnlock()) {
+                    timer.verify()
                     Graph.kidsPreferences.requireAdultAction(familyRevision)
                     check(context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false)
                 }
                 store.list(requireNotNull(opened))
             }
             if (verified.ticket == ticket && resumed && !family) {
+                checkNotNull(opened).requireOpen()
+                limit = timer
                 session = opened
                 papers = data
                 adopted = true
@@ -189,6 +209,7 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
         busy = true
         try {
             withContext(Dispatchers.IO) { token.requireOpen(); result = readVaultPhoto(context, uri) }
+            token.requireOpen()
             if (session == token && resumed) {
                 requireNotNull(result).let { draft = VaultEdit(it.paper, it.bytes, it.evidence) }
                 pendingImage = null
@@ -281,35 +302,48 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
     }
 
     val shareable = papers.filter { it.kind != VaultPaperKind.PRIVATE_NOTE }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    val permissionHint = if (session == null) R.string.editor_vault_access else null
+    val needsPaper = permissionHint ?: R.string.editor_vault_need_paper
+    val unlocked = privateAccess != null && !busy
+    val currentLimit = limit
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.halo_vault_back))
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (currentLimit != null) TextButton({ panel = VaultPanel.CLOCK }, enabled = unlocked) {
+                    VaultClock(currentLimit, compact = true)
+                } else Text(stringResource(R.string.halo11_private_title), style = MaterialTheme.typography.titleLarge)
             }
             if (session != null) TextButton(onClick = { ticket++; lock() }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.halo_vault_lock))
             }
         }
-        Text(stringResource(R.string.halo11_private_title), style = MaterialTheme.typography.headlineMedium)
         if (!family && ready) HaloInstrumentBar("vault", mapOf(
             "vault.unlock" to HaloInstrumentAction(::unlock, !busy && session == null, selected = session != null),
+            "vault.auto_lock_timer" to HaloInstrumentAction({ panel = VaultPanel.CLOCK }, unlocked, unavailableReason = permissionHint),
+            "vault.hide_from_search" to HaloInstrumentAction({ panel = VaultPanel.VISIBILITY }, unlocked && papers.isNotEmpty(),
+                unavailableReason = needsPaper),
+            "vault.key_backup_check" to HaloInstrumentAction({ panel = VaultPanel.RECOVERY }, unlocked, unavailableReason = permissionHint),
+            "vault.private_camera" to HaloInstrumentAction({ panel = VaultPanel.CAMERA }, unlocked, unavailableReason = permissionHint),
             "vault.scan_a_paper" to HaloInstrumentAction({
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }, !busy && session != null),
-            "vault.import_file" to HaloInstrumentAction({ documentPicker.launch(arrayOf("image/*")) }, !busy && session != null),
-            "vault.folders" to HaloInstrumentAction({ chooseFolder = true }, !busy && session != null, selected = folderFilter != null),
-            "vault.list_grid" to HaloInstrumentAction({ grid = !grid }, !busy && session != null, selected = grid),
-            "vault.preview_details" to HaloInstrumentAction({ choosePaper = "Preview paper" }, !busy && session != null && papers.isNotEmpty()),
-            "vault.reminder" to HaloInstrumentAction({ choosePaper = "Edit paper reminder" }, !busy && session != null && papers.isNotEmpty()),
-            "vault.search" to HaloInstrumentAction({ searchOpen = !searchOpen }, !busy && session != null, selected = searchOpen),
-            "vault.share_a_copy" to HaloInstrumentAction({ sharingPicker = true }, !busy && session != null && shareable.isNotEmpty()),
-        ), primary = "vault.unlock")
-        Text(stringResource(R.string.halo_vault_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }, unlocked, unavailableReason = permissionHint),
+            "vault.import_file" to HaloInstrumentAction({ documentPicker.launch(arrayOf("image/*")) }, unlocked, unavailableReason = permissionHint),
+            "vault.folders" to HaloInstrumentAction({ chooseFolder = true }, unlocked, unavailableReason = permissionHint, selected = folderFilter != null),
+            "vault.list_grid" to HaloInstrumentAction({ grid = !grid }, unlocked, unavailableReason = permissionHint, selected = grid),
+            "vault.preview_details" to HaloInstrumentAction({ choosePaper = "Preview paper" }, unlocked && papers.isNotEmpty(), unavailableReason = needsPaper),
+            "vault.reminder" to HaloInstrumentAction({ choosePaper = "Edit paper reminder" }, unlocked && papers.isNotEmpty(), unavailableReason = needsPaper),
+            "vault.search" to HaloInstrumentAction({ searchOpen = !searchOpen; searchQuery = "" }, unlocked, unavailableReason = permissionHint, selected = searchOpen),
+            "vault.share_a_copy" to HaloInstrumentAction({ sharingPicker = true }, unlocked && shareable.isNotEmpty(), unavailableReason = permissionHint),
+        ), primary = if (session != null) "vault.private_camera" else "vault.unlock")
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         alert?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
         if (session == null || family || !ready) {
-            Surface(shape = HaloShapes.hero, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), shape = HaloShapes.hero, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.halo_vault_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.halo_vault_locked), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(if (privateRequest != null && PrivateLibraryHandoff.pending() === privateRequest)
                         R.string.halo11_private_request_unlock else R.string.halo_vault_unlock_detail))
@@ -324,12 +358,12 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
             folderFilter?.let { folder -> TextButton(onClick = { folderFilter = null }) {
                 Text(if (folder.isBlank()) uiText("Without a folder") else folder)
             } }
-            val visiblePapers = papers.filter { (folderFilter == null || it.folder == folderFilter) &&
-                (it.name.contains(searchQuery.trim(), ignoreCase = true) || it.kind.name.contains(searchQuery.trim(), ignoreCase = true) ||
-                    it.text.contains(searchQuery.trim(), ignoreCase = true)) }
+            val visiblePapers = papers.filter { it.matchesVaultSearch(searchQuery, folderFilter) }
                 .sortedWith(compareBy<VaultPaper> { it.ends ?: LocalDate.MAX }.thenBy { it.name })
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                privateAccess?.let { access -> privateLibraryVaultItems(privateStore, access, privateState) }
+                if (searchQuery.isBlank() && folderFilter == null) {
+                    privateAccess?.let { access -> privateLibraryVaultItems(privateStore, access, privateState) }
+                }
                 if (papers.isEmpty()) item { Text(stringResource(R.string.halo_vault_empty)) }
                 if (papers.isNotEmpty() && visiblePapers.isEmpty()) item { Text(uiText("No matching papers")) }
                 if (grid) items(visiblePapers.chunked(2)) { row ->
@@ -339,6 +373,7 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
                                 shape = HaloShapes.hero, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(paper.name, style = MaterialTheme.typography.titleMedium)
+                                    if (paper.hiddenInSearch) Text(stringResource(R.string.editor_vault_hidden), style = MaterialTheme.typography.bodySmall)
                                     paper.ends?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
@@ -348,9 +383,9 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
                 } else items(visiblePapers, key = VaultPaper::id) {
                     VaultPaperRow(it, enabled = !busy) { draft = VaultEdit(it) }
                 }
+                item { Text(stringResource(R.string.halo_vault_privacy), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            Text(stringResource(R.string.halo_vault_privacy), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -365,6 +400,31 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
         }
     }
 
+    if (privateAccess != null && currentLimit != null) {
+        val close = { panel = null }
+        when (panel) {
+            VaultPanel.CLOCK -> VaultLimitReview(currentLimit, minutes, close) { next ->
+                currentLimit.shorten(next)
+                minutes = next
+                preferences.edit().putInt("lock_minutes", next).apply()
+                close()
+            }
+            VaultPanel.RECOVERY -> VaultRecoveryReview(papers, close)
+            VaultPanel.VISIBILITY -> VaultVisibilityReview(papers, close) {
+                close()
+                draft = VaultEdit(it)
+            }
+            VaultPanel.CAMERA -> VaultCamera(privateAccess, currentLimit, close) { image ->
+                if (session !== privateAccess || panel != VaultPanel.CAMERA || !resumed || busy) false
+                else {
+                    close()
+                    draft = VaultEdit(image.paper, image.bytes, image.evidence)
+                    true
+                }
+            }
+            null -> Unit
+        }
+    }
     privateAccess?.let { PrivateLibraryVaultDialogs(privateStore, it, privateState) }
 
     if (sharingPicker && session != null && !family) VaultSharePaperPicker(shareable, onChoose = {
@@ -404,11 +464,11 @@ internal fun HaloVaultScreen(onBack: () -> Unit) {
             }, confirmButton = { TextButton(onClick = { choosePaper = null }) { Text(uiText("Cancel")) } })
     }
     val currentDraft = draft
-    if (session != null && !family && currentDraft != null) {
+    if (session != null && !family && currentDraft != null && currentLimit != null) {
         ModalBottomSheet(onDismissRequest = { if (!busy) clearDraft() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetGesturesEnabled = !busy,
             properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-            VaultPaperEditor(currentDraft, busy, onCancel = ::clearDraft, onDelete = { delete = currentDraft.paper },
+            VaultPaperEditor(currentDraft, currentLimit, busy, onCancel = ::clearDraft, onDelete = { delete = currentDraft.paper },
                 onPhoto = {
                     work { access ->
                         val bitmap = withContext(Dispatchers.IO) {
@@ -466,6 +526,7 @@ private fun VaultPaperRow(paper: VaultPaper, enabled: Boolean, onClick: () -> Un
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(paper.name, style = MaterialTheme.typography.titleMedium)
+                if (paper.hiddenInSearch) Text(stringResource(R.string.editor_vault_hidden), style = MaterialTheme.typography.labelSmall)
                 Text(paper.bought?.let { stringResource(R.string.halo_vault_bought_on, it.format(format)) }
                     ?: stringResource(paper.kind.label), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
@@ -484,7 +545,7 @@ private fun VaultPaperRow(paper: VaultPaper, enabled: Boolean, onClick: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VaultPaperEditor(edit: VaultEdit, busy: Boolean, onCancel: () -> Unit, onDelete: () -> Unit,
+private fun VaultPaperEditor(edit: VaultEdit, limit: VaultLimit, busy: Boolean, onCancel: () -> Unit, onDelete: () -> Unit,
     onPhoto: () -> Unit, onKeep: (VaultPaper) -> Unit) {
     val paper = edit.paper
     var name by remember(paper.id) { mutableStateOf(paper.name) }
@@ -492,6 +553,7 @@ private fun VaultPaperEditor(edit: VaultEdit, busy: Boolean, onCancel: () -> Uni
     var bought by remember(paper.id) { mutableStateOf(paper.bought?.toString().orEmpty()) }
     var ends by remember(paper.id) { mutableStateOf(paper.ends?.toString().orEmpty()) }
     var remind by remember(paper.id) { mutableStateOf(paper.remind?.toString().orEmpty()) }
+    var hidden by remember(paper.id) { mutableStateOf(paper.hiddenInSearch) }
     var folder by remember(paper.id) { mutableStateOf(paper.folder) }
     var text by remember(paper.id) { mutableStateOf(paper.text) }
     fun date(raw: String): LocalDate? = raw.takeIf(String::isNotBlank)?.let(LocalDate::parse)
@@ -499,14 +561,19 @@ private fun VaultPaperEditor(edit: VaultEdit, busy: Boolean, onCancel: () -> Uni
     val reviewed = runCatching {
         paper.copy(name = name.trim(), kind = kind, bought = if (privateNote) null else date(bought),
             ends = if (privateNote) null else date(ends), remind = if (privateNote) null else date(remind),
-            folder = folder.trim(), text = if (privateNote) text.trim() else "").also(VaultPaper::validate)
+            folder = folder.trim(), hiddenInSearch = hidden, text = if (privateNote) text.trim() else "").also(VaultPaper::validate)
     }.getOrNull()
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(when { edit.bytes != null -> R.string.halo_vault_review_photo
             paper.revision > 0 -> R.string.halo_vault_edit
             else -> R.string.halo_vault_add }), style = MaterialTheme.typography.headlineSmall)
-        if (edit.bytes != null) Text(stringResource(R.string.halo_vault_review))
+        VaultClock(limit)
+        if (edit.bytes != null) {
+            VaultDraftPhoto(edit.bytes)
+            Text(stringResource(R.string.halo_vault_review))
+        }
+        VaultHiddenToggle(hidden, busy) { hidden = it }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VaultPaperKind.entries.filter { option ->
                 when {

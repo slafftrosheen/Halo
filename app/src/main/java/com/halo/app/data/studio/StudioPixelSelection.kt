@@ -26,6 +26,15 @@ internal sealed interface StudioSelectionRequest {
     data class Wand(val seed: StudioArtPoint, val tolerance: Int, val contiguous: Boolean) : StudioSelectionRequest {
         init { require(tolerance in 0..100) }
     }
+    data class Sky(val seed: StudioArtPoint?, val tolerance: Int) : StudioSelectionRequest {
+        init { require(tolerance in 0..100) }
+    }
+    data class Range(val samples: List<StudioArtPoint>, val tolerance: Int, val falloff: Int) : StudioSelectionRequest {
+        init { require(samples.size in 1..8 && tolerance in 0..100 && falloff in 0..100) }
+    }
+    data class Refine(val shift: Int) : StudioSelectionRequest {
+        init { require(shift in -50..50) }
+    }
     data class Subject(val refine: Int, val seed: StudioArtPoint? = null) : StudioSelectionRequest {
         init { require(refine in 0..10) }
     }
@@ -72,13 +81,16 @@ internal class StudioPixelMask(val width: Int, val height: Int, private val cove
 }
 
 internal suspend fun studioPixelMask(
-    source: Bitmap, request: StudioSelectionRequest, feather: Int, artboardEdge: Int,
+    source: Bitmap, request: StudioSelectionRequest, feather: Int, artboardEdge: Int, previous: StudioPixelMask? = null,
 ): StudioPixelMask? {
     require(feather in 0..200 && artboardEdge > 0)
     val width = source.width
     val height = source.height
     val coverage = when (request) {
         is StudioSelectionRequest.Marquee, is StudioSelectionRequest.Lasso -> shapeCoverage(width, height, request)
+        is StudioSelectionRequest.Range -> colourRangeCoverage(source.pixels(), width, height, request)
+        is StudioSelectionRequest.Sky -> skyCoverage(source.pixels(), width, height, request) ?: return null
+        is StudioSelectionRequest.Refine -> refineCoverage(previous, width, height, request.shift, artboardEdge) ?: return null
         is StudioSelectionRequest.Wand -> wandCoverage(source.pixels(), width, height, request)
         is StudioSelectionRequest.Subject -> subjectCoverage(source.pixels(), width, height, request) ?: return null
     }
@@ -231,7 +243,7 @@ private suspend fun studioForegroundComponent(
     return ByteArray(foreground.size).also { coverage -> component.forEach { coverage[it] = -1 } }
 }
 
-private suspend fun floodStudioPixels(
+internal suspend fun floodStudioPixels(
     width: Int, height: Int, seeds: IntArray, allowed: (Int) -> Boolean, accept: (Int) -> Unit,
 ) {
     val visited = BooleanArray(width * height)
@@ -281,10 +293,10 @@ private suspend fun featherCoverage(source: ByteArray, width: Int, height: Int, 
 }
 
 internal fun Bitmap.pixels(): IntArray = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
-private fun StudioArtPoint.index(width: Int, height: Int) =
+internal fun StudioArtPoint.index(width: Int, height: Int) =
     (y * height).toInt().coerceIn(0, height - 1) * width + (x * width).toInt().coerceIn(0, width - 1)
 
-private fun studioPixelDistance(a: Int, b: Int): Int {
+internal fun studioPixelDistance(a: Int, b: Int): Int {
     val alpha = abs(Color.alpha(a) - Color.alpha(b))
     val weight = minOf(Color.alpha(a), Color.alpha(b))
     return maxOf(alpha, maxOf(abs(Color.red(a) - Color.red(b)), abs(Color.green(a) - Color.green(b)),

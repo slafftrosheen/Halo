@@ -29,6 +29,7 @@ internal data class HaloFocusSession(
     val quietRequested: Boolean,
     val quietApplied: Boolean = false,
     val rest: Boolean = false,
+    val goal: String? = null,
 ) {
     fun left(now: Long = SystemClock.elapsedRealtime()) = (deadlineElapsed - now).coerceAtLeast(0)
 }
@@ -37,6 +38,7 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
     private val disk = context.getSharedPreferences("halo_focus_v1", Context.MODE_PRIVATE)
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(read())
+    private var lastEnded: String? = null
     val state = mutable.asStateFlow()
     private val boot get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
@@ -54,7 +56,7 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
         if (minutes !in 1..120) return null
         return HaloFocusSession(id, disk.getLong("started", 0), disk.getLong("deadline", 0), minutes,
             disk.getInt("boot", -1), disk.getBoolean("quiet", false), disk.getBoolean("quietApplied", false),
-            disk.getBoolean("rest", false))
+            disk.getBoolean("rest", false), disk.getString("goal", null))
     }
 
     suspend fun current(): HaloFocusSession? = withContext(Dispatchers.IO) {
@@ -65,8 +67,9 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
         }
     }
 
-    suspend fun start(minutes: Int, quiet: Boolean, rest: Boolean = false): HaloFocusSession = withContext(Dispatchers.IO) {
+    suspend fun start(minutes: Int, quiet: Boolean, rest: Boolean = false, goal: String? = null): HaloFocusSession = withContext(Dispatchers.IO) {
         require(minutes in 1..120)
+        val task = goal?.trim()?.also { require(!rest && it.length in 1..160 && it.none(Char::isISOControl)) }
         mutex.withLock {
             val family = requireAdultToolkit(context)
             val former = mutable.value
@@ -75,7 +78,7 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
             val duration = TimeUnit.MINUTES.toMillis(minutes.toLong())
             val requested = quiet && !rest && Build.VERSION.SDK_INT >= 29
             val session = HaloFocusSession(UUID.randomUUID().toString(), System.currentTimeMillis(),
-                SystemClock.elapsedRealtime() + duration, minutes, boot, requested, rest = rest)
+                SystemClock.elapsedRealtime() + duration, minutes, boot, requested, rest = rest, goal = task)
             // Schedule recovery before enabling an app-owned interruption rule.
             val work = OneTimeWorkRequestBuilder<HaloFocusEndWorker>()
                 .setInputData(workDataOf("version" to session.version))
@@ -85,7 +88,7 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
             requireAdultToolkit(context, family)
             check(disk.edit().putString("id", session.version).putLong("started", session.startedAt)
                 .putLong("deadline", session.deadlineElapsed).putInt("minutes", minutes).putInt("boot", session.boot)
-                .putBoolean("quiet", requested).putBoolean("rest", rest).commit())
+                .putBoolean("quiet", requested).putBoolean("rest", rest).putString("goal", task).commit())
             mutable.value = session
             val applied = if (requested) runCatching { NativeDndController(context, focus = true).request(true).acknowledged }
                 .getOrDefault(false) else false
@@ -112,6 +115,25 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
         }
     }
 
+    /** A timer may expire while its finish review is still open. Keep only the reviewed line. */
+    suspend fun finishReview(version: String, note: String?, expectedLastNote: String?): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            requireAdultToolkit(context)
+            val session = mutable.value
+            if (session != null) {
+                if (session.version != version || session.rest) return@withLock false
+            } else if (lastEnded != version) return@withLock false
+            if (!note.isNullOrBlank()) {
+                val journal = com.halo.app.everyday.briefing.DayReportSettings.get(context)
+                if (journal.focusNote.value?.sessionId != expectedLastNote) return@withLock false
+                journal.keepFocusNote(version, note)
+            }
+            if (session != null) stopLocked(session)
+            lastEnded = null
+            true
+        }
+    }
+
     private fun stopLocked(session: HaloFocusSession) {
         if (session.quietRequested) {
             try { NativeDndController(context, focus = true).request(false) }
@@ -123,6 +145,7 @@ internal class HaloFocusOwner private constructor(private val context: Context) 
                 .recordFocus(session.version, session.startedAt, session.startedAt + duration)
         }
         check(disk.edit().clear().commit()) { "Could not end focus" }
+        lastEnded = session.version.takeUnless { session.rest }
         mutable.value = null
         com.halo.app.nativeactions.EverydayWidgetUpdates.enqueue(context)
     }

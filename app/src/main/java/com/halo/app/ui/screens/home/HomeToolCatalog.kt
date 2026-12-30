@@ -144,7 +144,7 @@ internal object HomeToolCatalog {
         HomeToolDescriptor("work.image_read", HomeToolGroup.WORK, R.string.home_tool_image_read, R.string.home_tool_image_read_detail,
             HomeToolAction.ATTACH),
         HomeToolDescriptor("work.files", HomeToolGroup.WORK, R.string.file52_title, R.string.file52_local_scope,
-            HomeToolAction.FILE_TOOLS, setOf("halo_file_tool_capabilities", "halo_text_edit", "halo_image_transform", "halo_pdf_annotation_create")),
+            HomeToolAction.FILE_TOOLS, setOf("halo_file_tool_capabilities", "halo_text_edit", "halo_image_transform", "halo_video_trim", "halo_pdf_page_copy", "halo_pdf_annotation_create")),
         HomeToolDescriptor("phone.timer", HomeToolGroup.WORK, R.string.home_tool_timer, R.string.home_tool_timer_detail,
             HomeToolAction.TIMER, setOf("halo_organizer_create")),
         HomeToolDescriptor("phone.apps", HomeToolGroup.PHONE, R.string.home_tool_apps, R.string.home_tool_apps_detail,

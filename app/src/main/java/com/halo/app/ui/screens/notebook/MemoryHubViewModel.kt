@@ -86,7 +86,9 @@ class MemoryHubViewModel(
                 MemorySort.USED -> filtered.sortedByDescending { it.usageCount }
                 MemorySort.LAST_USED -> filtered.sortedByDescending { it.lastUsedAt ?: Long.MIN_VALUE }
             }
-            MemoryHubState(sorted.take(100).map { record -> MemoryPresentation.item(record,
+            val pins = metadata.pinnedIds()
+            val ordered = if (filters.query.isBlank() && pins.isNotEmpty()) sorted.sortedByDescending { it.id in pins } else sorted
+            MemoryHubState(ordered.take(100).map { record -> MemoryPresentation.item(record,
                 record.scopeId?.let { scopeName(record.scope, it) }) }, safe.size, false,
                 filters.query, filters.group, filters.scope, filters.sort,
                 pages = safe, pageMetadata = metadata).also { lastLoaded = it }
@@ -120,6 +122,15 @@ class MemoryHubViewModel(
         catch (_: Exception) { error.value = failure }
         finally { mutableBusy.value = false }
     }
+    internal suspend fun verifyFacts(pages: List<MemoryRecord>) {
+        check(pages.isNotEmpty() && pages.all { it.matchesReview(memories.getMemory(it.id)) })
+    }
+    internal fun forgetReviewed(pages: List<MemoryRecord>, verify: () -> Unit, done: () -> Unit) =
+        runAction("Could not save. Review the content, scope and available evidence, then try again.") {
+            check(memories.forgetReviewed(pages, verify))
+            withContext(Dispatchers.Main.immediate) { done() }
+        }
+
     fun linkPage(source: MemoryRecord, target: MemoryRecord, linked: Boolean) = runAction("Could not change the link. Reopen the pages and try again.") {
         check(memories.linkPage(source.id, source.updatedAt, target.id, target.updatedAt, linked))
     }

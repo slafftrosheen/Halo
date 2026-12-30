@@ -10,12 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -31,50 +28,11 @@ import com.halo.app.language.uiText
 import kotlin.math.roundToInt
 
 @Composable
-internal fun CanvasVisualShapeContent(shape: CanvasVisualShape, modifier: Modifier = Modifier) {
-    val line = MaterialTheme.colorScheme.onSurfaceVariant
+internal fun CanvasVisualShapeContent(shape: CanvasVisualShape, modifier: Modifier = Modifier, boardWidth: Float? = null) {
+    val line = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Canvas(modifier) {
-        val stroke = shape.outline.dp.toPx()
-        val inset = (stroke / 2f + 1.dp.toPx()).coerceAtMost(minOf(size.width, size.height) / 3f)
-        val rect = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f))
-        val origin = Offset(inset, inset)
-        val fill = shape.fill?.let(::Color)
-        when (shape.kind) {
-            CanvasShapeKind.RECTANGLE -> {
-                val radius = CornerRadius(shape.corner.dp.toPx().coerceAtMost(minOf(rect.width, rect.height) / 2f))
-                if (fill != null) drawRoundRect(fill, origin, rect, radius)
-                if (stroke > 0) drawRoundRect(line, origin, rect, radius, style = Stroke(stroke))
-            }
-            CanvasShapeKind.ELLIPSE -> {
-                if (fill != null) drawOval(fill, origin, rect)
-                if (stroke > 0) drawOval(line, origin, rect, style = Stroke(stroke))
-            }
-            CanvasShapeKind.DIAMOND, CanvasShapeKind.ARROW -> {
-                val x = inset
-                val y = inset
-                val w = rect.width
-                val h = rect.height
-                val path = Path().apply {
-                    if (shape.kind == CanvasShapeKind.DIAMOND) {
-                        moveTo(x + w / 2, y)
-                        lineTo(x + w, y + h / 2)
-                        lineTo(x + w / 2, y + h)
-                        lineTo(x, y + h / 2)
-                    } else {
-                        moveTo(x, y + h * .32f)
-                        lineTo(x + w * .60f, y + h * .32f)
-                        lineTo(x + w * .60f, y)
-                        lineTo(x + w, y + h / 2)
-                        lineTo(x + w * .60f, y + h)
-                        lineTo(x + w * .60f, y + h * .68f)
-                        lineTo(x, y + h * .68f)
-                    }
-                    close()
-                }
-                if (fill != null) drawPath(path, fill)
-                if (stroke > 0) drawPath(path, line, style = Stroke(stroke))
-            }
-        }
+        val scale = boardWidth?.takeIf { it > 0f }?.let { size.width / it } ?: density
+        drawIntoCanvas { drawCanvasShape(it.nativeCanvas, shape, size.width, size.height, scale, line) }
     }
 }
 
@@ -135,11 +93,12 @@ internal fun CanvasFrameDialog(ready: Boolean, onInsert: (String, CanvasFramePre
 internal fun CanvasPresentDialog(state: CanvasEditorUiState, onDismiss: () -> Unit) {
     val frames = remember(state.nodes) { state.nodes.filter { it.type == CanvasNodeType.FRAME }.sortedBy { it.zIndex } }
     if (frames.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
-    var page by remember { mutableIntStateOf(0) }
+    var page by remember { mutableIntStateOf(frames.indexOfFirst { it.id == state.selectedNodeId }.coerceAtLeast(0)) }
     val current = page.coerceIn(frames.indices)
     val frame = frames[current]
     val cards = remember(frame, state.nodes) { state.nodes.filter { !it.type.isCanvasContainer() && frame.containsCenter(it) }.sortedBy { it.zIndex } }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -156,11 +115,11 @@ internal fun CanvasPresentDialog(state: CanvasEditorUiState, onDismiss: () -> Un
                         } }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                com.halo.app.ui.instruments.EditorStrip {
+                    TextButton(onClick = onDismiss) { Text(uiText("Close")) }
                     TextButton(onClick = { page = current - 1 }, enabled = current > 0) { Text(uiText("Previous")) }
                     Text(uiText("%1\$d of %2\$d", current + 1, frames.size))
                     TextButton(onClick = { page = current + 1 }, enabled = current < frames.lastIndex) { Text(uiText("Next")) }
-                    TextButton(onClick = onDismiss) { Text(uiText("Close")) }
                 }
             }
         }
@@ -168,9 +127,9 @@ internal fun CanvasPresentDialog(state: CanvasEditorUiState, onDismiss: () -> Un
 }
 
 @Composable
-private fun CanvasPresentedCard(card: CanvasNode, state: CanvasEditorUiState, modifier: Modifier) {
+internal fun CanvasPresentedCard(card: CanvasNode, state: CanvasEditorUiState, modifier: Modifier) {
     when (card.type) {
-        CanvasNodeType.SHAPE -> CanvasVisualShapeContent(CanvasVisualShape.decode(card.text) ?: CanvasVisualShape(), modifier)
+        CanvasNodeType.SHAPE -> CanvasVisualShapeContent(CanvasVisualShape.decode(card.text) ?: CanvasVisualShape(), modifier, card.width)
         CanvasNodeType.SKETCH -> CanvasSketchPreview(card.text, modifier)
         else -> {
             val file = card.refObjectId?.let { state.files[it] }

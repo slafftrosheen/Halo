@@ -47,6 +47,43 @@ class WorkspaceFileEditingActionsTest {
             }
         }
     }
+    @Test fun preciseMasksRejectInvalidBoundsAndNeedReviewAfterUndoOrRedo() {
+        fun mask(vararg fields: String) = com.halo.app.cross.maskBounds(fields.toList(), 640, 480)
+        val corner = requireNotNull(mask("639", "479", "1", "1"))
+        assertEquals(android.graphics.Rect(639, 479, 640, 480), corner)
+        assertNull(mask("1", "1", "640", "480"))
+        assertNull(mask("-1", "1", "10", "20"))
+        assertNull(mask("630", "0", "2147483647", "40"))
+        val page = com.halo.app.cross.PageMasks(reviewed = true)
+        val changed = page.edit(listOf(corner))
+        assertFalse(changed.reviewed)
+        val undone = changed.copy(reviewed = true).undo()
+        assertTrue(undone.areas.isEmpty())
+        assertFalse(undone.reviewed)
+        val restored = undone.copy(reviewed = true).redo()
+        assertEquals(listOf(corner), restored.areas)
+        assertFalse(restored.reviewed)
+        assertTrue(undone.edit(listOf(android.graphics.Rect(1, 2, 8, 8))).future.isEmpty())
+    }
+
+    @Test fun orderedPdfCopiesRetainRotationsAndRejectAmbiguousInput() {
+        WorkspaceFileToolsFixture().use { f ->
+            val editor = WorkspaceFileEditingActions(f.tools)
+            fun page(n: Number, turns: Number = 0) = mapOf("page" to n, "quarterTurns" to turns)
+            val plan = editor.pdfCopyOrder(listOf(page(5, 1), page(1), page(3)))
+            assertEquals(plan, PdfCopyOrder().arrange(listOf(5, 1, 3)).rotate(5))
+            val arranged = plan.move(5, 1).rotate(5)
+            assertEquals(listOf(1, 5, 3), arranged.numbers)
+            assertEquals(2, arranged.pages[1].quarterTurns)
+            assertEquals(listOf(PdfCopyPage(5, 2), PdfCopyPage(3)), arranged.included(listOf(5, 3)))
+            assertThrows(IllegalArgumentException::class.java) { arranged.included(listOf(3, 5)) }
+            for (bad in listOf(emptyList(), listOf(page(1), page(1, 1)), listOf(page(2, 4)),
+                listOf(page(1.5)), listOf(page(0)), listOf(page(1) + ("mask" to 1)), (1..7).map { page(it) })) {
+                assertThrows(IllegalArgumentException::class.java) { editor.pdfCopyOrder(bad) }
+            }
+        }
+    }
+
     @Test fun sheetIndexAndHandoffFollowRealEditsAndLifecycle() = runBlocking {
         WorkspaceFileToolsFixture().use { f ->
             val sheet = f.text.create("Budget", WorkspaceTextFormat.CSV, "Name,Amount\r\nTrip,42")

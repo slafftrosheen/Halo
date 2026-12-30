@@ -68,10 +68,18 @@ interface MemoryPagesDao {
     suspend fun deleteTagsFor(id: String)
 }
 
+// A regular page tag keeps pins portable and removable by the existing page tools.
+internal const val MEMORY_PIN = "Halo pinned"
+
+internal fun MemoryRecord.matchesReview(current: MemoryRecord?): Boolean =
+    current != null && isMemoryPage() && current.isMemoryPage() &&
+        copy(usageCount = current.usageCount, lastUsedAt = current.lastUsedAt) == current
+
 data class MemoryPageMetadata(
     val links: List<MemoryPageLinkEntity> = emptyList(),
     val tags: List<MemoryPageTagEntity> = emptyList(),
 ) {
+    fun pinnedIds() = tags.filter { it.key == MEMORY_PIN.lowercase(Locale.ROOT) }.mapTo(mutableSetOf()) { it.memoryId }
     fun tagsOf(id: String) = tags.filter { it.memoryId == id }
 }
 

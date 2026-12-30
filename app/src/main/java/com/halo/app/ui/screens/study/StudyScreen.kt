@@ -131,14 +131,27 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
     onOpenCourseLesson: ((String) -> Unit)? = null,
     startingCardId: String? = null,
     rehearsalFamily: com.halo.app.ui.screens.kids.KidsPreferences? = null,
+    onExamPlanSaved: ((String, java.time.Instant) -> Unit)? = null,
     onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var presentation by remember(presentationStorage) { mutableStateOf(StudyPresentation.load(presentationStorage)) }
     val attemptStarter = uiText("I think the answer is... because...")
     val questionStarter = uiText("Can you explain this with an example?")
     var showMenu by remember { mutableStateOf(false) }
-    var listenMode by remember { mutableStateOf(false) }
-    if (listenMode) StudyListenMode(state, viewModel) { listenMode = false }
+    val lessonScroll = rememberScrollState()
+    val practiceScroll = rememberScrollState()
+    var listenMode by rememberSaveable { mutableStateOf(false) }
+    var listened by rememberSaveable { mutableStateOf<String?>(null) }
+    if (listenMode) StudyListenMode(state, viewModel, listened, { listened = it }) { listenMode = false }
+    var deck by rememberSaveable { mutableStateOf<StudyDeckPanel?>(null) }
+    var ladder by rememberSaveable { mutableStateOf(false) }
+    var materialFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    var examAuthority by remember { mutableStateOf<Long?>(null) }
+    val adultLesson = if (rehearsalFamily != null) {
+        val ready by rehearsalFamily.loadedState.collectAsStateWithLifecycle()
+        val kids by rehearsalFamily.enabled.collectAsStateWithLifecycle()
+        ready && !kids && state.session?.learnerLevel == com.halo.sdk.runtime.study.StudyLearnerLevel.ADULT
+    } else false
     var showDetails by rememberSaveable { mutableStateOf(false) }
     var detailsTab by rememberSaveable { mutableStateOf("Material") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -172,6 +185,27 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
     var practiceOpen by rememberSaveable { mutableStateOf(false) }
     val pageActionsReady = state.session != null && !state.loading && state.unavailable == null &&
         !state.isGenerating && !state.isSubmitting && state.comparingCards.isEmpty()
+    if (ladder) StudyHelpOptions(state, viewModel) { ladder = false }
+    if (adultLesson && rehearsalFamily != null && onExamPlanSaved != null) examAuthority?.let { revision ->
+        LessonExamPlan(state, rehearsalFamily, revision, { examAuthority = null }) { id, start ->
+            examAuthority = null
+            onExamPlanSaved(id, start)
+        }
+    }
+    deck?.let { panel ->
+        StudyDeckReview(viewModel, state, panel, close = { deck = null },
+            reviewDue = {
+                deck = null
+                practiceOpen = false
+                skippedReviewIds = emptyList()
+                focusedReview = true
+            }, sourceDetails = { id ->
+                deck = null
+                materialFocus = id
+                detailsTab = "Material"
+                showDetails = true
+            }, openPractice = { deck = null; focusedReview = false; practiceOpen = true })
+    }
     val exitScope = rememberCoroutineScope()
     val dynamicCardTarget = remember { BringIntoViewRequester() }
     var leaving by remember(viewModel) { mutableStateOf(false) }
@@ -284,7 +318,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
             stringResource(com.halo.app.R.string.zone5_guide_study), state.session != null && !state.loading)),
         completedGuideIds = if (state.session != null && !state.loading) setOf("study-new.v1", "study-material.v1") else emptySet(),
         guidanceBlocked = !pageActionsReady || showComposer || showDetails || showMenu || showPresentation || showCourseOutline ||
-            confirmDelete || state.reader?.speaking == true,
+            confirmDelete || deck != null || listenMode || ladder || examAuthority != null || state.reader?.speaking == true,
         canonicalToolIds = listOf("halo_study_current", "halo_study_state", "halo_study_session_action",
             "halo_study_card_create", "halo_study_card_edit", "halo_study_card_accept", "halo_study_card_review"),
         defaultDisabledActionReason = stringResource(when {
@@ -428,7 +462,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
                         HaloTextField(findQuery, { findQuery = it.take(200) }, label = { Text(uiText("Find in material (text only)")) }, kind = VoiceFieldKind.SEARCH, maxChars = 200)
                         TextButton({ viewModel.findInMaterial(findQuery) }) { StudyActionLabel(HaloGlyph.SEARCH, "Find passage") }
                     }
-                    state.sources.forEach { source ->
+                    state.sources.sortedBy { it.objectId != materialFocus }.forEach { source ->
                         SourceCard(source, state, viewModel, onOpenSource)
                         if (source.resolved is ResolvedStudySource.Visual || source.resolved is ResolvedStudySource.Pdf) {
                             FilterChip(state.activeVisualId == source.objectId || (state.activeVisualId == null && state.sources.count { it.resolved is ResolvedStudySource.Visual || it.resolved is ResolvedStudySource.Pdf } == 1),
@@ -533,12 +567,40 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
             },
         )
 
+        fun showDeck(panel: StudyDeckPanel) {
+            viewModel.stopReading("Changed Study view")
+            deck = panel
+        }
         com.halo.app.ui.instruments.HaloInstrumentBar("study", mapOf(
+            "study.spaced_review" to com.halo.app.ui.instruments.HaloInstrumentAction(
+                { showDeck(StudyDeckPanel.SPACED) }, pageActionsReady && acceptedCards.isNotEmpty(),
+                selected = deck == StudyDeckPanel.SPACED, unavailableReason = R.string.editor_study_need),
+            "study.practice_sets" to com.halo.app.ui.instruments.HaloInstrumentAction(
+                { showDeck(StudyDeckPanel.SETS) }, pageActionsReady && acceptedCards.isNotEmpty(),
+                selected = deck == StudyDeckPanel.SETS, unavailableReason = R.string.editor_study_need),
+            "study.source_cards" to com.halo.app.ui.instruments.HaloInstrumentAction(
+                { showDeck(StudyDeckPanel.SOURCES) }, pageActionsReady && state.sources.isNotEmpty(),
+                selected = deck == StudyDeckPanel.SOURCES, unavailableReason = R.string.editor_study_need_source),
+            "study.coach_ladder_view" to com.halo.app.ui.instruments.HaloInstrumentAction({ ladder = true },
+                pageActionsReady && !state.isFinished, selected = ladder, unavailableReason = R.string.action_finished),
+            "study.listen_mode" to com.halo.app.ui.instruments.HaloInstrumentAction({
+                viewModel.stopReading("Listen mode opened")
+                listenMode = true
+            }, pageActionsReady && state.turns.any { it.failure == null && it.text.isNotBlank() },
+                selected = listenMode, unavailableReason = R.string.editor_study_need_turn),
+            "study.exam_plan" to com.halo.app.ui.instruments.HaloInstrumentAction({
+                exitScope.launch {
+                    if (viewModel.keepBeforeLeaving()) {
+                        viewModel.stopReading("Changed Study view")
+                        examAuthority = runCatching { rehearsalFamily?.adultActionRevision() }.getOrNull()
+                    }
+                }
+            }, adultLesson && pageActionsReady && onExamPlanSaved != null, unavailableReason = R.string.editor_study_need_adult),
             "study.course_outline" to com.halo.app.ui.instruments.HaloInstrumentAction({ showCourseOutline = true },
                 pageActionsReady && onOpenCourseLesson != null),
             "study.lesson_view" to com.halo.app.ui.instruments.HaloInstrumentAction({ showPresentation = true }, pageActionsReady),
             "study.flashcards" to com.halo.app.ui.instruments.HaloInstrumentAction({
-                viewModel.stopReading("Changed Study view"); practiceOpen = false; focusedReview = true
+                viewModel.stopReading("Changed Study view"); practiceOpen = false; skippedReviewIds = emptyList(); focusedReview = true
             }, pageActionsReady && state.dueReviewItems.isNotEmpty(), focusedReview),
             "study.quiz" to com.halo.app.ui.instruments.HaloInstrumentAction({
                 viewModel.stopReading("Changed Study view"); focusedReview = false; practiceOpen = true
@@ -658,7 +720,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
         }
 
         if (practiceOpen) {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(practiceScroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Zone5ActionButton(uiText("Back to tutor"), "action_back", onClick = backFromLesson)
                 PracticeSection(state, viewModel)
             }
@@ -788,7 +850,7 @@ fun StudyScreen(viewModel: StudyViewModel, onOpenSource: (String) -> Unit = {}, 
             return@Column
         }
 
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(lessonScroll)) {
             if (state.turns.any { it.failure == null && it.text.isNotBlank() })
                 OutlinedButton(onClick = { viewModel.stopReading("Listen mode opened"); listenMode = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("Listen to this lesson")) }
@@ -1702,7 +1764,7 @@ private fun PracticeItemRow(
  * a stricter target means shorter gaps and more reviews.
  */
 @Composable
-private fun ReviewIntensityRow(intensity: StudyReviewIntensity, viewModel: StudyViewModel) {
+internal fun ReviewIntensityRow(intensity: StudyReviewIntensity, viewModel: StudyViewModel) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

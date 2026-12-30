@@ -51,7 +51,7 @@ internal fun zone5ActionIconId(action: HaloOrbContextAction): String = when (act
     "page.notebook.continue", "page.studio.continue" -> "library_open"
     "page.note.undo", "page.canvas.undo", "page.studio.undo", "page.look.undo",
     "page.clocks.undo", "page.organizer.undo" -> "action_undo"
-    "page.studio.redo", "page.note.redo" -> "action_redo"
+    "page.studio.redo", "page.note.redo", "page.canvas.redo" -> "action_redo"
     "page.canvas.connect" -> "action_link"
     "page.canvas.cancel-connect", "page.private_chat.close" -> "action_close"
     "page.canvas.done-connect", "page.look.apply", "page.study.finish" -> "action_check"

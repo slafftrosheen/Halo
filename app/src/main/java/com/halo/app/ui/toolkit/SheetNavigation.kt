@@ -203,15 +203,15 @@ internal fun SheetNavigator(
 @Composable
 internal fun SheetFinder(table: WorkspaceCsv, visibleRows: List<Int>, enabled: Boolean,
     dismiss: () -> Unit, onJump: (HaloSheetCell) -> Unit) {
-    SheetFinder(table, visibleRows, enabled, dismiss, null, null, onJump)
+    SheetFinder(table, visibleRows, enabled, dismiss, null, null, onJump = onJump)
 }
 
 @Composable
 internal fun SheetFinder(table: WorkspaceCsv, visibleRows: List<Int>, enabled: Boolean,
     dismiss: () -> Unit, rule: HaloSheetEntryRule?,
-    onRange: ((SheetAddressRange) -> Unit)?, onJump: (HaloSheetCell) -> Unit) {
+    onRange: ((SheetAddressRange) -> Unit)?, showIssues: Boolean = false, onJump: (HaloSheetCell) -> Unit) {
     var query by remember { mutableStateOf("") }
-    var issuesOnly by remember { mutableStateOf(false) }
+    var issuesOnly by remember(showIssues) { mutableStateOf(showIssues) }
     val term = query.trim()
     val visible = remember(visibleRows) { visibleRows.toHashSet() }
     val filtered = visible.size < table.rows.size

@@ -6,11 +6,22 @@ import java.util.UUID
 data class CanvasDrawingDraft(val nodeId: String?, val kind: String, val original: String,
     val sketch: String = "", val pages: Map<Int, String> = emptyMap(), val page: Int = 1, val fileVersion: String? = null,
     /** A new completed editor draft has its own identity even when its ink repeats an older edit. */
-    val receiptId: String? = UUID.randomUUID().toString()) {
+    val receiptId: String? = UUID.randomUUID().toString(), val sourceId: String? = null) {
     /** A draft cannot acquire a newer source identity merely by reopening its editor. */
     fun matchesSource(sourceNodeId: String?, sourceKind: String, sourceOriginal: String,
         sourceFileVersion: String? = null): Boolean =
         nodeId == sourceNodeId && kind == sourceKind && original == sourceOriginal && fileVersion == sourceFileVersion
+
+    internal fun sheetsInOrder(): List<Pair<Int, String>> = buildList {
+        if (kind == "sketch") add(1 to sketch)
+        pages.toSortedMap().forEach { (number, source) -> add(number to source) }
+    }
+
+    /** Blank and erased pages stay blank. A corrupt page must fail the whole rescue. */
+    internal fun markedSheets(): List<String> = sheetsInOrder().mapNotNull { (_, encoded) ->
+        val drawing = requireNotNull(com.halo.sdk.runtime.ink.InkCodec.decode(encoded))
+        encoded.takeIf { drawing.strokes.isNotEmpty() }
+    }
 
     fun encode(): String {
         val maxPages = if (kind == "sketch") com.halo.app.ui.canvas.v13.InkSheets.MAX_SHEETS - 1 else CanvasFileMarkupCodec.MAX_PAGES
@@ -23,7 +34,7 @@ data class CanvasDrawingDraft(val nodeId: String?, val kind: String, val origina
         require(receiptId == null || RECEIPT_PATTERN.matches(receiptId))
         return JSONObject().put("format", if (receiptId == null) "canvas-drawing:v1" else "canvas-drawing:v2")
             .put("receiptId", receiptId).put("nodeId", nodeId).put("kind", kind)
-            .put("fileVersion", fileVersion).put("original", original).put("sketch", sketch).put("page", page)
+            .put("sourceId", sourceId).put("fileVersion", fileVersion).put("original", original).put("sketch", sketch).put("page", page)
             .put("pages", JSONObject(pages.mapKeys { it.key.toString() })).toString()
             .also { require(it.length <= if (kind == "sketch" && pages.isNotEmpty()) MAX_STORED_CHARS else LEGACY_MAX_CHARS) }
     }
@@ -43,7 +54,8 @@ data class CanvasDrawingDraft(val nodeId: String?, val kind: String, val origina
             val receipt = if (format == "canvas-drawing:v2") json.getString("receiptId") else null
             val pages = json.getJSONObject("pages")
             CanvasDrawingDraft(json.optString("nodeId").takeIf { it.isNotBlank() && it != "null" }, json.getString("kind"),
-                json.getString("original"), json.getString("sketch"), pages.keys().asSequence().associate { it.toInt() to pages.getString(it) }, json.getInt("page"), json.optString("fileVersion").takeIf { it.isNotBlank() && it != "null" }, receipt)
+                json.getString("original"), json.getString("sketch"), pages.keys().asSequence().associate { it.toInt() to pages.getString(it) }, json.getInt("page"), json.optString("fileVersion").takeIf { it.isNotBlank() && it != "null" }, receipt,
+                json.optString("sourceId").takeIf { it.isNotBlank() && it != "null" })
                 .also { it.encode() }
         }.getOrNull()
     }

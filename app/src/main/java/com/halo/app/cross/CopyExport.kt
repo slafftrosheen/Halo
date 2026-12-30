@@ -24,7 +24,7 @@ private class PendingCopy(val authority: HaloRecordAuthority, val bytes: ByteArr
 @Composable
 internal fun ExportCopy(bytes: ByteArray?, name: String, mime: String, source: Uri? = null,
     label: String = "Save a copy",checkSource: () -> Unit = {},onBusy: (Boolean) -> Unit = {},
-    originals: Set<Uri> = emptySet(),checkRevision: suspend () -> Unit = {}) {
+    originals: Set<Uri> = emptySet(),checkBoundary: suspend () -> Unit = {},checkRevision: suspend () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PendingCopy?>(null) }
@@ -48,6 +48,8 @@ internal fun ExportCopy(bytes: ByteArray?, name: String, mime: String, source: U
                             checkRevision()
                             ticket.authority.verify(context,Graph.haloPause)
                         }
+                        verify()
+                        checkBoundary()
                         verify()
                         require(uri.scheme == "content" && uri != source && uri !in originals)
                         requireNotNull(resolver.openOutputStream(uri,"wt")).use { stream ->
@@ -74,6 +76,8 @@ internal fun ExportCopy(bytes: ByteArray?, name: String, mime: String, source: U
                                 require(input.read() == -1)
                             }
                         }.isSuccess
+                        verify()
+                        checkBoundary()
                         verify()
                         if (checked) "Copy verified" else "Written. Check the destination before using the copy."
                     }

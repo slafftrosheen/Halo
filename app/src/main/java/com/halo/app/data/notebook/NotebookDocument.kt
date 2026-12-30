@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -216,6 +217,49 @@ class NotebookDocumentRepository(
     suspend fun load(noteId: String): NotebookDocument? =
         dao.getDocument(noteId)?.toDocument(dao.getBlocks(noteId).map(NoteBlockEntity::toDomain))
 
+    /** Read a consistent saved comparison without migrating, repairing or changing the other note. */
+    internal fun observeForComparison(noteId: String): Flow<NotebookDocument?> =
+        observe(noteId).map {
+            database.withTransaction {
+                val value = load(noteId) ?: return@withTransaction null
+                if (value.lifecycle != WorkspaceLifecycle.ACTIVE) return@withTransaction null
+                if (value.blocks.isNotEmpty()) return@withTransaction value.takeIf {
+                    it.blocks.size <= DocumentReducer.MAX_BLOCKS && it.blocks.none { b -> b.language?.startsWith("halo-") == true }
+                }
+                val header = dao.getDocument(noteId) ?: return@withTransaction null
+                var count = 0
+                val parsed = NotebookDocumentCodec.parse(header.body) { "legacy-${count++}" }
+                value.copy(blocks = parsed.blocks).takeIf { parsed.sourceBlockCount <= DocumentReducer.MAX_BLOCKS }
+            }
+        }.distinctUntilChanged()
+
+    /** Create and initialize in the same Room transaction. Treat generated Markdown as literal text:
+     * a model must not turn a guessed [[id]] into a live workspace link. */
+    internal suspend fun createReviewedText(
+        text: String, create: suspend (String) -> String,
+    ): String = database.withTransaction {
+        require(text.isNotBlank() && text.length <= 40_000)
+        val blocks = buildList {
+            var start = 0
+            while (start < text.length) {
+                var end = minOf(start + 12_000, text.length)
+                if (end < text.length && (text[end - 1].isHighSurrogate() ||
+                        (text[end - 1] == '\r' && text[end] == '\n'))) end--
+                add(NoteBlock(newId(), size, NoteBlockType.PARAGRAPH, text.substring(start, end)))
+                start = end
+            }
+        }
+        val body = NotebookDocumentCodec.serialize(blocks)
+        val id = create(body)
+        val header = checkNotNull(dao.getDocument(id))
+        check(header.revision == 1 && header.body == body && dao.count(id) == 0)
+        val timestamp = now()
+        dao.replaceBlocks(id, blocks.map { it.toEntity(id, timestamp) })
+        dao.updateDerivedBody(id, body, NotebookDocument.SCHEMA_VERSION)
+        check(load(id)?.blocks == blocks)
+        id
+    }
+
     /** Legacy body-only notes use the same canonical block initialization as the editor. */
     suspend fun loadLegacyDocument(noteId: String): NotebookDocument? {
         val row = dao.getDocument(noteId) ?: return null
@@ -274,7 +318,9 @@ class NotebookDocumentRepository(
         title: String? = null,
         acknowledgeDraftSequence: Long = 0L,
         pageSettings: NotePageSettings? = null,
+        reviewedVersion: NotebookDocument? = null,
     ): CommitOutcome = commitInternal(
+        reviewedVersion = reviewedVersion,
         noteId = noteId,
         expectedRevision = expectedRevision,
         title = title,
@@ -291,6 +337,7 @@ class NotebookDocumentRepository(
         acknowledgeDraftSequence: Long = 0L,
         pageSettings: NotePageSettings? = null,
         reviewTextEdits: Boolean,
+        reviewedVersion: NotebookDocument? = null,
         mutate: (List<NoteBlock>) -> List<NoteBlock>,
     ): CommitOutcome {
         return try {
@@ -302,9 +349,11 @@ class NotebookDocumentRepository(
                 }
                 val storedRevision = dao.getRevision(noteId)?.toLong()
                     ?: return@withTransaction CommitOutcome.Rejected(DocumentRejection.MISSING)
-                val storedBlocks = dao.getBlocks(noteId).map(NoteBlockEntity::toDomain)
-                val existingById = dao.getBlocks(noteId).associateBy { it.id }
-                if (storedRevision != expectedRevision) {
+                val rows = dao.getBlocks(noteId)
+                val storedBlocks = rows.map(NoteBlockEntity::toDomain)
+                val existingById = rows.associateBy { it.id }
+                if (storedRevision != expectedRevision ||
+                    (reviewedVersion != null && dao.getDocument(noteId)?.toDocument(storedBlocks) != reviewedVersion)) {
                     return@withTransaction CommitOutcome.Conflict(storedRevision)
                 }
                 if (storedRevision == 0L) return@withTransaction CommitOutcome.Rejected(DocumentRejection.MISSING)

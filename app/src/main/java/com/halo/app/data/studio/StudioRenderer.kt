@@ -178,8 +178,16 @@ class StudioRenderer(private val context: Context, private val files: WorkspaceF
             file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)) {
             "Image source changed. Reopen it before editing."
         }
-        val image = CanvasImageTools.stitchSource(context, file, preview)
+        var image = CanvasImageTools.stitchSource(context, file, preview)
         try {
+            if (layer.tone != null) {
+                if (!image.isMutable || image.config != Bitmap.Config.ARGB_8888) {
+                    val copy = checkNotNull(image.copy(Bitmap.Config.ARGB_8888, true))
+                    image.recycle()
+                    image = copy
+                }
+                layer.tone.applyTo(image)
+            }
             val scale = min(bounds.width() / image.width, bounds.height() / image.height)
             val width = image.width * scale; val height = image.height * scale
             val target = RectF(bounds.centerX() - width / 2, bounds.centerY() - height / 2,

@@ -105,7 +105,11 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var startTime by remember { mutableLongStateOf(0L) }
     var capturePaused by remember { mutableStateOf(false) }
     var elapsed by rememberSaveable { mutableIntStateOf(0) }
-    var captions by remember { mutableStateOf(emptyList<HaloRecordCaption>()) }
+    val transcript: RecordTranscriptDraft = androidx.lifecycle.viewmodel.compose.viewModel()
+    var captions by transcript.lines
+    var namesOpen by remember { mutableStateOf(false) }
+    var quotesOpen by remember { mutableStateOf(false) }
+    var quoteStart by remember { mutableStateOf<HaloRecordCaption?>(null) }
     var captionTranslation by remember { mutableStateOf<Pair<String, String>?>(null) }
     var translationSettings by remember { mutableStateOf(false) }
     var translationFrom by rememberSaveable { mutableStateOf("en") }
@@ -146,6 +150,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var speakerFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var choosingSpeaker by rememberSaveable { mutableStateOf(false) }
     var trimOpen by remember { mutableStateOf(false) }
+    var suggestedWindow by remember(draft?.file) { mutableStateOf<HaloRecordWindow?>(null) }
     var trimStartMs by rememberSaveable(draft?.file?.name) { mutableIntStateOf(0) }
     var trimEndMs by rememberSaveable(draft?.file?.name) { mutableIntStateOf(-1) }
     var exportOpen by remember { mutableStateOf(false) }
@@ -189,6 +194,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 }
                 verify()
                 preserveDraft = draft != null
+                quotesOpen = false
                 onOpen(route)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -246,6 +252,9 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         savedId = null
         status = null
         captions = emptyList()
+        namesOpen = false
+        quotesOpen = false
+        quoteStart = null
         captionAvailable = null
         speakerAvailable = null
         elapsed = 0
@@ -338,6 +347,10 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 captionDisplay.revoke()
+                if (suggestedWindow != null) {
+                    suggestedWindow = null
+                    trimOpen = false
+                }
                 displayChoice = null
                 showDisplays = false
             }
@@ -356,7 +369,10 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             setupJob?.cancel()
             session?.stop()
             transport.release()
-            if (!preserveDraft && activity?.isChangingConfigurations != true) draft?.file?.delete()
+            if (!preserveDraft && activity?.isChangingConfigurations != true) {
+                draft?.file?.delete()
+                transcript.lines.value = emptyList()
+            }
         }
     }
     LaunchedEffect(pause.version, profile) {
@@ -366,9 +382,12 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             setupJob?.cancel()
             transport.pause()
             trimOpen = false
+            suggestedWindow = null
             exportOpen = false
             chaptersOpen = false
             choosingSpeaker = false
+            quotesOpen = false
+            namesOpen = false
             markerEditor = false
             speedPanel = false
             searchingCaptions = false
@@ -412,6 +431,8 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     allowed()
                     val clip = File.createTempFile("voice-copy-", ".wav", source.file.parentFile).also { temporary = it }
                     clip.outputStream().buffered().use { writeHaloRecordWave(source, range, it, ::allowed) }
+                    val copied = minOf(range.endMs * 16, source.sampleCount) - range.startMs * 16
+                    check(clip.length() == 44L + copied * 2L && source.isCurrent())
                     clip
                 } else audio
                 allowed()
@@ -499,7 +520,9 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         preserveDraft = draft != null
         onOpen("planner")
     }
-    BindShellPageActions(ShellPageOwner("record", statusLabel = uiText(if (session != null) "Recording" else "On this phone")),
+    BindShellPageActions(ShellPageOwner("record", statusLabel = uiText(if (session != null) "Recording" else "On this phone"),
+        activeToolId = "record", canonicalToolIds = listOf("halo_record_status", "halo_record_stop",
+            "halo_record_window", "halo_record_review_trim")),
         listOf(
             ShellPageAction("page.record.primary", primaryTitle, if (session != null) HaloGlyph.STOP else HaloGlyph.RECORD, actionEnabled, primary),
             ShellPageAction("page.record.appearance", uiText("Customize"), HaloGlyph.SETTINGS, session == null) { showOptions = true },
@@ -531,6 +554,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     }
                 }),
                 "record.speed" to HaloInstrumentAction({ speedPanel = true }, draft != null && actionEnabled),
+                "record.speed_0_5_3" to HaloInstrumentAction({ speedPanel = true }, draft != null && actionEnabled),
                 "record.marker" to HaloInstrumentAction(::beginMarker, canAddMarker),
                 "record.chapters" to HaloInstrumentAction({ chaptersOpen = true }, suggestedChapters.isNotEmpty() && actionEnabled),
                 "record.transcript" to HaloInstrumentAction({ showCaptions = !showCaptions },
@@ -541,11 +565,17 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     searchingCaptions = !searchingCaptions || !showCaptions
                     showCaptions = true
                 }, reviewAllowed && activeCaptions.isNotEmpty(), selected = searchingCaptions && showCaptions),
+                "record.speaker_names" to HaloInstrumentAction({ transport.pause(); namesOpen = true },
+                    actionEnabled && draft != null && captions.any { it.speaker != null }),
+                "record.quotes" to HaloInstrumentAction({ transport.pause(); quoteStart = null; quotesOpen = true },
+                    actionEnabled && draft != null && activeCaptions.isNotEmpty()),
+                "record.word_search" to HaloInstrumentAction({ showCaptions = true; searchingCaptions = true },
+                    reviewAllowed && activeCaptions.isNotEmpty(), selected = searchingCaptions && showCaptions),
                 "record.in_short" to HaloInstrumentAction(::summarize,
                     draft != null && actionEnabled, working = busy == "Preparing a summary on this phone"),
                 "record.send_to_planner" to HaloInstrumentAction({ noteStep = RecordNoteStep.TASK },
                     tasks.isNotEmpty() && !recording && actionEnabled),
-                "record.trim" to HaloInstrumentAction({ transport.pause(); trimOpen = true }, exactAudio != null && actionEnabled,
+                "record.trim" to HaloInstrumentAction({ transport.pause(); suggestedWindow = null; trimOpen = true }, exactAudio != null && actionEnabled,
                     selected = restrictedRange != null),
                 "record.export" to HaloInstrumentAction({ exportOpen = true }, exactAudio != null && actionEnabled),
             ), primary = "record.record_pause")
@@ -617,7 +647,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             if (draft != null && !profile && !pause.paused) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (exactAudio != null) {
-                        OutlinedButton(onClick = { transport.pause(); trimOpen = true }, enabled = actionEnabled) {
+                        OutlinedButton(onClick = { transport.pause(); suggestedWindow = null; trimOpen = true }, enabled = actionEnabled) {
                             Text(stringResource(R.string.halo_record_trim_title))
                         }
                         OutlinedButton(onClick = { exportOpen = true }, enabled = actionEnabled) {
@@ -713,7 +743,12 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     clearSpeaker = { speakerFilter = null },
                     onPlay = { position -> transport.seek(position, play = true) },
                     currentStartMs = if (draft != null && actionEnabled) currentLine else null,
-                    onPause = if (transport.playing) transport::pause else null)
+                    onPause = if (transport.playing) transport::pause else null,
+                    onQuote = if (draft == null) null else { line ->
+                        transport.pause()
+                        quoteStart = line
+                        quotesOpen = true
+                    })
             }
             (busy ?: status)?.let { Text(uiText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             recordToolNotice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -728,6 +763,22 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = if (easy) 65.dp else 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (session != null) recordMint else recordSky,
                     contentColor = Color(0xFF173040))) { Text(primaryTitle) }
+        }
+    }
+
+    if (session == null && draft != null && !pause.paused && !profile) {
+        if (namesOpen) RecordSpeakerNames(captions, speakerPrefix, onClose = { namesOpen = false }) { updated ->
+            if (canRecord() && busy == null) {
+                captions = updated
+                namesOpen = false
+            }
+        }
+        if (quotesOpen) RecordQuoteReview(activeCaptions, quoteStart, speakerPrefix, busy != null, onClose = {
+            quotesOpen = false
+        }) { title, excerpt ->
+            if (canRecord() && busy == null && (exactAudio == null || exactAudio.isCurrent())) {
+                keepMeetingNotes(WorkspaceNoteDestination.NOTES, title, excerpt)
+            } else recordToolNotice = R.string.halo_record_trim_unavailable
         }
     }
 
@@ -799,14 +850,29 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 
     val activeAudio = exactAudio
     val activeWindow = selection
+    fun availableForTrim(): Boolean = activeAudio != null && draft?.file == activeAudio.file &&
+        busy == null && session == null && !stopping && !pause.paused && !profile &&
+        !namesOpen && !quotesOpen && !trimOpen && !exportOpen && !chaptersOpen && !confirmDiscard &&
+        !showOptions && !showGuide && !markerEditor && !translationSettings && !showSpeakerSetup &&
+        !showDisplays && !choosingSpeaker && !speedPanel && noteStep == null && !searchingCaptions
+    RecordWindowBinding(activeAudio, activeWindow, availableForTrim(), { availableForTrim() && canRecord() &&
+        activeWindow == activeAudio?.checkedWindow(trimStartMs, if (trimEndMs < 0) activeAudio.durationMs else trimEndMs)
+    }) { requested ->
+        transport.pause()
+        suggestedWindow = requested
+        trimOpen = true
+    }
     if (trimOpen && activeAudio != null && activeWindow != null) HaloRecordTrimPanel(activeAudio, activeWindow,
-        onClose = { trimOpen = false }, onApply = { window, listen ->
+        suggested = suggestedWindow,
+        allowed = { canRecord() && busy == null && draft?.file == activeAudio.file },
+        onClose = { trimOpen = false; suggestedWindow = null }, onApply = { window ->
             trimOpen = false
+            suggestedWindow = null
             if (canRecord() && busy == null && draft?.file?.name == activeAudio.file.name) {
                 if (window != activeWindow) savedId = null
                 trimStartMs = window.startMs
                 trimEndMs = window.endMs
-                transport.select(window.startMs, listen)
+                transport.select(window.startMs, false)
             }
         })
     HaloRecordExportFlow(exportOpen, activeAudio, activeWindow, activeCaptions, speakerPrefix,
@@ -890,7 +956,7 @@ fun HaloRecordScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     if (speedPanel && !profile && !pause.paused) AlertDialog(
         onDismissRequest = { speedPanel = false }, title = { Text(uiText("Playback speed")) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-            (2..8).forEach { step ->
+            (2..12).forEach { step ->
                 val value = step / 4f
                 RecordChoice("$value×", value == transport.speed,
                     if (value == 1f) stringResource(R.string.record_speed_normal) else null) {
@@ -958,7 +1024,7 @@ internal fun recordingNotesText(
     if (todo.isNotBlank()) appendLine("${labels.tasks}\n$todo\n")
     if (captions.isNotEmpty()) appendLine(labels.transcript)
     for (caption in captions) {
-        val speaker = caption.speaker?.let { " $speakerPrefix $it" }.orEmpty()
+        val speaker = caption.speakerLabel(speakerPrefix)?.let { " $it" }.orEmpty()
         val original = "${haloRecordControlClock(caption.startMs)}$speaker · ${caption.text}"
         val translation = translations[caption.startMs]?.let { "\n$it" }.orEmpty()
         if (length + original.length + translation.length > 180_000) {

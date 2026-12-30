@@ -23,6 +23,61 @@ class WorkspaceCanvasEditingParityTest {
     private suspend fun saved(f: WorkspaceFileToolsFixture, board: String, name: String, args: Map<String, Any> = emptyMap()): JSONObject =
         JSONObject((call(f, board, name, args) as ToolExecutionResult.Success).output).also { assertEquals(version(f, board), it.getString("version")) }
 
+    @Test fun layerStepsReturnActualOrderAndNoOpsKeepTheVersion() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val board = f.canvases.create()
+            val one = f.canvases.addTextNode(board, 4f, 4f, "First")
+            val two = f.canvases.addTextNode(board, 4f, 4f, "Second")
+            val three = f.canvases.addTextNode(board, 4f, 4f, "Third")
+            val args = mapOf("nodeIds" to listOf(one), "operation" to "FORWARD_ONE")
+            val original = version(f, board)
+            val read = saved(f, board, "halo_canvas_arrange", args)
+            assertTrue(read.getBoolean("changed"))
+            assertTrue(call(f, board, "halo_canvas_arrange", args, original) is ToolExecutionResult.Rejected)
+            val nodes = f.database.notebookCanvasDao().getNodes(board)
+            assertEquals(listOf(two, one, three), nodes.map { it.id })
+            assertEquals(nodes[1].zIndex, read.getJSONArray("layers").getJSONObject(0).getInt("zIndex"))
+            val back = args + ("operation" to "TO_BACK")
+            assertTrue(saved(f, board, "halo_canvas_arrange", back).getBoolean("changed"))
+            val prior = version(f, board)
+            assertFalse(saved(f, board, "halo_canvas_arrange", back).getBoolean("changed"))
+            assertEquals(prior, version(f, board))
+        }
+    }
+
+    @Test fun resizeAndLayoutUseOneBoardVersionAndRejectPartialDimensions() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val board = f.canvases.create()
+            val one = f.canvases.addTextNode(board, 4f, 5f)
+            val two = f.canvases.addTextNode(board, 60f, 70f)
+            val coordinates = mapOf("nodeId" to one, "x" to 40, "y" to 20, "width" to 220)
+            val initial = version(f, board)
+            assertTrue(call(f, board, "halo_canvas_move", coordinates) is ToolExecutionResult.Rejected)
+            assertEquals(initial, version(f, board))
+            saved(f, board, "halo_canvas_move", coordinates + ("height" to 140))
+            val layout = mapOf("nodeIds" to listOf(one, two), "operation" to "ROW", "gap" to 8)
+            assertTrue(call(f, board, "halo_canvas_arrange", layout, initial) is ToolExecutionResult.Rejected)
+            assertTrue(saved(f, board, "halo_canvas_arrange", layout).getBoolean("changed"))
+            val cards = f.database.notebookCanvasDao().getNodes(board)
+            assertEquals(268f, cards.first { it.id == two }.x, 0f)
+        }
+    }
+
+    @Test fun vectorDimensionIsAnIndependentCardAndOnlyTheReviewedVersionIsAccepted() = runBlocking {
+        WorkspaceFileToolsFixture().use { f ->
+            val board = f.canvases.create()
+            val one = f.canvases.addTextNode(board, 30f, 20f, "Source")
+            val initial = version(f, board)
+            val operation = mapOf("nodeIds" to listOf(one), "operation" to "DIMENSION")
+            assertTrue(call(f, board, "halo_canvas_vector", operation + ("tolerance" to 2)) is ToolExecutionResult.Rejected)
+            val result = saved(f, board, "halo_canvas_vector", operation)
+            val rows = f.database.notebookCanvasDao().getNodes(board)
+            assertEquals("Source", rows.single { it.id == one }.text)
+            assertEquals("SHAPE", rows.single { it.id == result.getString("nodeId") }.type)
+            assertTrue(call(f, board, "halo_canvas_vector", operation, initial) is ToolExecutionResult.Rejected)
+        }
+    }
+
     @Test fun canvasGroupLocksAndVersionedCommentPinsUseTheSameCanvasOwner() = runBlocking {
         WorkspaceFileToolsFixture().use { f ->
             val board = f.canvases.create()

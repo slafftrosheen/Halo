@@ -20,7 +20,8 @@ import java.util.UUID
 class WorkspaceNoteActionsTest {
     private class Fixture(val f: WorkspaceFileToolsFixture) {
         val context = f.contextOwner()
-        val actions = WorkspaceNoteActions(f.database, f.documents, NotebookUseCases(f.notes), context)
+        val actions = WorkspaceNoteActions(f.database, f.documents, NotebookUseCases(f.notes), context, canvases = f.canvases,
+            permitsComparison = { _, local -> local })
         suspend fun create(text: String = "First paragraph\n\nSecond paragraph"): String = f.notes.createNote(text).id.also { state(it) }
         suspend fun state(id: String) = json(call("halo_note_get", mapOf("noteId" to id)))
         suspend fun args(id: String): Map<String, Any> = mapOf("noteId" to id, "version" to state(id).getString("version"))
@@ -36,9 +37,130 @@ class WorkspaceNoteActionsTest {
         }
     }
 
+    @Test fun compareReadBindsBothNoteVersionsAndReturnsOnlyDifferences() = fixture {
+        val left = create("North\n\nSouth")
+        val right = create("Intro\n\nNorth\n\nSouth")
+        val one = args(left)
+        val two = args(right)
+        val query = one + mapOf("compareNoteId" to right, "compareVersion" to two.getValue("version"))
+        val original = document(right)
+        val comparison = json(call("halo_note_get", query)).getJSONObject("comparison")
+        assertEquals(1, comparison.getInt("changeCount"))
+        assertEquals("ADDED", comparison.getJSONArray("changes").getJSONObject(0).getString("kind"))
+        assertEquals(original, document(right))
+        assertTrue(call("halo_note_get", query - "version") is ToolExecutionResult.Rejected)
+        assertTrue(call("halo_note_get", query - "compareVersion") is ToolExecutionResult.Rejected)
+        assertTrue(call("halo_note_get", query + ("compareNoteId" to left)) is ToolExecutionResult.Rejected)
+        json(call("halo_note_rename", two + ("title" to "Another title")))
+        assertTrue(call("halo_note_get", query) is ToolExecutionResult.Rejected)
+    }
+
+    @Test fun reviewedLiteralCopyPreservesUnicodeAndRollsBackOnFailure() = fixture {
+        val literal = "[[not-a-link]]" + "x".repeat(11_999 - "[[not-a-link]]".length) + "📎\r\n# Title"
+        val id = f.documents.createReviewedText(literal) { f.notes.createNote(it).id }
+        val blocks = document(id).blocks
+        assertEquals(literal, blocks.joinToString("") { it.text })
+        assertTrue(blocks.all { it.type == NoteBlockType.PARAGRAPH && it.refObjectId == null && !it.text.last().isHighSurrogate() })
+        var rolledBack = ""
+        val failed = runCatching {
+            f.documents.createReviewedText("Do not keep") {
+                rolledBack = f.notes.createNote(it).id
+                error("interrupted before block initialization")
+            }
+        }
+        assertTrue(failed.isFailure && rolledBack.isNotBlank())
+        assertNull(f.notes.getNote(rolledBack))
+    }
+
+    @Test fun standaloneDrawingDoesNotEditTheNoteOrPartiallyCommitOnAccessLoss() = fixture {
+        val note = create("Keep my note")
+        val before = document(note)
+        val links = com.halo.app.data.notebook.NotebookDrawingLinks(f.database, f.documents, f.canvases)
+        val pages = listOf("sketch:v1|10,20;20,30", "sketch:v1|50,60;80,90")
+        val (board, card) = links.keepSeparate(note, "Drawing", pages) { }
+        assertEquals(before, document(note))
+        assertEquals(pages.first(), f.database.notebookCanvasDao().getNodes(board).single { it.id == card }.text)
+        var calls = 0
+        assertTrue(runCatching { links.keepSeparate(note, "Interrupted", pages) { check(++calls < 2) } }.isFailure)
+        assertEquals(2, calls)
+        assertEquals(before, document(note))
+    }
+
+    @Test fun passageCopyHasSeparateEditableContentAndSourceAndChecksBothRevisions() = fixture {
+        val note = create("An exact passage for the board")
+        val versioned = blockArgs(note) + mapOf("start" to 3, "end" to 16)
+        val receipt = json(call("halo_note_to_canvas", versioned + ("title" to "Snippets")))
+        val board = receipt.getString("canvasId")
+        val cards = f.database.notebookCanvasDao().getNodes(board)
+        assertEquals("exact passage", cards.single { it.id == receipt.getString("nodeId") }.text)
+        assertEquals(note, cards.single { it.id == receipt.getString("sourceNodeId") }.refObjectId)
+        assertEquals("An exact passage for the board", document(note).blocks.single().text)
+        f.canvases.addTextNode(board, 4f, 4f, "Later")
+        val existing = versioned + mapOf("canvasId" to board, "canvasVersion" to receipt.getString("canvasVersion"))
+        assertTrue(call("halo_note_to_canvas", existing) is ToolExecutionResult.Rejected)
+        assertEquals(3, f.database.notebookCanvasDao().getNodes(board).size)
+    }
+
+    @Test fun literalReplacementRequiresSameBlockVersionAndObservedCount() = fixture {
+        val text = "Flight ✈ to Riga and RIGA on Rīga"
+        val note = create(text)
+        val review = blockArgs(note) + mapOf("findText" to "riga", "replacement" to "Vienna",
+            "wholeWords" to true, "start" to 0, "end" to text.length)
+        val preview = json(call("halo_note_read_block", review))
+        assertEquals(2, preview.getInt("matchCount"))
+        assertEquals("Flight ✈ to Vienna and Vienna on Rīga", preview.getString("replacementPreview"))
+        assertTrue(call("halo_note_edit_block", review) is ToolExecutionResult.Rejected)
+        assertTrue(call("halo_note_edit_block", review + ("expectedMatches" to 1)) is ToolExecutionResult.Rejected)
+        val edit = review + ("expectedMatches" to 2)
+        assertEquals(2, json(call("halo_note_edit_block", edit)).getInt("matchCount"))
+        assertEquals(preview.getString("replacementPreview"), document(note).blocks.single().text)
+        assertTrue(call("halo_note_edit_block", edit) is ToolExecutionResult.Rejected)
+    }
+
+    @Test fun exactRangePreviewAndFootnoteUseSavedIdentityAndRejectReplays() = fixture {
+        val note = create("A cute 🐕 today")
+        val block = blockArgs(note)
+        val range = block + mapOf("cleanup" to "UPPER", "start" to 2, "end" to 6)
+        assertEquals("CUTE", json(call("halo_note_read_block", range)).getString("cleanupPreview"))
+        assertTrue(call("halo_note_edit_block", range + ("end" to 8)) is ToolExecutionResult.Rejected)
+        assertEquals("A cute 🐕 today", document(note).blocks.single().text)
+        json(call("halo_note_edit_block", range))
+        assertTrue(call("halo_note_edit_block", range) is ToolExecutionResult.Rejected)
+        val anchor = document(note).blocks.single()
+        val insert = mapOf("insertKind" to "FOOTNOTE", "insertOffset" to 6, "text" to "Adopted in spring")
+        val preview = json(call("halo_note_read_block", blockArgs(note) + insert))
+        assertEquals("[^1]", preview.getString("marker"))
+        json(call("halo_note_insert_block", args(note) + insert + mapOf("afterBlockId" to anchor.id, "blockType" to "PARAGRAPH")))
+        val updated = document(note)
+        assertEquals("A CUTE[^1] 🐕 today", updated.blocks.first().text)
+        assertEquals(preview.getString("insertPreview"), updated.blocks.last().text)
+        val bytes = NoteEpub.render(updated, "en")
+        val entries = linkedMapOf<String, String>()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entries.isEmpty()) assertEquals(java.util.zip.ZipEntry.STORED, entry.method)
+                entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        assertEquals("mimetype", entries.keys.first())
+        assertEquals(NoteEpub.MIME, entries["mimetype"])
+        assertTrue(entries.getValue("Book/text.xhtml").contains("🐕 today"))
+        assertTrue(entries.getValue("Book/text.xhtml").contains("href=\"#fn1\""))
+        assertTrue(entries.getValue("Book/text.xhtml").contains("href=\"#r1-1\""))
+        val hidden = anchor.copy(type = NoteBlockType.REFERENCE, text = "[[private-id]]", refObjectId = "private-id")
+        val proof = NoteEpub.project("private-id", listOf(hidden) + updated.blocks)
+        assertFalse(proof.title.contains("private-id"))
+        assertFalse(proof.parts.any { it.text.contains("private-id") })
+        assertFalse(entries.getValue("Book/text.xhtml").contains(anchor.id))
+        entries.filterKeys { it != "mimetype" }.values.forEach {
+            javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it.byteInputStream())
+        }
+    }
+
     @Test fun registrationContractsBundledRisksAndDestructivePolicyMatchActualOwners() = fixture {
         val definitions = actions.definitions()
-        assertEquals(23, definitions.size)
+        assertEquals(24, definitions.size)
         val executor = WorkspaceToolExecutor(f.notes, f.workspace, context, noteActions = actions)
         assertTrue(executor.definitions().containsAll(definitions))
         val descriptors = definitions.map { requireNotNull(HaloToolDescriptors.workspace(it)) }

@@ -1,6 +1,15 @@
 package com.halo.app.ui.instruments
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -153,12 +162,42 @@ internal fun editorText(key: String, language: String) =
 @Composable
 internal fun editorLabel(key: String) = editorText(key, LocalConfiguration.current.locales[0].language)
 
+/** Persist only IDs. An unavailable older pin still occupies its slot until explicitly replaced. */
+internal fun revisedInstrumentPins(
+    current: List<String>, id: String, replace: String?, available: Set<String>,
+): List<String> {
+    if (id !in available || current.size > 3 || current.distinct().size != current.size) return current
+    return when {
+        replace != null -> if (current.size == 3 && replace in current && id !in current)
+            current.map { if (it == replace) id else it } else current
+        id in current -> current - id
+        current.size < 3 -> current + id
+        else -> current
+    }
+}
+
+internal class EditorToolFilters {
+    var search by mutableStateOf("")
+    var section by mutableStateOf<String?>(null)
+    var ready by mutableStateOf(false)
+    var pinned by mutableStateOf(false)
+
+    fun clear() {
+        search = ""
+        section = null
+        ready = false
+        pinned = false
+    }
+}
+
 @Composable
 internal fun EditorToolBrowser(
     tools: List<InstrumentSpec>,
     actions: Map<String, HaloInstrumentAction>,
     pins: List<String>,
-    togglePin: ((String) -> Unit)?,
+    togglePin: ((String, String?) -> Unit)?,
+    filters: EditorToolFilters,
+    startSearch: Boolean,
     selectionOnly: Boolean,
     csv: Boolean,
     openText: ((Int) -> Unit)?,
@@ -166,90 +205,158 @@ internal fun EditorToolBrowser(
     configure: () -> Unit,
     close: () -> Unit,
 ) {
-    var search by remember { mutableStateOf("") }
-    var section by remember { mutableStateOf<String?>(null) }
-    var ready by remember { mutableStateOf(false) }
+    var replaceWith by remember(pins, togglePin == null) { mutableStateOf<String?>(null) }
+    val search = filters.search
+    val hasPins = tools.any { it.id in pins }
+    val onlyPins = hasPins && filters.pinned
+    val ready = filters.ready
     val language = LocalConfiguration.current.locales[0].language
     val ru = language == "ru"
     fun label(key: String) = editorText(key, language)
     fun category(spec: InstrumentSpec) = sections[spec.id] ?: spec.group
     val groups = tools.map(::category).distinct()
-    val active = section?.takeIf { it in groups }
+    val active = filters.section?.takeIf { it in groups }
     val term = search.trim()
+    val filtered = active != null || ready || term.isNotEmpty() || onlyPins
     val results = tools.filter { spec ->
         val action = actions[spec.id] ?: return@filter false
         val group = category(spec)
-        (active == null || group == active) && (!ready || action.enabled && !action.working) &&
-            (term.isEmpty() || spec.matches(term) || label(group).contains(term, ignoreCase = true))
-    }.sortedBy { if (it.id in pins) -1 else groups.indexOf(category(it)) }
+        (!onlyPins || spec.id in pins) && (active == null || group == active) && (!ready || action.enabled && !action.working) &&
+            (term.isEmpty() || spec.matches(term, label(group)))
+    }.sortedBy { spec -> pins.indexOf(spec.id).takeIf { it >= 0 } ?: (pins.size + groups.indexOf(category(spec))) }
+    tools.firstOrNull { it.id == replaceWith }?.let { requested ->
+        if (togglePin != null && pins.size == 3 && requested.id !in pins) {
+            val name = if (ru) requested.russianName else requested.name
+            EditorReview(stringResource(R.string.editor_tool_swap, name), onClose = { replaceWith = null }) {
+                Text(stringResource(R.string.editor_tool_swap_hint))
+                pins.forEachIndexed { index, id ->
+                    val old = tools.firstOrNull { it.id == id }
+                    val label = old?.let { if (ru) it.russianName else it.name }
+                        ?: stringResource(R.string.editor_tool_swap_slot, index + 1)
+                    OutlinedButton(onClick = {
+                        togglePin(requested.id, id)
+                        replaceWith = null
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.editor_tool_swap_old, label))
+                    }
+                }
+            }
+        }
+    }
     val list = rememberLazyListState()
-    LaunchedEffect(term, active, ready) { list.scrollToItem(0) }
-    LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.88f), state = list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item {
+    LaunchedEffect(term, active, ready, onlyPins) { list.scrollToItem(0) }
+    val scope = rememberCoroutineScope()
+    val requester = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    var focusSearch by remember { mutableStateOf(startSearch) }
+    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 24 } }
+    Column(Modifier.fillMaxWidth().fillMaxHeight(.88f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp)) {
+            val compact = maxWidth < 390.dp || LocalDensity.current.fontScale > 1.25f
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.halo11_home_tools), Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = configure, modifier = Modifier.weight(1.5f, fill = false)) {
-                    Text(label("Toolbar & guides"))
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (scrolled) IconButton(onClick = {
+                    scope.launch {
+                        list.scrollToItem(0)
+                        focusSearch = true
+                    }
+                }) { HaloIcon(R.drawable.ic_halo_action_search, stringResource(R.string.dailytool_find)) }
+                if (compact) IconButton(onClick = configure) {
+                    HaloIcon(R.drawable.halo_ic_settings, label("Toolbar & guides"))
+                } else TextButton(onClick = configure, modifier = Modifier.weight(1.5f, fill = false)) {
+                    Text(label("Toolbar & guides"), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = close) { HaloIcon(R.drawable.halo_ic_close, label("Close")) }
             }
-            HaloTextField(search, { search = it }, VoiceFieldKind.SEARCH, Modifier.fillMaxWidth(),
-                clearable = true, label = { Text(stringResource(R.string.dailytool_find)) }, maxChars = 100)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(active == null, { section = null }, label = { Text(label("All")) })
-                groups.forEach { group ->
-                    FilterChip(active == group, { section = group.takeUnless { it == active } },
-                        label = { Text(label(group)) })
-                }
-                FilterChip(ready, { ready = !ready }, label = { Text(stringResource(R.string.finder_ready_only)) })
-            }
-            if (openText != null && active == null && term.isBlank()) {
-                Text(label(when {
-                    csv && selectionOnly -> "Selected cells"
-                    csv -> "Whole sheet"
-                    selectionOnly -> "Selected text"
-                    else -> "Whole note"
-                }), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Read along", "Practice", "Text and data", "Text card", "Pick one").forEachIndexed { index, name ->
-                        if (!csv || index == 2) AssistChip(onClick = { openText(index) },
-                            label = { Text(com.halo.app.language.uiText(name)) })
+        }
+        HorizontalDivider()
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                HaloTextField(search, { filters.search = it.take(100) }, VoiceFieldKind.SEARCH,
+                    Modifier.fillMaxWidth().focusRequester(requester),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    clearable = true, label = { Text(stringResource(R.string.dailytool_find)) }, maxChars = 100)
+                LaunchedEffect(focusSearch) {
+                    if (focusSearch) {
+                        withFrameNanos { }
+                        requester.requestFocus()
+                        focusSearch = false
                     }
                 }
-            }
-            if (results.isEmpty()) Text(label("No matching tools"), Modifier.padding(vertical = 16.dp))
-        }
-        items(results, key = { it.id }) { spec ->
-            val state = actions.getValue(spec.id)
-            val name = if (ru) spec.russianName else spec.name
-            val usable = state.enabled && !state.working
-            val pinned = spec.id in pins
-            val colors = MaterialTheme.colorScheme
-            Surface(shape = MaterialTheme.shapes.large,
-                color = if (state.selected) colors.secondaryContainer else colors.surfaceContainerHigh) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(onClick = { choose(spec) }, enabled = usable, color = androidx.compose.ui.graphics.Color.Transparent,
-                        modifier = Modifier.weight(1f).semantics { selected = state.selected }) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (state.working) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                            else HaloIcon(spec.icon, null, Modifier.size(24.dp), if (usable) colors.primary else colors.outline)
-                            Column {
-                                Text(name, style = MaterialTheme.typography.titleSmall)
-                                Text(if (ru) spec.russianDescription else spec.description, style = MaterialTheme.typography.bodySmall)
-                                Text(listOfNotNull(label(category(spec)), spec.shortcut?.takeIf { it.isNotBlank() },
-                                    if (!state.enabled) label("Unavailable") else null).joinToString("  ·  "),
-                                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!filtered, filters::clear, label = { Text(label("All")) })
+                    if (hasPins) FilterChip(onlyPins, { filters.pinned = !onlyPins },
+                        label = { Text(stringResource(R.string.editor_tool_pins)) })
+                    FilterChip(ready, { filters.ready = !ready }, label = { Text(stringResource(R.string.finder_ready_only)) })
+                    groups.forEach { group ->
+                        FilterChip(active == group, { filters.section = group.takeUnless { it == active } },
+                            label = { Text(label(group)) })
+                    }
+                }
+                if (filtered) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.editor_tool_matches, results.size, tools.size),
+                            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = filters::clear, modifier = Modifier.weight(1f, fill = false)) {
+                            Text(stringResource(R.string.editor_tool_reset))
                         }
                     }
-                    if (togglePin != null) IconToggleButton(checked = pinned, onCheckedChange = { togglePin(spec.id) },
-                        enabled = pinned || pins.size < 3) {
-                        HaloIcon(R.drawable.halo_ic_pin_layout, label(if (pinned) "Unpin" else "Pin to toolbar") + " · " + name,
-                            Modifier.size(21.dp), if (pinned) colors.primary else LocalContentColor.current.copy(alpha = .55f))
+                }
+                if (openText != null && !filtered) {
+                    Text(label(when {
+                        csv && selectionOnly -> "Selected cells"
+                        csv -> "Whole sheet"
+                        selectionOnly -> "Selected text"
+                        else -> "Whole note"
+                    }), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Read along", "Practice", "Text and data", "Text card", "Pick one").forEachIndexed { index, name ->
+                            if (!csv || index == 2) AssistChip(onClick = { openText(index) },
+                                label = { Text(com.halo.app.language.uiText(name)) })
+                        }
+                    }
+                }
+                if (results.isEmpty()) Text(label("No matching tools"), Modifier.padding(vertical = 16.dp))
+            }
+            items(results, key = { it.id }) { spec ->
+                val state = actions.getValue(spec.id)
+                val name = if (ru) spec.russianName else spec.name
+                val usable = state.enabled && !state.working
+                val pinned = spec.id in pins
+                val colors = MaterialTheme.colorScheme
+                Surface(shape = MaterialTheme.shapes.large,
+                    color = if (state.selected) colors.secondaryContainer else colors.surfaceContainerHigh) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(onClick = { choose(spec) }, enabled = usable, color = androidx.compose.ui.graphics.Color.Transparent,
+                            modifier = Modifier.weight(1f).semantics { selected = state.selected }) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (state.working) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                else HaloIcon(spec.icon, null, Modifier.size(24.dp), if (usable) colors.primary else colors.outline)
+                                Column {
+                                    Text(name, style = MaterialTheme.typography.titleSmall)
+                                    Text(if (ru) spec.russianDescription else spec.description, style = MaterialTheme.typography.bodySmall)
+                                    Text(listOfNotNull(label(category(spec)), spec.shortcut?.takeIf { it.isNotBlank() },
+                                        if (state.working) stringResource(R.string.editor_tool_working)
+                                        else if (!state.enabled && state.unavailableReason == null) label("Unavailable") else null).joinToString("  ·  "),
+                                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    if (!state.enabled && !state.working) state.unavailableReason?.let { reason ->
+                                        Text(stringResource(reason), Modifier.padding(top = 5.dp),
+                                            style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                                    }
+                                }
+                            }
+                        }
+                        if (togglePin != null) IconToggleButton(checked = pinned, onCheckedChange = {
+                            if (pinned || pins.size < 3) togglePin(spec.id, null) else replaceWith = spec.id
+                        }) {
+                            HaloIcon(R.drawable.halo_ic_pin_layout, label(if (pinned) "Unpin" else "Pin to toolbar") + " · " + name,
+                                Modifier.size(21.dp), if (pinned) colors.primary else LocalContentColor.current.copy(alpha = .55f))
+                        }
                     }
                 }
             }

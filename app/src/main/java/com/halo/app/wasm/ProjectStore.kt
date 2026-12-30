@@ -97,6 +97,48 @@ internal class ProjectStore(private val root: File) {
         } finally { temp.delete() }
     }
 
+    class Edit(val source: Document, val replacement: String)
+    class ChangeReview internal constructor(
+        val owner: Folder, val snapshot: LocalGit.State, val edits: List<Edit>,
+    )
+
+    /** Only existing editable UTF-8 files from this desk. Never stage manifest downloads or Git operations. */
+    @Synchronized fun reviewChanges(folder: Folder, requested: List<Edit>, allowed: () -> Boolean): ChangeReview {
+        check(allowed())
+        require(folder.directory.parentFile == root && folder.directory.isDirectory &&
+            requested.size in 1..12 && requested.distinctBy { it.source.path }.size == requested.size)
+        val edits = requested.toList()
+        for ((original, value) in edits.map { it.source to it.replacement }) {
+            check(allowed())
+            require(original.folder.directory == folder.directory && original.text != value &&
+                '\u0000' !in value && value.encodeToByteArray(throwOnInvalidSequence = true).size <= 32768)
+            check(open(folder, original.path).text == original.text)
+        }
+        val state = LocalGit(folder.directory, allowed).status()
+        check(allowed())
+        return ChangeReview(folder, state, edits)
+    }
+
+    /** Reuse the recoverable checkout swap. All sources are checked again before the staged tree becomes live. */
+    @Synchronized fun saveChanges(review: ChangeReview, allowed: () -> Boolean): List<Document> {
+        val folder = review.owner
+        val current = reviewChanges(folder, review.edits, allowed)
+        check(current.snapshot == review.snapshot)
+        val git = LocalGit(folder.directory, allowed)
+        git.updateWorkingTree(review.snapshot) { stage ->
+            check(allowed())
+            val temporary = Folder(stage, folder.title, folder.head)
+            for (edit in current.edits) {
+                val path = edit.source.path
+                val output = target(temporary, path)
+                check(allowed() && open(temporary, path).text == edit.source.text)
+                output.writeBytes(edit.replacement.encodeToByteArray(throwOnInvalidSequence = true))
+                check(open(temporary, path).text == edit.replacement)
+            }
+        }
+        return current.edits.map { Document(folder, it.source.path, it.replacement) }
+    }
+
     fun createExample(title: String, example: CodeProject, allowed: () -> Boolean) = create(title, allowed) { stage ->
         for ((name, value) in example.files) {
             val path = if ('/' in name) "vendor/$name" else name

@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 object CanvasPdfPageGeometry {
     fun dimensions(width: Int, height: Int, maxEdge: Int = 2048): Pair<Int, Int> {
         require(width in 1..32768 && height in 1..32768)
-        require(maxEdge in setOf(640, 1024, 2048))
+        require(maxEdge in setOf(192, 640, 1024, 1500, 2048))
         val edgeFactor = maxEdge.toDouble() / maxOf(width, height)
         val areaFactor = sqrt(12_000_000.0 / (width.toDouble() * height))
         val scale = min(edgeFactor, areaFactor)

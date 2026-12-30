@@ -349,15 +349,16 @@ object HaloToolDescriptors {
                 "halo_canvas_ungroup" -> "Ungroup"
                 else -> "Remove connection"
             }, actionVerb = "Remove"))
-        "halo_canvas_rename", "halo_canvas_add_group", "halo_canvas_tag", "halo_canvas_duplicate", "halo_canvas_arrange",
+        "halo_canvas_rename", "halo_canvas_add_group", "halo_canvas_tag", "halo_canvas_duplicate", "halo_canvas_vector", "halo_canvas_arrange",
         "halo_canvas_group_lock", "halo_canvas_add_comment", "halo_canvas_update_comment" -> descriptor(
             definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 16000),
-            keywords = setOf("canvas", "board", "card", "rename", "group", "lock", "comment", "reply", "resolve", "tag", "duplicate", "arrange", "layer"),
+            keywords = setOf("canvas", "board", "card", "rename", "group", "lock", "comment", "reply", "resolve", "tag", "duplicate", "arrange", "layer", "vector", "shape", "path", "dimension"),
             presentation = ToolPresentation(title = when (definition.name) {
                 "halo_canvas_rename" -> "Rename canvas"
                 "halo_canvas_add_group" -> "Add group"
                 "halo_canvas_duplicate" -> "Duplicate"
+                "halo_canvas_vector" -> "Add vector shape"
                 "halo_canvas_group_lock" -> "Group or lock selection"
                 "halo_canvas_add_comment" -> "Pin a comment"
                 "halo_canvas_update_comment" -> "Update a comment"
@@ -415,7 +416,7 @@ object HaloToolDescriptors {
             presentation = ToolPresentation(title = "Notebook", actionVerb = "Remove"),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
         "halo_note_get", "halo_note_read_block", "halo_note_review_block", "halo_note_purge_status" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
-            readOnly(definition.name), keywords = setOf("note", "notebook", "read", "block", "review", "comment", "changes"),
+            readOnly(definition.name), keywords = setOf("note", "notebook", "read", "block", "review", "comment", "changes", "compare"),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
         "halo_note_replace_content", "halo_note_resolve_changes" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             ToolSecurityPolicy.DESTRUCTIVE, keywords = setOf("note", "notebook", "replace", "source", "track", "accept", "reject", "changes"),
@@ -425,7 +426,7 @@ object HaloToolDescriptors {
             ToolSecurityPolicy.DESTRUCTIVE, keywords = setOf("note", "notebook", "delete", "replace", "trash"),
             presentation = ToolPresentation(title = "Notebook", actionVerb = "Delete"),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
-        "halo_note_rename", "halo_note_insert_block", "halo_note_edit_block", "halo_note_move_block", "halo_note_indent_block",
+        "halo_note_rename", "halo_note_to_canvas", "halo_note_insert_block", "halo_note_edit_block", "halo_note_move_block", "halo_note_indent_block",
         "halo_note_split_block", "halo_note_merge_block", "halo_note_duplicate_block", "halo_note_insert_reference", "halo_note_set_reference",
         "halo_note_archive", "halo_note_restore", "halo_note_remove_from_inbox", "halo_note_set_format", "halo_note_set_page_settings",
         "halo_note_comment" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
@@ -461,6 +462,16 @@ object HaloToolDescriptors {
     }
 
     fun file(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
+        "halo_video_info" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
+            dependencies = setOf(ToolId("halo_get_file_metadata")), keywords = setOf("video", "clip", "duration", "movie"))
+        "halo_pdf_page_copy" -> descriptor(definition.name, definition, ToolCategory.FILES,
+            ToolSecurityPolicy(ToolRiskClass.REVERSIBLE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
+            dependencies = setOf(ToolId("halo_get_file_metadata"), ToolId("halo_pdf_page_info")),
+            keywords = setOf("pdf", "pages", "rotate", "reorder", "copy", "archive"),
+            presentation = ToolPresentation(title = "Save a separate image-only PDF", actionVerb = "Save"))
+        "halo_video_trim" -> descriptor(definition.name, definition, ToolCategory.FILES, reversible(ReplaySafety.NEVER_REPLAY),
+            dependencies = setOf(ToolId("halo_video_info")), keywords = setOf("video", "clip", "trim", "mute", "mp4"),
+            presentation = ToolPresentation(title = "Save a separate video clip", actionVerb = "Save"))
         "halo_file_tool_capabilities", "halo_text_get", "halo_sheets_analyze", "halo_file_batch_status", "halo_pdf_page_info", "halo_pdf_annotation_get" -> descriptor(definition.name, definition, ToolCategory.FILES,
             readOnly(definition.name), keywords = setOf("file", "document", "csv", "pdf", "image"))
         "halo_sheets_chart", "halo_sheets_report_status" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
@@ -801,8 +812,13 @@ object HaloToolDescriptors {
         in com.halo.app.di.tools.host.ScanPaperTextTools.NAMES ->
             com.halo.app.di.tools.host.ScanPaperTextTools.descriptor(definition)
         in com.halo.app.di.tools.host.HaloRecordControls.NAMES -> descriptor(definition.name, definition, ToolCategory.HOST_CONTROL,
-            if (definition.name == com.halo.app.di.tools.host.HaloRecordControls.STATUS) readOnly(definition.name)
-            else reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("record", "microphone", "stop"))
+            when (definition.name) {
+                com.halo.app.di.tools.host.HaloRecordControls.STATUS,
+                com.halo.app.di.tools.host.HaloRecordControls.WINDOW -> readOnly(definition.name)
+                com.halo.app.di.tools.host.HaloRecordControls.REVIEW ->
+                    reversible(ReplaySafety.NEVER_REPLAY).copy(confirmation = ConfirmationPolicy.ALWAYS)
+                else -> reversible(ReplaySafety.NEVER_REPLAY)
+            }, keywords = setOf("record", "microphone", "stop", "clip", "trim", "draft", "range"))
             .copy(operability = com.halo.app.di.tools.host.HaloRecordControls.operability(definition.name))
         com.halo.app.di.tools.host.FollowMeTools.STATUS, com.halo.app.di.tools.host.FollowMeTools.SET ->
             com.halo.app.di.tools.host.FollowMeTools.descriptor(definition)

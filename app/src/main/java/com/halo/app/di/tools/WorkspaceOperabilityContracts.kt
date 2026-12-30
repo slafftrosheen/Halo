@@ -17,7 +17,7 @@ object WorkspaceOperabilityContracts {
         group("CrossDeviceInkController", ToolOperation.EDIT, "halo_ink_stop")
         group("NotebookCanvasRepository", ToolOperation.CREATE, "halo_canvas_create", "halo_canvas_add_text")
         group("NotebookCanvasRepository", ToolOperation.CREATE, "halo_canvas_add_group", "halo_canvas_tag",
-            "halo_canvas_duplicate", "halo_canvas_add_comment")
+            "halo_canvas_duplicate", "halo_canvas_add_comment", "halo_canvas_vector")
         group("NotebookCanvasRepository", ToolOperation.EDIT, "halo_canvas_edit_text", "halo_canvas_move", "halo_canvas_connect")
         group("NotebookCanvasRepository", ToolOperation.EDIT, "halo_canvas_clear_sketch")
         group("NotebookCanvasRepository", ToolOperation.EDIT, "halo_canvas_rename", "halo_canvas_arrange", "halo_canvas_delete",
@@ -31,14 +31,15 @@ object WorkspaceOperabilityContracts {
         group("StudioService", ToolOperation.EDIT, "halo_studio_edit", "halo_studio_save", "halo_studio_insert")
         group("StudioService", ToolOperation.EXPORT, "halo_studio_export")
         group("StudioService", ToolOperation.PRESENT, "halo_studio_open", "halo_studio_ai_draft")
-        group("WorkspaceFileTools", ToolOperation.QUERY, "halo_file_tool_capabilities", "halo_text_get", "halo_sheets_analyze", "halo_file_batch_status", "halo_pdf_page_info", "halo_pdf_annotation_get")
-        group("WorkspaceFileTools", ToolOperation.CREATE, "halo_text_create", "halo_text_import", "halo_image_transform", "halo_image_batch", "halo_image_collage", "halo_pdf_annotation_create")
+        group("WorkspaceFileTools", ToolOperation.QUERY, "halo_file_tool_capabilities", "halo_text_get", "halo_sheets_analyze", "halo_file_batch_status", "halo_video_info", "halo_pdf_page_info", "halo_pdf_annotation_get")
+        group("WorkspaceFileTools", ToolOperation.CREATE, "halo_text_create", "halo_text_import", "halo_video_trim", "halo_image_transform", "halo_image_batch", "halo_image_collage", "halo_pdf_annotation_create")
         group("WorkspaceFileTools", ToolOperation.EDIT, "halo_text_edit", "halo_sheets_delete", "halo_pdf_annotation_edit", "halo_file_attach_canvas")
-        group("WorkspaceFileTools", ToolOperation.EXPORT, "halo_text_export", "halo_pdf_extract_page_image", "halo_pdf_annotation_export_page_image")
+        group("WorkspaceFileTools", ToolOperation.EXPORT, "halo_text_export", "halo_pdf_page_copy", "halo_pdf_extract_page_image", "halo_pdf_annotation_export_page_image")
         group("WorkspaceSheetReports", ToolOperation.QUERY, "halo_sheets_chart", "halo_sheets_report_status")
         group("WorkspaceSheetReports", ToolOperation.CREATE, "halo_sheets_save_report")
         group("WorkspaceFileTools", ToolOperation.PRESENT, "halo_file_tools_open")
         group("NotebookRepository", ToolOperation.CREATE, "halo_create_note", "halo_create_empty_note", "halo_save_screen_to_notebook", encoding = ToolResultEncoding.TEXT)
+        group("NotebookCanvasRepository", ToolOperation.CREATE, "halo_note_to_canvas")
         group("NotebookDocumentRepository", ToolOperation.QUERY, "halo_note_get", "halo_note_read_block", "halo_note_review_block")
         group("NotebookDocumentRepository", ToolOperation.EDIT, "halo_note_rename", "halo_note_insert_block", "halo_note_edit_block", "halo_note_move_block", "halo_note_indent_block",
             "halo_note_split_block", "halo_note_merge_block", "halo_note_duplicate_block", "halo_note_delete_block", "halo_note_insert_reference",
@@ -79,8 +80,8 @@ object WorkspaceOperabilityContracts {
                 "strokeIds" to "array", "bounds" to "object")
             "NotebookAssetRepository" -> mapOf("noteId" to "string", "version" to "string", "attachmentId" to "string", "attachmentCount" to "integer", "lifecycle" to "string", "hasRecoveryDraft" to "boolean", "attachments" to "array", "nextOffset" to "integer", "saved" to "boolean", "changed" to "boolean", "fileCleanupPerformed" to "boolean")
             "NotebookPurgeOwner" -> mapOf("noteId" to "string", "receiptVersion" to "string", "sourceVersion" to "string", "status" to "string", "originalDeletionRecorded" to "boolean", "deleted" to "boolean", "sourcePresent" to "boolean", "cleanupComplete" to "boolean", "pendingAssets" to "integer", "exclusiveAssetsCleared" to "integer", "sharedAssetsRetained" to "integer", "externalAssetsRetained" to "integer", "reason" to "string")
-            "NotebookDocumentRepository", "NotebookUseCases" -> mapOf("noteId" to "string", "version" to "string", "revision" to "integer", "title" to "string", "lifecycle" to "string", "hasRecoveryDraft" to "boolean", "blocks" to "array", "block" to "object", "blockIds" to "array", "saved" to "boolean", "changed" to "boolean", "pageSettings" to "object", "review" to "object", "commentId" to "string")
-            "NotebookCanvasRepository" -> mapOf("canvasId" to "string", "version" to "string", "nodeId" to "string", "nodeIds" to "array", "edgeId" to "string", "title" to "string", "changed" to "boolean", "nodes" to "array", "edges" to "array", "nodesTruncated" to "boolean", "edgesTruncated" to "boolean", "comment" to "object", "saved" to "boolean", "operation" to "string")
+            "NotebookDocumentRepository", "NotebookUseCases" -> mapOf("noteId" to "string", "version" to "string", "revision" to "integer", "title" to "string", "lifecycle" to "string", "hasRecoveryDraft" to "boolean", "blocks" to "array", "block" to "object", "blockIds" to "array", "saved" to "boolean", "changed" to "boolean", "pageSettings" to "object", "review" to "object", "comparison" to "object", "commentId" to "string")
+            "NotebookCanvasRepository" -> mapOf("canvasId" to "string", "version" to "string", "nodeId" to "string", "nodeIds" to "array", "edgeId" to "string", "title" to "string", "changed" to "boolean", "nodes" to "array", "edges" to "array", "nodesTruncated" to "boolean", "edgesTruncated" to "boolean", "comment" to "object", "saved" to "boolean", "operation" to "string", "layers" to "array")
             "RoomMemoryRepository" -> mapOf("id" to "string", "version" to "integer", "pages" to "array", "tags" to "array",
                 "links" to "array", "truncated" to "boolean", "targetId" to "string", "targetVersion" to "integer", "linked" to "boolean",
                 "tag" to "string", "tagged" to "boolean")
@@ -98,6 +99,7 @@ object WorkspaceOperabilityContracts {
             "halo_sheets_save_report", "halo_sheets_report_status" -> setOf("reportId")
             "halo_ink_document" -> setOf("boardId", "documentId")
             "halo_ink_start", "halo_ink_stop", "halo_ink_selection" -> setOf("sessionId")
+            "halo_note_to_canvas" -> setOf("noteId", "canvasId", "nodeId", "sourceNodeId")
             "halo_note_attachments" -> setOf("noteId")
             "halo_note_reuse_image", "halo_note_unlink_attachment" -> setOf("noteId", "attachmentId")
             "halo_note_purge", "halo_note_purge_status", "halo_note_purge_retry" -> setOf("noteId")
@@ -112,7 +114,7 @@ object WorkspaceOperabilityContracts {
             "halo_canvas_create", "halo_canvas_get", "halo_canvas_current" -> setOf("canvasId")
             "halo_canvas_rename" -> setOf("canvasId")
             "halo_canvas_add_group", "halo_canvas_tag", "halo_canvas_duplicate", "halo_canvas_add_comment", "halo_canvas_review_comment",
-            "halo_canvas_update_comment" -> setOf("canvasId", "nodeId")
+            "halo_canvas_vector", "halo_canvas_update_comment" -> setOf("canvasId", "nodeId")
             "halo_canvas_arrange", "halo_canvas_delete", "halo_canvas_ungroup", "halo_canvas_group_lock" -> setOf("canvasId", "nodeIds")
             "halo_canvas_add_text", "halo_canvas_edit_text", "halo_canvas_move", "halo_canvas_clear_sketch" -> setOf("canvasId", "nodeId")
             "halo_canvas_connect", "halo_canvas_disconnect" -> setOf("canvasId", "edgeId")
@@ -121,16 +123,59 @@ object WorkspaceOperabilityContracts {
             "halo_studio_open", "halo_studio_ai_draft", "halo_studio_status", "halo_file_tools_open", "halo_workspace_open_with", "halo_workspace_handoff_status" -> setOf("requestId")
             "halo_workspace_insert", "halo_studio_insert", "halo_file_attach_canvas" -> setOf("nodeId")
             "halo_text_create", "halo_text_import", "halo_text_get", "halo_text_edit", "halo_sheets_analyze", "halo_sheets_delete", "halo_image_batch", "halo_file_batch_status", "halo_pdf_annotation_create", "halo_pdf_annotation_get", "halo_pdf_annotation_edit" -> setOf("noteId")
-            "halo_text_export", "halo_image_transform", "halo_image_collage", "halo_pdf_extract_page_image", "halo_pdf_annotation_export_page_image", "halo_workspace_describe", "halo_workspace_select" -> setOf("objectId")
+            "halo_text_export", "halo_video_trim", "halo_video_info", "halo_image_transform", "halo_image_collage", "halo_pdf_page_copy", "halo_pdf_extract_page_image", "halo_pdf_annotation_export_page_image", "halo_workspace_describe", "halo_workspace_select" -> setOf("objectId")
             "halo_memory_page_connections", "halo_memory_page_link", "halo_memory_page_tag" -> setOf("id")
             else -> emptySet()
         }
         return ToolOperability(capabilityId = CapabilityId(if (operation.operation in setOf(ToolOperation.QUERY, ToolOperation.PRESENT)) "workspace.read" else "workspace.write"), owner = operation.owner,
             operation = operation.operation, resultEncoding = operation.encoding,
             resultSchema = StudioArtworkReceipts.schema(definition.name) ?: if (definition.name == "halo_sheets_chart") SheetReportContract.chart
+                else if (definition.name == "halo_note_to_canvas") {
+                    val fields = (resultIds + setOf("version", "canvasVersion", "revision")).associateWith {
+                        if (it == "revision") mapOf("type" to "integer") else mapOf("type" to "string")
+                    }
+                    mapOf("type" to "object", "properties" to fields, "required" to fields.keys.toList(), "additionalProperties" to false)
+                }
+                else if (definition.name == "halo_canvas_vector") {
+                    val id = mapOf("type" to "string", "pattern" to com.halo.app.data.workspace.WorkspaceActionIds.PATTERN)
+                    mapOf("type" to "object", "additionalProperties" to false,
+                        "required" to listOf("canvasId", "nodeId", "version", "operation"), "properties" to mapOf(
+                            "canvasId" to id, "nodeId" to id, "version" to mapOf("type" to "string", "pattern" to "^canvas:[1-9][0-9]{0,9}$"),
+                            "operation" to mapOf("type" to "string", "enum" to com.halo.app.data.notebook.CanvasVectorKind.entries.map { it.name })))
+                }
+                else if (definition.name == "halo_canvas_arrange") {
+                    val ids = mapOf("type" to "array", "maxItems" to 100, "uniqueItems" to true,
+                        "items" to mapOf("type" to "string", "pattern" to com.halo.app.data.workspace.WorkspaceActionIds.PATTERN))
+                    mapOf("type" to "object", "additionalProperties" to false,
+                        "required" to listOf("canvasId", "version", "nodeIds"), "properties" to mapOf(
+                            "canvasId" to mapOf("type" to "string", "pattern" to com.halo.app.data.workspace.WorkspaceActionIds.PATTERN),
+                            "version" to mapOf("type" to "string", "pattern" to "^canvas:[1-9][0-9]{0,9}$"),
+                            "nodeIds" to ids, "movedNodeIds" to ids, "changed" to mapOf("type" to "boolean"),
+                            "operation" to mapOf("type" to "string", "maxLength" to 20)))
+                }
                 else if (definition.name == "halo_sheets_analyze") SheetReportContract.analysis
                 else if (definition.name == "halo_sheets_report_status") SheetReportContract.status
                 else if (definition.name == "halo_sheets_save_report") SheetReportContract.receipt
+                else if (definition.name == "halo_pdf_page_copy") {
+                    val fields = mutableMapOf<String, Any>("pages" to mapOf("type" to "array", "minItems" to 1, "maxItems" to 6,
+                        "items" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 1_000_000)),
+                        "imageOnly" to mapOf("type" to "boolean", "enum" to listOf(true)),
+                        "archive" to mapOf("type" to "boolean"), "masked" to mapOf("type" to "boolean", "enum" to listOf(false)),
+                        "mimeType" to mapOf("type" to "string", "enum" to listOf("application/pdf")))
+                    for (field in listOf("objectId", "version", "name"))
+                        fields[field] = mapOf("type" to "string", "minLength" to 1, "maxLength" to 256)
+                    mapOf("type" to "object", "additionalProperties" to false, "required" to fields.keys.toList(), "properties" to fields)
+                }
+                else if (definition.name == "halo_video_trim" || definition.name == "halo_video_info") {
+                    val fields = mutableMapOf<String, Any>("objectId" to mapOf("type" to "string"), "version" to mapOf("type" to "string"),
+                        "durationMs" to mapOf("type" to "integer"), "width" to mapOf("type" to "integer"), "height" to mapOf("type" to "integer"),
+                        "audio" to mapOf("type" to "boolean"))
+                    if (definition.name == "halo_video_trim") {
+                        fields["name"] = mapOf("type" to "string")
+                        fields["mimeType"] = mapOf("type" to "string", "enum" to listOf("video/mp4"))
+                    }
+                    mapOf("type" to "object", "additionalProperties" to false, "required" to fields.keys.toList(), "properties" to fields)
+                }
                 else if (definition.name == "halo_text_export") mapOf("type" to "object", "additionalProperties" to false,
                     "required" to listOf("objectId", "version", "name", "mimeType"), "properties" to
                         listOf("objectId", "version", "name", "mimeType").associateWith { mapOf("type" to "string", "maxLength" to 256) })
@@ -160,7 +205,7 @@ object WorkspaceOperabilityContracts {
                         (if (operation.owner in setOf("NotebookDocumentRepository", "NotebookUseCases")) setOf("version", "revision") else emptySet()) +
                         (if (operation.owner == "NotebookAssetRepository") setOf("version", "attachmentCount", "hasRecoveryDraft") else emptySet()) +
                         (if ("itemId" in resultIds) setOf("itemVersion") else emptySet())).toList(), "additionalProperties" to true),
-            sourceVersionArguments = fields.keys.filterIsInstance<String>().filter { it in setOf("version", "recoveryVersion", "priorReceiptVersion", "receiptVersion", "targetVersion", "itemVersion", "localDataVersion", "revision", "sourceVersion", "canvasVersion", "expectedRevision", "previewRevision", "selectionToken") }.toSet(),
+            sourceVersionArguments = fields.keys.filterIsInstance<String>().filter { it in setOf("version", "compareVersion", "recoveryVersion", "priorReceiptVersion", "receiptVersion", "targetVersion", "itemVersion", "localDataVersion", "revision", "sourceVersion", "canvasVersion", "expectedRevision", "previewRevision", "selectionToken") }.toSet(),
             resultIdFields = resultIds,
             limitations = setOf("Voice-final and typed requests share the registered semantic action; metadata is not STT/device acceptance.",
                 "Existing permission, Kids, Private/Power and confirmation owners remain mandatory; success truth comes from the result receipt.",

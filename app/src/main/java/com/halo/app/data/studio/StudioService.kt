@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -171,8 +172,30 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         return importImage(projectId, expectedRevision, file.objectId.value, ensureAbsent)
     }
     suspend fun edit(id: String, expectedRevision: Long, operation: String, fields: Map<String, Any?>): StudioProject {
-        val pixels = studioPixelEdit(operation, fields)
-        if (pixels != null) return applyPixelEdit(id, expectedRevision, pixels)
+        val maskId = if ("selectionId" in fields) {
+            require(operation in setOf("retouch_pixels", "select_pixels", "copy_selected_pixels",
+                "clear_pixel_selection", "erase_selected_pixels", "smudge_pixels"))
+            requireNotNull(fields["selectionId"] as? String).also { require(it.isNotBlank()) }
+        } else null
+        val args = fields - "selectionId"
+        val pixels = if (operation == "retouch_pixels" && args["effect"] == StudioRetouchKind.CUBE.id) {
+            val source = StudioSource(requireNotNull(args["objectId"] as? String), requireNotNull(args["sourceVersion"] as? String))
+            current(id, expectedRevision)
+            require(active.get()?.projectId == id)
+            val file = cubeFile(source)
+            val cube = withContext(Dispatchers.IO) {
+                val job = kotlinx.coroutines.currentCoroutineContext()
+                requireNotNull(context.contentResolver.openInputStream(file.uri)).use { input ->
+                    StudioColourCube.read(input) { job.ensureActive() }
+                }
+            }
+            studioRetouchEdit(args - "objectId" - "sourceVersion", cube, source)
+        } else studioPixelEdit(operation, args)
+        if (pixels != null) return applyPixelEdit(id, expectedRevision, pixels) { actual ->
+            if (maskId != null || operation == "retouch_pixels" ||
+                pixels is StudioPixelEdit.Select && pixels.shape is StudioSelectionRequest.Refine)
+                require(maskId == actual?.selectionId) { "Read the current pixel selection first" }
+        }
         val project = current(id, expectedRevision)
         if (operation == "delete_selected_ink") {
             require(fields.isEmpty())
@@ -187,7 +210,9 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             return result
         }
         return when (val request = StudioEditParser.parse(project.session.current, operation, fields)) {
-            is StudioEditRequest.Command -> projects.apply(id, expectedRevision, request.value)
+            is StudioEditRequest.Command -> projects.apply(id, expectedRevision, request.value) {
+                if (operation == "adjust_photo") checkImageSources(project.session.current)
+            }
             StudioEditRequest.Undo -> projects.undo(id, expectedRevision)
             StudioEditRequest.Redo -> projects.redo(id, expectedRevision)
             is StudioEditRequest.Restore -> projects.restoreVersion(id, expectedRevision, request.revision, ::checkImageSources)
@@ -217,14 +242,28 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             background = 0, layers = listOf(layer), selectedLayerId = layer.id), preview)
     }
 
-    private suspend fun applyPixelEdit(id: String, revision: Long, request: StudioPixelEdit): StudioProject = when (request) {
-        is StudioPixelEdit.Select -> selectPixels(id, revision, request)
+    private suspend fun cubeFile(source: StudioSource): WorkspaceFile {
+        require(WorkspaceActionIds.isValid(source.objectId) && source.version.length in 1..200)
+        val id = WorkspaceObjectId(source.objectId)
+        require(workspace.get(id)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE)
+        val file = requireNotNull(files.getFile(id))
+        require(file.displayName.endsWith(".cube", true) && file.ownership == ContentOwnership.HALO_OWNED &&
+            file.sha256 == source.version && file.version == source.version &&
+            file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL))
+        return file
+    }
+
+    private suspend fun applyPixelEdit(id: String, revision: Long, request: StudioPixelEdit,
+                                       verify: (StudioPixelSelection?) -> Unit): StudioProject = when (request) {
+        is StudioPixelEdit.Select -> selectPixels(id, revision, request, verify)
         StudioPixelEdit.Clear -> {
             val project = current(id, revision)
-            currentPixelSelection(id, revision)?.let { mutablePixelSelection.compareAndSet(it, null) }
+            val target = currentPixelSelection(id, revision)
+            verify(target)
+            target?.let { check(mutablePixelSelection.compareAndSet(it, null)) }
             project
         }
-        is StudioPixelEdit.Apply -> applyPixels(id, revision, request)
+        is StudioPixelEdit.Apply -> applyPixels(id, revision, request, verify)
     }
 
     internal suspend fun selectPixels(
@@ -242,7 +281,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         val mask = try {
             withContext(Dispatchers.Default) {
                 val measured = requireNotNull(studioPixelMask(artboard, request.shape, request.feather,
-                    maxOf(document.width, document.height))) { "The subject edge was uncertain" }
+                    maxOf(document.width, document.height), previous?.mask)) { "Selection is unavailable or unclear" }
                 measured.combined(previous?.mask, request.combine)
             }
         } finally { artboard.recycle() }
@@ -264,8 +303,9 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         val chosen = document.layers.firstOrNull { it.id == document.selectedLayerId && it.visible && it.opacity > 0 }
         val layer = if (request.operation == StudioPixelOperation.COPY) chosen else
             requireNotNull(chosen?.takeUnless { it.locked }) { "Choose an unlocked artwork layer first" }
-        if (request.operation == StudioPixelOperation.COPY) require(document.layers.size < StudioDocument.MAX_LAYERS)
-        if (request.operation != StudioPixelOperation.SMUDGE) requireNotNull(selection) { "Select pixels first" }
+        val copyResult = request.operation == StudioPixelOperation.COPY || request.operation == StudioPixelOperation.RETOUCH
+        if (copyResult) require(document.layers.size < StudioDocument.MAX_LAYERS)
+        if (request.operation == StudioPixelOperation.COPY || request.operation == StudioPixelOperation.ERASE) requireNotNull(selection) { "Select pixels first" }
         val sourceLayers = if (layer == null) document.layers.filter { it.visible && it.opacity > 0 } else listOf(layer)
         val bitmap = pixelArtboard(document, layer?.id, preview = false)
         val bytes = try {
@@ -273,6 +313,8 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
                 when (request.operation) {
                     StudioPixelOperation.COPY -> maskStudioPixels(bitmap, requireNotNull(selection).mask, copy = true)
                     StudioPixelOperation.ERASE -> maskStudioPixels(bitmap, requireNotNull(selection).mask, copy = false)
+                    StudioPixelOperation.RETOUCH -> studioRetouchPixels(bitmap, requireNotNull(request.retouch),
+                        selection?.mask, maxOf(document.width, document.height))
                     StudioPixelOperation.SMUDGE -> smudgeStudioBatches(bitmap, request.strokes, selection?.mask,
                         maxOf(document.width, document.height))
                 }
@@ -280,19 +322,27 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             require(changed) { "No pixels changed" }
             CanvasImageTools.encodeBitmap(bitmap, CanvasImageFormat.PNG)
         } finally { bitmap.recycle() }
-        val name = if (request.operation == StudioPixelOperation.COPY) requireNotNull(request.name) else requireNotNull(layer).name
+        val name = if (copyResult) requireNotNull(request.name) else requireNotNull(layer).name
         var updated: StudioProject? = null
         val metadata = JSONObject().put("operation", request.operation.receipt)
-            .put("layerId", layer?.id ?: JSONObject.NULL).put("sourceRevision", revision).toString()
+            .put("layerId", layer?.id ?: JSONObject.NULL).put("sourceRevision", revision)
+            .apply {
+                request.retouch?.let { put("effect", it.kind.id) }
+                request.retouch?.source?.let { put("cubeId", it.objectId).put("cubeVersion", it.version) }
+            }.toString()
         files.createManagedFile(name.take(100) + ".png", CanvasImageFormat.PNG.mimeType, bytes, id, revision.toString(),
             metadata, published = { file ->
                 check(active.get() == owner && currentPixelSelection(id, revision) === selection) { "Artwork or selection changed" }
-                val copy = request.operation == StudioPixelOperation.COPY
-                val layerId = if (copy) java.util.UUID.randomUUID().toString() else requireNotNull(layer).id
+                val layerId = if (copyResult) java.util.UUID.randomUUID().toString() else requireNotNull(layer).id
                 val replacement = StudioLayer(id = layerId, name = name, kind = StudioLayerKind.IMAGE,
                     source = StudioSource(file.objectId.value, requireNotNull(file.sha256)))
                 val change = when {
-                    !copy -> StudioCommand.Replace(replacement)
+                    !copyResult -> StudioCommand.Replace(replacement)
+                    request.operation == StudioPixelOperation.RETOUCH -> {
+                        val original = requireNotNull(layer)
+                        StudioCommand.Batch(listOf(StudioCommand.Replace(original.copy(visible = false)),
+                            StudioCommand.Add(replacement), StudioCommand.Move(layerId, document.layers.indexOf(original) + 1)))
+                    }
                     layer == null -> StudioCommand.Add(replacement)
                     else -> StudioCommand.Batch(listOf(StudioCommand.Add(replacement),
                         StudioCommand.Move(layerId, document.layers.indexOf(layer) + 1)))
@@ -302,6 +352,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             }) {
             current(id, revision)
             check(active.get() == owner && currentPixelSelection(id, revision) === selection) { "Artwork or selection changed" }
+            request.retouch?.source?.let { cubeFile(it) }
             for (source in sourceLayers.mapNotNull { it.source }.distinct()) {
                 require(workspace.get(WorkspaceObjectId(source.objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE &&
                     files.getFile(WorkspaceObjectId(source.objectId))?.version == source.version) { "Image source changed before applying pixels" }

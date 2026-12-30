@@ -48,6 +48,55 @@ class HaloInstrumentCatalogueTest {
         assertFalse(specs.single { it.id == "studio.lasso" }.isVisible(InstrumentLevel.EASY))
     }
 
+    @Test fun allGuideLanguagesKeepBoundariesAndOldNamesSearchable() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val guide = resources.assets.open("toolshell/editor-labels.json").bufferedReader().use {
+            org.json.JSONObject(it.readText())
+        }
+        val ids = guide.keys().asSequence().toSet()
+        assertEquals(299, ids.size)
+        fun specs(language: String): Map<String, InstrumentSpec> {
+            val config = Configuration(resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }
+            val local = app.createConfigurationContext(config).resources
+            return ids.map { it.substringBefore('.') }.distinct().flatMap { tool ->
+                HaloInstrumentCatalogue.entries(local, tool)
+            }.associateBy { it.id }
+        }
+        val en = specs("en")
+        assertEquals(ids, en.keys)
+        for (locale in listOf("pl", "lv", "ru", "en")) {
+            val local = specs(locale)
+            assertEquals(ids, local.keys)
+            local.forEach { (id, displayed) ->
+                val base = en.getValue(id)
+                val name = if (locale == "ru") displayed.russianName else displayed.name
+                val help = if (locale == "ru") displayed.russianDescription else displayed.description
+                assertTrue("$locale $id", name.isNotBlank() && help.isNotBlank() && name != help)
+                if (locale == "lv" || locale == "pl")
+                    assertEquals(id, guide.getJSONObject(id).getJSONArray(locale).getString(0), name)
+                assertEquals(id, base.shortcut, displayed.shortcut)
+                assertEquals(id, base.hardStop, displayed.hardStop)
+                assertEquals(id, base.levels, displayed.levels)
+                assertTrue(id, displayed.matches(base.name))
+            }
+            assertTrue(local.getValue("canvas.shape_builder").matches("laczenie ksztaltow"))
+            assertTrue(local.getValue("canvas.shape_builder").matches("figuru apvienosana"))
+            assertTrue(local.getValue("vault.key_backup_check").matches("key backup check"))
+            assertTrue(local.getValue("notes.version_compare").matches("version compare"))
+        }
+    }
+
+    @Test fun existingPinOrderAndUnboundToolsAreProtectedWhenReplacingOneSlot() {
+        val old = listOf("stale", "two", "three")
+        val bound = setOf("two", "three", "new")
+        assertEquals(old, revisedInstrumentPins(old, "new", null, bound))
+        assertEquals(old, revisedInstrumentPins(old, "private", "stale", bound))
+        assertEquals(old, revisedInstrumentPins(old, "new", "missing", bound))
+        assertEquals(old, revisedInstrumentPins(old, "two", "stale", bound))
+        assertEquals(listOf("new", "two", "three"), revisedInstrumentPins(old, "new", "stale", bound))
+        assertEquals(listOf("stale", "three"), revisedInstrumentPins(old, "two", null, bound))
+    }
+
     @Test fun alternativeAndModifierShortcutsMatchOnlyTheRequestedKey() {
         val specs = HaloInstrumentCatalogue.entries(resources, "notes")
         val emphasis = specs.single { it.id == "notes.bold_italic_underline" }

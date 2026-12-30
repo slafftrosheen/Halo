@@ -18,11 +18,27 @@ class NotebookDrawingLinks(
         sheets: List<String>, verify: () -> Unit): NotebookDocument = database.withTransaction {
         verify()
         checkNote(noteId, revision, after)
-        val board = canvases.create(label.take(120), inInbox = false)
-        val first = if (sheets.size == 1) canvases.addSketchNode(board, 80f, 80f, sheets.single())
-        else canvases.saveDrawingSheets(board, null, null, 80f, 80f, sheets).first
+        val (board, first) = newDrawing(label, sheets, inInbox = false)
         commitLink(noteId, revision, link(after, board, first, label), verify)
     }
+
+    private suspend fun newDrawing(label: String, sheets: List<String>, inInbox: Boolean): Pair<String, String> {
+        require(sheets.size in 1..InkSheets.MAX_SHEETS && label.isNotBlank())
+        val board = canvases.create(label.take(120), inInbox)
+        val first = if (sheets.size == 1) canvases.addSketchNode(board, 80f, 80f, sheets.single())
+            else canvases.saveDrawingSheets(board, null, null, 80f, 80f, sheets).first
+        return board to first
+    }
+
+    /** Independent creation has no note mutation, copied note text or attachment to a stale block. */
+    internal suspend fun keepSeparate(noteId: String, label: String, sheets: List<String>, verify: () -> Unit) =
+        database.withTransaction {
+            verify()
+            check(database.privateLibraryDao().claims(listOf(privateLibraryClaim(noteId))).isEmpty())
+            val result = newDrawing(label, sheets, inInbox = true)
+            verify()
+            result
+        }
 
     internal suspend fun insert(noteId: String, revision: Long, after: String?, canvasId: String, nodeId: String,
         label: String, verify: () -> Unit): NotebookDocument = database.withTransaction {

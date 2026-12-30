@@ -33,6 +33,7 @@ internal fun HaloScanCamera(
     onAvailable: (Boolean) -> Unit,
     onFailure: () -> Unit,
     modifier: Modifier = Modifier,
+    capture: androidx.camera.core.ImageCapture? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -46,7 +47,7 @@ internal fun HaloScanCamera(
         }
     }
     var camera by remember { mutableStateOf<Camera?>(null) }
-    DisposableEffect(owner, previewView) {
+    DisposableEffect(owner, previewView, capture) {
         val future = ProcessCameraProvider.getInstance(context)
         val preview = Preview.Builder().build()
         var active = true
@@ -58,14 +59,15 @@ internal fun HaloScanCamera(
             if (active) try {
                 provider = future.get().also {
                     preview.setSurfaceProvider(previewView.surfaceProvider)
-                    camera = it.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                    camera = if (capture != null) it.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                        else it.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
                 }
             } catch (_: Exception) { failure() }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
             active = false
             previewView.previewStreamState.removeObserver(observer)
-            provider?.unbind(preview)
+            if (capture == null) provider?.unbind(preview) else provider?.unbind(preview, capture)
             camera = null
             viewChanged(null)
             available(false)

@@ -136,6 +136,7 @@ internal fun RecordTranscript(
     searching: Boolean, speaker: String?, canSeek: Boolean, onSearch: (Boolean) -> Unit,
     onSpeaker: () -> Unit, clearSpeaker: () -> Unit, onPlay: (Int) -> Unit,
     currentStartMs: Int? = null, onPause: (() -> Unit)? = null,
+    onQuote: ((HaloRecordCaption) -> Unit)? = null,
 ) {
     // Keep searches in the same foreground lifetime as the transcript itself.
     var query by remember(searching) { mutableStateOf("") }
@@ -193,7 +194,7 @@ internal fun RecordTranscript(
             }
             if (speaker != null || captions.any { it.speaker != null }) {
                 FilterChip(selected = speaker != null, onClick = onSpeaker, modifier = Modifier.heightIn(min = 48.dp),
-                    label = { Text(if (speaker == null) uiText("All speakers") else "$prefix $speaker") })
+                    label = { Text(if (speaker == null) uiText("All speakers") else source.firstOrNull()?.speakerLabel(prefix) ?: "$prefix $speaker") })
             }
             if (speaker != null || query.isNotBlank()) TextButton(
                 onClick = { query = ""; clearSpeaker() }, modifier = Modifier.heightIn(min = 48.dp)
@@ -239,7 +240,10 @@ internal fun RecordTranscript(
                         }
                         if (here) Text(stringResource(R.string.rec_review_position),
                             modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
-                        if (line.speaker != null) Text("$prefix ${line.speaker}",
+                        if (onQuote != null) TextButton({ onQuote(line) }, enabled = canSeek) {
+                            Text(stringResource(R.string.editor_quote))
+                        }
+                        if (line.speaker != null) Text(line.speakerLabel(prefix).orEmpty(),
                             modifier = Modifier.align(Alignment.CenterVertically),
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     }

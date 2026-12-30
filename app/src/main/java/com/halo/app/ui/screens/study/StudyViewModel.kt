@@ -214,6 +214,9 @@ class StudyViewModel(
     private val courseAuthority: () -> (() -> Unit) = { {} },
 ) : ViewModel() {
 
+    private val decks = mutableMapOf<StudyDeckPanel, StudyDeckState>()
+    internal fun deckState(panel: StudyDeckPanel): StudyDeckState = decks.getOrPut(panel, ::StudyDeckState)
+
     val sourceCandidates = (workspace?.observe(com.halo.app.data.workspace.WorkspaceQuery(types = setOf(
         com.halo.app.data.notebook.WorkspaceObjectType.NOTE, com.halo.app.data.notebook.WorkspaceObjectType.FILE,
         com.halo.app.data.notebook.WorkspaceObjectType.MEDIA, com.halo.app.data.notebook.WorkspaceObjectType.ARTIFACT)))

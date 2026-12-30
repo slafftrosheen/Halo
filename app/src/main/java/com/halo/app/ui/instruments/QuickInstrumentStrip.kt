@@ -10,6 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.halo.app.R
 import com.halo.app.ui.icons.HaloIcon
@@ -69,6 +77,33 @@ internal fun QuickInstrumentStrip(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Hints never grab focus or open the settings sheet when a pointer rests over a tool. */
+@Composable
+internal fun InstrumentTip(title: String, detail: String?) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val location = remember(gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+            ): IntOffset {
+                val x = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
+                val top = anchorBounds.top - gap - popupContentSize.height
+                val y = if (top >= 0) top else anchorBounds.bottom + gap
+                return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                    y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+            }
+        }
+    }
+    Popup(popupPositionProvider = location, properties = PopupProperties(
+        focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.widthIn(max = 260.dp)) {
+            Text(listOfNotNull(title, detail).joinToString("  ·  "), Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
     }
 }

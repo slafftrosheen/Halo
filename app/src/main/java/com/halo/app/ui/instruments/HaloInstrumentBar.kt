@@ -36,6 +36,8 @@ import com.halo.app.R
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.halo.app.di.ManualDependencyGraph as Graph
@@ -60,6 +62,7 @@ data class HaloInstrumentAction(
     val working: Boolean = false,
     val keyboardAction: ((AndroidKeyEvent) -> Unit)? = null,
     @androidx.annotation.StringRes val paneLabel: Int? = null,
+    @androidx.annotation.StringRes val unavailableReason: Int? = null,
 )
 
 private val lilac = Color(0xFFBDA9F6)
@@ -106,7 +109,6 @@ fun HaloInstrumentBar(
     if (instruments.isEmpty()) return
     val toolTint = instrumentTint(tool)
     val actionsById by rememberUpdatedState(actions)
-    val usable = instruments.filter { it.id in actions }
     val defaultLevel = when (visual.viewMode) {
         HaloViewMode.EASY -> InstrumentLevel.EASY
         HaloViewMode.STANDARD -> InstrumentLevel.STANDARD
@@ -119,10 +121,13 @@ fun HaloInstrumentBar(
     val family = if (inspection) null else Graph.kidsPreferences
     val loadedFamily = family?.loadedState?.collectAsState()?.value == true
     val kids = family?.enabled?.collectAsState()?.value == true
+    // Apply the same boundary to restored targets, demonstrations and keyboard shortcuts as to search.
+    val restricted = kids || (!loadedFamily && !inspection)
+    val usable = instruments.filter { it.id in actions && (!restricted || it.isVisible(InstrumentLevel.EASY)) }
     val layoutLocked = com.halo.app.ui.theme.rememberHaloLayoutLocked()
-    val configuredLevel = if (kids) InstrumentLevel.EASY else InstrumentLevel.entries.find { it.name == chosenLevel } ?: defaultLevel
+    val configuredLevel = if (restricted) InstrumentLevel.EASY else InstrumentLevel.entries.find { it.name == chosenLevel } ?: defaultLevel
     var showAll by rememberSaveable(tool) { mutableStateOf(false) }
-    val level = if (showAll && !kids) InstrumentLevel.PRO else configuredLevel
+    val level = if (showAll && !restricted) InstrumentLevel.PRO else configuredLevel
     val depthHistory = remember(tool, prefs) { InstrumentDepthHistory(prefs, tool) }
     var levelOffer by remember(tool) { mutableStateOf<com.halo.app.ui.adaptive.v13.LevelDecision.Offer?>(null) }
     var why by remember(tool) { mutableStateOf(false) }
@@ -148,6 +153,13 @@ fun HaloInstrumentBar(
         com.halo.app.cross.TextDesk(text, tab, csv = tool == "sheets") { textReview = null }
     } else if (textReview != null) LaunchedEffect(Unit) { textReview = null }
     var toolsOpen by rememberSaveable(tool) { mutableStateOf(false) }
+    var settings by rememberSaveable(tool) { mutableStateOf(false) }
+    var searchOnOpen by remember(tool) { mutableStateOf(false) }
+    fun browse(search: Boolean) {
+        settings = false
+        searchOnOpen = search
+        toolsOpen = true
+    }
     var help by rememberSaveable(tool) { mutableStateOf(false) }
     var demonstration by rememberSaveable(tool) { mutableStateOf<String?>(null) }
     var query by rememberSaveable(tool) { mutableStateOf("") }
@@ -171,7 +183,7 @@ fun HaloInstrumentBar(
     var taskActive by rememberSaveable(tool) { mutableStateOf(prefs.getBoolean("$tool.task", false)) }
     var taskChecked by remember(tool) { mutableStateOf(prefs.getStringSet("$tool.steps", null).orEmpty().toSet()) }
     val attempts = remember(tool) { mutableMapOf<String, Int>() }
-    val task = remember(usable.map { it.id }, primary) {
+    val task = remember(usable, primary) {
         val preferred = if (tool == "sheets") listOf("sheets.cell_select_range", "sheets.formula_bar", "sheets.add_up_button", "sheets.charts")
             else listOfNotNull(primary)
         (preferred.mapNotNull { id -> usable.find { it.id == id } } + usable)
@@ -182,7 +194,7 @@ fun HaloInstrumentBar(
     fun instrumentName(spec: InstrumentSpec) = if (russian) spec.russianName else spec.name
     fun instrumentDescription(spec: InstrumentSpec) = if (russian) spec.russianDescription else spec.description
     fun selectLevel(value: InstrumentLevel) {
-        if (kids || layoutLocked) return
+        if (restricted || layoutLocked) return
         showAll = false
         levelOffer = null
         if (configuredLevel == value && chosenLevel == value.name) return
@@ -211,6 +223,7 @@ fun HaloInstrumentBar(
         receipt = null
     }
     fun activate(spec: InstrumentSpec, confirmed: Boolean = false, keyEvent: AndroidKeyEvent? = null) {
+        if (spec.id !in specsById) return
         val state = actionsById[spec.id] ?: return
         if (!state.enabled || state.working) return
         if (spec.hardStop && !confirmed) {
@@ -231,7 +244,7 @@ fun HaloInstrumentBar(
         if (target == spec.id) {
             target = null
             tag = null
-            receipt = if (russian) "Понятно" else "Got it"
+            receipt = resources.getString(R.string.editor_tool_done)
         } else if (count == 3 && nudges && visual.guidanceAmount != HaloGuidanceAmount.OFF && !prefs.getBoolean("$tool.nudged", false)) {
             prefs.edit().putBoolean("$tool.nudged", true).apply()
             tag = spec.id
@@ -239,6 +252,11 @@ fun HaloInstrumentBar(
     }
     fun handleShortcut(event: AndroidKeyEvent): Boolean {
         if (help || toolsOpen || textReview != null || confirmation != null || event.action != AndroidKeyEvent.ACTION_DOWN || event.repeatCount != 0) return false
+        if (event.keyCode == AndroidKeyEvent.KEYCODE_K && event.isCtrlPressed && !event.isShiftPressed &&
+            !event.isAltPressed && !event.isMetaPressed) {
+            browse(search = true)
+            return true
+        }
         val spec = usable.firstOrNull {
             val state = actionsById[it.id]
             state?.enabled == true && !state.working && it.matchesShortcut(event)
@@ -277,32 +295,38 @@ fun HaloInstrumentBar(
             listOfNotNull(primaryInstrument) + shown.filter { actions[it.id]?.selected == true } + shown)
             .distinctBy { it.id }.take(5)
     }
-    Row(modifier.fillMaxWidth().onPreviewKeyEvent { handleShortcut(it.nativeKeyEvent) }, verticalAlignment = Alignment.CenterVertically) {
-        val labels = panes.isNotEmpty() || level != InstrumentLevel.PRO || target != null
-        QuickInstrumentStrip(quick.map { it.id }, target ?: panes.firstOrNull { actions[it.id]?.selected == true }?.id,
-            labels, motion != HaloLookMotion.STILL, Modifier.weight(1f)) { id, stacked ->
-            val spec = specsById[id]
-            val state = actions[id]
-            if (spec != null && state != null) {
-                InstrumentControl(spec, state, toolTint, motion, russian, target == id, labels,
-                    onActivate = { activate(spec) }, showTag = { tag = id; toolsOpen = true }, stacked = stacked)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val iconMenu = maxWidth < 270.dp + (62.dp * LocalDensity.current.fontScale)
+        Row(Modifier.fillMaxWidth().onPreviewKeyEvent { handleShortcut(it.nativeKeyEvent) }, verticalAlignment = Alignment.CenterVertically) {
+            val labels = panes.isNotEmpty() || level != InstrumentLevel.PRO || target != null
+            QuickInstrumentStrip(quick.map { it.id }, target ?: panes.firstOrNull { actions[it.id]?.selected == true }?.id,
+                labels, motion != HaloLookMotion.STILL, Modifier.weight(1f)) { id, stacked ->
+                val spec = specsById[id]
+                val state = actions[id]
+                if (spec != null && state != null) {
+                    InstrumentControl(spec, state, toolTint, motion, russian, target == id, labels,
+                        onActivate = { activate(spec) }, showTag = { tag = id; settings = true; searchOnOpen = false; toolsOpen = true }, stacked = stacked)
+                }
             }
-        }
-        IconButton(onClick = ::openHelp) {
-            HaloIcon(HaloGlyph.SEARCH, stringResource(R.string.dailytool_find), Modifier.size(22.dp))
-        }
-        TextButton(onClick = { toolsOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.halo11_home_tools))
+            IconButton(onClick = { browse(search = true) }) {
+                HaloIcon(HaloGlyph.SEARCH, stringResource(R.string.dailytool_find), Modifier.size(22.dp))
+            }
+            if (iconMenu) IconButton(onClick = { browse(search = false) }) {
+                HaloIcon(R.drawable.halo_ic_grid_view, stringResource(R.string.halo11_home_tools))
+            } else TextButton(onClick = { browse(search = false) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.halo11_home_tools))
+            }
         }
     }
     if (toolsOpen) ModalBottomSheet(onDismissRequest = { toolsOpen = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Black.copy(alpha = .40f)) {
-        var settings by remember { mutableStateOf(tag != null || tour >= 0 || taskActive) }
+        val filters = remember(tool, personal, kids) { EditorToolFilters() }
         if (!settings) {
-            EditorToolBrowser(if (kids || !loadedFamily && !inspection) shown else usable, actions,
+            EditorToolBrowser(if (restricted) shown else usable, actions,
                 if (personal) pinnedIds else emptyList(),
-                togglePin = if (!personal || layoutLocked) null else { id ->
-                    pinnedIds = if (id in pinnedIds) pinnedIds - id else (pinnedIds + id).take(3)
+                filters = filters, startSearch = searchOnOpen,
+                togglePin = if (!personal || layoutLocked) null else { id, replace ->
+                    pinnedIds = revisedInstrumentPins(pinnedIds, id, replace, specsById.keys)
                     prefs.edit().putString("$tool.pins", pinnedIds.joinToString(",")).apply()
                 },
                 selectionOnly = selectionOnly, csv = tool == "sheets",
@@ -313,7 +337,7 @@ fun HaloInstrumentBar(
                         textReview = tab to text
                     }
                 },
-                choose = { activate(it) }, configure = { settings = true }, close = { toolsOpen = false })
+                choose = { activate(it) }, configure = { settings = true; searchOnOpen = false }, close = { toolsOpen = false })
         } else {
             TextButton(onClick = { settings = false }) { Text(stringResource(R.string.halo11_home_tools)) }
             Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState())
@@ -398,7 +422,7 @@ fun HaloInstrumentBar(
                         { spec -> activate(spec) }, { tag = it }, showLabels = true)
                 }
 
-                val tagged = instruments.firstOrNull { it.id == tag }
+                val tagged = (if (restricted) shown else usable).firstOrNull { it.id == tag }
                 InstrumentNameTag(tagged, target, actions, russian, motion,
                     expandedHelp = visual.guidanceAmount == HaloGuidanceAmount.EXPLANATIONS,
                     onClose = { tag = null; target = null; receipt = null })
@@ -409,8 +433,9 @@ fun HaloInstrumentBar(
                 }
 
                 if (tour in 0..4) {
-                    val copy = tourSentence(tour, primaryInstrument?.let(::instrumentName), russian)
-                    InstrumentTourStep(tour, copy, russian, onRead = { if (!inspection) readGuidance(tool, copy, russian) }, onSkip = ::finishTour,
+                    val copy = tourSentence(tour, primaryInstrument?.let(::instrumentName))
+                    InstrumentTourStep(tour, copy, onRead = { if (!inspection) readGuidance(tool, copy, russian,
+                        language.takeIf { it == "lv" || it == "pl" }) }, onSkip = ::finishTour,
                         onNext = {
                             if (tour == 1 && primaryInstrument != null) reveal(primaryInstrument)
                             if (tour == 4) finishTour() else tour++
@@ -419,7 +444,7 @@ fun HaloInstrumentBar(
 
                 if (taskActive && task.isNotEmpty()) {
                     GuidancePanel {
-                        Text(if (russian) "Попробуйте по шагам" else "Try it step by step", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.editor_tool_task), fontWeight = FontWeight.SemiBold)
                         task.forEach { spec ->
                             TextButton(onClick = { reveal(spec) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text((if (spec.id in taskChecked) "✓  " else "○  ") + instrumentName(spec))
@@ -432,13 +457,13 @@ fun HaloInstrumentBar(
     }
 
     if (help) InstrumentHelpSheet(
-        tool, if (kids || (!loadedFamily && !inspection)) shown else usable, actions, russian, query, { query = it },
+        tool, if (restricted) shown else usable, actions, russian, query, { query = it },
         taskAvailable = task.isNotEmpty(), taskActive = taskActive, nudges = nudges,
         onToggleTask = {
             taskActive = !taskActive
             prefs.edit().putBoolean("$tool.task", taskActive).apply()
             help = false
-        }, onReplay = { help = false; tour = 0; toolsOpen = true }, onToggleNudges = {
+        }, onReplay = { help = false; tour = 0; settings = true; searchOnOpen = false; toolsOpen = true }, onToggleNudges = {
             nudges = !nudges
             prefs.edit().putBoolean("$tool.nudges", nudges).apply()
         }, onClose = { help = false }, onReveal = { spec, watch ->
@@ -448,15 +473,15 @@ fun HaloInstrumentBar(
             } else reveal(spec)
         })
 
-    usable.firstOrNull { it.id == demonstration }?.let { spec ->
+    (if (restricted) shown else usable).firstOrNull { it.id == demonstration }?.let { spec ->
         InstrumentDemonstration(spec, toolTint, motion, russian,
             onRead = { if (!inspection) readGuidance(tool, instrumentDescription(spec), russian,
-                language.takeIf { spec.id == "measure.keep" && it in setOf("lv", "pl") }) },
+                language.takeIf { it == "lv" || it == "pl" }) },
             onClose = { demonstration = null; help = true },
             onTry = { demonstration = null; reveal(spec) })
     }
 
-    val toConfirm = instruments.firstOrNull { it.id == confirmation }
+    val toConfirm = (if (restricted) shown else usable).firstOrNull { it.id == confirmation }
     if (toConfirm != null) InstrumentConfirmSheet(instrumentName(toConfirm), instrumentDescription(toConfirm),
         onClose = { confirmation = null }, onConfirm = { confirmation = null; activate(toConfirm, confirmed = true) })
 }
@@ -484,7 +509,7 @@ private fun InstrumentDemonstration(
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().heightIn(max = 550.dp).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (russian) "Посмотреть и попробовать" else "Watch, then try", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.editor_tool_demo), style = MaterialTheme.typography.titleLarge)
             Text(if (russian) spec.russianDescription else spec.description)
             val shape = RoundedCornerShape(12.dp)
             Row(Modifier.heightIn(min = 48.dp).background(background, shape).border(2.dp, border, shape)
@@ -495,16 +520,16 @@ private fun InstrumentDemonstration(
             }
             Crossfade(step, animationSpec = HaloInstrumentMotion.spec(HaloInstrumentMotion.QUICK, motion), label = "Demo step") { current ->
                 Text(when (current) {
-                    0 -> if (russian) "Найдите эту кнопку" else "Find this button"
-                    1 -> if (russian) "Коснитесь кнопки" else "Tap the button"
-                    else -> if (russian) "Попробуйте в редакторе" else "Try it in the editor"
+                    0 -> stringResource(R.string.editor_tool_demo_find)
+                    1 -> stringResource(R.string.editor_tool_demo_tap)
+                    else -> stringResource(R.string.editor_tool_demo_editor)
                 }, style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = onTry, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (russian) "Попробовать" else "Try it")
+                Text(stringResource(R.string.editor_tool_demo_try))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { replay++ }) { Text(if (russian) "Повторить" else "Replay") }
+                TextButton(onClick = { replay++ }) { Text(stringResource(R.string.editor_tool_demo_again)) }
                 TextButton(onClick = onRead) { Text(uiText("Read aloud")) }
             }
         }
@@ -530,23 +555,23 @@ private fun InstrumentNameTag(spec: InstrumentSpec?, target: String?, actions: M
                 TextButton(onClick = onClose) { Text(uiText("Close")) }
             }
             Text(uiText(if (russian) spec.russianDescription else spec.description), style = MaterialTheme.typography.bodySmall)
-            if (active && actions[spec.id]?.enabled != true) {
-                Text(if (russian) "Станет доступно, когда будет выбран подходящий материал." else "Available when this tool has suitable material.",
+            if (actions[spec.id]?.enabled != true) {
+                Text(actions[spec.id]?.unavailableReason?.let { stringResource(it) } ?: stringResource(R.string.editor_tool_content),
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (spec.parameters != "—" && expandedHelp) Text(uiText(spec.parameters), style = MaterialTheme.typography.bodySmall)
+            if (expandedHelp && spec.parameters.isNotBlank() && spec.parameters != "—" && LocalConfiguration.current.locales[0].language == "en") Text(uiText(spec.parameters), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun InstrumentTourStep(step: Int, copy: String, russian: Boolean, onRead: () -> Unit, onSkip: () -> Unit, onNext: () -> Unit) {
+private fun InstrumentTourStep(step: Int, copy: String, onRead: () -> Unit, onSkip: () -> Unit, onNext: () -> Unit) {
     GuidancePanel {
-        Text(if (russian) "Знакомство с инструментом · ${step + 1} из 5" else "Tool tour · ${step + 1} of 5", fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.editor_tool_guide_steps, step + 1), fontWeight = FontWeight.SemiBold)
         Text(copy, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onRead) { Text(uiText("Read aloud")) }
-            TextButton(onClick = onSkip) { Text(if (russian) "Пропустить" else "Skip") }
+            TextButton(onClick = onSkip) { Text(stringResource(R.string.editor_tool_guide_skip)) }
             TextButton(onClick = onNext) { Text(if (step == 4) uiText("Done") else uiText("Next")) }
         }
     }
@@ -675,7 +700,7 @@ private fun InstrumentHelpSheet(tool: String, instruments: List<InstrumentSpec>,
                         if (purpose.isNotBlank()) Text(purpose, style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(when {
                             binding.working -> R.string.finder_working
-                            !available -> R.string.dailytool_unavailable
+                            !available -> binding.unavailableReason ?: R.string.dailytool_unavailable
                             binding.selected -> R.string.finder_selected
                             else -> R.string.dailytool_available
                         }), style = MaterialTheme.typography.labelLarge,
@@ -755,8 +780,18 @@ private fun InstrumentControl(
         if (motion == HaloLookMotion.FULL) spring(dampingRatio = .8f, stiffness = 400f)
         else HaloInstrumentMotion.spec(HaloInstrumentMotion.QUICK, motion), label = "Selected instrument edge")
     val edge = if (motion == HaloLookMotion.STILL) (if (state.selected) 3.dp else 0.dp) else movingEdge
-    LaunchedEffect(hovered) { if (hovered) { delay(500); showTag() } }
+    val showTip by produceState(false, hovered, focused) {
+        value = false
+        if (hovered || focused) { delay(500); value = true }
+    }
     val configuration = LocalConfiguration.current
+    val blocked = if (!state.enabled) state.unavailableReason?.let { stringResource(it) } else null
+    val activeState = when {
+        state.working -> stringResource(R.string.editor_tool_working)
+        blocked != null -> blocked
+        state.selected -> stringResource(R.string.editor_tool_selected)
+        else -> spec.shortcut.orEmpty()
+    }
     val selectedPane = showLabel && state.paneLabel != null && state.selected
     LaunchedEffect(targeted, selectedPane, configuration.fontScale, configuration.screenWidthDp) {
         if (targeted || selectedPane) {
@@ -764,33 +799,33 @@ private fun InstrumentControl(
             bring.bringIntoView()
         }
     }
-    Row(Modifier.bringIntoViewRequester(bring).heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .clip(shape).background(background)
-        .then(if (focused || targeted) Modifier.border(2.dp, lilac, shape) else Modifier)
-        .onFocusChanged { focused = it.isFocused }
-        .hoverable(interaction)
-        .combinedClickable(interactionSource = interaction, indication = LocalIndication.current,
-            enabled = state.enabled && !state.working, role = Role.Button, onClick = onActivate, onLongClick = showTag)
-        .semantics {
-            selected = state.selected
-            stateDescription = when {
-                state.working -> if (russian) "Выполняется" else "Working"
-                state.selected -> if (russian) "Выбрано" else "Selected"
-                else -> spec.shortcut.orEmpty()
+    Box(Modifier.widthIn(max = 280.dp)) {
+        Row(Modifier.bringIntoViewRequester(bring).heightIn(min = 48.dp).widthIn(min = 48.dp)
+            .clip(shape).background(background)
+            .then(if (focused || targeted) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .hoverable(interaction)
+            .combinedClickable(interactionSource = interaction, indication = LocalIndication.current,
+                enabled = state.enabled && !state.working, role = Role.Button, onClick = onActivate, onLongClick = showTag)
+            .semantics {
+                selected = state.selected
+                stateDescription = activeState
+            }, verticalAlignment = Alignment.CenterVertically) {
+            if (edge > 0.dp) Box(Modifier.width(edge).height(32.dp).background(tint, RoundedCornerShape(3.dp)))
+            if (stacked) Column(Modifier.weight(1f).alpha(if (state.enabled || state.working) 1f else .45f)
+                .padding(horizontal = 3.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                HaloIcon(spec.icon, null, Modifier.size(21.dp),
+                    tint = if (state.working) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else Row(Modifier.alpha(if (state.enabled || state.working) 1f else .35f).padding(horizontal = 9.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                HaloIcon(spec.icon, if (showLabel) null else label, Modifier.size(24.dp),
+                    tint = if (state.working) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-        }, verticalAlignment = Alignment.CenterVertically) {
-        if (edge > 0.dp) Box(Modifier.width(edge).height(32.dp).background(tint, RoundedCornerShape(3.dp)))
-        if (stacked) Column(Modifier.weight(1f).alpha(if (state.enabled || state.working) 1f else .45f)
-            .padding(horizontal = 3.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HaloIcon(spec.icon, null, Modifier.size(21.dp),
-                tint = if (state.working) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        } else Row(Modifier.alpha(if (state.enabled || state.working) 1f else .35f).padding(horizontal = 9.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            HaloIcon(spec.icon, if (showLabel) null else label, Modifier.size(24.dp),
-                tint = if (state.working) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
-            if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge)
         }
+        if (showTip) InstrumentTip(label, blocked ?: spec.shortcut?.takeIf { it.isNotBlank() })
     }
 }
 
@@ -805,18 +840,13 @@ private fun readGuidance(tool: String, text: String, russian: Boolean, language:
         language = language ?: if (russian) "ru" else "en")
 }
 
-private fun tourSentence(step: Int, main: String?, russian: Boolean): String = if (russian) when (step) {
-    0 -> "Название редактора находится над рабочей областью."
-    1 -> "Меню группируют инструменты по тому, что они делают."
-    2 -> main?.let { "Найдите «$it» и попробуйте на своём материале." } ?: "Откройте список инструментов рядом с рабочей областью."
-    3 -> "Переключайте набор инструментов, не закрывая работу."
-    else -> "Нажмите кольцо, чтобы спросить halo о работе в редакторе."
-} else when (step) {
-    0 -> "The editor name is above your work."
-    1 -> "Menus group instruments by what they do."
-    2 -> main?.let { "Find $it and try it on your material." } ?: "Open the instruments beside your work."
-    3 -> "Change the instrument level while keeping your work open."
-    else -> "Tap the ring to ask halo about your work."
+@Composable
+private fun tourSentence(step: Int, main: String?): String = when (step) {
+    0 -> stringResource(R.string.editor_tool_guide_title)
+    1 -> stringResource(R.string.editor_tool_guide_menus)
+    2 -> main?.let { stringResource(R.string.editor_tool_guide_main, it) } ?: stringResource(R.string.editor_tool_guide_list)
+    3 -> stringResource(R.string.editor_tool_guide_level)
+    else -> stringResource(R.string.editor_tool_guide_halo)
 }
 
 private fun instrumentTint(tool: String) = when (tool) {

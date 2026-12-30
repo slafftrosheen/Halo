@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.halo.app.data.AppDatabase
 import com.halo.app.data.notebook.NotebookCanvasRepository
 import com.halo.app.data.notebook.CanvasLayout
+import com.halo.app.data.notebook.CanvasLayerMove
+import com.halo.app.data.notebook.CanvasLayerPlan
 import com.halo.app.data.notebook.canvasTidyPlan
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -57,6 +59,58 @@ class CanvasEditorPersistenceTest {
         return vm
     }
 
+    @Test fun orderIsStableUndoableAndCannotCrossOrIgnoreNewLocks() = onEditorMain {
+        val board = repository.create()
+        val ids = (1..5).map { repository.addTextNode(board, 2f, 3f, "Card $it") }
+        val original = requireNotNull(repository.observe(board).first())
+        val plan = requireNotNull(CanvasLayerPlan.start(original.nodes, original.edges, setOf(ids[0], ids[2])))
+        val raised = requireNotNull(plan.move(CanvasLayerMove.FORWARD_ONE))
+        assertEquals(listOf(ids[1], ids[0], ids[3], ids[2], ids[4]), raised.after.map { it.id })
+        assertFalse(requireNotNull(raised.move(CanvasLayerMove.BACKWARD_ONE)).changed)
+        val top = requireNotNull(raised.move(CanvasLayerMove.TO_FRONT))
+        assertNull(top.move(CanvasLayerMove.TO_FRONT))
+        val undo = repository.applyLayerOrder(board, top)
+        assertEquals(listOf(ids[1], ids[3], ids[4], ids[0], ids[2]), repository.observe(board).first()!!.nodes.map { it.id })
+        repository.undo(board, undo)
+        assertEquals(ids, repository.observe(board).first()!!.nodes.map { it.id })
+        repository.manualEdit(board, setOf(ids[2]), "Lock")
+        assertTrue(runCatching { repository.applyLayerOrder(board, top) }.isFailure)
+        val fixed = requireNotNull(repository.observe(board).first())
+        assertNull(CanvasLayerPlan.start(fixed.nodes, fixed.edges, setOf(ids[2])))
+        val limited = requireNotNull(CanvasLayerPlan.start(fixed.nodes, fixed.edges, setOf(ids[0], ids[3])))
+        val moved = requireNotNull(limited.move(CanvasLayerMove.TO_FRONT))
+        repository.applyLayerOrder(board, moved)
+        assertEquals(listOf(ids[1], ids[0], ids[2], ids[4], ids[3]), repository.observe(board).first()!!.nodes.map { it.id })
+    }
+
+    @Test fun reviewedRewriteIsAtomicUndoableAndLimitedToTheShownCards() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 4f, 4f, "Original")
+        val b = repository.addTextNode(board, 250f, 4f, "Private neighbor")
+        repository.connectNodes(board, setOf(a), b, "related")
+        val original = checkNotNull(repository.observe(board).first())
+        val state = CanvasEditorUiState(nodes = original.nodes, edges = original.edges, loading = false)
+        val limited = requireNotNull(CanvasDraftInput.create(state, "Review", setOf(a)))
+        assertFalse(limited.text.contains("Private neighbor"))
+        assertFalse(limited.text.contains(a))
+        assertFalse(limited.text.contains("related"))
+        assertTrue(requireNotNull(CanvasDraftInput.create(state, "Expand", setOf(a,b))).text.contains("related"))
+        assertNull(CanvasDraftInput.create(state, "Rewrite", setOf(a, b)))
+        val rewrite = requireNotNull(CanvasDraftInput.create(state, "Rewrite", setOf(a)))
+        assertEquals("Original", rewrite.text)
+        val tooLong = state.copy(nodes = state.nodes.map { it.copy(text = "x".repeat(12_001)) })
+        assertNull(CanvasDraftInput.create(tooLong, "Rewrite", setOf(a)))
+        val undo = repository.keepReviewedRewrite(board, a, "Original", "A new line")
+        assertTrue(runCatching { repository.keepReviewedRewrite(board, a, "Original", "Another line") }.isFailure)
+        assertEquals("A new line", repository.observe(board).first()!!.nodes.first { it.id == a }.text)
+        repository.undo(board, undo)
+        repository.manualEdit(board, setOf(a), "Lock")
+        assertTrue(runCatching { repository.keepReviewedRewrite(board, a, "Original", "Changed") }.isFailure)
+        assertEquals("Original", repository.observe(board).first()!!.nodes.first { it.id == a }.text)
+        assertEquals(DraftRoute.LOCAL, draftRoute(listOf(a, b), { id, local -> local || id == a }, { true }))
+        assertEquals(DraftRoute.BLOCKED, draftRoute(listOf(a, b), { id, _ -> id == a }, { true }))
+    }
+
     @Test fun tidyLayoutPreservesConnectionsAndUndoRestoresPositionsTogether() = onEditorMain {
         val board = repository.create()
         val a = repository.addTextNode(board, 2f, 3f, "Original")
@@ -72,9 +126,121 @@ class CanvasEditorPersistenceTest {
         assertEquals(initial.edges, saved.edges)
         assertEquals(plan.targets.getValue(b).x, saved.nodes.single { it.id == b }.x, 0f)
         assertTrue(vm.uiState.value.undoAvailable)
-        assertFalse(vm.uiState.value.selectionMode)
+        assertTrue(vm.uiState.value.selectionMode)
+        assertEquals(setOf(a, b), vm.uiState.value.selectedNodeIds)
+        vm.undo().join()
+        assertEquals(setOf(a, b), vm.uiState.value.selectedNodeIds)
+        assertEquals(initial.nodes, repository.observe(board).first()!!.nodes)
+    }
+
+    @Test fun draggingMultipleCardsAcrossWritesMakesOnePositionOnlyUndo() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 2f, 3f, "Original")
+        val b = repository.addTextNode(board, 90f, 180f, "Also selected")
+        val vm = editor(board)
+        vm.selectAll()
+        vm.beginDrag(a)
+        vm.moveNode(a, 20f, 30f)
+        vm.persistPending().join()
+        vm.moveNode(a, 2f, 3f)
+        vm.finishDrag()
+        vm.persistPending().join()
+        val moved = repository.observe(board).first()!!
+        assertEquals(24f, moved.nodes.single { it.id == a }.x, 0f)
+        assertEquals(213f, moved.nodes.single { it.id == b }.y, 0f)
+        repository.updateText(board, b, "Newer text")
+        vm.undo().join()
+        val restored = repository.observe(board).first()!!
+        assertEquals(2f, restored.nodes.single { it.id == a }.x, 0f)
+        assertEquals(180f, restored.nodes.single { it.id == b }.y, 0f)
+        assertEquals("Newer text", restored.nodes.single { it.id == b }.text)
+        assertFalse(vm.uiState.value.undoAvailable)
+        vm.measureViewport(1200f, 600f, 1f)
+        val center = 600f - vm.uiState.value.viewportX
+        vm.measureViewport(900f, 600f, 1f, docked = true)
+        assertEquals(center, 450f - vm.uiState.value.viewportX, .01f)
+        vm.measureViewport(1200f, 600f, 1f)
+        assertEquals(center, 600f - vm.uiState.value.viewportX, .01f)
+        vm.moveNode(a, 10f, 10f)
+        vm.persistPending().join()
+        repository.moveNode(board, a, 300f, 400f)
+        vm.undo().join()
+        assertEquals(300f, repository.observe(board).first()!!.nodes.single { it.id == a }.x, 0f)
+    }
+
+    @Test fun boardHistoryTraversesLayoutDragTextAndBackWithoutOverwritingAnotherWriter() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 2f, 3f, "Original")
+        repository.addTextNode(board, 7f, 8f, "Related")
+        val vm = editor(board)
+        vm.selectAll()
+        val initial = vm.uiState.value
+        vm.applyTidyLayout(canvasTidyPlan(initial.nodes, initial.edges, initial.selectedNodeIds, CanvasLayout.ROW)).join()
+        val arranged = repository.observe(board).first()!!
+        vm.beginDrag(a)
+        vm.moveNode(a, 30f, 40f)
+        vm.finishDrag()
+        vm.persistPending().join()
+        vm.updateNodeText(a, "New")
+        vm.updateNodeText(a, "New title")
+        vm.persistPending().join()
+        vm.undo().join()
+        assertTrue(vm.uiState.value.redoAvailable)
+        assertEquals("Original", repository.observe(board).first()!!.nodes.first { it.id == a }.text)
+        vm.undo().join()
+        assertEquals(arranged.nodes.map { it.x to it.y }, repository.observe(board).first()!!.nodes.map { it.x to it.y })
         vm.undo().join()
         assertEquals(initial.nodes, repository.observe(board).first()!!.nodes)
+        assertFalse(vm.uiState.value.undoAvailable)
+        repeat(3) { vm.redo().join() }
+        val replay = repository.observe(board).first()!!.nodes.first { it.id == a }
+        assertEquals("New title", replay.text)
+        assertEquals(arranged.nodes.first { it.id == a }.x + 30f, replay.x, .01f)
+        assertFalse(vm.uiState.value.redoAvailable)
+        repository.updateText(board, a, "Other editor")
+        vm.undo().join()
+        assertEquals("Other editor", repository.observe(board).first()!!.nodes.first { it.id == a }.text)
+        assertFalse(vm.uiState.value.undoAvailable)
+    }
+
+    @Test fun conflictCanKeepBothAndRechecksTheSavedVersionBeforeReplacing() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 3f, 5f, "First")
+        val vm = editor(board)
+        vm.updateNodeText(a, "My new draft")
+        repository.updateText(board, a, "Other writer")
+        vm.persistPending().join()
+        val conflict = requireNotNull(vm.textConflict.value)
+        assertEquals("Other writer", conflict.stored?.text)
+        assertTrue(vm.uiState.value.hasTextConflict)
+        repository.updateText(board, a, "Third writer")
+        vm.resolveInline(conflict, com.halo.app.data.notebook.CanvasCardDecision.LOCAL).join()
+        val refreshed = requireNotNull(vm.textConflict.value)
+        assertEquals("Third writer", refreshed.stored?.text)
+        vm.resolveInline(refreshed, com.halo.app.data.notebook.CanvasCardDecision.SEPARATE).join()
+        assertNull(vm.textConflict.value)
+        assertEquals(setOf("Third writer", "My new draft"), repository.observe(board).first()!!.nodes.map { it.text }.toSet())
+        vm.undo().join()
+        assertEquals("Third writer", repository.observe(board).first()!!.nodes.single().text)
+    }
+
+    @Test fun staleGroupDragCannotPartiallyMoveASiblingOrSilentlyOverrideAnotherWriter() = onEditorMain {
+        val board = repository.create()
+        val a = repository.addTextNode(board, 8f, 4f, "Original")
+        val b = repository.addTextNode(board, 12f, 10f, "Sibling")
+        val before = repository.moveOrigins(board, setOf(a, b))
+        val gesture = mapOf(a to (32f to 24f), b to (36f to 30f))
+        repository.moveNode(board, a, 300f, 400f)
+        assertFalse(repository.moveIfCurrent(board, before, gesture))
+        val latest = repository.moveOrigins(board, setOf(a, b))
+        assertEquals(300f, latest.getValue(a).box.x, 0f)
+        assertEquals(12f, latest.getValue(b).box.x, 0f)
+        val conflict = com.halo.app.data.notebook.CanvasMoveConflict(before, latest, gesture)
+        assertTrue(conflict.canPlace)
+        repository.manualEdit(board, setOf(b), "Lock")
+        assertFalse(repository.moveIfCurrent(board, latest, gesture))
+        assertFalse(conflict.copy(stored = repository.moveOrigins(board, gesture.keys)).canPlace)
+        assertEquals(300f, repository.moveOrigins(board, setOf(a)).getValue(a).box.x, 0f)
     }
 
     @Test fun newlyLockedCardInvalidatesLayoutInsideTheWriteTransaction() = onEditorMain {
@@ -348,6 +514,30 @@ class CanvasEditorPersistenceTest {
                 repository.observe(board).first()!!.nodes.single().text).pages.keys)
             assertEquals(if (draftVersion == "file-v2" && draftInk == ink) null else draft, repository.drawingDraft(board))
         }
+    }
+
+    @Test fun recoveryCopiesOnlyReviewedInkAndCannotConsumeADifferentDraft() = onEditorMain {
+        val board = repository.create()
+        val original = "sketch:v1|100,100;200,200"
+        val other = "sketch:v1|200,300;400,400"
+        val card = repository.addSketchNode(board, 4f, 4f, original)
+        val draft = com.halo.app.data.notebook.CanvasDrawingDraft("source", "annotation", "Paper",
+            pages = mapOf(3 to other, 2 to ""), fileVersion = "rev3", sourceId = "file-a")
+        val unrelated = com.halo.app.data.notebook.CanvasDrawingDraft(card, "sketch", original, sketch = other)
+        assertTrue(repository.keepDrawingIfCurrent(board, null, draft))
+        assertFalse(repository.keepDrawingIfCurrent(board, null, unrelated))
+        assertFalse(repository.keepDrawingIfCurrent(board, draft, unrelated))
+        assertFalse(CanvasInkSource("source", "Paper", "file-b", "rev3").accepts(draft))
+        assertTrue(runCatching { repository.recoverDrawing(board, unrelated, 40f, 60f) }.isFailure)
+        assertEquals(draft, repository.drawingDraft(board))
+        val (id, history) = repository.recoverDrawing(board, draft, 40f, 60f)
+        assertNull(repository.drawingDraft(board))
+        val copied = requireNotNull(repository.observe(board).first()).nodes
+        assertEquals(other, copied.single { it.id == id }.text)
+        assertEquals(original, copied.single { it.id == card }.text)
+        assertEquals(2, copied.size)
+        repository.undo(board, requireNotNull(history))
+        assertEquals(card, requireNotNull(repository.observe(board).first()).nodes.single().id)
     }
 
     @Test fun olderSaveAndCancelCannotConsumeANewerDraftForTheSameSource() = onEditorMain {

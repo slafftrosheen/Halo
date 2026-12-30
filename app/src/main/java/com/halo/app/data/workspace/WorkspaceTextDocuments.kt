@@ -33,6 +33,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
     }
     internal val sheetReports = WorkspaceSheetReports(database, this, notes, sheetPolicy)
     private val versions = WorkspaceFileVersions(files, workspace)
+    private val sheetRanges by lazy { context.applicationContext.getSharedPreferences("halo_sheet_ranges_v1", Context.MODE_PRIVATE) }
     private val sheetRules by lazy { context.applicationContext.getSharedPreferences("halo_sheet_entry_rules_v1", Context.MODE_PRIVATE) }
     data class HistoryStatus(val canUndo: Boolean = false, val canRedo: Boolean = false)
     private data class History(val revision: Long, val undo: List<String>, val redo: List<String>)
@@ -142,6 +143,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         require(current.format == WorkspaceTextFormat.CSV)
         val table = WorkspaceCsv.parse(current.text)
         val changed = when (command) {
+            is WorkspaceCsvCommand.SplitText -> table.splitText(command).output
             is WorkspaceCsvCommand.SetCell -> table.set(command.row, command.column, command.value)
             is WorkspaceCsvCommand.SortRows -> table.sortRows(command.column, command.header, command.descending)
             is WorkspaceCsvCommand.AddRow -> table.insertRow(table.rows.size)
@@ -168,6 +170,37 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         }
         replace(id, expectedRevision, changed.encode())
     }
+    internal fun sheetBookmarks(id: String): List<SheetBookmark> {
+        val saved = sheetRanges.getString(id, null) ?: return emptyList()
+        val ranges = org.json.JSONArray(saved)
+        return List(ranges.length()) { index ->
+            val item = ranges.getJSONObject(index)
+            SheetBookmark(item.getString("name"), item.getInt("firstRow"), item.getInt("lastRow"),
+                item.getInt("firstColumn"), item.getInt("lastColumn"))
+        }
+    }
+
+    /** Ranges bookmark addresses on this device. They never rewrite cells or follow a sorted value. */
+    internal suspend fun updateSheetBookmark(id: String, expectedRevision: Long, bookmark: SheetBookmark, remove: Boolean) =
+        database.withTransaction {
+            val current = current(id, expectedRevision)
+            require(current.format == WorkspaceTextFormat.CSV)
+            val before = sheetBookmarks(id)
+            val after = if (remove) {
+                require(bookmark in before)
+                before - bookmark
+            } else {
+                require(before.size < 32 && before.none { it.name.equals(bookmark.name, ignoreCase = true) })
+                require(bookmark.fits(WorkspaceCsv.parse(current.text)))
+                before + bookmark
+            }
+            val editor = sheetRanges.edit()
+            if (after.isEmpty()) editor.remove(id)
+            else editor.putString(id, org.json.JSONArray(after.map { it.json() }).toString())
+            check(editor.commit())
+            current
+        }
+
     internal fun sheetEntryRule(id: String): HaloSheetEntryRule? = HaloSheetEntryRule.decode(sheetRules.getString(id, null))
 
     internal suspend fun setSheetEntryRule(id: String, expectedRevision: Long, rule: HaloSheetEntryRule?) = database.withTransaction {
@@ -236,6 +269,22 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
         }
     }
 
+    suspend fun exportReadingCopy(id: String, expectedRevision: Long, language: String): WorkspaceFile {
+        val document = requireNotNull(documents.load(id))
+        require(document.lifecycle == WorkspaceLifecycle.ACTIVE && document.revision == expectedRevision && adapt(document) == null)
+        val (title, bytes) = withContext(Dispatchers.Default) {
+            val book = NoteEpub.project(document.title, document.blocks)
+            book.title to NoteEpub.encode(book, language)
+        }
+        return files.createManagedFile(title.take(100) + ".epub", NoteEpub.MIME, bytes, id,
+            expectedRevision.toString(), JSONObject().put("operation", "file-note-export")
+                .put("format", "EPUB").put("language", language).put("projection", true).toString(),
+            published = { protectCopy(id, it.objectId.value) }) {
+            val current = requireNotNull(documents.load(id))
+            require(current == document && current.lifecycle == WorkspaceLifecycle.ACTIVE)
+        }
+    }
+
     suspend fun exportPaginatedNote(id: String, expectedRevision: Long, includeComments: Boolean,
         firstPage: Int?, lastPage: Int?): WorkspaceFile {
         val document = requireNotNull(documents.load(id))
@@ -273,6 +322,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
 }
 
 sealed interface WorkspaceCsvCommand {
+    data class SplitText(val column: Int, val rows: Set<Int>, val delimiter: String) : WorkspaceCsvCommand
     data class SetCell(val row: Int, val column: Int, val value: String) : WorkspaceCsvCommand
     data object AddRow : WorkspaceCsvCommand
     data class SortRows(val column: Int, val header: Boolean, val descending: Boolean) : WorkspaceCsvCommand

@@ -83,8 +83,6 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
     var branch by remember { mutableStateOf("") }
     var slug by remember { mutableStateOf("") }
     var info by remember { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf("") }
-    var preview by remember { mutableStateOf("") }
     var review by remember { mutableStateOf<GitAction?>(null) }
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     val session = owner.account(desk.chat)
@@ -111,7 +109,6 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
                 }
                 check(allowed())
                 state = next.first
-                selected = ""
                 if (action != null) {
                     message = ""
                     branch = ""
@@ -149,7 +146,7 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
             audit?.let { SourceStatus(it) }
             PackagePanel(owner, desk, folder, busy, block) {
                 scope.launch {
-                    reloadPins(folder)
+                    reloadPins(it)
                     refresh(it)
                 }
             }
@@ -168,22 +165,12 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
             if (s.origin != null) Text(origin, style = mono)
             if (s.head != null) Text("$id  " + s.subject, style = mono)
             if (s.clean) Text(stringResource(R.string.git_clean)) else {
-                Text(stringResource(R.string.git_changed, s.changes.size), style = MaterialTheme.typography.titleMedium)
-                ProjectTabs(s.changes, selected) { selected = it }
-                LaunchedEffect(selected, s) {
-                    preview = ""
-                    if (selected.isNotEmpty()) preview = withContext(Dispatchers.IO) {
-                        runCatching { LocalGit(dir, desk.allowed).diff(s, selected) }.getOrDefault("")
-                    }
-                }
-                if (preview.isNotEmpty()) Text(preview, Modifier.fillMaxWidth().heightIn(max = 180.dp)
-                    .verticalScroll(rememberScrollState()), style = mono)
+                ProjectSavedDiff(folder, s, desk.allowed)
                 OutlinedTextField(message, { message = it.take(160) }, Modifier.fillMaxWidth(), enabled = !busy,
                     label = { Text(stringResource(R.string.git_message)) }, singleLine = true)
                 Button(enabled = !busy && message.isNotBlank(), onClick = {
                     val subject = message.trim()
-                    review = GitAction(R.string.git_commit, s.branch + " · " + id + "\n" + subject + "\n\n" +
-                        s.changes.joinToString("\n"), false, false) { allowed ->
+                    review = GitAction(R.string.git_commit, s.branch + " · " + id + "\n" + subject, false, false) { allowed ->
                         LocalGit(dir, allowed).commit(s, subject, session?.login)
                     }
                 }) { Text(stringResource(R.string.git_commit)) }
@@ -240,10 +227,16 @@ internal fun ProjectControl(owner: ScriptReviewOwner, desk: ScriptReviewOwner.De
         if (section == 1) TextButton(enabled = !busy, onClick = { perform(null) }) { Text(stringResource(R.string.git_refresh)) }
     }
     review?.let { pending ->
-        AlertDialog(onDismissRequest = { review = null }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            title = { Text(stringResource(pending.title)) },
-            text = { Text(pending.detail, Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()), style = mono) },
-            confirmButton = { Button(onClick = { review = null; perform(pending) }) { Text(stringResource(pending.title)) } },
-            dismissButton = { TextButton({ review = null }) { Text(stringResource(R.string.project_close)) } })
+        val title = stringResource(pending.title)
+        com.halo.app.ui.instruments.EditorReview(title, { review = null }, title, enabled = !busy,
+            onApply = { review = null; perform(pending) }) {
+            Text(pending.detail, style = mono)
+            if (pending.title == R.string.git_commit && current != null) {
+                Text(stringResource(R.string.git_changed, current.changes.size), style = MaterialTheme.typography.titleSmall)
+                com.halo.app.ui.instruments.EditorResultPage(current.changes) { path ->
+                    Text(path, style = mono)
+                }
+            }
+        }
     }
 }

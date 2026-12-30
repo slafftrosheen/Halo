@@ -32,11 +32,5 @@ internal fun calculateBill(mode: CalcEverydayMode, input: String, percentage: St
     if (!split) return CalcBill(adjustment, amount - adjustment, emptyList())
     val count = people.takeIf { it.all { c -> c in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..100 } ?: return null
     val total = amount + adjustment
-    val cents = total.movePointRight(2).longValueExact()
-    val extra = (cents % count).toInt()
-    val shares = buildList {
-        add(CalcShare(count - extra, BigDecimal.valueOf(cents / count, 2)))
-        if (extra != 0) add(CalcShare(extra, BigDecimal.valueOf(cents / count + 1, 2)))
-    }
-    return CalcBill(adjustment, total, shares)
+    return CalcBill(adjustment, total, splitReceipt(total, count))
 }

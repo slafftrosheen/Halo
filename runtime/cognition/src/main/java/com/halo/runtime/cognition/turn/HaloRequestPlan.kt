@@ -3,11 +3,12 @@ package com.halo.runtime.cognition.turn
 import com.halo.cognition.language.HaloRequest
 
 internal fun workflowNeedsWorkspace(kind: HaloRequest): Boolean = kind in setOf(
-    HaloRequest.SCAN_PRIVACY, HaloRequest.BOOK, HaloRequest.BOOK_EDIT, HaloRequest.LIBRARY, HaloRequest.SOURCES, HaloRequest.ARTICLES, HaloRequest.MEMORIES,
+    HaloRequest.RECORD_WINDOW, HaloRequest.RECORD_TRIM, HaloRequest.VIDEO_INFO, HaloRequest.VIDEO_CUT, HaloRequest.PDF_PAGE_COPY, HaloRequest.SHEET_EDIT, HaloRequest.NOTE_EXPORT,
+    HaloRequest.VOCABULARY, HaloRequest.SCAN_PRIVACY, HaloRequest.BOOK, HaloRequest.BOOK_EDIT, HaloRequest.LIBRARY, HaloRequest.SOURCES, HaloRequest.ARTICLES, HaloRequest.MEMORIES,
     HaloRequest.STUDIO, HaloRequest.CANVAS, HaloRequest.STUDY_SESSIONS, HaloRequest.DAILY, HaloRequest.BRIEF,
     HaloRequest.NEW_NOTE, HaloRequest.NEW_STUDIO, HaloRequest.NEW_CANVAS, HaloRequest.NEW_REMINDER, HaloRequest.REMEMBER,
-    HaloRequest.MAPS, HaloRequest.CLOCKS, HaloRequest.ROUTINES, HaloRequest.SCAN, HaloRequest.RECORD,
-    HaloRequest.PLANNER, HaloRequest.FOCUS, HaloRequest.PAGES, HaloRequest.DEVICES, HaloRequest.PROVIDERS,
+    HaloRequest.MAPS, HaloRequest.MAP_ACCESS, HaloRequest.CLOCKS, HaloRequest.ROUTINES, HaloRequest.SCAN, HaloRequest.RECORD,
+    HaloRequest.PLANNER, HaloRequest.FOCUS, HaloRequest.FOCUS_LOG, HaloRequest.PAGES, HaloRequest.DEVICES, HaloRequest.PROVIDERS,
     HaloRequest.VOICES, HaloRequest.OUTPUT_VOICES, HaloRequest.CHATS, HaloRequest.PROCEDURES, HaloRequest.WIDGETS, HaloRequest.SHEET_ANALYSIS,
     HaloRequest.ARTICLE_DETAIL, HaloRequest.NOTE_EDIT, HaloRequest.CANVAS_EDIT, HaloRequest.STUDIO_EDIT,
     HaloRequest.STUDY_START, HaloRequest.SAVE_ARTICLE, HaloRequest.SAVE_PLACE, HaloRequest.SAVE_CLOCK,
@@ -58,6 +59,11 @@ internal fun HaloRequest.readPlan(): GroundedReadPlan? {
             "halo_scan_paper_status")
         HaloRequest.SCAN -> read("halo_scan_paper_status", "Check the current scan. Use its exact returned token and version for OCR.", "halo_scan_read_paper")
         HaloRequest.BOOK -> read("halo_daily_list", "Select HABIT, ITEM or EXPENSE. Use matching local records. Report currency totals separately. For a six-month spending trend request use trendCurrency, ask for a currency if missing.")
+        HaloRequest.PROJECT_REVIEW -> read("halo_project_status",
+            "Inspect local project status. For unsaved file questions set includeDraftCounts=true. Distinguish drafts from saved Git changes and missing or unreadable pins. No scripts, network, staging, saving or draft contents.")
+        HaloRequest.VIDEO_INFO -> read("halo_search_files",
+            "Resolve the exact video file and version first. Return local duration, dimensions and audio presence. Do not start playback.",
+            "halo_get_file_metadata", "halo_video_info")
         HaloRequest.PROJECT_LOOKUP -> read("halo_project_find", "Search only the currently open local project. Return file and line numbers.")
         HaloRequest.PROJECT_COMPARE -> read("halo_project_compare", "Compare two exact selected relative paths from the current local project.")
         HaloRequest.EXCERPT_REVIEW -> read("halo_review_excerpt",
@@ -78,17 +84,24 @@ internal fun HaloRequest.readPlan(): GroundedReadPlan? {
             "Use only two explicitly supplied six-digit hex colors. Use HORIZONTAL unless vertical requested. Ask for missing colors. Report contrast and never claim the theme changed.")
         HaloRequest.EXCERPT_COMPARE -> read("halo_compare_excerpts", "Use the two supplied excerpts only and report changed line numbers.")
         HaloRequest.PICK_LINE -> read("halo_pick_line", "Put only the supplied choices on separate lines. Report the chosen line without acting on it.")
-        HaloRequest.RECORD -> read("halo_record_status", "Report foreground recorder status only. Do not infer audio or transcript contents.")
+        HaloRequest.RECORD_WINDOW -> read("halo_record_window", "Report only the open stopped draft duration and current selection in milliseconds. Use on this phone only. Never infer speech, playback or a saved clip.")
+    HaloRequest.RECORD -> read("halo_record_status", "Report foreground recorder status only. Do not infer audio or transcript contents.")
         HaloRequest.KNOWLEDGE -> read("halo_knowledge_catalogue", "Distinguish installed searchable packs from available downloads.")
         HaloRequest.DAILY -> read("halo_day_context", "Use the actual sections of the requested day and follow pagination. Note missing coverage.", "halo_current_time")
         HaloRequest.BRIEF -> read("halo_brief_query", "Read the requested saved brief and state its date. Do not invent current news.")
+        HaloRequest.CALC_MONEY -> read("halo_calc_money", "Use the supplied total and exact decimal percentages. Distinguish a tax already included from an added percentage. Give each share group and its count.")
+        HaloRequest.CALC_BITS -> read("halo_calc_bits", "Use exact strings, an explicit bit width and the specified base. Ask for missing width where it changes the result. Shifts use decimal counts. Give signed and unsigned values and disclose wrapping.")
+        HaloRequest.CALC_DATES -> read("halo_calc_dates", "Use ISO dates. Exclude start, include end. Weekdays are Monday–Friday without excluding holidays. Ask for ambiguous dates.")
         HaloRequest.CALCULATE -> read("halo_calc_evaluate", "Evaluate the exact expression in Calculator. State the calculation and result.")
         HaloRequest.CONVERT -> read("halo_calc_convert", "Convert the supplied quantity and units. Do not invent rates.")
+        HaloRequest.GEOMETRY -> read("halo_measure_marks", "Choose spacing, angle between two directed segments or estimated height. Use supplied measurements only. Both elevations must be relative to horizontal and from one observation point. Never operate a sensor.",
+            "halo_measure_angle", "halo_measure_height")
         HaloRequest.OUTLINE -> read("halo_measure_outline", "Use only stated wall lengths and turns. Never infer an area for an open outline.")
         HaloRequest.PLANNER -> read("halo_organizer_query",
             "Read Halo records. Use compact=true and day=TODAY or TOMORROW for that day's occurrences in the phone zone. " +
                 "For a list use kind, omit day. Distinguish all-day, unscheduled and repeating items. State scope and any limits.",
             "halo_current_time", "halo_organizer_get")
+        HaloRequest.FOCUS_LOG -> read("halo_focus_status", "Request includeLog=true on device for seven local days ending today. Distinguish opted-out history from zero completed time. Do not infer goals, reflections or app use.")
         HaloRequest.FOCUS -> read("halo_focus_status", "Check Focus and report its actual state and time remaining.")
         HaloRequest.PAGES -> read("halo_page_list", "List visible saved pages. Distinguish configured pages from their contents.")
         HaloRequest.DEVICES -> read("halo_saved_devices", "Separate saved devices from confirmed live connections.", "halo_saved_device_get")
@@ -99,12 +112,15 @@ internal fun HaloRequest.readPlan(): GroundedReadPlan? {
             "halo_saved_chats_search", "halo_saved_chat_get")
         HaloRequest.PROCEDURES -> read("halo_procedures_list", "List the actual saved procedures and their availability.")
         HaloRequest.WIDGETS -> read("halo_widget_query", "Describe the returned widgets within the available scope.")
-        HaloRequest.TRANSLATE -> read("halo_translate_text", "Translate only the supplied text. Ask for missing languages and report unavailable models.")
+        HaloRequest.PHRASES -> read("halo_translate_phrases", "Use an explicit pair of languages. Show the built-in phrases only.")
+        HaloRequest.TRANSLATE -> read("halo_translate_text", "Translate only the supplied text. Ask for missing languages and report unavailable models. Use preserveLayout for tabular and multiline text.")
         HaloRequest.SHEET_ANALYSIS -> read("halo_search_notebook", LIBRARY_GUIDE +
             " Use origin=SHEETS. For charts read the exact CSV revision, clarify column and absolute rows, then use halo_sheets_chart. " +
+                "For a grouped result use halo_sheets_analyze with view=PIVOT and groupColumn. SERIES gives a trend. " +
+                "For equal shares confirm one currency, every participant and exact payments before using EQUAL_SHARES. Include zero payers explicitly. Follow nextOffset. " +
                 "Report range, filters and missing coverage. Chart preview does not save a report.",
             "halo_get_workspace_object", "halo_text_get", "halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_report_status")
-        HaloRequest.GRAPH -> read("halo_calc_graph", "Use the supplied expression and distinguish sampled points from exact results.")
+        HaloRequest.GRAPH -> read("halo_calc_graph", "Use the supplied expression and distinguish sampled points from exact results. Optional compare adds a second curve on the same x points.")
         HaloRequest.DISTANCE -> read("halo_maps_distance", "Use only supplied coordinates. Ask for missing coordinates. Distinguish straight-line distance from a route.")
         else -> null
     }
@@ -117,8 +133,8 @@ internal fun HaloRequest.actionTools(): ActionTools? = when (this) {
     HaloRequest.NEW_NOTE -> ActionTools(listOf("halo_create_note", "halo_create_empty_note", "halo_note_get", "halo_search_notebook"),
         "Use Notebook. Preserve the requested content. For a previous answer use only visible conversation context. " +
             "For a new note containing text use halo_create_note once, then verify the saved item. Do not create a duplicate.")
-    HaloRequest.NEW_CANVAS -> ActionTools(listOf("halo_canvas_create", "halo_workspace_canvases", "halo_canvas_get", "halo_canvas_add_text"),
-        "Create the requested board once and use its returned id and version for further work.")
+    HaloRequest.NEW_CANVAS -> ActionTools(listOf("halo_canvas_create", "halo_workspace_canvases", "halo_canvas_get", "halo_canvas_add_text", "halo_measure_outline"),
+        "Create the requested board once and use its returned id and version for further work. For a measured room use halo_measure_outline first. Include walls only for explicit wall lengths and turns. Never infer a closed plan.")
     HaloRequest.NEW_STUDIO -> ActionTools(listOf("halo_studio_create", "halo_studio_list", "halo_studio_get", "halo_studio_edit", "halo_studio_save"),
         "Use CANVAS_POSTER for an explicit fixed-size Canvas poster, not an ordinary board. Otherwise use the requested Studio preset. Report an actual saved project separately from a draft.")
     HaloRequest.NEW_REMINDER, HaloRequest.NEW_TASK -> ActionTools(listOf("halo_current_time", "halo_organizer_create", "halo_organizer_get"),
@@ -130,20 +146,34 @@ internal fun HaloRequest.actionTools(): ActionTools? = when (this) {
         "halo_daily_list","halo_habit_create","halo_habit_check_in","halo_habit_undo","halo_item_add","halo_item_move","halo_item_undo_move","halo_expense_record","halo_expense_correct","halo_daily_rename","halo_expense_limit","halo_expense_clear_limit")
     HaloRequest.START_FOCUS, HaloRequest.END_FOCUS -> ActionTools(listOf("halo_focus_status",
         if (this == HaloRequest.START_FOCUS) "halo_focus_start" else "halo_focus_end"),
-        "Check the current Focus session before changing it, then report the verified state.")
+        "Check the current Focus session before changing it, then report the verified state. For a break set rest=true. A goal is optional, on-device, and must be explicitly provided. Never infer a goal or change quiet mode.")
     HaloRequest.SKILL_TASK -> ActionTools(listOf("halo_discover_tools", "halo_use_skill"),
         "Search the available tools by purpose. Use the returned skill ID for guidance. Follow the actual schema and verify the requested effect.")
-    HaloRequest.NOTE_EDIT -> edit("Resolve the note and block before making the smallest requested change.",
-        "halo_search_notebook", "halo_note_get", "halo_note_rename", "halo_note_insert_block", "halo_note_edit_block", "halo_note_archive", "halo_note_restore")
-    HaloRequest.CANVAS_EDIT -> edit("Resolve the board and any existing nodes. Preserve unrelated nodes.",
-        "halo_workspace_canvases", "halo_canvas_get", "halo_canvas_rename", "halo_canvas_move", "halo_canvas_add_text", "halo_canvas_edit_text", "halo_canvas_connect")
-    HaloRequest.STUDIO_EDIT -> edit("Resolve the project and layers. For a board design frame, read the board/version and exact linked project/revision; clarify ambiguous titles. Insert links an existing poster; open dispatches only. Export the reviewed frame as PNG once. Distinguish draft changes from a verified save.",
+    HaloRequest.NOTE_EXPORT -> edit("Resolve one saved note with its exact numeric revision. Explain the EPUB text-only copy and never share it externally.",
+        "halo_search_notebook", "halo_note_get", "halo_text_export")
+    HaloRequest.PDF_PAGE_COPY -> edit("Resolve one exact local PDF and verify its version and page count. Confirm an ordered selection of one to six unique source page numbers and clockwise quarter turns. Explain the separate image-only PDF loses selectable text, forms and links. Never claim redaction. If masking or format preservation is needed, do not create an unmasked substitute. Only request PDF/A for an explicit archive. Do not retry an uncertain save.",
+        "halo_search_files", "halo_get_file_metadata", "halo_pdf_page_info", "halo_pdf_page_copy")
+    HaloRequest.RECORD_TRIM -> edit("Read the open stopped draft with halo_record_window. Ask if either endpoint or unit is unclear. Use the exact returned token and version, giving milliseconds for a preview. This is a request to review handles. Only the person on the phone can apply, play, export or save. Never start, stop, replay, or infer speech.",
+        "halo_record_window", "halo_record_review_trim")
+    HaloRequest.VIDEO_CUT -> edit("Identify one exact local video. Use halo_video_info before creating a copy. Ask about ambiguous endpoints. Do not remove sound unless requested. Never share, play or retry a save.",
+        "halo_search_files", "halo_get_file_metadata", "halo_video_info", "halo_video_trim")
+    HaloRequest.SHEET_EDIT -> edit("Use origin=SHEETS and read the exact CSV revision. Confirm specific row numbers and separator for split_text. Named ranges are local fixed addresses. Read includeRanges first. No guessing, overwrites or replay.",
+        "halo_search_notebook", "halo_text_get", "halo_text_edit")
+    HaloRequest.NOTE_EDIT -> edit("For comparing two saved notes resolve both unambiguous IDs and read both versions. Use halo_note_get with compareNoteId and compareVersion. Report only returned differences, page with compareOffset, read exact blocks as needed and never write. For editing, resolve one saved block. For cleanup or literal replacements, read and preview the exact UTF-16 range and original text first. Keep flags and match count when applying. Preview structured inserts before applying. Never infer a live selection or replay a write.",
+        "halo_search_notebook", "halo_note_get", "halo_note_read_block", "halo_note_rename", "halo_workspace_canvases", "halo_canvas_get", "halo_note_to_canvas", "halo_note_insert_block", "halo_note_edit_block", "halo_note_archive", "halo_note_restore")
+    HaloRequest.CANVAS_EDIT -> edit("Resolve the board and exact selection. Use halo_canvas_current only for the open board. Preserve the observed selection token and revision. For layer order call halo_canvas_arrange with FORWARD_ONE or BACKWARD_ONE for a single step and TO_FRONT or TO_BACK for the entire unlocked range. Keep frames separate from ordinary cards. Respect fixed layers and report when changed is false. Ask about ambiguous alignment or frame contents. Preserve unrelated nodes.",
+        "halo_workspace_canvases", "halo_canvas_get", "halo_canvas_current", "halo_canvas_vector", "halo_canvas_arrange", "halo_canvas_rename", "halo_canvas_move", "halo_canvas_add_text", "halo_canvas_edit_text", "halo_canvas_connect")
+    HaloRequest.STUDIO_EDIT -> edit("Resolve the project and layers. Read the current mask ID before adjusting or retouching pixels. Only use explicit settings and positions. For a board design frame, read the board/version and exact linked project/revision; clarify ambiguous titles. Insert links an existing poster; open dispatches only. Export the reviewed frame as PNG once. Distinguish draft changes from a verified save.",
         "halo_studio_list", "halo_studio_get", "halo_studio_edit", "halo_studio_insert", "halo_studio_save", "halo_studio_export",
         "halo_workspace_canvases", "halo_canvas_get", "halo_studio_open")
+    HaloRequest.VOCABULARY -> edit("Resolve the exact language pair and reviewed phrases. Show all pairs before creating a lesson. Save only an explicitly approved set. Never infer a previous conversation.",
+        "halo_translate_phrases", "halo_translate_text", "halo_translate_deck", "halo_study_sessions")
     HaloRequest.STUDY_START -> edit("Resolve the source and verify the study session before adding requested cards.",
         "halo_search_notebook", "halo_workspace_describe", "halo_study_with_halo", "halo_study_state", "halo_study_card_create")
     HaloRequest.SAVE_ARTICLE -> edit("Resolve by title and publisher. Ask for the title for an unverified ordinal. $SOURCES_GUIDE",
         "halo_source_query", "halo_source_get", "halo_source_keep_article")
+    HaloRequest.MAP_ACCESS -> edit("Ask for two explicitly supplied coordinate pairs. Prepare a local review only. No claim of routing, sending, step-free access or current location.",
+        "halo_maps_access_review")
     HaloRequest.SAVE_PLACE -> edit("Check for duplicates. Use only supplied coordinates.", "halo_maps_saved_places", "halo_maps_keep_place")
     HaloRequest.SAVE_CLOCK -> edit("Check for an existing clock and clarify ambiguous cities or zones.", "halo_clock_query", "halo_clock_save")
     HaloRequest.ROUTINE_CHANGE -> edit("Inspect the routine and describe its effects. Run once only on explicit request. Check run status.",

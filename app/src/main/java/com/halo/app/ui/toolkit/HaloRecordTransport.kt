@@ -56,7 +56,7 @@ internal class HaloRecordTransport(
     val speed: Float get() = playbackSpeed.floatValue
 
     fun changeSpeed(value: Float) {
-        if (value !in .5f..2f) return
+        if (value !in .5f..3f) return
         try {
             if (playing) player?.let {
                 it.playbackParams = it.playbackParams.setSpeed(value)
@@ -140,6 +140,7 @@ internal class HaloRecordTransport(
 
     fun updatePosition(trim: HaloRecordWindow?) {
         position = runCatching { player?.currentPosition }.getOrNull() ?: position
+        if (!inputs.value.allowed()) { release(); return }
         if (trim != null && position >= trim.endMs) {
             pause()
             runCatching { player?.seekTo(trim.startMs) }

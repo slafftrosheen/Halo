@@ -41,6 +41,8 @@ internal class ScanPaperTextDraft(
     private val validate: () -> Unit,
     private val heading: (Int) -> String,
     private val unreadable: String,
+    // Files can request local mask suggestions without becoming the current Scan voice source.
+    private val filePrivacyGuard: (suspend () -> Unit)? = null,
 ) {
     val token: String = UUID.randomUUID().toString()
     val revision: Long = 1
@@ -53,22 +55,45 @@ internal class ScanPaperTextDraft(
         !pages[it].isRecycled && pages[it].generationId == generations[it]
     }
 
+    private suspend fun checkPrivacy() {
+        val file = filePrivacyGuard ?: return checkCurrent()
+        coroutineContext.ensureActive()
+        check(unchanged())
+        validate()
+        file()
+    }
+
     // Only locations are cached. Recognized words never enter a privacy report.
     suspend fun privacy(onPage: (Int) -> Unit = {}): List<PagePrivacy> = privacyLock.withLock {
-        checkCurrent()
+        checkPrivacy()
         locations?.let { return@withLock it }
         val checked = pages.mapIndexed { index, page ->
-            checkCurrent()
+            checkPrivacy()
             onPage(index + 1)
-            val lines = try { scanPaperFrameText(page, ::checkCurrent) }
+            val lines = try { scanPaperFrameText(page, ::checkPrivacy) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
-            checkCurrent()
+            checkPrivacy()
             locatePrivateLines(lines,page.width,page.height)
         }
-        checkCurrent()
+        checkPrivacy()
         if (checked.none { it.unreadable }) locations = checked
         checked
+    }
+
+    /** Corrected text is a local read operation. Saving pages and approving masks remain explicit. */
+    suspend fun readPage(index: Int, recipe: ScanPageCorrection): ScanPaperText {
+        checkCurrent()
+        val source = pages[index]
+        val corrected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { recipe.render(source) }
+        return try {
+            checkCurrent()
+            val text = scanPaperFrameText(corrected, ::checkCurrent).toScanTranscription()
+            checkCurrent()
+            assembleScanPaperText(listOf(text), { heading(index + 1) }, unreadable)
+        } finally {
+            if (source !== corrected) corrected.recycle()
+        }
     }
 
     suspend fun read(onPage: (Int) -> Unit = {}): ScanPaperText {
@@ -90,7 +115,7 @@ internal class ScanPaperTextDraft(
 
     private suspend fun checkCurrent() {
         coroutineContext.ensureActive()
-        check(ScanPaperTextSessions.current === this && unchanged())
+        check(filePrivacyGuard == null && ScanPaperTextSessions.current === this && unchanged())
         validate()
     }
 }

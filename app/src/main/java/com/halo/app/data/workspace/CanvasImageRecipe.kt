@@ -2,6 +2,13 @@ package com.halo.app.data.workspace
 
 import kotlin.math.roundToInt
 
+/** Shared local corrections. Rotation in tenths of a degree preserves the cropped aspect ratio. */
+data class PhotoTuning(
+    val light: Int = 0, val colour: Int = 0, val warmth: Int = 0, val contrast: Int = 0, val tilt: Int = 0,
+) {
+    init { require(listOf(light, colour, warmth, contrast).all { it in -100..100 } && tilt in -450..450) }
+}
+
 /** Previewable offline image-edit request; source Workspace assets remain immutable. */
 enum class CanvasImageFormat(val mimeType: String, val extension: String) {
     PNG("image/png", "png"),
@@ -31,6 +38,7 @@ data class CanvasImageRecipe(
     val maxEdge: Int = 2048,
     val format: CanvasImageFormat = CanvasImageFormat.PNG,
     val crop: CanvasImageCrop? = null,
+    val tuning: PhotoTuning = PhotoTuning(),
 ) {
     init {
         require(quarterTurns in 0..3)

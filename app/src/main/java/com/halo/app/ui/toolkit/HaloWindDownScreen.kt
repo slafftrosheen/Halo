@@ -241,7 +241,7 @@ internal fun makeSleepSamples(tone: SleepSound, random: kotlin.random.Random = k
     }
 }
 
-private fun makeSleepTrack(samples: ShortArray): AudioTrack {
+internal fun makeSleepTrack(samples: ShortArray): AudioTrack {
     val track = AudioTrack.Builder()
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())

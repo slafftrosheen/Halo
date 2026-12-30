@@ -76,7 +76,7 @@ internal data class MapEdits(
     fun redo() = if (future.isEmpty()) this else MapEdits(future.last(), past + current, future.dropLast(1))
 }
 
-private val mapEditsSaver = listSaver<MapEdits, ArrayList<String>>(
+internal val mapEditsSaver = listSaver<MapEdits, ArrayList<String>>(
     save = { edits ->
         listOf(arrayListOf(edits.past.size.toString())) +
             (edits.past + edits.current + edits.future).map { arrayListOf(it.target.toString()).apply { addAll(it.fields) } }
@@ -90,10 +90,11 @@ private val mapEditsSaver = listSaver<MapEdits, ArrayList<String>>(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MapDistance(places: List<HaloSavedPlace>, initial: HaloSavedPlace? = null, enabled: Boolean = true) {
-    var edits by rememberSaveable(stateSaver = mapEditsSaver) {
+internal fun MapDistance(places: List<HaloSavedPlace>, initial: HaloSavedPlace? = null, enabled: Boolean = true,
+                         session: MutableState<MapEdits>? = null) {
+    var edits by (session ?: rememberSaveable(stateSaver = mapEditsSaver) {
         mutableStateOf(MapEdits(initial?.let { MapItinerary().pick(it) } ?: MapItinerary()))
-    }
+    })
     var miles by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var plot by rememberSaveable { mutableStateOf(false) }
@@ -160,12 +161,13 @@ internal fun MapDistance(places: List<HaloSavedPlace>, initial: HaloSavedPlace? 
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { edits = edits.change(plan.addStop()) }, enabled = enabled) {
+        OutlinedButton(onClick = { edits = edits.change(plan.addStop()) }, enabled = enabled && plan.fields.size < 32) {
             Text(stringResource(R.string.beta_add_stop))
         }
         TextButton(onClick = { edits = edits.change(plan.reverse()) },
             enabled = enabled && plan.fields != plan.fields.asReversed()) { Text(stringResource(R.string.beta_reverse)) }
     }
+    if (plan.fields.size >= 32) Text(stringResource(R.string.editor_map_too_many))
     if (edits.past.isNotEmpty() || edits.future.isNotEmpty() || plan.hasStops || plan.fields.any { it.isNotEmpty() }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { edits = edits.undo() }, enabled = enabled && edits.past.isNotEmpty()) {

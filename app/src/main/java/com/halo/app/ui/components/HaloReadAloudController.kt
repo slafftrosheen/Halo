@@ -193,15 +193,19 @@ class HaloReadAloudController(
             if (mutable.value?.sessionToken == expectedToken) clearReading()
         }
     }
-    fun toggle() { scope.launch(Dispatchers.Main.immediate) {
+    fun toggle() = toggleSession(null)
+    fun toggleSession(token: String?) { scope.launch(Dispatchers.Main.immediate) {
         val current = state.value ?: return@launch
+        if (token != null && current.sessionToken != token) return@launch
         if (current.playing || current.preparing) {
             cancelAudio()
             mutable.value = current.copy(playing = false, preparing = false, range = null)
         } else speak() // Resume restarts the current section; no simulated sample-accurate seek.
     } }
-    fun sentence(delta: Int) { scope.launch(Dispatchers.Main.immediate) {
+    fun sentence(delta: Int) = sentenceSession(null, delta)
+    fun sentenceSession(token: String?, delta: Int) { scope.launch(Dispatchers.Main.immediate) {
         val current = state.value ?: return@launch
+        if (token != null && current.sessionToken != token) return@launch
         val play = current.playing || current.preparing
         cancelAudio()
         mutable.value = current.copy(index = (current.index + delta).coerceIn(0, current.sections.lastIndex),
@@ -216,7 +220,9 @@ class HaloReadAloudController(
         rate.value = value
         preferenceError.value = null
     }
-    fun speed(value: Double) { scope.launch(Dispatchers.Main.immediate) {
+    fun speed(value: Double) = speedSession(null, value)
+    fun speedSession(token: String?, value: Double) { scope.launch(Dispatchers.Main.immediate) {
+        if (token != null && state.value?.sessionToken != token) return@launch
         if (value !in listOf(0.75, 1.0, 1.25, 1.5)) return@launch
         try { setSpeedPreferencePersisted(value) }
         catch (_: Exception) { preferenceError.value = "Could not save your change. Try again."; return@launch }

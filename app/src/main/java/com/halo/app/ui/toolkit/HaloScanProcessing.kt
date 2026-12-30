@@ -239,13 +239,17 @@ internal suspend fun translateScanLines(lines: List<HaloScanLine>, from: String,
 internal fun captureFileUri(context: Context, file: File) =
     FileProvider.getUriForFile(context, "${context.packageName}.captures", file)
 
-internal suspend fun keepScanPdf(context: Context, pages: List<Bitmap>): String {
+internal suspend fun keepScanPdf(
+    context: Context, pages: List<Bitmap>, appendText: Boolean, verify: () -> Unit,
+): String {
     require(pages.size in 1..8)
-    val transcripts = pages.map { bitmap ->
-        try { readScanWithVision(bitmap) ?: scanPaperFrameText(bitmap).joinToString("\n") { it.text }.take(12_000) }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { "" }
-    }
+    verify()
+    // Keeping a paper must never select a remote vision provider or append hidden text by default.
+    val transcripts = if (appendText) pages.map { bitmap ->
+        verify()
+        scanPaperFrameText(bitmap) { verify() }.toScanTranscription().take(12_000).dropLastWhile { it.isHighSurrogate() }
+    } else emptyList()
+    verify()
     val file = withContext(Dispatchers.IO) {
         val staging = File(context.filesDir, "workspace/owned/scan-staging")
         check(staging.isDirectory || staging.mkdirs())
@@ -258,7 +262,7 @@ internal suspend fun keepScanPdf(context: Context, pages: List<Bitmap>): String 
                         val page = pdf.startPage(PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNumber++).create())
                         page.canvas.drawBitmap(bitmap, 0f, 0f, null)
                         pdf.finishPage(page)
-                        pageNumber = appendSelectablePdfText(pdf, transcripts[index], "Scan ${index + 1}", pageNumber)
+                        if (appendText) pageNumber = appendSelectablePdfText(pdf, transcripts[index], "Scan ${index + 1}", pageNumber)
                     }
                     destination.outputStream().use(pdf::writeTo)
                 } finally { pdf.close() }
@@ -269,6 +273,7 @@ internal suspend fun keepScanPdf(context: Context, pages: List<Bitmap>): String 
         }
     }
     try {
+        verify()
         return Graph.workspaceUseCases.importForCanvas(captureFileUri(context, file), "Scanned paper.pdf", "application/pdf").objectId.value
     } finally { withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
 }

@@ -38,7 +38,7 @@ class MemoryToolExecutor(private val memoryRepository: MemoryRepository,private 
         definition("halo_memory_page_link", "Create or remove a link between exact current memory pages, or create a page and link it in one confirmed operation.",
             mapOf("id" to identity, "version" to version, "targetId" to identity, "targetVersion" to version,
                 "newPage" to text, "linked" to flag), listOf("id", "version", "linked")),
-        definition("halo_memory_page_tag", "Add or remove a reviewed tag on one exact current memory page.",
+        definition("halo_memory_page_tag", "Add or remove a reviewed tag on one exact current memory page. Tag 'Halo pinned' pins the page in browsing only.",
             mapOf("id" to identity, "version" to version, "tag" to mapOf("type" to "string", "maxLength" to 34), "tagged" to flag),
             listOf("id", "version", "tag", "tagged")),
         definition("halo_propose_memory","Place an inferred non-sensitive memory suggestion in Notebook Inbox. Does not remember a fact.",mapOf("content" to text,"kind" to mapOf("type" to "string","enum" to listOf("FACT","PREFERENCE","PROJECT","RELATIONSHIP")),"scope" to mapOf("type" to "string","enum" to listOf("GLOBAL","PROJECT","WORKSPACE_OBJECT")),"scope_id" to identity,"confidence" to mapOf("type" to "number","minimum" to 0,"maximum" to .95),"sensitivity" to mapOf("type" to "string","enum" to listOf("ORDINARY","SENSITIVE","UNKNOWN"))),listOf("content","kind","confidence","sensitivity")),
@@ -227,6 +227,9 @@ class MemoryToolExecutor(private val memoryRepository: MemoryRepository,private 
             }
             receipt.put("pages", JSONArray(pages))
                 .put("tags", JSONArray(metadata.tagsOf(id).map { it.label }))
+                .put("pinned", id in metadata.pinnedIds())
+                .put("origin", current.origin.name)
+                .put("evidenceKinds", JSONArray(current.evidence.map { it.kind.name }.distinct()))
                 .put("links", JSONArray(graph.links.map { JSONObject().put("sourceId", it.sourceId).put("targetId", it.targetId) }))
                 .put("truncated", graph.truncated)
         } else {

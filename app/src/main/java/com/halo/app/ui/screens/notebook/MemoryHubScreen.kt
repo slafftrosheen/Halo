@@ -100,6 +100,11 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
         viewModel.search(bounded)
     }
     val matchesReady = state.canShowMatches(search)
+    val focus = LocalFocusManager.current
+    var facts by remember { mutableStateOf<FactTask?>(null) }
+    val factsReady = !busy && section == "Memories" && matchesReady && state.items.isNotEmpty()
+    fun factTask(task: FactTask) = com.halo.app.ui.instruments.HaloInstrumentAction(
+        { focus.clearFocus(); facts = task }, factsReady, unavailableReason = R.string.editor_facts_empty)
     var pageTool by remember { mutableStateOf<MemoryPageTool?>(null) }
     var selectedPage by remember { mutableStateOf<MemoryRecord?>(null) }
     val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
@@ -109,7 +114,7 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
             "halo_memory_page_link", "halo_memory_page_tag", "halo_memory_page_connections"),
         helpDescription = stringResource(R.string.zone5_help_memory),
         defaultDisabledActionReason = stringResource(R.string.action_wait),
-        guidanceBlocked = busy || editor || review != null || pageTool != null || openMemorySearch || !matchesReady,
+        guidanceBlocked = busy || editor || review != null || pageTool != null || facts != null || openMemorySearch || !matchesReady,
         completedGuideIds = if (state.count > 0 && !state.loading && state.error == null) setOf("memory-add.v1") else emptySet(),
         helpSteps = listOf(com.halo.app.ui.presence.ShellGuideStep("memory-add.v1", "page.memory.add", stringResource(R.string.zone5_guide_memory), state.count > 0 && !state.loading && state.error == null)),
         nextStep = if (state.count == 0 && !state.loading && state.error == null && !busy && !editor && review == null &&
@@ -129,15 +134,13 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
     val memoryScroll = rememberLazyListState()
     val suggestionsScroll = rememberLazyListState()
     val historyScroll = rememberLazyListState()
-    val focus = LocalFocusManager.current
     var showUsage by rememberSaveable { mutableStateOf(false) }
     val headingBeforeTabs = shellOwnsOrb && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.4f
-    var exportMemories by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     var lastBracketAt by remember { mutableLongStateOf(0) }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { key ->
         val event = key.nativeKeyEvent
-        if (section != "Memories" || searchFocused || editor || review != null || pageTool != null || busy ||
+        if (section != "Memories" || searchFocused || editor || review != null || pageTool != null || facts != null || busy ||
             state.pages.isEmpty() || event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount != 0 ||
             event.isCtrlPressed || event.isAltPressed) return@onPreviewKeyEvent false
         when (event.unicodeChar) {
@@ -174,8 +177,11 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
                 "memory.timeline" to com.halo.app.ui.instruments.HaloInstrumentAction({ section = "Learning history" }, !busy, section == "Learning history"),
                 "memory.search" to com.halo.app.ui.instruments.HaloInstrumentAction({ openMemorySearch = true }, !busy),
                 "memory.ask_before_using" to com.halo.app.ui.instruments.HaloInstrumentAction(onSettings, !busy),
-                "memory.export" to com.halo.app.ui.instruments.HaloInstrumentAction({ exportMemories = true },
-                    !busy && section == "Memories" && matchesReady && state.items.isNotEmpty()),
+                "memory.export" to factTask(FactTask.EXPORT),
+                "memory.source_of_a_fact" to factTask(FactTask.SOURCE),
+                "memory.pin_fact" to factTask(FactTask.PIN),
+                "memory.forget_by_topic" to factTask(FactTask.FORGET),
+                "memory.export_memory" to factTask(FactTask.EXPORT),
             ), primary = "memory.page")
         }
         item {
@@ -310,10 +316,7 @@ fun MemoryHubScreen(viewModel: MemoryHubViewModel, notebook: NotebookViewModel, 
         )
     }
     }
-    com.halo.app.ui.instruments.HaloInstrumentTextExport("text/plain", "Halo memories.txt", "Export visible memories",
-        state.items.map { "${it.record.id}:${it.record.updatedAt}" },
-        content = { state.items.joinToString("\n\n") { it.record.content } },
-        request = exportMemories, onClose = { exportMemories = false })
+    facts?.let { MemoryFactReview(it, state, viewModel, busy, { facts = null }, onOpenMemory) }
     val activePageTool = pageTool
     if (activePageTool != null) MemoryPageToolsDialog(activePageTool, state.pages, state.pageMetadata, busy, state.error,
         viewModel, close = { pageTool = null; selectedPage = null }, openPage = onOpenMemory, initialPage = selectedPage)

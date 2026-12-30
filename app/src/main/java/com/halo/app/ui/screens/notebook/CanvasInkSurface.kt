@@ -78,6 +78,7 @@ internal fun CanvasInkSurface(
     ghostGuide: (DrawScope.(Rect) -> Unit)? = null,
     mirrorCopies: Int = 1,
     immersive: Boolean = false,
+    readOnly: Boolean = false,
     continueOnNewSheet: ((String) -> Boolean)? = null,
 ) {
     val sourceAspect = background?.let { (it.width * 1000f / it.height).roundToInt() } ?: aspectMilli
@@ -86,7 +87,7 @@ internal fun CanvasInkSurface(
             if (initial.isEmpty()) doc.copy(aspectMilli = sourceAspect.takeIf { it in 125..8000 } ?: 0) else doc
         }
     }
-    val readable = parsed != null
+    val readable = parsed != null && !readOnly
     val continuation by rememberUpdatedState(continueOnNewSheet)
     val multiSheet = continueOnNewSheet != null
     val editor = remember(initial, sourceAspect, multiSheet) {
@@ -269,7 +270,7 @@ internal fun CanvasInkSurface(
     fun redo() { cancelGestures(true); if (editor.redo()) publish() }
 
     Column(if (immersive) Modifier.fillMaxSize() else Modifier, verticalArrangement = Arrangement.spacedBy(if (immersive) 2.dp else 8.dp)) {
-        if (!readable) Text(stringResource(R.string.ink_unreadable), color = MaterialTheme.colorScheme.error)
+        if (parsed == null) Text(stringResource(R.string.ink_unreadable), color = MaterialTheme.colorScheme.error)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(InkMode.DRAW to R.string.ink_draw, InkMode.ERASE to R.string.ink_erase,
                 InkMode.PAN to R.string.ink_pan).plus(
@@ -459,7 +460,7 @@ internal fun CanvasInkSurface(
             val selected = requireNotNull(selectionContext)
             Text(stringResource(R.string.ink_selection_count, selected.selectedStrokeIds.size),
                 color = selectionColor, style = MaterialTheme.typography.bodySmall)
-            onSaveSelection?.let { save ->
+            if (!readOnly) onSaveSelection?.let { save ->
                 TextButton(onClick = { save(selected) }) { Text(com.halo.app.language.uiText("Save selection")) }
             }
         } else if (selectionBounds != null) {

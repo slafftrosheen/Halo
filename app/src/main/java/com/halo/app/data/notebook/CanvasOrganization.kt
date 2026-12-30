@@ -55,7 +55,17 @@ object CanvasOrganizationCodec {
 }
 
 data class CanvasUndoSnapshot(val nodes: List<CanvasNodeEntity>, val edges: List<CanvasEdgeEntity>,
-    val afterFingerprint: String)
+    val afterFingerprint: String, internal val contentFingerprint: String? = null)
+
+// A position undo advances row timestamps. Only a preceding history entry may be rebound after
+// that local write, and only if every other field (including text, locks, links and Z order) matches.
+internal fun historyContents(nodes: List<CanvasNodeEntity>, edges: List<CanvasEdgeEntity>) =
+    boardFingerprint(nodes.map { it.copy(updatedAtEpochMs = 0L) }, edges)
+
+internal fun boardUndo(
+    before: List<CanvasNodeEntity>, links: List<CanvasEdgeEntity>,
+    after: List<CanvasNodeEntity>, updated: List<CanvasEdgeEntity>,
+) = CanvasUndoSnapshot(before, links, boardFingerprint(after, updated), historyContents(after, updated))
 
 internal fun boardFingerprint(nodes: List<CanvasNodeEntity>, edges: List<CanvasEdgeEntity>): String =
     MessageDigest.getInstance("SHA-256").digest((nodes.sortedBy { it.id }.joinToString() + edges.sortedBy { it.id }.joinToString()).toByteArray())

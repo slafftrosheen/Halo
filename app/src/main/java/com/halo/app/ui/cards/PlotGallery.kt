@@ -44,9 +44,9 @@ internal fun PlotGallery(extra: String? = null) {
 private fun rememberSaveableIndex() = androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
 
 @Composable
-internal fun PlotSheet(points: List<Pair<Double,Double?>>) {
+internal fun PlotSheet(points: List<Pair<Double,Double?>>, comparison: List<Double?> = emptyList()) {
     if (!Graph.crossToolsAvailable) return
-    key(points) {
+    key(points, comparison) {
         val context = LocalContext.current
         val enabled by Graph.kidsPreferences.enabled.collectAsState()
         val loaded by Graph.kidsPreferences.loadedState.collectAsState()
@@ -60,8 +60,13 @@ internal fun PlotSheet(points: List<Pair<Double,Double?>>) {
                     try {
                         val guard = HaloRecordAuthority.current(Graph.haloPause)
                         guard.verify(context,Graph.haloPause)
-                        val csv = WorkspaceCsv(listOf(listOf("x","y")) + points.map { (x,y) ->
-                            listOf(x.toBigDecimal().stripTrailingZeros().toPlainString(),y?.toBigDecimal()?.stripTrailingZeros()?.toPlainString().orEmpty())
+                        val two = comparison.isNotEmpty()
+                        check(!two || comparison.size == points.size)
+                        val headings = if (two) listOf("x", "y", "y2") else listOf("x", "y")
+                        fun decimal(value: Double?) = value?.toBigDecimal()?.stripTrailingZeros()?.toPlainString().orEmpty()
+                        val csv = WorkspaceCsv(listOf(headings) + points.mapIndexed { index, (x, y) ->
+                            if (two) listOf(decimal(x), decimal(y), decimal(comparison[index]))
+                            else listOf(decimal(x), decimal(y))
                         }).encode()
                         val saved = Graph.workspaceTextDocuments.create("Plot · " + java.time.LocalDate.now(),WorkspaceTextFormat.CSV,csv)
                         guard.verify(context,Graph.haloPause)

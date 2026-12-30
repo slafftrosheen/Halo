@@ -50,6 +50,7 @@ internal data class HaloAlbumPhoto(
     val sourceLicense: String = "",
     val editedFromId: String? = null,
     val suggestedPeopleOwners: List<AlbumPerson> = emptyList(),
+    val contentDigest: String? = null,
 ) {
     fun withVisiblePeople(current: Set<AlbumPerson>): HaloAlbumPhoto {
         val eligible = suggestedPeopleOwners.filter { it in current }
@@ -58,6 +59,10 @@ internal data class HaloAlbumPhoto(
 }
 
 internal class AlbumReferenceFaceUnavailable : IllegalArgumentException()
+internal fun identicalPhotos(photos: List<HaloAlbumPhoto>): List<List<HaloAlbumPhoto>> =
+    photos.filter { !it.contentDigest.isNullOrBlank() }.distinctBy { it.id }.groupBy { it.contentDigest }
+        .values.filter { it.size > 1 }.sortedByDescending { it.size }
+
 private data class AlbumLocation(val city: String, val search: String)
 private data class AlbumPhotoDetails(val date: LocalDate?, val words: String, val location: AlbumLocation?)
 internal data class AlbumNamingFacts(val id: String, val version: String, val date: LocalDate?, val city: String?)
@@ -119,6 +124,7 @@ internal class HaloAlbumIndex(private val context: Context) {
             val photo = HaloAlbumPhoto(
                 file.objectId.value, file.displayName, runCatching { LocalDate.parse(row.optString("date")) }.getOrNull(),
                 row.optString("words"), row.optString("tags"), file.uri, version, row.optString("city"), row.optString("placeSearch"),
+                contentDigest = file.sha256,
                 sourceCredit = row.optString("sourceCredit"), sourceLink = row.optString("sourceLink"),
                 sourceLicense = row.optString("sourceLicense"),
                 editedFromId = row.optString("editedFromId").takeIf(String::isNotBlank),
@@ -189,7 +195,9 @@ internal class HaloAlbumIndex(private val context: Context) {
         return file.objectId.value
     }
 
-    suspend fun addEdited(photo: HaloAlbumPhoto, bytes: ByteArray, adultRevision: Long): String = withContext(Dispatchers.IO) {
+    suspend fun addEdited(photo: HaloAlbumPhoto, bytes: ByteArray, adultRevision: Long,
+        format: com.halo.app.data.workspace.CanvasImageFormat = com.halo.app.data.workspace.CanvasImageFormat.PNG,
+    ): String = withContext(Dispatchers.IO) {
         saveIndexLock.withLock {
             Graph.kidsPreferences.requireAdultAction(adultRevision)
             val data = readRows()
@@ -198,9 +206,15 @@ internal class HaloAlbumIndex(private val context: Context) {
                 .trim().take(100).ifBlank { "Photo" }
             val metadata = albumSourceProvenance("ALBUM_PHOTO_EDIT_V1", listOf(photo))
                 .put("originalPhotoId", photo.editedFromId ?: photo.id)
-            val file = Graph.workspaceFileRepository.createManagedFile("$base · edited.png", "image/png", bytes,
+                .put("format", format.name)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            check(bounds.outMimeType == format.mimeType && bounds.outWidth > 0 && bounds.outHeight > 0)
+            requireAdultToolkit(context, adultRevision)
+            val file = Graph.workspaceFileRepository.createManagedFile("$base · edited.${format.extension}", format.mimeType, bytes,
                 photo.id, requireNotNull(photo.version), metadata.toString(), validateSource = {
                     Graph.kidsPreferences.requireAdultAction(adultRevision)
+                    requireAdultToolkit(context, adultRevision)
                     requireCurrentAlbumPhoto(photo)
                 })
             Graph.kidsPreferences.requireAdultAction(adultRevision)

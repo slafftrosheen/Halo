@@ -21,11 +21,14 @@ object CanvasPdfPageTools {
     }
 
     suspend fun preview(context: Context, file: WorkspaceFile, page: Int): Bitmap =
-        render(context, file, page, preview = true)
+        render(context, file, page, 640)
+
+    internal suspend fun thumbnail(context: Context, file: WorkspaceFile, page: Int): Bitmap =
+        render(context, file, page, 192)
 
     /** Successful caller owns this bounded raster page and must recycle it. Original PDF stays untouched. */
-    internal suspend fun exportBitmap(context: Context, file: WorkspaceFile, page: Int): Bitmap =
-        render(context, file, page, preview = false)
+    internal suspend fun exportBitmap(context: Context, file: WorkspaceFile, page: Int, maxEdge: Int = 2048): Bitmap =
+        render(context, file, page, maxEdge)
 
     suspend fun export(context: Context, file: WorkspaceFile, page: Int): ByteArray =
         withContext(Dispatchers.IO) {
@@ -47,7 +50,7 @@ object CanvasPdfPageTools {
             WorkspaceFileAvailability.OWNED_LOCAL)) { "PDF source is not available." }
     }
 
-    private suspend fun render(context: Context, file: WorkspaceFile, page: Int, preview: Boolean): Bitmap =
+    private suspend fun render(context: Context, file: WorkspaceFile, page: Int, maxEdge: Int): Bitmap =
         withContext(Dispatchers.IO) {
             requirePdf(file)
             val descriptor = requireNotNull(context.contentResolver.openFileDescriptor(file.uri, "r")) {
@@ -59,7 +62,7 @@ object CanvasPdfPageTools {
                     coroutineContext.ensureActive()
                     pdf.openPage(page - 1).use { pdfPage ->
                         val (width, height) = CanvasPdfPageGeometry.dimensions(
-                            pdfPage.width, pdfPage.height, if (preview) 640 else 2048)
+                            pdfPage.width, pdfPage.height, maxEdge)
                         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                         try {
                             bitmap.eraseColor(Color.WHITE)

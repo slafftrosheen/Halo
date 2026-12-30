@@ -90,7 +90,9 @@
     "halo_workspace_handoff_status",
     "halo_workspace_insert",
     "halo_workspace_open_with",
-    "halo_workspace_select"
+    "halo_workspace_select",
+    "halo_canvas_vector",
+    "halo_note_to_canvas"
   ],
   "toolDefinitions": [
     {
@@ -467,6 +469,14 @@
       "toolId": "halo_workspace_select",
       "risk": "REVERSIBLE",
       "requiredPermissions": []
+    },
+    {
+      "toolId": "halo_canvas_vector",
+      "risk": "REVERSIBLE"
+    },
+    {
+      "toolId": "halo_note_to_canvas",
+      "risk": "REVERSIBLE"
     }
   ],
   "schemaVersion": 2

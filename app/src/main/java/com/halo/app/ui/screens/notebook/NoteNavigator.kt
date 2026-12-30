@@ -61,11 +61,18 @@ internal fun NoteNavigatorShortcuts(blocks: List<NoteBlock>, onNavigate: (Boolea
 internal fun NoteNavigator(
     state: NoteEditorUiState, startWithTasks: Boolean, editTasks: Boolean,
     onCheck: (NoteBlock, Boolean) -> Unit, onJump: (String) -> Unit, onDismiss: () -> Unit,
+    readChapter: String? = null, onReadAll: (() -> Unit)? = null, docked: Boolean = false,
 ) {
     val visible = remember(state.blocks) { state.blocks.filterNot { it.isPendingDeletion() } }
     val sections = remember(visible) { visible.filter { it.type.isHeading } }
     val tasks = remember(visible) { visible.noteTasks() }
-    var showTasks by rememberSaveable { mutableStateOf(startWithTasks || (sections.isEmpty() && tasks.isNotEmpty())) }
+    val chapter = remember(visible, state.selection?.blockId, readChapter, state.mode) {
+        if (state.mode == EditorMode.READ) readChapter else {
+            val position = visible.indexOfFirst { it.id == state.selection?.blockId }
+            if (position < 0) null else visible.subList(0, position + 1).lastOrNull { it.type.isHeading }?.id
+        }
+    }
+    var showTasks by rememberSaveable(startWithTasks) { mutableStateOf(startWithTasks || (sections.isEmpty() && tasks.isNotEmpty())) }
     var remainingOnly by rememberSaveable { mutableStateOf(false) }
     var copied by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -75,10 +82,10 @@ internal fun NoteNavigator(
     val done = tasks.count { it.checked }
     val progress by animateFloatAsState(done.toFloat() / tasks.size.coerceAtLeast(1),
         animationSpec = HaloInstrumentMotion.spec(180, HaloInstrumentMotion.level()), label = "Note task completion")
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = if (docked) 12.dp else 20.dp),
         contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item("header") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!docked) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.note_nav_title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 IconButton(onClick = onDismiss) {
@@ -113,12 +120,16 @@ internal fun NoteNavigator(
                 }
             }
         } else {
+            if (onReadAll != null && sections.isNotEmpty()) item("read-scope") {
+                Text(stringResource(R.string.editor_read_scope), style = MaterialTheme.typography.bodyMedium)
+                FilterChip(readChapter == null, onReadAll, label = { Text(stringResource(R.string.editor_read_whole)) })
+            }
             if (sections.isEmpty()) item { Text(stringResource(R.string.note_nav_no_sections)) }
             items(sections, key = { "section:${it.id}" }) { block ->
                 val label = block.text.ifBlank { stringResource(R.string.note_nav_untitled_section) }
                 Row(Modifier.fillMaxWidth().padding(start = (12 * (block.type.headingLevel - 1)).dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NoteJumpButton(label, Modifier.weight(1f)) { onJump(block.id) }
+                    NoteJumpButton(label, Modifier.weight(1f), chapter == block.id) { onJump(block.id) }
                     IconButton(onClick = {
                         val section = NotebookSectionTools.extract(visible, block.id)
                         clipboard.setText(AnnotatedString(section.joinToString("\n\n") { it.text }))
@@ -135,9 +146,9 @@ internal fun NoteNavigator(
 }
 
 @Composable
-private fun NoteJumpButton(label: String, modifier: Modifier, jump: () -> Unit) {
-    Surface(onClick = jump, modifier = modifier.heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+private fun NoteJumpButton(label: String, modifier: Modifier, active: Boolean = false, jump: () -> Unit) {
+    Surface(onClick = jump, modifier = modifier.heightIn(min = 52.dp).semantics { selected = active }, shape = MaterialTheme.shapes.medium,
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge)

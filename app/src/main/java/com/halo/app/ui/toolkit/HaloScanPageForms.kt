@@ -24,29 +24,6 @@ import kotlinx.coroutines.launch
 
 internal data class ScanFormField(val label: String, val bounds: Rect)
 
-@Composable
-internal fun ScanFilterDialog(onClose: () -> Unit, onFilter: (ScanPaperFilter) -> Unit) {
-    AlertDialog(onDismissRequest = onClose, title = { Text(uiText("Paper filter")) }, text = {
-        Column {
-            ScanPaperFilter.entries.forEach { filter ->
-                TextButton(onClick = { onFilter(filter) }) { Text(uiText(filter.label)) }
-            }
-        }
-    }, confirmButton = { TextButton(onClick = onClose) { Text(uiText("Done")) } })
-}
-
-@Composable
-internal fun ScanCropDialog(onClose: () -> Unit, preview: @Composable () -> Unit = {}, onApply: (Float) -> Unit) {
-    var inset by remember { mutableFloatStateOf(.05f) }
-    AlertDialog(onDismissRequest = onClose, title = { Text(uiText("Trim page edges")) }, text = {
-        Column {
-            preview()
-            Text(uiText("Trim %1\$d%% from each edge", (inset * 100).toInt()))
-            Slider(inset, { inset = it }, valueRange = 0f..0.4f)
-        }
-    }, confirmButton = { TextButton(onClick = { onApply(inset) }) { Text(uiText("Apply")) } })
-}
-
 internal fun scanFormFields(lines: List<HaloScanLine>, width: Int): List<ScanFormField> = lines.mapNotNull { line ->
     val bounds = line.position ?: return@mapNotNull null
     val label = line.text.trim().trimEnd('_', ' ', '…').trim()

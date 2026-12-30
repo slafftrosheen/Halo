@@ -10,7 +10,10 @@ import org.json.JSONObject
 
 /** Deterministic adapters onto canonical image/PDF renderers; all writes publish new managed files. */
 class WorkspaceMediaFiles(private val context: Context, private val files: WorkspaceFileRepository,
-    private val versions: WorkspaceFileVersions, val receipts: WorkspaceFileReceipts) {
+    private val versions: WorkspaceFileVersions, val receipts: WorkspaceFileReceipts,
+    videoAccess: () -> (() -> Unit) = { { } }) {
+    internal val pdfCopies = WorkspacePdfCopies(context, files, versions, videoAccess)
+    internal val video = WorkspaceVideoClips(context, files, versions, videoAccess)
     suspend fun transform(source: WorkspaceFileVersion, recipe: CanvasImageRecipe): WorkspaceFile {
         val file = image(source)
         return transformPinned(file, recipe)
@@ -26,6 +29,8 @@ class WorkspaceMediaFiles(private val context: Context, private val files: Works
         val metadata = JSONObject().put("operation", "file-image-transform").put("sourceVersion", source.version)
             .put("turns", recipe.quarterTurns).put("mirror", recipe.mirrorHorizontal).put("square", recipe.squareCrop)
             .put("edge", recipe.maxEdge).put("format", recipe.format.name)
+            .put("tuning", JSONObject().put("light", recipe.tuning.light).put("colour", recipe.tuning.colour)
+                .put("warmth", recipe.tuning.warmth).put("contrast", recipe.tuning.contrast).put("tilt", recipe.tuning.tilt))
             .put("crop", recipe.crop?.let { JSONObject().put("x", it.x).put("y", it.y).put("width", it.width).put("height", it.height) } ?: JSONObject.NULL)
             .put("batchReceiptId", jobId ?: JSONObject.NULL).toString()
         return files.createManagedFile(file.displayName.substringBeforeLast('.', file.displayName).take(90) + "." + recipe.format.extension,

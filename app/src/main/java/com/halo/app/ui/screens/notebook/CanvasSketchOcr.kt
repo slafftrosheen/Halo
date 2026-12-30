@@ -60,7 +60,12 @@ internal object CanvasSketchOcr {
         val page = renderInkPage(context, file, 1) ?: error("Preview unavailable")
         return recognizeBitmap(page.bitmap)
     }
-    private suspend fun recognizeBitmap(bitmap: Bitmap): String {
+    /** Notes paginate the recognized text before insertion instead of taking a silent prefix. */
+    suspend fun recognizeNoteSource(context: Context, file: com.halo.app.data.workspace.WorkspaceFile): String {
+        val page = renderInkPage(context, file, 1) ?: error("Preview unavailable")
+        return recognizeBitmap(page.bitmap, limit = null)
+    }
+    private suspend fun recognizeBitmap(bitmap: Bitmap, limit: Int? = 12_000): String {
         val recognizer = try { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
             catch (failure: Throwable) { bitmap.recycle(); throw failure }
         try {
@@ -73,7 +78,7 @@ internal object CanvasSketchOcr {
                 }
             }
             currentCoroutineContext().ensureActive()
-            return result.take(12000)
+            return if (limit == null) result else result.take(limit)
         } finally {
             recognizer.close()
             bitmap.recycle()

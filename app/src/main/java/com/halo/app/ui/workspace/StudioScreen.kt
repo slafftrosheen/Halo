@@ -127,7 +127,9 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     var moveTarget by remember(projectId) { mutableStateOf<Pair<StudioProject, StudioLayer>?>(null) }
     var eyedropper by remember(projectId) { mutableStateOf<StudioProject?>(null) }
     var fillTarget by remember(projectId) { mutableStateOf<StudioProject?>(null) }
-    var pixelTarget by remember(projectId) { mutableStateOf<Pair<StudioProject, StudioPixelTool>?>(null) }
+    var retouchTarget by remember(projectId) { mutableStateOf<RetouchReview?>(null) }
+    var toneTarget by remember(projectId) { mutableStateOf<ToneReview?>(null) }
+    var pixelTarget by remember(projectId) { mutableStateOf<Triple<StudioProject, StudioPixelTool, StudioPixelSelection?>?>(null) }
     var eraseTarget by remember(projectId) { mutableStateOf<StudioPixelSelection?>(null) }
     var wheelOpen by remember(projectId) { mutableStateOf(false) }
     var symmetryOpen by remember(projectId) { mutableStateOf(false) }
@@ -251,7 +253,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         helpDescription = stringResource(R.string.zone5_help_studio),
         guidanceBlocked = exportReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
             background != null || transforms != null || choosingShape || combineRevision != null || projectColors || vectorEditing != null || moveTarget != null || eyedropper != null ||
-            fillTarget != null || pixelTarget != null || eraseTarget != null || wheelOpen || symmetryOpen || paletteOpen ||
+            fillTarget != null || retouchTarget != null || toneTarget != null || pixelTarget != null || eraseTarget != null || wheelOpen || symmetryOpen || paletteOpen ||
             referenceOpen || lightTarget != null || layers || removingLayer != null || historyOpen || activeInk != null || state.aiReview || state.output != null,
         completedGuideIds = buildSet {
             if (project != null) add("studio-new.v1")
@@ -464,16 +466,22 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     })
                 if (!focused) HaloInstrumentBar("studio", mapOf(
                     "studio.move" to HaloInstrumentAction({ selectedLayer?.let { moveTarget = project to it } }, ready && selectedLayer != null),
-                    "studio.rectangle_ellipse_select" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.MARQUEE }, ready),
-                    "studio.lasso" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.LASSO }, ready),
-                    "studio.magic_wand" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.WAND }, ready && hasArtwork),
-                    "studio.select_subject" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.SUBJECT }, ready && hasArtwork),
+                    "studio.rectangle_ellipse_select" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.MARQUEE, pixelSelection) }, ready),
+                    "studio.lasso" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.LASSO, pixelSelection) }, ready),
+                    "studio.select_sky" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.SKY, pixelSelection) },
+                        ready && hasArtwork, unavailableReason = R.string.editor_studio_need_art),
+                    "studio.colour_range" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.RANGE, pixelSelection) },
+                        ready && hasArtwork, unavailableReason = R.string.editor_studio_need_art),
+                    "studio.refine_edge" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.REFINE, pixelSelection) },
+                        ready && pixelSelection != null, unavailableReason = R.string.editor_studio_need_mask),
+                    "studio.magic_wand" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.WAND, pixelSelection) }, ready && hasArtwork),
+                    "studio.select_subject" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.SUBJECT, pixelSelection) }, ready && hasArtwork),
                     "studio.brush" to HaloInstrumentAction(::draw, ready && (canAdd || selectedBrush && pendingPigment == null), working = pendingInk != null),
                     "studio.pencil" to HaloInstrumentAction({
                         openInk(InkMode.DRAW, pencil = true, preset = pendingPigment?.let { StudioPigment(it, 1) }); pendingPigment = null
                     }, ready && (canAdd || selectedInk && selectedLayer?.pencil == true && pendingPigment == null)),
                     "studio.eraser" to HaloInstrumentAction({ openInk(InkMode.ERASE) }, ready && selectedInk),
-                    "studio.smudge_blend" to HaloInstrumentAction({ pixelTarget = project to StudioPixelTool.SMUDGE }, ready && editablePixels),
+                    "studio.smudge_blend" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.SMUDGE, pixelSelection) }, ready && editablePixels),
                     "studio.fill" to HaloInstrumentAction({ fillTarget = project }, ready && canAdd),
                     "studio.eyedropper" to HaloInstrumentAction({ eyedropper = project }, ready && document.layers.isNotEmpty() && canAdd),
                     "studio.colour_wheel_triangle" to HaloInstrumentAction({ wheelOpen = true }, ready && canAdd),
@@ -488,7 +496,16 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     "studio.history" to HaloInstrumentAction(showVersions, ready),
                     "studio.quick_palette" to HaloInstrumentAction({ paletteOpen = true }, ready && canAdd),
                     "studio.fix_the_light_halo" to HaloInstrumentAction({ imageLayer?.let { lightTarget = project to it } }, ready && canAdd && imageLayer != null),
-                ), primary = "studio.brush")
+                ) + StudioToneTool.entries.associate { mode ->
+                    mode.key to HaloInstrumentAction({
+                        imageLayer?.let { toneTarget = ToneReview(project, it, mode) }
+                    }, ready && imageLayer != null && editablePixels, unavailableReason = R.string.editor_studio_tone_layer)
+                } + StudioRetouchKind.entries.associate { kind ->
+                    kind.instrument to HaloInstrumentAction({
+                        selectedLayer?.let { retouchTarget = RetouchReview(project, it, kind, pixelSelection) }
+                    }, ready && canAdd && editablePixels, unavailableReason = if (!canAdd)
+                        R.string.editor_studio_limit else R.string.editor_studio_need_layer)
+                }, primary = "studio.brush")
             } else LazyColumn(Modifier.fillMaxSize().testTag("studio-content"), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.loading) item { CircularProgressIndicator(); Text(stringResource(R.string.studio_loading)) }
@@ -676,9 +693,18 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         StudioFillDialog(viewModel.service, snapshot.session.current, pendingPigment ?: 0xff18203a.toInt(), projectRevision == snapshot.revision && !busy,
             onApply = { request -> viewModel.fill(snapshot.revision, request, name); fillTarget = null }, onDismiss = { fillTarget = null })
     }
-    pixelTarget?.let { (snapshot, tool) ->
-        StudioPixelInstrumentDialog(viewModel, snapshot, tool, pixelSelection,
-            projectRevision == snapshot.revision && projectId == snapshot.id && !busy, onDismiss = { pixelTarget = null })
+    retouchTarget?.let { review ->
+        StudioRetouchReview(viewModel, review, appearance.leftHanded,
+            current = projectId == review.snapshot.id && projectRevision == review.snapshot.revision &&
+                review.selection === pixelSelection && !busy) { retouchTarget = null }
+    }
+    toneTarget?.let { review ->
+        StudioToneReview(viewModel, review, appearance.leftHanded,
+            current = projectId == review.project.id && projectRevision == review.project.revision && !busy) { toneTarget = null }
+    }
+    pixelTarget?.let { (snapshot, tool, originalMask) ->
+        StudioPixelInstrumentDialog(viewModel, snapshot, tool, originalMask,
+            originalMask === pixelSelection && projectRevision == snapshot.revision && projectId == snapshot.id && !busy, onDismiss = { pixelTarget = null })
     }
     eraseTarget?.let { target ->
         StudioErasePixelConfirmation(enabled = !busy && target === pixelSelection,

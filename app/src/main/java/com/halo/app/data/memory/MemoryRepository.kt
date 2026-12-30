@@ -38,6 +38,7 @@ interface MemoryRepository {
         if(candidate.origin in setOf(MemoryProposalOrigin.USER_EXPLICIT, MemoryProposalOrigin.USER_CORRECTION)) correctMemory(id,candidate.content) else false
     suspend fun confirmMemory(id: String): Boolean = false
     suspend fun forgetMemory(id: String): Boolean
+    suspend fun forgetReviewed(records: List<MemoryRecord>, verify: () -> Unit): Boolean = false
     fun observeRevisions(memoryId: String): Flow<List<MemoryRevision>>
     fun observePageMetadata(): Flow<MemoryPageMetadata> = flowOf(MemoryPageMetadata())
     suspend fun linkPage(sourceId: String, sourceVersion: Long, targetId: String, targetVersion: Long, linked: Boolean): Boolean = false
@@ -176,6 +177,16 @@ class RoomMemoryRepository(private val db: AppDatabase, private val now: () -> L
         db.memoryRecordDao().reinforce(id, now())
         true
     }
+    override suspend fun forgetReviewed(records: List<MemoryRecord>, verify: () -> Unit): Boolean = db.withTransaction {
+        require(records.size in 1..12 && records.distinctBy { it.id }.size == records.size)
+        verify()
+        if (!records.all { it.matchesReview(getMemory(it.id)) }) return@withTransaction false
+        // Throw on a failed write so Room rolls back the entire reviewed list, including tags and links.
+        records.forEach { check(forgetMemory(it.id)) }
+        verify()
+        true
+    }
+
     override suspend fun forgetMemory(id: String): Boolean = db.withTransaction {
         val forgotten = db.memoryRecordDao().forget(id,now()) > 0
         if(forgotten) {

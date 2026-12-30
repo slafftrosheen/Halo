@@ -73,6 +73,7 @@ internal fun CanvasSketchPadDialog(
     onSaveSheets: ((List<String>) -> Unit)? = null,
     saving: Boolean = false,
     saveFailed: Boolean = false,
+    problem: Int? = null,
 ) {
     // Keep the source stable while the parent receives drafts. Unchanged v1 is saved byte-for-byte.
     val source = remember(initial) { recovery ?: initial }
@@ -97,7 +98,7 @@ internal fun CanvasSketchPadDialog(
             (editingExisting || documents.any { it?.strokes?.isNotEmpty() == true })) { Text(uiText("Save")) }
     }) { expanded ->
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (saveFailed) Text(stringResource(R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
+        if (problem != null || saveFailed) Text(stringResource(problem ?: R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
         if (multiSheet) {
             Text(stringResource(R.string.mk13_sheet_n, sheetNumber + sheet),
                 style = MaterialTheme.typography.labelLarge)
@@ -128,7 +129,7 @@ internal fun CanvasSketchPadDialog(
             CanvasInkSurface(sheetSource, onChanged = { encoded ->
                 publish(sheets.toMutableList().apply { set(sheet, encoded) })
             }, selectionOwnerId = selectionOwnerId.takeIf { sheet == 0 },
-                selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true, immersive = expanded,
+                selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true, immersive = expanded, readOnly = saving,
                 onSelectionChanged = onSelectionChanged, onSaveSelection = onSaveSelection,
                 continueOnNewSheet = if (multiSheet) ({ encoded ->
                     if (sheet != sheets.lastIndex || sheets.size >= sheetLimit) false

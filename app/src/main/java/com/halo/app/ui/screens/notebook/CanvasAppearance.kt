@@ -48,6 +48,7 @@ internal data class CanvasAppearance(
     val links: CanvasLinkStyle = CanvasLinkStyle.CURVED,
     val snap: Boolean = false,
     val openAsList: Boolean = false,
+    val leftHanded: Boolean = false,
 )
 
 internal fun canvasAppearanceOwner(context: Context, boardId: String): ToolPageAppearance<CanvasAppearance> =
@@ -64,11 +65,13 @@ internal fun canvasAppearanceOwner(context: Context, boardId: String): ToolPageA
             links = CanvasLinkStyle.entries.firstOrNull { it.name == json.optString("links") } ?: CanvasLinkStyle.CURVED,
             snap = json.optBoolean("snap"),
             openAsList = json.optBoolean("openAsList"),
+            leftHanded = json.optBoolean("leftHanded"),
         )
     }, { value ->
         JSONObject().put("colours", value.colours.name).put("oneColour", value.oneColour.name)
             .put("cardColours", JSONObject(value.cardColours.mapValues { it.value.name }))
             .put("links", value.links.name).put("snap", value.snap).put("openAsList", value.openAsList)
+            .put("leftHanded", value.leftHanded)
     })
 
 @Composable
@@ -91,6 +94,8 @@ internal fun CanvasAppearanceControls(appearance: CanvasAppearance, selectedId: 
         onSelect = { onPreview(appearance.copy(links = it)) })
     HaloWorkspaceToggleRow(stringResource(R.string.alive_canvas_snap), appearance.snap,
         onCheckedChange = { onPreview(appearance.copy(snap = it)) })
+    HaloWorkspaceToggleRow(stringResource(R.string.alive_studio_left), appearance.leftHanded,
+        onCheckedChange = { onPreview(appearance.copy(leftHanded = it)) })
     HaloWorkspaceToggleRow(stringResource(R.string.alive_canvas_list), appearance.openAsList,
         onCheckedChange = { onPreview(appearance.copy(openAsList = it)) })
 }

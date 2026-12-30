@@ -12,9 +12,10 @@ import org.json.JSONObject
 
 internal class AlbumFindTools(private val foregroundUnlocked: () -> Boolean) : ToolExecutor {
     override fun definitions() = listOf(ToolDefinition(
-        FIND, FIND, "Open Album and apply the user's words to its on-device photo search. Only an opaque UI dispatch receipt is returned. See matches in Album.",
+        FIND, FIND, "Open Album and apply the user's words to its on-device photo search. Optional identicalOnly shows exact image copies among those matches. Use collection=true instead to search saved photo sets. Never selects or shares automatically. Only an opaque UI dispatch receipt is returned. See matches in Album.",
         mapOf("type" to "object", "additionalProperties" to false, "required" to listOf("phrase"),
-            "properties" to mapOf("phrase" to mapOf("type" to "string", "minLength" to 1, "maxLength" to HaloAlbumFindRequests.MAX_PHRASE))),
+            "properties" to mapOf("phrase" to mapOf("type" to "string", "minLength" to 1, "maxLength" to HaloAlbumFindRequests.MAX_PHRASE),
+                "identicalOnly" to mapOf("type" to "boolean"), "collection" to mapOf("type" to "boolean"))),
     ))
 
     override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
@@ -23,13 +24,17 @@ internal class AlbumFindTools(private val foregroundUnlocked: () -> Boolean) : T
         val phrase = (toolCall.arguments["phrase"] as? String)?.takeIf {
             it.length <= HaloAlbumFindRequests.MAX_PHRASE && it.isNotBlank() && it.none(Char::isISOControl)
         }?.trim()
-        if (toolCall.arguments.keys != setOf("phrase") || phrase == null)
+        if (toolCall.arguments.keys.any { it !in setOf("phrase", "identicalOnly", "collection") } || phrase == null ||
+            "identicalOnly" in toolCall.arguments && toolCall.arguments["identicalOnly"] !is Boolean ||
+            "collection" in toolCall.arguments && toolCall.arguments["collection"] !is Boolean ||
+            toolCall.arguments["collection"] == true && toolCall.arguments["identicalOnly"] == true)
             return reject("Supply one short photo search phrase.", ToolRejectionKind.INVALID_ARGUMENTS)
         return withContext(Dispatchers.Main.immediate) {
             val revision = runCatching { Graph.kidsPreferences.adultActionRevision() }.getOrNull()
             if (revision == null || !foregroundUnlocked())
                 return@withContext reject("Open Halo on the unlocked adult phone.", ToolRejectionKind.PERMISSION_REQUIRED)
-            val requestId = HaloAlbumFindRequests.dispatch(phrase, revision, Graph.requestedHaloScreen)
+            val requestId = HaloAlbumFindRequests.dispatch(phrase, revision, Graph.requestedHaloScreen,
+                toolCall.arguments["identicalOnly"] == true, toolCall.arguments["collection"] == true)
                 ?: return@withContext reject("Another page request is already pending.", ToolRejectionKind.RESOURCE_UNAVAILABLE)
             ToolExecutionResult.Success(toolCall.id, FIND, JSONObject().put("requestId", requestId).toString(), ActionTruth.DISPATCHED)
         }

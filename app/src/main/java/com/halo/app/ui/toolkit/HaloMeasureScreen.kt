@@ -80,7 +80,7 @@ private data class ImageFit(val left: Float, val top: Float, val width: Float, v
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HaloMeasureScreen(onBack: () -> Unit) {
+internal fun HaloMeasureScreen(onBack: () -> Unit, onCanvas: (String, String) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val family = Graph.kidsPreferences
@@ -99,6 +99,8 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
     var ruler by remember { mutableStateOf(RulerHistory()) }
     val points = ruler.points
     var reference by remember { mutableStateOf("") }
+    val paneViews = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var extra by remember { mutableStateOf<MeasureExtra?>(null) }
     var room by rememberSaveable(stateSaver = roomHistorySaver) { mutableStateOf(RoomHistory()) }
     val walls = room.current
     var tilt by remember { mutableStateOf<PhoneTilt?>(null) }
@@ -143,6 +145,7 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
 
     LaunchedEffect(loaded, adult, paused.paused) {
         if (!adult || paused.paused) {
+            extra = null
             review = null
             receipt = null
             error = 0
@@ -152,7 +155,15 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
             holdLevel = false
             tilt = null
         }
-        if (loaded && !adult) { camera = false; photo = null; reference = ""; ruler = RulerHistory(); room = RoomHistory(); tilt = null }
+        if (loaded && !adult) {
+            paneViews.removeState("room")
+            camera = false
+            photo = null
+            reference = ""
+            ruler = RulerHistory()
+            room = RoomHistory()
+            tilt = null
+        }
     }
 
     fun newPhoto(bitmap: Bitmap) {
@@ -248,6 +259,14 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
         }
     }
 
+    if (adult && !paused.paused && review == null) extra?.let { tool ->
+        ExtraMeasurement(tool, walls, photo, points, { extra = null }, onCanvas) {
+            extra = null
+            receipt = null
+            error = 0
+            review = it
+        }
+    }
     if (adult && !paused.paused) review?.let { expected ->
         MeasureReviewSheet(expected, saving = busy, failed = error != 0, receipt = receipt,
             cancel = { if (!busy) closeReview() }, open = { openMeasurement(expected, it) },
@@ -256,8 +275,7 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Halo11ToolHeader(R.string.halo11_tool_measure_title, onBack)
-        val scroll = rememberScrollState()
-        LaunchedEffect(mode) { scroll.scrollTo(0) }
+        val scroll = MeasurePane.entries.map { key(it) { rememberScrollState() } }[mode.ordinal]
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (adult) when (mode) {
@@ -306,6 +324,9 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                             }), color = MaterialTheme.colorScheme.error)
                         }
                         estimateLabel?.let { RoomReadout(it) }
+                        if (points.size == 4) TextButton({ extra = MeasureExtra.ANGLE }, enabled = editable && ruler.moving == null) {
+                            Text(stringResource(R.string.editor_measure_angle))
+                        }
                     } else {
                         Text(stringResource(R.string.halo11_tool_measure_none))
                         OutlinedButton({ change(MeasurePane.ROOM) }, enabled = !busy && !paused.paused,
@@ -327,7 +348,7 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                         enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
                         label = { Text(stringResource(if (holdLevel) R.string.ask_more_level_resume else R.string.ask_more_level_hold)) })
                 }
-                MeasurePane.ROOM -> {
+                MeasurePane.ROOM -> paneViews.SaveableStateProvider("room") {
                     fun updateRoom(next: RoomHistory) {
                         room = next
                         error = 0
@@ -336,6 +357,8 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
                         undo = if (room.past.isEmpty()) null else ({ updateRoom(room.undo()) }),
                         redo = if (room.future.isEmpty()) null else ({ updateRoom(room.redo()) }),
                         onWalls = { updateRoom(room.commit(it)) })
+                    if (walls.isNotEmpty()) FilledTonalButton({ extra = MeasureExtra.BOARD }, enabled = !busy && !paused.paused,
+                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.editor_measure_plan)) }
                 }
             } else Text(stringResource(R.string.halo11_tool_measure_unavailable))
             if (adult && summary != null && !camera && !paused.paused) {
@@ -359,11 +382,21 @@ internal fun HaloMeasureScreen(onBack: () -> Unit) {
         }
         if (adult) {
             fun paneAction(pane: MeasurePane) = HaloInstrumentAction({ change(pane) }, !busy, mode == pane, paneLabel = pane.label)
+            fun feature(kind: MeasureExtra, ok: Boolean = true, reason: Int? = null) =
+                HaloInstrumentAction({ extra = kind }, ok && !busy && review == null && !camera && !paused.paused,
+                    selected = kind == extra, unavailableReason = if (!ok) reason else R.string.action_wait)
             HaloInstrumentBar("measure", mapOf(
                 "measure.ruler" to paneAction(MeasurePane.RULER),
                 "measure.level" to paneAction(MeasurePane.LEVEL),
                 "measure.room" to paneAction(MeasurePane.ROOM),
-                "measure.keep" to HaloInstrumentAction(::reviewMeasurement, ready, paneLabel = keepLabel),
+                "measure.keep" to HaloInstrumentAction(::reviewMeasurement, ready, paneLabel = keepLabel,
+                    unavailableReason = R.string.editor_measure_review_need),
+                "measure.room_to_plan" to feature(MeasureExtra.BOARD, walls.isNotEmpty(), R.string.editor_measure_plan_need),
+                "measure.angle" to feature(MeasureExtra.ANGLE, image != null && points.size == 4 && ruler.moving == null,
+                    R.string.editor_measure_angle_need),
+                "measure.height" to feature(MeasureExtra.HEIGHT),
+                "measure.screen_ruler" to feature(MeasureExtra.SCREEN),
+                "measure.check_marks" to feature(MeasureExtra.MARKS),
             ), primary = "measure.ruler")
         }
     }
@@ -435,7 +468,7 @@ private fun fitImage(width: Float, height: Float, image: Bitmap): ImageFit {
 }
 
 @Composable
-private fun MarkMeasurementImage(photo: Bitmap, points: List<MeasurementPoint>, moving: Int?,
+internal fun MarkMeasurementImage(photo: Bitmap, points: List<MeasurementPoint>, moving: Int?,
     enabled: Boolean, onPoint: (MeasurementPoint) -> Unit) {
     val source = remember(photo) { photo.asImageBitmap() }
     val latestPoint by rememberUpdatedState(onPoint)

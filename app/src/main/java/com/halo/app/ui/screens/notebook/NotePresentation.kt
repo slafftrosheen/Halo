@@ -53,6 +53,7 @@ internal data class NotePresentation(
     val easyView: Boolean = false,
     val dictation: Boolean = true,
     val readBack: Boolean = true,
+    val leftHanded: Boolean = false,
 )
 
 internal val LocalNotePresentation = staticCompositionLocalOf { NotePresentation() }
@@ -71,13 +72,15 @@ internal class NotePresentationStore(context: Context) {
             easyView = disk.getBoolean("easy_view", false),
             dictation = disk.getBoolean("dictation", true),
             readBack = disk.getBoolean("read_back", true),
+            leftHanded = disk.getBoolean("left_handed", false),
         )
     }
 
     suspend fun save(draft: NotePresentation) = withContext(Dispatchers.IO) {
         check(disk().edit().putString("paper", draft.paper.name).putString("letters", draft.letters.name)
             .putString("spacing", draft.spacing.name).putBoolean("easy_view", draft.easyView)
-            .putBoolean("dictation", draft.dictation).putBoolean("read_back", draft.readBack).commit())
+            .putBoolean("dictation", draft.dictation).putBoolean("read_back", draft.readBack)
+            .putBoolean("left_handed", draft.leftHanded).commit())
     }
 }
 
@@ -159,6 +162,8 @@ internal fun NotePresentationSheet(saved: NotePresentation, onApply: suspend (No
                     { draft = draft.copy(spacing = spacing) }, { Text(stringResource(spacing.label)) },
                     enabled = !saving, modifier = Modifier.heightIn(min = 48.dp))
             }
+            HaloWorkspaceToggleRow(title = stringResource(R.string.alive_studio_left),
+                checked = draft.leftHanded, enabled = !saving, onCheckedChange = { draft = draft.copy(leftHanded = it) })
             HaloWorkspaceToggleRow(title = stringResource(R.string.note_look_easy_view),
                 checked = draft.easyView, enabled = !saving, onCheckedChange = { draft = draft.copy(easyView = it) })
             HaloWorkspaceToggleRow(title = stringResource(R.string.note_look_dictation),

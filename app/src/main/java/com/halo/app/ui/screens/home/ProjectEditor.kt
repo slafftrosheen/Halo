@@ -9,6 +9,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.halo.app.ui.instruments.EditorReview
+import com.halo.app.ui.instruments.EditorStrip
+import com.halo.app.language.uiText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -85,30 +90,48 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
     var folder by remember { mutableStateOf(desk.folder) }
     val example = desk.example
     var title by remember { mutableStateOf(example?.language?.title?.replace("++", "pp").orEmpty() + " Lab") }
+    val buffers = remember { ProjectBuffers() }
     var files by remember { mutableStateOf(emptyList<String>()) }
-    var section by remember { mutableStateOf(if (desk.focus == "libraries") 2 else if (desk.focus == "files") 0 else 1) }
-    var reload by remember { mutableIntStateOf(0) }
-    var doc by remember { mutableStateOf<ProjectStore.Document?>(null) }
-    var edit by remember { mutableStateOf(TextFieldValue()) }
-    var previousDraft by remember { mutableStateOf<TextFieldValue?>(null) }
-    val text = edit.text
+    var section by remember { mutableIntStateOf(when (desk.focus) { "libraries" -> 2; "changes" -> 1; else -> 0 }) }
+    var tree by remember { mutableStateOf(false) }
+    var wideTree by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    var query by remember { mutableStateOf("") }
     var inspector by remember { mutableStateOf<Boolean?>(null) }
-    var filter by remember { mutableStateOf("") }
-    var newFile by remember { mutableStateOf("") }
+    var create by remember { mutableStateOf(false) }
+    var copySource by remember { mutableStateOf<String?>(null) }
+    var panel by remember { mutableStateOf<ProjectEditCommand?>(null) }
+    var review by remember { mutableStateOf<ProjectReviewTab?>(null) }
+    var lastBuild by remember { mutableStateOf<ProjectBuildLog?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var batch by remember { mutableStateOf(false) }
+    var savedFiles by remember { mutableIntStateOf(0) }
     var discard by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
-    val dirty = doc?.text?.let { it != text } == true
-    val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-    fun close() { if (dirty) discard = true else owner.close(desk) }
-    fun display(file: ProjectStore.Document?) {
-        previousDraft = null
-        doc = file
-        edit = TextFieldValue(file?.text.orEmpty())
-        error = 0
+    var savedPath by remember { mutableStateOf<String?>(null) }
+    val working = busy || refreshing
+    val dirty = buffers.changed
+    val active = buffers.active
+    val summary = ScriptReviewOwner.Desk.DraftCounts(buffers.tabs.size, dirty.size,
+        dirty.count { (sourceBytes(it.edit.text) ?: Int.MAX_VALUE) > SOURCE_LIMIT })
+    SideEffect { desk.counts = summary.takeIf { folder?.directory == desk.folder?.directory && !working } }
+    DisposableEffect(desk) { onDispose { desk.counts = null } }
+    LaunchedEffect(savedFiles) { if (savedFiles > 0) { delay(3600); savedFiles = 0 } }
+    val run by owner.state.collectAsStateWithLifecycle()
+    LaunchedEffect(run) {
+        val result = run ?: return@LaunchedEffect
+        val snapshot = result.script.project ?: return@LaunchedEffect
+        val outcome = result.outcome ?: return@LaunchedEffect
+        if (result.script.chat == desk.chat && desk.allowed())
+            lastBuild = ProjectBuildLog(result.script.sourceDocument?.path ?: snapshot.entry, snapshot, outcome, result.output)
+    }
+    fun close() {
+        if (working) return
+        if (buffers.changed.isNotEmpty()) discard = true else owner.close(desk)
     }
     fun launchIO(failure: Int = R.string.project_error, action: suspend () -> Unit) {
-        if (busy) return
+        if (busy || refreshing) return
         busy = true
         error = 0
         scope.launch {
@@ -118,171 +141,256 @@ private fun EditorContent(owner: ScriptReviewOwner, desk: ScriptReviewOwner.Desk
             finally { busy = false }
         }
     }
-    LaunchedEffect(folder, reload) {
-        val dir = folder ?: return@LaunchedEffect
+    fun show(tab: ProjectBuffer) {
+        buffers.show(tab)
+        expanded = expanded + projectParents(tab.base.path)
+        tree = false
+        section = 0
+        error = 0
+    }
+    fun open(path: String) {
+        val dir = folder ?: return
+        if (!buffers.canOpen(path)) { error = R.string.editor_project_open_limit; return }
+        val opened = buffers.tabs.firstOrNull { it.base.path == path }
+        if (opened != null) { show(opened); return }
         launchIO {
-            files = withContext(Dispatchers.IO) { store.files(dir) }
-            val main = files.firstOrNull { it == example?.entry } ?: files.firstOrNull {
-                it.substringAfterLast('/') in CommandLanguage.entries.map { lang -> "main." + lang.extension }
-            }
-            if (main != null && section == 0) display(withContext(Dispatchers.IO) { store.open(dir, main) })
+            val file = withContext(Dispatchers.IO) { store.open(dir, path) }
+            check(desk.allowed() && dir == folder)
+            show(buffers.open(file))
         }
     }
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false,
-        securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false)) {
+    fun switch(index: Int) {
+        if (working || index == section) return
+        if (index != 0 && dirty.isNotEmpty()) { review = ProjectReviewTab.CHANGES; return }
+        error = 0
+        section = index
+        if (index == 0) tree = false
+    }
+    fun request(action: ProjectEditCommand) {
+        if (working) return
+        val tab = buffers.active ?: return
+        error = 0
+        when (action) {
+            ProjectEditCommand.TREE -> { tree = true; wideTree = true }
+            ProjectEditCommand.DRAFTS -> if (dirty.isNotEmpty()) batch = true
+            ProjectEditCommand.CLOSE_TAB -> if (!tab.dirty) buffers.close(tab)
+            ProjectEditCommand.COMPARE -> inspector = true
+            ProjectEditCommand.COPY -> { copySource = tab.edit.text; create = true }
+            ProjectEditCommand.BUILD -> {
+                if (buffers.changed.isNotEmpty()) { review = ProjectReviewTab.CHANGES; return }
+                val current = tab.base
+                launchIO(R.string.project_build_error) {
+                    val snapshot = withContext(Dispatchers.IO) { store.build(current) }
+                    check(buffers.changed.isEmpty() && tab.base === current)
+                    owner.reviewProject(desk, snapshot, current)
+                }
+            }
+            ProjectEditCommand.SAVE -> if (tab.dirty && (sourceBytes(tab.edit.text) ?: Int.MAX_VALUE) <= SOURCE_LIMIT) panel = action
+            else -> panel = action
+        }
+    }
+    LaunchedEffect(folder, section) {
+        val dir = folder ?: return@LaunchedEffect
+        if (section != 0) return@LaunchedEffect
+        refreshing = true
+        try {
+            val paths = buffers.tabs.map { it.base.path }
+            val (items, fresh, entry) = withContext(Dispatchers.IO) {
+                check(desk.allowed())
+                synchronized(store) {
+                    val all = store.files(dir)
+                    val read = paths.filter { it in all }.mapNotNull { path -> runCatching { store.open(dir, path) }.getOrNull() }
+                    val name = all.firstOrNull { it == example?.entry } ?: all.firstOrNull { path ->
+                        CommandLanguage.entries.any { path.substringAfterLast('/') == "main." + it.extension }
+                    } ?: all.firstOrNull { projectManifest(it) } ?: all.firstOrNull()
+                    Triple(all, read, if (name != null && read.isEmpty()) runCatching { store.open(dir, name) }.getOrNull() else null)
+                }
+            }
+            check(desk.allowed())
+            files = items
+            if (buffers.changed.isEmpty()) buffers.refresh(fresh)
+            if (buffers.active == null && entry != null) show(buffers.open(entry))
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = R.string.project_error }
+        finally { refreshing = false }
+    }
+    Dialog(onDismissRequest = {
+        if (!working) when {
+            section != 0 -> switch(0)
+            tree && buffers.active != null -> tree = false
+            else -> close()
+        }
+    }, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn,
+        dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                val scale = LocalDensity.current.fontScale
+                val wide = maxWidth >= (660 * scale.coerceIn(1f, 1.65f)).dp
+                val treeWidth = (maxWidth * .32f).coerceIn(224.dp, 360.dp)
+                val compact = maxHeight < (404 * scale.coerceAtLeast(1f)).dp
+                val showSide = wide && (wideTree || active == null)
                 val dir = folder
-                val current = doc
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(dir?.title ?: stringResource(R.string.project_new), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge)
-                        if (dir != null) Text(listOfNotNull(dir.head?.take(8), stringResource(R.string.project_files, files.size))
-                            .joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+                Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 16.dp else 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!compact || dir == null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(dir?.title ?: stringResource(R.string.project_new), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge)
+                            if (dir != null) Text(listOfNotNull(dir.head?.take(8), stringResource(R.string.project_files, files.size),
+                                if (dirty.isNotEmpty()) stringResource(R.string.editor_project_changed, dirty.size)
+                                else if (active != null && savedPath == active.base.path) stringResource(R.string.editor_project_saved) else null)
+                                .joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton({ close() }, enabled = !working) { Text(stringResource(R.string.project_close)) }
                     }
-                    TextButton(onClick = ::close, enabled = !busy) { Text(stringResource(R.string.project_close)) }
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                if (dir != null) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(R.string.git_editor, R.string.git_changes, R.string.git_libraries).forEachIndexed { index, res ->
-                            FilterChip(selected = section == index, enabled = !busy && !dirty,
-                                onClick = {
-                                    if (section != index) {
-                                        section = index
-                                        display(null)
-                                        if (index == 0) reload++
+                    if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (error != 0 && panel == null && !create && !batch) EditorStrip {
+                        Text(stringResource(error), Modifier.widthIn(max = 280.dp), color = MaterialTheme.colorScheme.error)
+                        if (error == R.string.project_build_error) TextButton({ review = ProjectReviewTab.LIBRARIES }) {
+                            Text(stringResource(R.string.editor_project_dependencies))
+                        }
+                        TextButton({ error = 0 }) { Text(uiText("Close")) }
+                    }
+                    if (dir != null) EditorStrip {
+                        if (compact) TextButton({ close() }, enabled = !working) { Text(stringResource(R.string.project_close)) }
+                        if (section == 0) {
+                            if (savedFiles > 0) Text(stringResource(R.string.editor_project_edited_count, savedFiles),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            if (dirty.size > 1) FilledTonalButton({ batch = true; error = 0 }, enabled = !working) {
+                                Text(stringResource(R.string.editor_project_review_drafts) + " · " + dirty.size)
+                            }
+                            if (wide) FilterChip(showSide, { wideTree = !wideTree }, enabled = !working && active != null,
+                                label = { Text(stringResource(if (showSide) R.string.editor_project_hide else R.string.project_tree)) })
+                            FilledTonalButton({ review = ProjectReviewTab.CHANGES }, enabled = !working) {
+                                Text(stringResource(if (dirty.isEmpty()) R.string.editor_project_review else R.string.editor_project_check))
+                            }
+                            if (lastBuild != null) TextButton({ review = ProjectReviewTab.OUTPUT }, enabled = !working) {
+                                Text(stringResource(R.string.editor_project_build_log))
+                            }
+                            TextButton({ inspector = false }, enabled = !working) { Text(stringResource(R.string.editor_project_search)) }
+                        } else FilledTonalButton({ switch(0) }, enabled = !working) { Text(stringResource(R.string.git_editor)) }
+                        for (index in 1..2) FilterChip(section == index, {
+                            if (dirty.isEmpty()) switch(index) else review =
+                                if (index == 1) ProjectReviewTab.CHANGES else ProjectReviewTab.LIBRARIES
+                        }, enabled = !working, label = {
+                            Text(stringResource(if (index == 1) R.string.git_changes else R.string.git_libraries))
+                        })
+                    }
+                    if (dir != null && section != 0) {
+                        ProjectControl(owner, desk, dir, section, { busy = it }) {
+                            folder = it
+                            savedPath = null
+                        }
+                    } else if (dir == null && example != null) {
+                        var tab by remember { mutableStateOf(example.entry) }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text(stringResource(R.string.project_name)) })
+                            Text(stringResource(R.string.project_local), style = MaterialTheme.typography.bodySmall)
+                            ProjectTabs(example.files.keys.toList(), tab) { tab = it }
+                            Text(example.files.getValue(tab), fontFamily = FontFamily.Monospace)
+                        }
+                        Button(enabled = !working && title.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+                            val name = title.trim()
+                            launchIO {
+                                folder = withContext(Dispatchers.IO) { store.createExample(name, example, desk.allowed) }
+                            }
+                        }) { Text(stringResource(R.string.project_save)) }
+                    } else if (dir != null) {
+                        val onlyTree = !wide && (tree || active == null)
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (showSide || onlyTree) {
+                                val side = if (wide && active != null) Modifier.width(treeWidth)
+                                    else Modifier.weight(1f)
+                                Box(side.fillMaxHeight()) {
+                                    ProjectTree(files, expanded, query, buffers, !working, { query = it }, { path ->
+                                        expanded = if (path in expanded) expanded - path else expanded + path
+                                    }, ::open, { inspector = false }, {
+                                        if (buffers.tabs.size >= 12 && dirty.size == buffers.tabs.size)
+                                            error = R.string.editor_project_open_limit
+                                        else { copySource = null; create = true; error = 0 }
+                                    }, if (!wide && active != null) ({ tree = false }) else null)
+                                }
+                            }
+                            if (active != null && !onlyTree) {
+                                if (showSide) VerticalDivider()
+                                Box(Modifier.weight(1f).fillMaxHeight()) {
+                                    key(active) {
+                                        ProjectSourcePane(active, buffers, !working, compact, wide, ::show, ::request)
                                     }
-                                }, label = { Text(stringResource(res)) })
-                        }
-                    }
-                }
-                if (dir != null && section != 0) {
-                    ProjectControl(owner, desk, dir, section, { busy = it }) {
-                        folder = it
-                        display(null)
-                    }
-                } else if (dir == null && example != null) {
-                    var tab by remember { mutableStateOf(example.entry) }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
-                            label = { Text(stringResource(R.string.project_name)) })
-                        Text(stringResource(R.string.project_local), style = MaterialTheme.typography.bodySmall)
-                        ProjectTabs(example.files.keys.toList(), tab) { tab = it }
-                        Text(example.files.getValue(tab), style = mono)
-                    }
-                    Button(enabled = !busy && title.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
-                        val name = title.trim()
-                        launchIO {
-                            folder = withContext(Dispatchers.IO) {
-                                store.createExample(name, example, desk.allowed)
+                                }
                             }
                         }
-                    }) { Text(stringResource(R.string.project_save)) }
-                } else if (dir != null && current == null) {
-                    TextButton({ inspector = false }, enabled = !busy) {
-                        Text(com.halo.app.language.uiText("Search in project"))
-                    }
-                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(stringResource(R.string.project_find)) })
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(files.filter { it.contains(filter, true) }, key = { it }) { path ->
-                            TextButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                                launchIO { display(withContext(Dispatchers.IO) { store.open(dir, path) }) }
-                            }) { Text(path, Modifier.weight(1f), style = mono) }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(newFile, { newFile = it.take(240) }, Modifier.weight(1f), singleLine = true,
-                            label = { Text(stringResource(R.string.project_filename)) })
-                        FilledTonalButton(enabled = !busy && newFile.isNotBlank(), onClick = {
-                            val path = newFile.trim()
-                            launchIO {
-                                val created = withContext(Dispatchers.IO) { store.save(dir, path, null, "", desk.allowed) }
-                                files = (files + path).sorted()
-                                newFile = ""
-                                display(created)
-                            }
-                        }) { Text(stringResource(R.string.project_add)) }
-                    }
-                } else if (current != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !busy && !dirty, onClick = { display(null) }) { Text(stringResource(R.string.project_tree)) }
-                        Text((if (dirty) "● " else "") + current.path, Modifier.weight(1f), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = mono)
-                        if (dirty) TextButton(enabled = !busy, onClick = { display(current) }) { Text(stringResource(R.string.project_reset)) }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton({ inspector = true }, enabled = !busy) {
-                            Text(com.halo.app.language.uiText("Compare files"))
-                        }
-                        previousDraft?.let { before ->
-                            TextButton({ edit = before; previousDraft = null }, enabled = !busy) {
-                                Text(com.halo.app.language.uiText("Undo edit"))
-                            }
-                        }
-                    }
-                    key(current) {
-                        OutlinedTextField(edit, { edit = it }, Modifier.fillMaxWidth().weight(1f),
-                            textStyle = mono, enabled = !busy,
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii))
-                    }
-                    val lang = CommandLanguage.entries.firstOrNull { current.path.endsWith("." + it.extension) }
-                    val before = text.take(edit.selection.start)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("${before.count { it == '\n' } + 1}:${before.length - before.lastIndexOf('\n')}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        listOf("    ", "(", ")", "[", "]", "{", "}", "=", ":", ";", "_", "\"", "'", "/", "\\").forEach { symbol ->
-                            TextButton(enabled = !busy, onClick = {
-                                val pos = edit.selection.min
-                                edit = TextFieldValue(text.replaceRange(pos, edit.selection.max, symbol),
-                                    TextRange(pos + symbol.length))
-                            }, modifier = Modifier.widthIn(min = 48.dp), contentPadding = PaddingValues(8.dp)) {
-                                Text(if (symbol.isBlank()) "⇥" else symbol, style = mono)
-                            }
-                        }
-                    }
-                    if (!dirty) Text(stringResource(R.string.project_scope), style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(enabled = !busy && dirty, onClick = {
-                            val edited = text
-                            launchIO {
-                                display(withContext(Dispatchers.IO) { store.save(current.folder, current.path, current.text, edited, desk.allowed) })
-                            }
-                        }) { Text(stringResource(R.string.project_write)) }
-                        if (Registry.entries.any { it.manifest == current.path })
-                            Button(enabled = !dirty && !busy, modifier = Modifier.weight(1f), onClick = {
-                                section = 2
-                                display(null)
-                            }) { Text(stringResource(R.string.pkg_review)) }
-                        if (lang != null) Button(enabled = !dirty && !busy, modifier = Modifier.weight(1f), onClick = {
-                            launchIO(R.string.project_build_error) {
-                                val snapshot = withContext(Dispatchers.IO) { store.build(current) }
-                                owner.reviewProject(desk, snapshot)
-                            }
-                        }) { Text(stringResource(R.string.project_review)) }
                     }
                 }
             }
         }
     }
-    inspector?.let { compare ->
-        folder?.let { opened ->
-            InspectProject(store, opened, files, desk.allowed, doc, text, compare, { inspector = null },
-                { read, start, length ->
-                    display(read)
-                    edit = TextFieldValue(read.text, androidx.compose.ui.text.TextRange(start, start + length))
-                }, { previousDraft = edit; edit = TextFieldValue(it) })
+    val dir = folder
+    if (dir != null) {
+        if (batch) ProjectBatchReview(store, dir, buffers, desk.allowed, working, error,
+            close = { batch = false; error = 0 }) { plan ->
+            launchIO(R.string.editor_project_save_conflict) {
+                val sources = plan.edits.map { edit ->
+                    buffers.tabs.single { tab -> tab.base === edit.source && tab.edit.text == edit.replacement }
+                }
+                val written = withContext(Dispatchers.IO) { store.saveChanges(plan, desk.allowed) }
+                for ((tab, file) in sources.zip(written)) tab.saved(file)
+                savedFiles = written.size
+                savedPath = active?.base?.path?.takeIf { path -> written.any { it.path == path } }
+                batch = false
+            }
+        }
+        if (create) ProjectPathDialog(files, copySource, working, error, close = { create = false; error = 0 }) { path ->
+            if (buffers.canOpen(path)) launchIO {
+                val value = copySource.orEmpty()
+                val created = withContext(Dispatchers.IO) { store.save(dir, path, null, value, desk.allowed) }
+                files = (files + path).sorted()
+                create = false
+                query = ""
+                savedPath = created.path
+                show(buffers.open(created))
+            } else error = R.string.editor_project_open_limit
+        }
+        if (active != null) when (panel) {
+            ProjectEditCommand.LINE -> ProjectGoToLine(active) { panel = null }
+            ProjectEditCommand.FIND -> ProjectFindDialog(active) { panel = null }
+            ProjectEditCommand.SAVE, ProjectEditCommand.RESET -> ProjectDraftReview(active,
+                panel == ProjectEditCommand.RESET, working, error, onClose = { panel = null; error = 0 }) { original, edit ->
+                    launchIO(R.string.editor_project_load_error) {
+                        check(active.base === original && active.edit == edit)
+                        val updated = withContext(Dispatchers.IO) {
+                            store.save(dir, original.path, original.text, edit.text, desk.allowed)
+                        }
+                        active.saved(updated)
+                        savedPath = updated.path
+                        panel = null
+                    }
+                }
+            else -> Unit
+        }
+        inspector?.let { compare ->
+            InspectProject(store, dir, files, desk.allowed, active?.base, active?.edit?.text.orEmpty(), compare,
+                { inspector = null }, { read, start, length ->
+                    val existing = buffers.tabs.firstOrNull { it.base.path == read.path }
+                    if (!buffers.canOpen(read.path)) error = R.string.editor_project_open_limit
+                    else if (existing != null && existing.dirty) {
+                        show(existing)
+                        if (existing.base.text != read.text || existing.edit.text != read.text) error = R.string.editor_project_save_first
+                    } else show(buffers.open(read, TextRange(start, start + length)).also { it.focusRequest = true })
+                }, { updated -> active?.set(TextFieldValue(updated)) })
+        }
+        review?.let { initial ->
+            ProjectReviewDeck(store, dir, desk.allowed, buffers, initial, lastBuild, onClose = { review = null },
+                onOpen = { review = null; open(it) }, onControl = { review = null; switch(it) },
+                onDrafts = { review = null; error = 0; batch = true })
         }
     }
-    if (discard) AlertDialog(onDismissRequest = { discard = false },
-        title = { Text(stringResource(R.string.project_discard)) },
-        confirmButton = { TextButton({ owner.close(desk) }) { Text(stringResource(R.string.project_close)) } },
-        dismissButton = { TextButton({ discard = false }) { Text(stringResource(R.string.project_keep)) } })
+    if (discard) EditorReview(stringResource(R.string.project_discard), { discard = false },
+        confirm = stringResource(R.string.project_close), onApply = { owner.close(desk) }) {
+        for (tab in dirty) TextButton({ discard = false; show(tab) }) {
+            Text("● " + tab.base.path, fontFamily = FontFamily.Monospace)
+        }
+    }
 }

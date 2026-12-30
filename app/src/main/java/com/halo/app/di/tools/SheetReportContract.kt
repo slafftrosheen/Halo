@@ -18,7 +18,7 @@ internal object SheetReportContract {
     val kind = mapOf("type" to "string", "enum" to SheetChartKind.entries.map { it.name })
     private val boolean = mapOf("type" to "boolean")
     private val count = integer(0, WorkspaceCsv.MAX_ROWS)
-    val analysis = obj(mapOf(
+    private val analysisFields = mapOf(
         "noteId" to id, "revision" to revision, "format" to mapOf("type" to "string", "enum" to listOf("CSV")),
         "title" to mapOf("type" to "string"), "canUndo" to boolean, "canRedo" to boolean,
         "calculation" to mapOf("type" to "string", "enum" to SheetCalculation.entries.map { it.name }),
@@ -27,7 +27,16 @@ internal object SheetReportContract {
         "skipped" to mapOf("type" to "object", "maxProperties" to 40, "additionalProperties" to
             mapOf("type" to "string", "enum" to listOf("EMPTY", "TEXT", "FORMULA", "#ERROR", "PRECISION"))),
         "skippedTruncated" to boolean, "matchingRowsTruncated" to boolean,
-        "matchingRows" to mapOf("type" to "array", "maxItems" to 100, "items" to row)))
+        "matchingRows" to mapOf("type" to "array", "maxItems" to 100, "items" to row))
+    val insight = mapOf("type" to "string", "enum" to SheetInsight.entries.map { it.name })
+    private val resultRecord = mapOf("type" to "object", "additionalProperties" to false,
+        "required" to listOf("type", "amount"), "properties" to mapOf(
+            "type" to mapOf("type" to "string", "enum" to listOf("POINT", "GROUP", "TRANSFER")),
+            "amount" to label, "row" to row, "name" to label, "count" to count,
+            "share" to label, "from" to label, "to" to label))
+    val analysis = obj(analysisFields) + ("properties" to (analysisFields + mapOf(
+        "view" to insight, "records" to mapOf("type" to "array", "maxItems" to 20, "items" to resultRecord),
+        "nextOffset" to integer(1, WorkspaceCsv.MAX_ROWS * 2))))
     private val pointFields = source + ("points" to mapOf("type" to "array", "maxItems" to SheetChartSelection.MAX_ROWS,
         "items" to obj(mapOf("row" to row, "value" to mapOf("type" to "string", "maxLength" to 52)))))
     val chart = obj(pointFields) + ("properties" to (pointFields + focus))

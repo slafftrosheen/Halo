@@ -20,11 +20,14 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.takeWhile
 
-internal data class HaloRecordCaption(val startMs: Int, val endMs: Int, val text: String, val speaker: Char? = null) {
+internal data class HaloRecordCaption(val startMs: Int, val endMs: Int, val text: String, val speaker: Char? = null,
+    val speakerName: String? = null) {
+    fun speakerLabel(prefix: String) = speaker?.let { speakerName ?: "$prefix $it" }
     val elapsedSeconds: Int get() = startMs / 1000
 }
 internal data class HaloRecordDraft(val file: File, val elapsedSeconds: Int, val interrupted: Boolean = false)
 
+internal const val EXPLANATION_SECONDS = 30
 private const val sampleRate = 16_000
 private const val clipSamples = sampleRate * 5
 internal const val RECORD_MAX_SECONDS = 30 * 60
@@ -69,6 +72,60 @@ internal class HaloRecordCapture(private val context: Context) {
         }
     }
 
+    private suspend fun claimPhone(id: String): ResourceAcquireResult.Granted {
+        val granted = Graph.infra.resourceLeaseManager.tryAcquire(ResourceLeaseRequest(
+            id, ResourceHolder(id), setOf(
+                ResourceClaim(ResourceKey(HaloResourceIds.AudioInput, ResourceEndpointId("host:primary"))),
+                ResourceClaim(ResourceKey(HaloResourceIds.AudioSession, ResourceEndpointId("host:android-audio"))),
+            ), preemption = ResourcePreemptionPolicy.NEVER,
+        ))
+        check(granted is ResourceAcquireResult.Granted)
+        return granted
+    }
+
+    /** Short spoken explanation, same microphone/session as Record. Never create a draft file or a caption task. */
+    internal suspend fun captureExplanation(allowed: () -> Boolean): ShortArray {
+        check(allowed())
+        val reviewed = HaloRecordSessions.begin { stopRequested.set(true) }
+        claim = reviewed.sessionToken
+        val samples = ShortArray(sampleRate * EXPLANATION_SECONDS)
+        try {
+            val granted = claimPhone("halo-record:explanation:${reviewed.sessionToken}")
+            try {
+                val microphone = AndroidAudioSource(context)
+                try {
+                    check(allowed() && !stopRequested.get())
+                    microphone.start()
+                    HaloRecordSessions.started(reviewed.sessionToken)
+                    EverydayWidgetRecording.active.value = true
+                    withTimeoutOrNull((EXPLANATION_SECONDS + 1) * 1000L) {
+                        microphone.frames.flowOn(Dispatchers.IO).takeWhile { frame ->
+                            try {
+                                if (stopRequested.get() || !allowed()) return@takeWhile false
+                                check(frame.sampleRate == sampleRate && frame.channels == 1)
+                                val start = activeSamples.get()
+                                val count = minOf(frame.samples.size, samples.size - start)
+                                frame.samples.copyInto(samples, start, 0, count)
+                                val end = activeSamples.addAndGet(count)
+                                peak.set((start until end).maxOfOrNull { kotlin.math.abs(samples[it].toInt()) } ?: 0)
+                                end < samples.size
+                            } finally { frame.samples.fill(0) }
+                        }.collect()
+                    }
+                } finally { withContext(NonCancellable) { microphone.close() } }
+            } finally {
+                EverydayWidgetRecording.active.value = false
+                granted.lease.release()
+            }
+            check(allowed() && activeSamples.get() >= sampleRate / 2)
+            return samples.copyOf(activeSamples.get())
+        } finally {
+            samples.fill(0)
+            HaloRecordSessions.finish(reviewed.sessionToken)
+            claim = null
+        }
+    }
+
     private suspend fun captureOwned(
         captionScope: CoroutineScope,
         captionsEnabled: Boolean,
@@ -80,13 +137,7 @@ internal class HaloRecordCapture(private val context: Context) {
         reviewed: HaloRecordSessionState,
     ): HaloRecordDraft? {
         val id = "halo-record:${UUID.randomUUID()}"
-        val granted = Graph.infra.resourceLeaseManager.tryAcquire(ResourceLeaseRequest(
-            id, ResourceHolder(id), setOf(
-                ResourceClaim(ResourceKey(HaloResourceIds.AudioInput, ResourceEndpointId("host:primary"))),
-                ResourceClaim(ResourceKey(HaloResourceIds.AudioSession, ResourceEndpointId("host:android-audio"))),
-            ), preemption = ResourcePreemptionPolicy.NEVER,
-        ))
-        check(granted is ResourceAcquireResult.Granted)
+        val granted = claimPhone(id)
         val microphone = AndroidAudioSource(context)
         var recordedSamples = 0
         val captionSamples = ShortArray(clipSamples)

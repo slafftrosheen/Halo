@@ -48,6 +48,22 @@ class CanvasLayoutTest {
         assertFalse(third.id in subset.targets)
     }
 
+    @Test fun frameLayoutAndExactPositionRespectContainedCardsAndSourceVersions() {
+        val frame = first.copy(id = "f", type = CanvasNodeType.FRAME, width = 1050f, height = 480f, x = -24f, y = -24f)
+        val nodes = cards + frame
+        val ids = setOf(frame.id)
+        val row = canvasTidyPlan(nodes, emptyList(), ids, CanvasLayout.ROW, 16)
+        assertEquals(cards.map { it.id }.toSet(), row.targets.keys)
+        assertEquals(-8f, row.targets.getValue(first.id).x, 0f)
+        assertEquals(CanvasLayoutIssue.NO_SPACE, canvasTidyPlan(nodes, emptyList(), ids, CanvasLayout.ROW, 96).issue)
+        assertNotEquals(row, canvasTidyPlan(cards + frame.copy(revision = 8), emptyList(), ids, CanvasLayout.ROW, 16))
+        val drag = canvasGeometry(nodes, emptyList(), frame.id, frame.bounds().copy(x = 0f))!!
+        assertEquals(first.x + 24f, drag.targets.getValue(first.id).x, 0f)
+        assertNull(canvasGeometry(nodes, emptyList(), frame.id, frame.bounds().copy(width = 64f)))
+        val locked = nodes.map { if (it.id == second.id) it.copy(locked = true) else it }
+        assertNull(canvasGeometry(locked, emptyList(), frame.id, drag.bounds))
+    }
+
     @Test fun previewDoesNotWriteUntilApplyAndSendsTheChosenLayout() {
         var saved: CanvasTidyPlan? = null
         compose.setContent {

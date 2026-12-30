@@ -19,7 +19,9 @@ import kotlin.math.*
 
 internal data class HaloMapCoordinate(val latitude: Double, val longitude: Double) {
     init { require(latitude in -90.0..90.0 && longitude in -180.0..180.0) }
-    override fun toString(): String = latitude.toString() + ", " + longitude.toString()
+    // The text fields accept decimal coordinates. A Double's exponent form would fail on a round trip near zero.
+    override fun toString(): String = java.math.BigDecimal.valueOf(latitude).toPlainString() + ", " +
+        java.math.BigDecimal.valueOf(longitude).toPlainString()
 }
 
 internal data class HaloSavedPlace(val id: String, val version: String, val title: String, val coordinate: HaloMapCoordinate)
@@ -68,7 +70,7 @@ internal object HaloMapsStore {
     }
 
     /** A single bounded snapshot for tool reads. Keep the same active-note and coordinate checks as readPlace. */
-    suspend fun placeWindow(): HaloPlaceWindow {
+    suspend fun placeWindow(collection: String? = null): HaloPlaceWindow {
         val family = Graph.kidsPreferences
         val approval = family.adultActionRevision()
         val mode = Graph.privacyModes.revision
@@ -80,8 +82,19 @@ internal object HaloMapsStore {
             pause.requireActive()
         }
         verify()
-        val rows = Graph.appDatabase.workspaceContextDao().savedPlaceCandidates(source)
-        return placeWindow(rows, ::verify)
+        return Graph.appDatabase.withTransaction {
+            val rows = Graph.appDatabase.workspaceContextDao().savedPlaceCandidates(source)
+            val snapshot = placeWindow(rows, ::verify)
+            if (collection == null) return@withTransaction snapshot
+            val dao = Graph.appDatabase.notebookOrganizationDao()
+            val list = dao.guardedCollections().singleOrNull { it.name == collection }
+            val ids = list?.let { dao.guardedMembers(it.id) }.orEmpty()
+                .sortedWith(compareBy({ it.addedAtEpochMs }, { it.objectId })).map { it.objectId }
+            val byId = snapshot.places.associateBy { it.id }
+            val result = if (ids.size in 1..32 && ids.all { it in byId }) ids.map(byId::getValue) else emptyList()
+            verify()
+            snapshot.copy(places = result)
+        }
     }
 
     internal fun placeWindow(rows: List<SavedPlaceCandidate>, verify: () -> Unit): HaloPlaceWindow {

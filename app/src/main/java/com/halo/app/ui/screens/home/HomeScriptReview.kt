@@ -87,9 +87,10 @@ internal fun HomeScriptReview(chat: String?) {
     val project = script.project
     val supported = remember(review.id) { owner.available(script.language, project != null) }
     val running = review.started && review.outcome == null
-    val clean = workingText == review.text && !busy && !review.started
+    var changed by remember(review.id) { mutableStateOf(false) }
+    val clean = !changed && workingText == review.text && !busy && !review.started
     val valid = remember(workingText, input) {
-        com.halo.app.wasm.CommandDraft(script.chat, review.editVersion, script.language, workingText, input).valid()
+        com.halo.app.wasm.CommandDraft(script.chat, review.editVersion, script.language, workingText, input, project).valid()
     }
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     val scroll = rememberScrollState()
@@ -131,6 +132,8 @@ internal fun HomeScriptReview(chat: String?) {
                 }),
                     style = MaterialTheme.typography.bodySmall)
                 if (project != null) {
+                    Text(stringResource(R.string.editor_project_build_items, project.files.size,
+                        project.files.values.sumOf { it.toByteArray().size }), style = MaterialTheme.typography.labelLarge)
                     var tab by remember(review.id) { mutableStateOf(project.entry) }
                     ProjectTabs(project.files.keys.toList(), tab) { tab = it }
                     Text(project.files.getValue(tab), style = mono)
@@ -157,8 +160,9 @@ internal fun HomeScriptReview(chat: String?) {
                         }
                     }
                 }
+                if (changed) Text(stringResource(R.string.editor_project_stale), color = MaterialTheme.colorScheme.error)
                 receipt?.let { Text(uiText(it)) }
-                Text((if (script.starter) "main." + script.language.extension else script.turn) + " · " + script.version.take(12), style = MaterialTheme.typography.labelSmall,
+                Text((project?.entry ?: if (script.starter) "main." + script.language.extension else script.turn) + " · " + script.version.take(12), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }, confirmButton = {
@@ -173,6 +177,7 @@ internal fun HomeScriptReview(chat: String?) {
                     scope.launch {
                         try { owner.confirm(review, displayedInput) }
                         catch (c: CancellationException) { throw c }
+                        catch (_: com.halo.app.wasm.ProjectSourceChanged) { changed = true; scroll.scrollTo(0) }
                         catch (_: Exception) { owner.dismiss(review.id) }
                         finally { busy = false }
                     }

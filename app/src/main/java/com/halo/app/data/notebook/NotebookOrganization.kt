@@ -222,6 +222,27 @@ class NotebookOrganizationRepository(
     }
 
     fun observeCollections(): Flow<List<NotebookCollection>> = dao.observeCollections()
+    fun observeOrderedMembers(): Flow<Map<String, List<String>>> = dao.observeCollectionLinks().map { links ->
+        links.groupBy(NotebookCollectionMemberEntity::collectionId).mapValues { (_, rows) ->
+            rows.sortedWith(compareBy({ it.addedAtEpochMs }, { it.objectId })).map { it.objectId }
+        }
+    }
+
+    /** Caller holds the workspace transaction and revalidates the visible source revisions before commit. */
+    internal suspend fun createOrderedCollection(name: String, ids: List<String>): NotebookCollection {
+        require(ids.size in 1..32 && ids.distinct().size == ids.size)
+        val label = name.trim()
+        require(label.length in 1..60 && label.none(Char::isISOControl))
+        val timestamp = now()
+        val entity = NotebookCollectionEntity(newId(), label, dao.nextCollectionPosition(), timestamp, timestamp)
+        dao.insertCollection(entity)
+        ids.forEachIndexed { index, id ->
+            dao.addMember(NotebookCollectionMemberEntity(entity.id, id, timestamp + index))
+        }
+        check(dao.guardedMembers(entity.id).sortedBy { it.addedAtEpochMs }.map { it.objectId } == ids)
+        return NotebookCollection(entity.id, label, entity.sortOrder, ids.size)
+    }
+
     suspend fun containsCollection(id: String): Boolean = dao.collection(id) != null
 
     fun observeCollectionLinks(): Flow<Map<String, Set<String>>> = dao.observeCollectionLinks().map { links ->

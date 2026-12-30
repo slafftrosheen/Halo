@@ -14,8 +14,6 @@ import com.halo.app.R
 import com.halo.app.everyday.organizer.*
 import com.halo.app.language.uiText
 import com.halo.app.ui.components.HaloAlertDialog
-import java.time.DayOfWeek
-import java.time.format.TextStyle
 
 internal fun organizerKindLabel(kind: OrganizerKind) = when (kind) {
     OrganizerKind.EVENT -> "Calendar"; OrganizerKind.TASK -> "Tasks"; OrganizerKind.REMINDER -> "Reminders"
@@ -24,13 +22,15 @@ internal fun organizerKindLabel(kind: OrganizerKind) = when (kind) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OrganizerEditor(model: OrganizerViewModel, state: OrganizerPageState, draft: OrganizerDraft) {
-    OrganizerEditorForm(state, draft, model::draft, model::save)
+internal fun OrganizerEditor(model: OrganizerViewModel, state: OrganizerPageState, draft: OrganizerDraft, panel: SchedulePanel? = null) {
+    OrganizerEditorForm(state, draft, model::draft, model::save, panel)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraft, onDraft: (OrganizerDraft?) -> Unit, onSave: () -> Unit) {
+internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraft, onDraft: (OrganizerDraft?) -> Unit, onSave: () -> Unit,
+    initial: SchedulePanel? = null) {
+    var schedule by rememberSaveable(draft.base.id) { mutableStateOf(initial) }
     val locale = LocalConfiguration.current.locales[0]
     var parentQuery by rememberSaveable { mutableStateOf("") }
     var noteQuery by rememberSaveable { mutableStateOf("") }
@@ -57,6 +57,7 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
                 color = MaterialTheme.colorScheme.tertiary,
             )
             if (!draft.spokenReview && draft.spokenDateGuess) Text(stringResource(R.string.sp13_date_guess, draft.date))
+            ScheduleTools(draft, !state.busy) { schedule = it }
             if (quick) {
                 PlannerQuickEditor(draft, locale, !state.busy, change)
             } else if (draft.spokenReview && !advanced) {
@@ -96,45 +97,16 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
                 EverydayDateField(uiText("Start date"), draft.date, !state.busy) { change(draft.copy(date = it, spokenDateGuess = false)) }
                 if (!draft.allDay) OutlinedTextField(draft.time, { change(draft.copy(time = it.take(8), spokenTimeGuess = null)) }, enabled = !state.busy,
                     label = { Text(uiText("Time · HH:mm")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                if (!draft.allDay && draft.base.kind == OrganizerKind.EVENT && draft.occurrence == null) {
-                    OutlinedTextField(draft.leaveLead, { change(draft.copy(leaveLead = it.filter(Char::isDigit).take(5))) },
-                        enabled = !state.busy, label = { Text(uiText("Leave before · minutes, optional")) },
-                        supportingText = { Text(uiText("Shows a departure time in Planner.")) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
                 if (draft.hasEnd) {
                     EverydayDateField(uiText(if (draft.allDay) "End date · first day after the event" else "End date"), draft.endDate, !state.busy) { change(draft.copy(endDate = it)) }
                     if (!draft.allDay) OutlinedTextField(draft.endTime, { change(draft.copy(endTime = it.take(8))) }, enabled = !state.busy,
                         label = { Text(uiText("End time · HH:mm")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 }
-                OutlinedTextField(draft.zone, { change(draft.copy(zone = it.take(80))) }, enabled = !state.busy,
-                    label = { Text(uiText("Time zone · for example Europe/Riga")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                TextButton({ change(draft.copy(zone = java.time.ZoneId.systemDefault().id)) }, enabled = !state.busy) { Text(uiText("Use phone time zone")) }
-                EverydayToggle(uiText("Follow the phone time zone when travelling"), draft.followZone, !state.busy) { change(draft.copy(followZone = it)) }
-                Text(uiText("A missing daylight-saving time moves forward by the gap. A repeated time uses the earlier offset."), style = MaterialTheme.typography.bodySmall)
-                if (draft.occurrence == null) {
-                    Text(uiText("Repeat"), style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf("" to "Does not repeat") + listOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "YEARLY" to "Yearly")).forEach { (key, label) ->
-                            FilterChip(draft.frequency == key, { change(draft.copy(frequency = key)) }, enabled = !state.busy, label = { Text(uiText(label)) })
-                        }
-                    }
-                    if (draft.frequency.isNotBlank()) {
-                        OutlinedTextField(draft.interval, { change(draft.copy(interval = it.take(3))) }, enabled = !state.busy,
-                            label = { Text(uiText("Repeat interval · 1–366")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        if (draft.frequency == "WEEKLY") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DayOfWeek.entries.forEach { day -> FilterChip(day in draft.weekdays, {
-                                change(draft.copy(weekdays = if (day in draft.weekdays) draft.weekdays - day else draft.weekdays + day))
-                            }, enabled = !state.busy, label = { Text(day.getDisplayName(TextStyle.FULL, locale)) }) }
-                        }
-                        OutlinedTextField(draft.count, { change(draft.copy(count = it.take(5), until = "")) }, enabled = !state.busy,
-                            label = { Text(uiText("Number of occurrences · optional, 1–10000")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(draft.until, { change(draft.copy(until = it.take(10), count = "")) }, enabled = !state.busy,
-                            label = { Text(uiText("Or repeat until · YYYY-MM-DD")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Text(uiText("Leave both end limits empty to keep repeating. Monthly dates absent from a month are skipped."), style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (!draft.creating) EverydayToggle(uiText("Reset individual occurrence changes if the series schedule changes"), draft.resetOccurrences, !state.busy) { change(draft.copy(resetOccurrences = it)) }
-                }
+                Text(draft.zone + (if (draft.followZone) " · " + stringResource(R.string.editor_plan_phone) else ""),
+                    style = MaterialTheme.typography.labelLarge)
+                if (draft.frequency.isNotBlank()) Text(uiText("Repeat") + " · " + uiText(draft.frequency.lowercase().replaceFirstChar { it.uppercase() }))
+                if (draft.leaveLead.isNotBlank() && !draft.allDay) Text(stringResource(R.string.editor_travel) +
+                    " · " + stringResource(R.string.plan_minutes, draft.leaveLead.toIntOrNull() ?: 0))
                 if (draft.base.kind != OrganizerKind.ALARM && draft.occurrence == null) {
                     if (draft.base.kind != OrganizerKind.REMINDER) EverydayToggle(uiText("Notify me"), draft.notify, !state.busy) { change(draft.copy(notify = it)) }
                     if (draft.notify || draft.base.kind == OrganizerKind.REMINDER) OutlinedTextField(draft.lead, { change(draft.copy(notify = true, lead = it.take(5))) }, enabled = !state.busy,
@@ -186,6 +158,14 @@ internal fun OrganizerEditorForm(state: OrganizerPageState, draft: OrganizerDraf
             Button(onSave, enabled = !state.busy && draft.title.isNotBlank() && error == null,
                 modifier = Modifier.weight(1.2f).heightIn(min = 52.dp), contentPadding = PaddingValues(6.dp)) {
                 Text(if (draft.creating && draft.base.kind == OrganizerKind.TIMER) stringResource(R.string.plan_start) else uiText("Save"))
+            }
+        }
+    }
+    schedule?.let { panel ->
+        PlannerScheduleReview(draft, panel, close = { schedule = null }) { updated ->
+            if (!state.busy) {
+                change(updated)
+                schedule = null
             }
         }
     }

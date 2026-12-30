@@ -136,7 +136,7 @@ internal fun haloRecordTextExport(captions: List<HaloRecordCaption>, window: Hal
             val end = minOf(caption.endMs, lines.getOrNull(position + 1)?.startMs ?: window.endMs) - window.startMs
             val words = caption.text.replace(Regex("\\s+"), " ").trim()
             if (words.isBlank() || end <= start) return@forEachIndexed
-            val line = caption.speaker?.let { "$speakerPrefix $it: $words" } ?: words
+            val line = caption.speakerLabel(speakerPrefix)?.let { "$it: $words" } ?: words
             if (vtt) {
                 if (index++ == 0) append("WEBVTT\n\n")
                 append(haloSubtitleClock(start).replace(',','.')).append(" --> ")
@@ -146,7 +146,10 @@ internal fun haloRecordTextExport(captions: List<HaloRecordCaption>, window: Hal
                 if (index++ == 0) append("Start ms,End ms,Speaker,Text\r\n")
                 val safe = if (words.trimStart { it.isWhitespace() || it == '\uFEFF' }.firstOrNull() in
                     setOf('=','+','-','@','＝','＋','－','＠')) "'$words" else words
-                append(start).append(',').append(end).append(',').append(caption.speaker?.toString().orEmpty()).append(',')
+                append(start).append(',').append(end).append(',')
+                if (caption.speakerName == null) append(caption.speaker?.toString().orEmpty())
+                else append('"').append(caption.speakerName.replace("\"", "\"\"")).append('"')
+                append(',')
                 append('"').append(safe.replace("\"","\"\"")).append("\"\r\n")
             } else if (format == HaloRecordExportFormat.SUBTITLES) {
                 append(++index).append('\n')

@@ -37,6 +37,12 @@ object StudioEditParser {
                     text = if (kind == StudioLayerKind.TEXT) fields.text("text") else "",
                     ink = if (kind == StudioLayerKind.INK) fields.text("ink") else ""))
             }
+            "adjust_photo" -> {
+                only("layerId", "tone", "name")
+                val current = layer()
+                val updated = (current.tone ?: StudioTone()).changed(fields["tone"].objectFields())
+                document.toneCommand(current, updated, if ("name" in fields) fields.text("name") else null)
+            }
             "update_layer" -> {
                 only("layerId", "changes")
                 val current = layer()

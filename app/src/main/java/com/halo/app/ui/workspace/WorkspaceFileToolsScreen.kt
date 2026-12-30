@@ -32,8 +32,6 @@ import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.language.uiText
 
 private data class FileToolImageSelection(val minimum: Int, val sources: List<WorkspaceFile>)
-private data class FileToolImageEdit(val sources: List<WorkspaceFile>, val batch: Boolean)
-private data class FileToolInkEdit(val note: WorkspacePdfAnnotations, val file: WorkspaceFile, val recovery: CanvasDrawingDraft?)
 
 /** Progressive manual controls onto the same use cases and expected revisions as the file action contract. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -67,18 +65,20 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
     }
     var creating by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<FileToolImageSelection?>(null) }
-    var imageEdit by remember { mutableStateOf<FileToolImageEdit?>(null) }
+    var pdfEdit by model.pdfEdit
+    var videoEdit by model.videoEdit
+    var imageEdit by model.photoEdit
     var collage by remember { mutableStateOf<List<WorkspaceFile>?>(null) }
-    var extracting by remember { mutableStateOf<WorkspaceFile?>(null) }
+    var extracting by model.extracting
     var table by remember(selected?.id) { mutableStateOf(false) }
-    var ink by remember { mutableStateOf<FileToolInkEdit?>(null) }
+    var ink by model.inkEdit
     var moreFormats by remember { mutableStateOf(false) }
     var exportSource by remember { mutableStateOf<WorkspaceFileToolsObject?>(null) }
     var pendingEditor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val batchTitle = stringResource(R.string.file52_batch_receipt)
     val annotationTitle = stringResource(R.string.file52_annotation_name)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importFile) }
-    val importFile = { picker.launch(arrayOf("text/*", "image/*", "application/pdf", "application/octet-stream")) }
+    val importFile = { picker.launch(arrayOf("text/*", "image/*", "video/*", "application/pdf", "application/octet-stream")) }
     val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
     val sourceAvailable = state.file?.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
     val canExport = enabled && selected != null && when (selected.kind) {
@@ -86,7 +86,7 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
         WorkspaceFileToolsKind.TEXT_DOCUMENT -> state.text != null
         WorkspaceFileToolsKind.FILE -> sourceAvailable && state.file?.let {
             it.objectId.value == selected.id && it.version == selected.version &&
-                (it.mimeType.startsWith("image/") || it.mimeType == "application/pdf")
+                (it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" || it.mimeType in videoTypes)
         } == true
         WorkspaceFileToolsKind.PDF_ANNOTATIONS -> sourceAvailable && state.annotations != null && state.file?.version == state.annotations?.source?.version
         WorkspaceFileToolsKind.BATCH_RECEIPT -> false
@@ -94,7 +94,11 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
     val openExport: () -> Unit = {
         if (canExport && selected != null) when (selected.kind) {
             WorkspaceFileToolsKind.FILE -> state.file?.let { file ->
-                if (file.mimeType == "application/pdf") extracting = file else imageEdit = FileToolImageEdit(listOf(file), false)
+                when {
+                    file.mimeType == "application/pdf" -> model.reviewPdf(file)
+                    file.mimeType in videoTypes -> model.reviewVideo(file)
+                    else -> imageEdit = FileToolImageEdit(listOf(file), false)
+                }
             }
             else -> exportSource = selected
         }
@@ -140,8 +144,15 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             else if (file.mimeType.startsWith("image/")) {
                                 Button(onClick = { imageEdit = FileToolImageEdit(listOf(file), false) }, enabled = !busy && available) { Text(stringResource(R.string.file52_convert_image)) }
                                 TextButton(onClick = { onOpenStudio(file.objectId.value) }, enabled = !busy && available) { Text(stringResource(R.string.file52_create_image)) }
+                            } else if (file.mimeType in videoTypes) {
+                                Button(onClick = { sourceToolsOpen = false; model.reviewVideo(file) }, enabled = !busy && available) {
+                                    Text(stringResource(R.string.editor_video_trim))
+                                }
                             } else if (file.mimeType == "application/pdf") {
-                                Button(onClick = { extracting = file }, enabled = !busy && available) { Text(stringResource(R.string.file52_pdf_extract)) }
+                                Button(onClick = { sourceToolsOpen = false; model.reviewPdf(file) }, enabled = !busy && available) {
+                    Text(stringResource(R.string.editor_pdf_make))
+                }
+                OutlinedButton(onClick = { sourceToolsOpen = false; extracting = file }, enabled = !busy && available) { Text(stringResource(R.string.file52_pdf_extract)) }
                                 TextButton(onClick = { model.createAnnotations(file, (file.displayName.take(80) + " · " + annotationTitle).take(120)) }, enabled = !busy && available) { Text(stringResource(R.string.file52_annotate_pdf)) }
                             } else Text(stringResource(R.string.file52_unsupported), style = MaterialTheme.typography.bodySmall)
                         }
@@ -183,8 +194,8 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         "${selected?.version}:${state.file?.version}:${state.text?.revision}:${state.annotations?.revision}",
         canonicalSourceVersion = selected?.takeIf { it.kind == WorkspaceFileToolsKind.FILE }?.version,
         helpDescription = stringResource(R.string.zone5_help_files_description),
-        guidanceBlocked = busy || state.loading || state.error || creating || sourceToolsOpen || choosing != null || imageEdit != null ||
-            collage != null || extracting != null || table || ink != null || exportSource != null,
+        guidanceBlocked = busy || state.loading || state.error || creating || sourceToolsOpen || choosing != null || imageEdit != null || videoEdit != null ||
+            collage != null || extracting != null || pdfEdit != null || table || ink != null || exportSource != null,
         completedGuideIds = if (selected != null && !state.loading && !state.error) setOf("notes-open.v1") else emptySet(),
         helpSteps = listOf(com.halo.app.ui.presence.ShellGuideStep("notes-open.v1", "page.office.open", stringResource(R.string.zone5_guide_office), selected != null && !state.loading && !state.error)),
         nextStep = if (selected == null && !busy && !state.loading && !state.error && !creating && !sourceToolsOpen)
@@ -228,12 +239,13 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     BackHandler(enabled = selected != null && !busy) { model.closeSelection() }
     BackHandler(enabled = busy) { }
     // A source change dismisses its old preview; it never grants a fresh version to an in-progress edit.
-    LaunchedEffect(state.file?.objectId, state.file?.version, state.annotations?.source, state.error) {
+    LaunchedEffect(state.file?.objectId, state.file?.version, state.file?.uri, state.annotations?.source, state.error, busy) {
+        if (busy) return@LaunchedEffect
         val current = ink
-        if (current != null && (state.file?.objectId != current.file.objectId || state.file?.version != current.file.version)) ink = null
+        if (current != null && (state.file?.objectId != current.file.objectId || state.file?.version != current.file.version || state.file?.uri != current.file.uri)) ink = null
         val edit = imageEdit
         if (edit != null && !edit.batch && (edit.sources.single().objectId != state.file?.objectId ||
-            edit.sources.single().version != state.file?.version)) imageEdit = null
+            edit.sources.single().version != state.file?.version || edit.sources.single().uri != state.file?.uri)) imageEdit = null
     }
     LaunchedEffect(files, objects) {
         fun stale(sources: List<WorkspaceFile>) = sources.any { source ->
@@ -326,7 +338,7 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FileWorkspaceStep.EDIT -> onOpenNote(source.id)
                                 FileWorkspaceStep.TABLE -> onOpenSheets(source.id, source.version)
                                 FileWorkspaceStep.COPY -> state.file?.let(model::importText)
-                                FileWorkspaceStep.IMAGE, FileWorkspaceStep.PDF -> openExport()
+                                FileWorkspaceStep.IMAGE, FileWorkspaceStep.PDF, FileWorkspaceStep.VIDEO -> openExport()
                                 FileWorkspaceStep.OPEN -> onOpenFile(source.id)
                             }
                         }) { Text(stringResource(next.label)) }
@@ -470,19 +482,43 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (selection.minimum == 1) imageEdit = FileToolImageEdit(pinned, true) else collage = pinned
         }
     }, { choosing = null }) }
+    videoEdit?.let { session ->
+        key(session) {
+            VideoClipReview(session, state, model, onPrepared = model::reviewVideo, onClose = { videoEdit = null },
+                onOpen = { saved -> videoEdit = null; onOpenFile(saved.objectId.value) })
+        }
+    }
     imageEdit?.let { edit -> CanvasLocalImageToolsDialog(edit.sources.first(), busy, { recipe ->
-        imageEdit = null
         if (edit.batch) model.batch(batchTitle, edit.sources, recipe) else model.transform(edit.sources.single(), recipe)
     }, { imageEdit = null }, scopeLabel = if (edit.batch) stringResource(R.string.file52_batch_help) else null,
-        saveLabel = if (edit.batch) stringResource(R.string.file52_image_batch) else null) }
+        saveLabel = if (edit.batch) stringResource(R.string.file52_image_batch) else null,
+        retained = edit.session, failed = state.error && state.failure?.operation in setOf(FileToolOperation.BATCH, FileToolOperation.TRANSFORM)) }
     collage?.let { images -> CanvasImageStitchDialog(images.map { it.objectId.value to CanvasStitchSource.WorkspaceImage(it) }, busy, { recipe, ordered ->
         collage = null; model.collage(ordered.map { (it.second as CanvasStitchSource.WorkspaceImage).file }, recipe)
     }, { collage = null }) }
-    extracting?.let { file -> CanvasPdfPageDialog(file, busy, { pages -> extracting = null; model.extractPdfPage(file, pages.single()) }, { extracting = null }, singlePage = true) }
+    pdfEdit?.let { session -> key(session) {
+        PdfCopyReview(session, state, model, onPrepared = model::reviewPdf, onClose = { pdfEdit = null },
+            onOpen = { saved -> pdfEdit = null; onOpenFile(saved.objectId.value) },
+            onExtract = { pdfEdit = null; extracting = session.file })
+    } }
+    extracting?.let { file ->
+        val original = state.file
+        if (!busy && (original == null || original.objectId != file.objectId || original.version != file.version || original.uri != file.uri)) {
+            com.halo.app.ui.instruments.EditorReview(uiText("Extract PDF pages"), { extracting = null }) {
+                Text(stringResource(R.string.editor_pdf_changed))
+            }
+        } else CanvasPdfPageDialog(file, busy, { pages -> model.extractPdfPage(file, pages.single()) },
+            { extracting = null }, singlePage = true, saveFailed = state.error && state.failure?.operation == FileToolOperation.EXPORT)
+    }
     if (table) state.text?.let { document -> WorkspaceCsvDialog(document, busy, state.error, state.textHistory,
         { revision, command, saved -> model.editCsv(document.id, revision, command, saved) }, { model.undoText(document) }, { model.redoText(document) }, { table = false }) }
     ink?.let { edit -> CanvasSourceInkDialog(edit.file, edit.note.block.text, recovery = edit.recovery,
         onDraft = { model.keepDrawingRecovery(edit.note, it.copy(fileVersion = edit.note.source.version)) },
-        onSave = { pages -> ink = null; model.saveAnnotations(edit.note, pages) },
+        onSave = { pages -> model.saveAnnotations(edit.note, pages) }, saving = busy,
+        problem = when {
+            state.annotations?.revision != edit.note.revision -> R.string.editor_mark_source_changed
+            state.error && state.failure?.operation == FileToolOperation.ANNOTATE -> R.string.editor_mark_retry
+            else -> null
+        },
         onDismiss = { ink = null }, scopeLabel = stringResource(R.string.file52_annotation_scope)) }
 }

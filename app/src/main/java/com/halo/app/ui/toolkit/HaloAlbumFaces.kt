@@ -31,7 +31,9 @@ internal fun loadAlbumBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? 
     val resolver = context.contentResolver
     if (Build.VERSION.SDK_INT >= 28) {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
-            val ratio = (maxEdge.toFloat() / maxOf(info.size.width, info.size.height)).coerceAtMost(1f)
+            val pixels = info.size.width.toLong() * info.size.height
+            val ratio = minOf(1f, maxEdge.toFloat() / maxOf(info.size.width, info.size.height),
+                kotlin.math.sqrt(12_000_000.0 / pixels).toFloat())
             if (ratio < 1f) decoder.setTargetSize((info.size.width * ratio).toInt().coerceAtLeast(1),
                 (info.size.height * ratio).toInt().coerceAtLeast(1))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -41,7 +43,8 @@ internal fun loadAlbumBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? 
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxEdge) sample *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxEdge ||
+        bounds.outWidth.toLong() * bounds.outHeight / sample / sample > 12_000_000L) sample *= 2
     val decoded = resolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
             inSampleSize = sample

@@ -1,6 +1,7 @@
 package com.halo.app.ui.screens.notebook
 
-import com.halo.app.ui.workspace.StudioAlertDialog as WorkspaceToolDialog
+import com.halo.app.ui.instruments.EditorReview
+import com.halo.app.ui.instruments.EditorStrip
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -89,8 +90,11 @@ internal fun CanvasSourceInkDialog(
     onDismiss: () -> Unit,
     onSelectionChanged: (com.halo.sdk.runtime.ink.InkSelectionContext?) -> Unit = {},
     scopeLabel: String? = null,
+    saving: Boolean = false,
+    problem: Int? = null,
 ) {
     val context = LocalContext.current
+    val stale = problem == R.string.editor_mark_source_changed
     val sourceRecovery = recovery?.takeIf { it.matchesSource(it.nodeId, "annotation", markup, file.version) }
     val base = remember(markup) { CanvasFileMarkupCodec.decode(markup) }
     val readable = !markup.startsWith("halo-markup:") || base.title != markup
@@ -119,57 +123,16 @@ internal fun CanvasSourceInkDialog(
     fun draftFor(pages: Map<Int, String>) = CanvasDrawingDraft(sourceRecovery?.nodeId, "annotation", markup,
         pages = pages, page = page, fileVersion = file.version)
     fun keepPosition() {
-        if (readable && validRecovery) onDraft(draftFor(pending.toMap()))
+        if (readable && validRecovery && !stale) onDraft(draftFor(pending.toMap()))
     }
     key(file.uri.toString(), page) {
         // Stable across draft callbacks; revisiting a page loads its latest completed local draft.
         val originalPage = remember { pending[page] ?: base.pages[page].orEmpty() }
-        WorkspaceToolDialog(
-            maxWidth = 880.dp,
-            onDismissRequest = onDismiss,
-            title = { Text(uiText("Annotate source")) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (file.mimeType == "application/pdf") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { page--; keepPosition() }, enabled = page > 1) { Text(uiText("Previous page")) }
-                        Text(uiText("Page") + " $page / ${currentPage?.count ?: "…"}", Modifier.weight(1f))
-                        TextButton(onClick = { page++; keepPosition() }, enabled = page < (currentPage?.count ?: page) && page < 9999) {
-                            Text(uiText("Next page"))
-                        }
-                    }
-                    if (!readable || !validRecovery) Text(stringResource(R.string.ink_unreadable), color = MaterialTheme.colorScheme.error)
-                    if (error) Text(uiText("Preview unavailable"), color = MaterialTheme.colorScheme.error)
-                    if (currentPage == null && !error) CircularProgressIndicator()
-                    currentPage?.takeIf { readable && validRecovery }?.let { image ->
-                        CanvasInkSurface(originalPage, background = image.bitmap.asImageBitmap(), onChanged = { encoded ->
-                            val doc = requireNotNull(InkCodec.decode(encoded))
-                            val updates = pending.toMap() + (page to if (doc.strokes.isEmpty()) "" else encoded)
-                            // Verify both aggregate envelopes before accepting this whole edit.
-                            CanvasFileMarkupCodec.merge(markup, updates)
-                            val draft = draftFor(updates)
-                            draft.encode()
-                            onDraft(draft)
-                            pending[page] = updates.getValue(page)
-                            saveError = false
-                        }, selectionOwnerId = file.version?.let { file.objectId.value }, selectionPageId = "page-$page",
-                            selectionBaseRevision = file.version ?: file.sha256,
-                            onSelectionChanged = onSelectionChanged,
-                            onSaveSelection = onSaveSelection?.let { save -> { selection ->
-                                try {
-                                    val updates = pending.toMap()
-                                    CanvasFileMarkupCodec.merge(markup, updates)
-                                    draftFor(updates).encode()
-                                    save(selection, updates)
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                  catch (_: Exception) { saveError = true }
-                            } })
-                    }
-                    if (saveError) Text(stringResource(R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
-                    Text(scopeLabel ?: uiText("Marks are saved on this Canvas, not into the original file."), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.ink_draft_help), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = { Button(onClick = {
+        EditorReview(
+            title = uiText("Annotate source"), onClose = onDismiss,
+            confirm = uiText("Save"), enabled = currentPage != null && readable && validRecovery && !stale,
+            busy = saving,
+            onApply = {
                 try {
                     val updates = pending.toMap()
                     CanvasFileMarkupCodec.merge(markup, updates)
@@ -177,9 +140,47 @@ internal fun CanvasSourceInkDialog(
                     onSave(updates)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                   catch (_: Exception) { saveError = true }
-            }, enabled = currentPage != null && readable && validRecovery) { Text(uiText("Save")) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(uiText("Cancel")) } },
-        )
+            },
+        ) {
+            if (file.mimeType == "application/pdf") EditorStrip {
+                TextButton(onClick = { page--; keepPosition() }, enabled = page > 1 && !saving) { Text(uiText("Previous page")) }
+                Text(uiText("Page") + " $page / ${currentPage?.count ?: "…"}")
+                TextButton(onClick = { page++; keepPosition() }, enabled = !saving && page < (currentPage?.count ?: page) && page < 9999) {
+                    Text(uiText("Next page"))
+                }
+            }
+            if (problem != null || saveError)
+                Text(stringResource(problem ?: R.string.ink_draft_rejected), color = MaterialTheme.colorScheme.error)
+            if (!readable || !validRecovery) Text(stringResource(R.string.ink_unreadable), color = MaterialTheme.colorScheme.error)
+            if (error) Text(uiText("Preview unavailable"), color = MaterialTheme.colorScheme.error)
+            if (currentPage == null && !error) CircularProgressIndicator()
+            currentPage?.takeIf { readable && validRecovery }?.let { image ->
+                CanvasInkSurface(originalPage, background = image.bitmap.asImageBitmap(), readOnly = saving || stale, onChanged = { encoded ->
+                    val doc = requireNotNull(InkCodec.decode(encoded))
+                    val updates = pending.toMap() + (page to if (doc.strokes.isEmpty()) "" else encoded)
+                    // Verify both aggregate envelopes before accepting this whole edit.
+                    CanvasFileMarkupCodec.merge(markup, updates)
+                    val draft = draftFor(updates)
+                    draft.encode()
+                    onDraft(draft)
+                    pending[page] = updates.getValue(page)
+                    saveError = false
+                }, selectionOwnerId = file.version?.let { file.objectId.value }, selectionPageId = "page-$page",
+                    selectionBaseRevision = file.version ?: file.sha256,
+                    onSelectionChanged = onSelectionChanged,
+                    onSaveSelection = onSaveSelection?.let { save -> { selection ->
+                        try {
+                            val updates = pending.toMap()
+                            CanvasFileMarkupCodec.merge(markup, updates)
+                            draftFor(updates).encode()
+                            save(selection, updates)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                          catch (_: Exception) { saveError = true }
+                    } })
+            }
+            Text(scopeLabel ?: uiText("Marks are saved on this Canvas, not into the original file."), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.ink_draft_help), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

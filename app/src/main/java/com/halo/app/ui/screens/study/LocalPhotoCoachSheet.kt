@@ -66,6 +66,7 @@ internal fun LocalPhotoCoachSheet(
     onStudyText: (suspend (String) -> Unit)? = null,
     acceptsQuestion: (LocalCoachProblem) -> Boolean = { true },
     retainedWorksheet: CoachWorksheetProgress? = null,
+    onPlan: (() -> Unit)? = null,
 ) {
     val worksheet = retainedWorksheet ?: remember { CoachWorksheetProgress() }
     var problems by worksheet.problems
@@ -75,6 +76,16 @@ internal fun LocalPhotoCoachSheet(
     var hintAreas by worksheet.hintAreas
     var problemRevision by remember { mutableIntStateOf(0) }
     val currentProblem = problems.getOrNull(selection)
+    var rehearsal by remember { mutableStateOf<ExplainView?>(null) }
+    val practice: Map<String, HaloInstrumentAction> = if (child) emptyMap() else buildMap {
+        for (choice in ExplainView.entries) put(choice.instrument, HaloInstrumentAction({
+            if (allowed()) rehearsal = choice
+        }, selected = rehearsal == choice))
+        if (onPlan != null) put("coach.plan", HaloInstrumentAction({ if (allowed()) onPlan() }))
+    }
+    if (!child && allowed()) rehearsal?.let { mode ->
+        CoachExplanation(mode, currentProblem?.let { problemLabel(it) }, allowed) { rehearsal = null }
+    }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(problems.isEmpty(), selection, problemRevision) { scroll.scrollTo(0) }
@@ -88,11 +99,12 @@ internal fun LocalPhotoCoachSheet(
             when {
                 problems.isEmpty() -> CoachPhotoIntake(child, allowed, reviewedPhotoTicket, onReviewedPhotoConsumed,
                     keepHomeworkPhoto, onStudyText, acceptsQuestion,
-                    onReviewStarted = { scope.launch { scroll.scrollTo(0) } }) { incoming ->
+                    practice = practice, onReviewStarted = { scope.launch { scroll.scrollTo(0) } }) { incoming ->
                     worksheet.replace(incoming)
                     if (allowed()) onProgress?.invoke(CoachResultSummary(0, incoming.size, 0))
                 }
                 currentProblem == null -> {
+                    if (!child) HaloInstrumentBar("coach", practice, primary = "coach.record_compare")
                     CoachQuestionPicker(problems, solved, allowed,
                         onPick = { index -> selection = index; problemRevision++ },
                         onReplace = { worksheet.replace(emptyList()) })
@@ -124,7 +136,7 @@ internal fun LocalPhotoCoachSheet(
                             }
                         },
                         onNext = if (next == null) null else { { if (allowed()) { selection = next; problemRevision++ } } },
-                        targets = targets, keepCard = keepCard)
+                        targets = targets, keepCard = keepCard, practice = practice)
                     TextButton(onClick = { selection = -1 }) { Text(stringResource(R.string.halo11_coach_pick_question)) }
                 }
             }
@@ -180,6 +192,7 @@ private fun CoachProblemContent(
     onCorrect: () -> Unit,
     onSimilar: (() -> Unit)?,
     onNext: (() -> Unit)?,
+    practice: Map<String, HaloInstrumentAction>,
     targets: List<CoachLessonTarget>,
     keepCard: (suspend (CoachLessonTarget, String, String) -> Boolean)?,
 ) {
@@ -355,6 +368,7 @@ private fun CoachProblemContent(
             })
     }
     if (!child) HaloInstrumentBar("coach", buildMap {
+        putAll(practice)
         if (!done) {
             put("coach.knowns", HaloInstrumentAction({ advance(CoachStep.GIVEN) }, selected = step == CoachStep.GIVEN))
             put("coach.steps", HaloInstrumentAction({ advance(CoachStep.GIVEN) }, selected = step != CoachStep.MODE))

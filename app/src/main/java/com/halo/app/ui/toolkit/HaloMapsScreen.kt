@@ -62,8 +62,10 @@ internal enum class MapsPane(@StringRes val label: Int) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId: String? = null,
-                            occurrenceStart: java.time.Instant? = null,
-                            onOffline: (String?, Boolean, String?) -> Unit = { _, _, _ -> }) {
+                            occurrenceStart: java.time.Instant? = null, startInPhotos: Boolean = false,
+                            onGuidance: ((String?, OrganicMapsTravelMode, Boolean) -> Unit)? = null,
+                            onOffline: (String?, Boolean, String?) -> Unit = { _, _, _ -> },
+                            accessToken: String? = null) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -76,14 +78,24 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
     val kids by family.enabled.collectAsStateWithLifecycle()
     val pause by Graph.haloPause.state.collectAsStateWithLifecycle()
     val adult = loaded && !kids
-    var mode by rememberSaveable(eventId, occurrenceStart) { mutableStateOf(if (eventId == null) MapsPane.SEARCH else MapsPane.DEPART) }
+    var mode by rememberSaveable(eventId, occurrenceStart, startInPhotos) {
+        mutableStateOf(when { eventId != null -> MapsPane.DEPART; startInPhotos -> MapsPane.PHOTOS; else -> MapsPane.SEARCH })
+    }
     var selectedId by rememberSaveable(placeId) { mutableStateOf(placeId) }
     var query by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var coordinatesText by rememberSaveable { mutableStateOf("") }
+    var draftCoordinates by rememberSaveable { mutableStateOf("") }
+    val measure = rememberSaveable(stateSaver = mapEditsSaver) { mutableStateOf(MapEdits(MapItinerary())) }
+    val distanceView = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var placeLists by remember { mutableStateOf(false) }
     var routeStartId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeStartText by rememberSaveable { mutableStateOf("") }
     var travelMode by rememberSaveable { mutableStateOf(OrganicMapsTravelMode.WALK) }
+    var wheel by rememberSaveable { mutableStateOf(accessToken != null) }
+    var access by remember { mutableStateOf<MapAccessRequest?>(null) }
+    val privacy by Graph.privacyModes.mode.collectAsStateWithLifecycle()
+    val online = privacy == com.halo.app.ai.PrivacyMode.CLOUD && Graph.powerModeEnabled()
     var choosingStart by remember { mutableStateOf(false) }
     var showPlot by rememberSaveable { mutableStateOf(false) }
     var markedArrivalId by remember { mutableStateOf<String?>(null) }
@@ -106,7 +118,16 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
     }
     val privateToolsAllowed = adult && foreground && !pause.paused
     LaunchedEffect(privateToolsAllowed) {
-        if (!privateToolsAllowed) { reviewHome = null; choosingStart = false }
+        if (!privateToolsAllowed) { access = null; reviewHome = null; choosingStart = false; placeLists = false }
+    }
+    var claimed by rememberSaveable(accessToken) { mutableStateOf(false) }
+    LaunchedEffect(accessToken, privateToolsAllowed) {
+        if (accessToken != null && !claimed && privateToolsAllowed) {
+            claimed = true
+            mode = MapsPane.ROUTE
+            access = MapAccessReviews.claim(accessToken, context)
+            if (access == null) failed = R.string.editor_map_step_expired
+        }
     }
     val organicMapsInstalled = remember(context, foreground) { HaloOrganicMaps.isInstalled(context) }
     val photoToolsAllowed = privateToolsAllowed && locatePhotos && mode in setOf(MapsPane.PHOTOS, MapsPane.ARRIVED)
@@ -141,6 +162,9 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
             selectedId = null
             query = ""
             name = ""
+            draftCoordinates = ""
+            measure.value = MapEdits(MapItinerary())
+            distanceView.removeState("measure")
             coordinatesText = ""
             routeStartId = null
             routeStartText = ""
@@ -160,16 +184,17 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
             catch (_: Exception) { }
         }
     }
+    val draftPoint = parsedCoordinate(draftCoordinates)
     val coordinates = parsedCoordinate(coordinatesText)
     val routeStart = visible.firstOrNull { it.id == routeStartId }
-    val startCoordinates = routeStart?.coordinate ?: parsedCoordinate(routeStartText)
-    val routeDestination = selected?.coordinate ?: coordinates
+    val startCoordinates = if (routeStartId != null) routeStart?.coordinate else parsedCoordinate(routeStartText)
+    val routeDestination = if (selectedId != null) selected?.coordinate else coordinates
     val currentStart by rememberUpdatedState(startCoordinates)
     val currentDestination by rememberUpdatedState(routeDestination)
     val startReady = (routeStartId == null && routeStartText.isBlank()) || startCoordinates != null
     val startLabel = stringResource(R.string.halo11_tool_map_origin)
     val destinationLabel = stringResource(R.string.halo11_tool_map_destination)
-    val canShareArrival = privateToolsAllowed && !busy && (selected != null || coordinates != null) &&
+    val canShareArrival = privateToolsAllowed && !busy && routeDestination != null &&
         (selected == null || markedArrivalId != selected.id)
     val arrivalPlace = selected.takeIf { mode == MapsPane.ARRIVED && privateToolsAllowed }
     val arrival by produceState<Pair<HaloSavedPlace, HaloMapArrival>?>(null, arrivalPlace) {
@@ -184,6 +209,9 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
     }
 
     fun show(next: MapsPane) {
+        if (next == MapsPane.DISTANCE && selected != null && measure.value.current.fields.all { it.isBlank() } &&
+            measure.value.past.isEmpty() && measure.value.future.isEmpty())
+            measure.value = MapEdits(MapItinerary().pick(selected))
         mode = next
         failed = 0
         notice = 0
@@ -199,7 +227,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
         show(MapsPane.ARRIVED)
     }
     fun keep() {
-        val allowed = coordinates ?: return
+        val allowed = draftPoint ?: return
         if (!adult || busy || pause.paused || name.isBlank()) return
         busy = true
         scope.launch {
@@ -207,7 +235,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 selectedId = HaloMapsStore.keep(name, allowed).id
                 query = ""
                 name = ""
-                coordinatesText = ""
+                draftCoordinates = ""
                 mode = MapsPane.SEARCH
                 notice = R.string.map_place_kept
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -237,6 +265,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 Graph.haloPause.requireActive()
                 check(isUnlockedForeground() && mode == MapsPane.ROUTE && currentDestination == point && currentStart == startPoint &&
                     travelMode == transport && Graph.privacyModes.revision == modeVersion && Graph.haloPause.state.value.version == pauseVersion)
+                check(!wheel)
                 val uri = if (start == null) HaloOrganicMaps.destination(destination) else HaloOrganicMaps.route(start, destination, transport)
                 HaloOrganicMaps.open(context, uri)
                 if (markedArrivalId == place?.id) markedArrivalId = null
@@ -244,6 +273,32 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
             catch (_: ActivityNotFoundException) { failed = R.string.halo11_tool_map_no_app }
             catch (_: Exception) { failed = R.string.halo11_tool_map_route_failed }
             finally { busy = false }
+        }
+    }
+    fun proposeStepFree() {
+        if (!privateToolsAllowed || busy || !wheel) return
+        val from = startCoordinates ?: return
+        val to = routeDestination ?: return
+        try {
+            access = MapAccessRequest(from, to, routeStart, selected, HaloRecordAuthority.current(Graph.haloPause))
+            failed = 0
+        } catch (_: Exception) { failed = R.string.editor_map_step_missing }
+    }
+    val approval = access
+    if (approval != null && privateToolsAllowed) AccessibleRouteReview(approval, busy, online, { access = null }) {
+        if (isUnlockedForeground() && !busy) {
+            busy = true
+            failed = 0
+            scope.launch {
+                try {
+                    approval.recheck(context)
+                    check(access === approval && wheel && isUnlockedForeground() && mode == MapsPane.ROUTE)
+                    approval.launchAfterConfirmation(context)
+                } catch (e: CancellationException) { throw e }
+                catch (_: ActivityNotFoundException) { failed = R.string.halo11_tool_map_no_app }
+                catch (_: Exception) { failed = R.string.editor_map_step_expired }
+                finally { access = null; busy = false }
+            }
         }
     }
     fun openProvider(send: () -> Unit) {
@@ -260,8 +315,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Halo11ToolHeader(R.string.halo11_tool_maps_title, onBack)
         if (adult) MapsPaneChooser(mode, !busy, ::show)
-        val scroll = rememberScrollState()
-        LaunchedEffect(mode) { scroll.scrollTo(0) }
+        val scroll = MapsPane.entries.map { pane -> key(pane) { rememberScrollState() } }[mode.ordinal]
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (adult) {
@@ -277,7 +331,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 HaloOfflineMapCredits()
                 when (mode) {
                     MapsPane.SEARCH -> {
-                        HaloTextField(query, { query = it.take(120); selectedId = null }, modifier = Modifier.fillMaxWidth(),
+                        HaloTextField(query, { query = it.take(120) }, modifier = Modifier.fillMaxWidth(),
                             kind = VoiceFieldKind.SEARCH, singleLine = true, clearable = true,
                             label = { Text(stringResource(R.string.halo11_tool_map_search)) })
                         if (query.isNotBlank()) {
@@ -298,28 +352,34 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                         }
                         SavedPlaceResults(matches, query, selectedId, homePlace?.id, privateToolsAllowed && !busy,
                             onSelect = { selectedId = it }, onNewPlace = { show(MapsPane.KEEP) },
-                            onClear = { query = ""; selectedId = null },
+                            onClear = { query = "" },
                             onRoute = { onOffline(it.id, false, null) }, onArrival = ::markArrival,
                             onReviewHome = { reviewHome = it },
-                            onMeasure = { selectedId = it.id; show(MapsPane.DISTANCE) })
+                            onMeasure = {
+                                measure.value = measure.value.change(measure.value.current.pick(it))
+                                show(MapsPane.DISTANCE)
+                            })
                     }
                     MapsPane.KEEP -> {
                         OutlinedTextField(name, { name = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
                             label = { Text(stringResource(R.string.halo11_tool_map_label)) }, enabled = !busy)
-                        CoordinateField(coordinatesText, { coordinatesText = it; selectedId = null }, R.string.halo11_tool_map_coordinates)
-                        if (coordinatesText.isNotBlank() && coordinates == null) Text(stringResource(R.string.halo11_tool_map_invalid))
-                        Button(::keep, enabled = coordinates != null && name.isNotBlank() && privateToolsAllowed && !busy) {
+                        CoordinateField(draftCoordinates, { draftCoordinates = it }, R.string.halo11_tool_map_coordinates)
+                        if (draftCoordinates.isNotBlank() && draftPoint == null) Text(stringResource(R.string.halo11_tool_map_invalid))
+                        Button(::keep, enabled = draftPoint != null && name.isNotBlank() && privateToolsAllowed && !busy) {
                             Text(stringResource(R.string.halo11_tool_map_place))
                         }
                     }
                     MapsPane.ROUTE -> {
-                        Text(stringResource(R.string.halo11_tool_map_route_help))
+                        FilterChip(wheel, { wheel = !wheel }, enabled = !busy && privateToolsAllowed,
+                            label = { Text(stringResource(R.string.editor_map_step)) })
+                        Text(stringResource(if (wheel) R.string.editor_map_step_copy else R.string.halo11_tool_map_route_help))
                         if (selected != null) {
                             Text(selected.title, style = MaterialTheme.typography.titleLarge)
                             Text(selected.coordinate.toString())
                             TextButton({ selectedId = null }) { Text(stringResource(R.string.halo11_tool_map_select)) }
                         } else {
-                            CoordinateField(coordinatesText, { coordinatesText = it }, R.string.halo11_tool_map_coordinates)
+                            if (selectedId != null) Text(stringResource(R.string.editor_map_missing), color = MaterialTheme.colorScheme.error)
+                            CoordinateField(coordinatesText, { coordinatesText = it; selectedId = null }, R.string.halo11_tool_map_coordinates)
                             if (coordinatesText.isNotBlank() && coordinates == null) Text(stringResource(R.string.halo11_tool_map_invalid))
                         }
                         Box {
@@ -347,10 +407,18 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                                 Text(stringResource(R.string.halo11_tool_map_start_in_provider))
                             }
                         } else {
-                            CoordinateField(routeStartText, { routeStartId = null; routeStartText = it }, R.string.halo11_tool_map_origin_optional)
+                            if (routeStartId != null) Text(stringResource(R.string.editor_map_missing), color = MaterialTheme.colorScheme.error)
+                            CoordinateField(routeStartText, { routeStartId = null; routeStartText = it }, if (wheel) R.string.editor_map_step_from else R.string.halo11_tool_map_origin_optional)
                             if (!startReady) Text(stringResource(R.string.halo11_tool_map_invalid), color = MaterialTheme.colorScheme.error)
                         }
-                        if (startCoordinates != null) {
+                        if (wheel) {
+                            val set = startCoordinates != null && routeDestination != null && startCoordinates != routeDestination
+                            if (!set || !online) Text(stringResource(if (!set) R.string.editor_map_step_missing else R.string.editor_map_step_power))
+                            Button(::proposeStepFree, enabled = set && privateToolsAllowed && !busy) {
+                                Text(stringResource(R.string.editor_map_review_step))
+                            }
+                        } else {
+                        if (startCoordinates != null || selected != null && onGuidance != null) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OrganicMapsTravelMode.entries.forEach { type ->
                                     FilterChip(type == travelMode, { travelMode = type }, enabled = !busy,
@@ -358,6 +426,12 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                                 }
                             }
                         } else Text(stringResource(R.string.halo11_tool_map_provider_pick_start), style = MaterialTheme.typography.bodySmall)
+                        if (selected != null && onGuidance != null && startCoordinates == null && startReady) {
+                            FilledTonalButton({ onGuidance(selected.id, travelMode, false) }, enabled = privateToolsAllowed && !busy) {
+                                Text(stringResource(R.string.editor_map_directions) + " · " + stringResource(travelMode.label))
+                            }
+                            Text(stringResource(R.string.halo11_tool_map_provider_pick_start), style = MaterialTheme.typography.bodySmall)
+                        }
                         if (organicMapsInstalled) {
                             Button(::dispatchRoute, enabled = routeDestination != null && privateToolsAllowed && startReady && !busy) {
                                 Text(stringResource(if (startCoordinates == null) R.string.halo11_tool_map_open else R.string.halo11_tool_map_provider_route))
@@ -367,6 +441,7 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                             TextButton({ show(MapsPane.OFFLINE) }, enabled = privateToolsAllowed) {
                                 Text(stringResource(R.string.halo11_tool_map_offline_area))
                             }
+                        }
                         }
                         if (selected != null) OutlinedButton({ markArrival(selected) }, enabled = privateToolsAllowed) {
                             Text(stringResource(R.string.halo11_tool_map_mark_arrived))
@@ -409,7 +484,12 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                             }
                         }
                     }
-                    MapsPane.DISTANCE -> MapDistance(visible, selected, privateToolsAllowed && !busy)
+                    MapsPane.DISTANCE -> distanceView.SaveableStateProvider("measure") {
+                        OutlinedButton({ placeLists = true }, enabled = privateToolsAllowed && !busy && visible.isNotEmpty()) {
+                            Text(stringResource(R.string.editor_map_sets))
+                        }
+                        MapDistance(visible, selected, privateToolsAllowed && !busy, measure)
+                    }
                     MapsPane.OFFLINE -> {
                         Text(stringResource(R.string.halo11_tool_map_offline_area), style = MaterialTheme.typography.titleLarge)
                         Button({ onOffline(null, true, null) }, enabled = privateToolsAllowed) {
@@ -469,9 +549,24 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 }
             }
             HaloInstrumentBar("maps", mapOf(
+                    "maps.offline_areas" to HaloInstrumentAction({ onOffline(null, true, null) }, privateToolsAllowed && !busy,
+                unavailableReason = R.string.editor_map_need_unlock),
+                "maps.saved_lists" to HaloInstrumentAction({ placeLists = true }, privateToolsAllowed && !busy && visible.isNotEmpty(),
+                unavailableReason = if (visible.isEmpty()) R.string.editor_map_need_place else R.string.editor_map_need_unlock),
+                "maps.bike_routes" to HaloInstrumentAction({
+                    wheel = false
+                travelMode = OrganicMapsTravelMode.BIKE
+                if (startCoordinates != null || selectedId == null && coordinates != null) show(MapsPane.ROUTE)
+                else onGuidance?.invoke(selected?.id, OrganicMapsTravelMode.BIKE, false)
+            }, privateToolsAllowed && !busy && onGuidance != null, mode == MapsPane.ROUTE && travelMode == OrganicMapsTravelMode.BIKE,
+                unavailableReason = R.string.editor_map_need_unlock),
+                "maps.glasses_steps" to HaloInstrumentAction({ onGuidance?.invoke(selected?.id, travelMode, true) },
+                privateToolsAllowed && !busy && onGuidance != null, unavailableReason = R.string.editor_map_need_unlock),
+                "maps.step_free_routes" to HaloInstrumentAction({ show(MapsPane.ROUTE); wheel = true },
+                    privateToolsAllowed && !busy, selected = mode == MapsPane.ROUTE && wheel, unavailableReason = R.string.editor_map_need_unlock),
                 "maps.search" to HaloInstrumentAction({ show(MapsPane.SEARCH) }, !busy, mode == MapsPane.SEARCH),
                 "maps.leave_by" to HaloInstrumentAction({ show(MapsPane.DEPART) }, !busy, mode == MapsPane.DEPART),
-                "maps.route" to HaloInstrumentAction({ show(MapsPane.ROUTE) }, !busy, mode == MapsPane.ROUTE),
+                "maps.route" to HaloInstrumentAction({ wheel = false; show(MapsPane.ROUTE) }, !busy, mode == MapsPane.ROUTE && !wheel),
                 "maps.turn" to HaloInstrumentAction({ onOffline(selectedId, false, null) }, privateToolsAllowed && !busy),
                 "maps.layers" to HaloInstrumentAction({ layerChoices = true }, !busy, showPlot || mode == MapsPane.PHOTOS),
                 "maps.measure" to HaloInstrumentAction({ show(MapsPane.DISTANCE) }, !busy, mode == MapsPane.DISTANCE),
@@ -480,6 +575,16 @@ internal fun HaloMapsScreen(onBack: () -> Unit, placeId: String? = null, eventId
                 "maps.offline" to HaloInstrumentAction({ onOffline(null, true, null) }, privateToolsAllowed && !busy, mode == MapsPane.OFFLINE),
                 "maps.share_arrival" to HaloInstrumentAction({ show(MapsPane.ROUTE); reviewArrivalShare++ }, canShareArrival),
             ), primary = "maps.search")
+        }
+    }
+    if (placeLists && privateToolsAllowed) {
+        val byPoint = remember(visible) { visible.groupBy { it.coordinate }.mapValues { it.value.singleOrNull() } }
+        val fields = measure.value.current.fields.filter(String::isNotBlank)
+        val points = fields.mapNotNull { byPoint[parsedCoordinate(it)] }.takeIf { it.size == fields.size }.orEmpty()
+        MapPlaceLists(visible, points.ifEmpty { listOfNotNull(selected) }, { placeLists = false }) { plan ->
+            measure.value = measure.value.change(plan)
+            placeLists = false
+            show(MapsPane.DISTANCE)
         }
     }
     reviewHome?.takeIf { privateToolsAllowed }?.let { home ->

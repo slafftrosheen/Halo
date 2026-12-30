@@ -24,6 +24,28 @@ class BuiltInSkillManifestTest {
             }
         }
     }
+    @Test fun editorCommandsPreserveOneOwnerAndRiskAcrossBundledRuntimeAndMergedManifests() {
+        val loader = BuiltInSkillManifestLoader(ApplicationProvider.getApplicationContext())
+        val runtime = com.halo.runtime.cognition.skills.DefaultSkillRegistry.defaultBuiltInSkills()
+        val names = listOf(
+            "halo_record_window", "halo_record_review_trim", "halo_note_to_canvas", "halo_canvas_vector", "halo_project_status", "halo_translate_deck", "halo_translate_phrases",
+            "halo_calc_money", "halo_calc_dates", "halo_calc_bits", "halo_measure_height", "halo_measure_angle",
+            "halo_measure_marks", "halo_maps_access_review",
+        ) + runtime.single { it.id.value == "halo.files" }.tools
+        val phases = listOf(loader.loadBundledManifests(), loader.load())
+        for (name in names) {
+            val source = runtime.single { name in it.tools }
+            val policy = source.toolDefinitions.single { it.toolId == name }
+            for (skills in phases) {
+                val skill = skills.single { name in it.tools }
+                val defined = skill.toolDefinitions.single { it.toolId == name }
+                assertEquals(name, source.id, skill.id)
+                assertEquals(name, policy.risk, defined.risk)
+                assertEquals(name, policy.requiredPermissions, defined.requiredPermissions)
+            }
+        }
+    }
+
     @Test fun canvasEditingParityKeepsPerToolRisksAcrossAllManifestPhases() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val loader = BuiltInSkillManifestLoader(context)

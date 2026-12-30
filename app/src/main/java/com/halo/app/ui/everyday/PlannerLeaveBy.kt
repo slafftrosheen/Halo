@@ -72,13 +72,7 @@ internal fun PlannerLeaveBySheet(review: PlannerLeaveByReview, now: Instant, zon
                     Text(uiText(if (existing.deletedAt == null) "Open reminder" else "Open Trash"))
                 }
             } else {
-                OutlinedTextField(minutes, { minutes = it.filter { digit -> digit in '0'..'9' }.take(5) },
-                    enabled = !busy, label = { Text(uiText("Travel minutes")) },
-                    supportingText = {
-                        Text(uiText(if (minutes.isNotBlank() && entered == null) "Enter 0 to 10080 minutes."
-                            else "Enter the travel time you want to allow."))
-                    }, isError = minutes.isNotBlank() && entered == null, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                TravelMinutes(minutes, !busy) { minutes = it }
                 if (leaveAt != null) {
                     Text(uiText("Leave by %s", timestamp.format(leaveAt)), style = MaterialTheme.typography.titleLarge)
                     Text(uiText("Save a reminder for this time on this phone."), style = MaterialTheme.typography.bodyMedium)

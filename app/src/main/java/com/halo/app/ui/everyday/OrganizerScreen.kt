@@ -99,6 +99,11 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     var findingTime by rememberSaveable { mutableStateOf(false) }
     var naturalText by rememberSaveable { mutableStateOf("") }
     var instrumentCalendarFiles by rememberSaveable { mutableStateOf(false) }
+    var schedulePanel by rememberSaveable { mutableStateOf<SchedulePanel?>(null) }
+    var subtaskPanel by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.draft, state.busy) {
+        if (state.draft == null && !state.busy) schedulePanel = null
+    }
     var instrumentDate by rememberSaveable { mutableStateOf(false) }
     var instrumentSearch by rememberSaveable { mutableStateOf(false) }
     var reviewDay by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +157,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
     fun selectView(value: PlannerView) {
         if (kids || state.busy || state.draft != null) return
         model.open(null)
-        model.kind("AGENDA")
+        if (kind !in setOf("AGENDA", "EVENT")) model.kind("AGENDA")
         viewScope.launch { layout.apply(layout.value, value.key, defaultLayout) }
     }
     fun selectDate(value: LocalDate) {
@@ -169,6 +174,12 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         if (state.error != null || state.selected != null || state.draft != null) reviewDay = false
     }
     val current = state.selected.takeIf { canShow }
+    val datedRecord = current?.takeIf { it.time != null && it.status == OrganizerStatus.ACTIVE && it.kind != OrganizerKind.TIMER }
+    fun schedule(panel: SchedulePanel) {
+        schedulePanel = panel
+        if (datedRecord == null) model.new(OrganizerKind.EVENT, selectedDate = agendaDay)
+        else model.edit(datedRecord)
+    }
     val selectedSlot = state.selectedOccurrence?.takeIf { it.record.id == current?.id }
     val leaveByEvent = current?.takeIf { event ->
         val start = if (selectedSlot != null) selectedSlot.start.takeUnless { selectedSlot.allDay }
@@ -186,6 +197,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             layoutDraft = null; reviewingDateFromEasy = false
             deleting = null; purging = null; occurrence = null
             instrumentCalendars = false; instrumentDrag = false
+            schedulePanel = null; subtaskPanel = false
             instrumentSearch = false; reviewDay = false
         }
     }
@@ -193,12 +205,11 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         if (lastAppliedLayout != effectiveLayout) {
             lastAppliedLayout = effectiveLayout
             reviewingDateFromEasy = false
-            model.kind("AGENDA")
+            if (kind !in setOf("AGENDA", "EVENT")) model.kind("AGENDA")
         }
         if (effectiveLayout == "easy" && !reviewingDateFromEasy) {
-            model.day(today)
+            // Easy always presents today. Keep the saved work date for returning to a full view.
             model.kind("AGENDA")
-            model.query("")
         }
     }
     val pendingHandoff by HaloPlannerHandoff.pending.collectAsStateWithLifecycle()
@@ -213,7 +224,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         sourceIdentity = "${current?.id}:${current?.version}:$kind:$day:${state.busy}:${state.draft != null}:$kids:${calendarView.key}",
         helpDescription = uiText("Choose a day to see its plan. Add by talking, then check the time and repeats before you save."),
         guidanceBlocked = setup || state.loading || state.busy || state.draft != null || state.leaveBy != null || speaking || adding || findingTime ||
-            layoutDraft != null || instrumentCalendars || reviewDay || instrumentSearch,
+            layoutDraft != null || instrumentCalendars || subtaskPanel || reviewDay || instrumentSearch,
         disabledActionReasons = mapOf("page.organizer.leave" to uiText(if (leaveByEvent == null) "Open an upcoming timed event." else "Wait for the current action to finish.")),
         defaultDisabledActionReason = uiText(if (kids) "A parent manages the saved plan." else "Wait for the current action to finish."))
     BindShellPageActions(owner, listOf(
@@ -278,6 +289,8 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                             else -> today
                         })
                     }),
+                "planner.3_day_view" to HaloInstrumentAction({ selectView(PlannerView.THREE) }, enabled, calendarView == PlannerView.THREE),
+                "planner.year_view" to HaloInstrumentAction({ selectView(PlannerView.YEAR) }, enabled, calendarView == PlannerView.YEAR),
                 "planner.new_event" to HaloInstrumentAction({ model.new(OrganizerKind.EVENT, selectedDate = agendaDay) }, enabled),
                 "planner.tomorrow" to HaloInstrumentAction({ selectDate(today.plusDays(1)) }, enabled, agendaDay == today.plusDays(1)),
                 "planner.add_by_talking" to HaloInstrumentAction({ speaking = true }, enabled),
@@ -289,7 +302,16 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                         if (kind !in setOf("AGENDA", "EVENT")) model.kind("AGENDA")
                     }
                 }, enabled, instrumentDrag),
-                "planner.leave_by_time" to HaloInstrumentAction(::openLeaveBy, canReviewLeaveBy),
+                "planner.leave_by_time" to HaloInstrumentAction(::openLeaveBy, canReviewLeaveBy,
+                    unavailableReason = R.string.editor_need_timed),
+                "planner.travel_time" to HaloInstrumentAction({ schedule(SchedulePanel.TRAVEL) }, enabled &&
+                    (current == null || datedRecord?.kind == OrganizerKind.EVENT && datedRecord.time?.allDay == false),
+                    unavailableReason = R.string.editor_need_timed),
+                "planner.repeat_rules" to HaloInstrumentAction({ schedule(SchedulePanel.REPEAT) }, enabled &&
+                    (current == null || datedRecord != null && datedRecord.studyExam == null), unavailableReason = R.string.editor_need_schedule),
+                "planner.time_zones" to HaloInstrumentAction({ schedule(SchedulePanel.ZONE) },
+                    enabled && (current == null || datedRecord != null), unavailableReason = R.string.editor_need_schedule),
+                "planner.subtasks" to HaloInstrumentAction({ subtaskPanel = true }, enabled, selected = subtaskPanel),
                 "planner.calendars" to HaloInstrumentAction({ instrumentCalendars = true }, enabled,
                     state.plannerCalendars.appearances.values.any { !it.visible }),
                 "planner.tasks" to HaloInstrumentAction({ model.open(null); model.kind("TASK") }, enabled, kind == "TASK"),
@@ -363,7 +385,13 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                     if (current.kind == OrganizerKind.TASK && current.repeat == null) TextButton({ model.complete(current) }, enabled = !state.busy) {
                         Text(uiText(if (current.status == OrganizerStatus.COMPLETED) "Reopen task" else "Complete task"))
                     }
-                    if (current.kind == OrganizerKind.TASK && current.status == OrganizerStatus.ACTIVE) TextButton({ model.new(OrganizerKind.TASK, current.id) }, enabled = !state.busy) { Text(uiText("Add subtask")) }
+                    if (current.kind == OrganizerKind.TASK && current.status == OrganizerStatus.ACTIVE) {
+                        FilledTonalButton({ subtaskPanel = true }, enabled = !state.busy) {
+                            Text(if (state.subtasks.isEmpty()) stringResource(R.string.editor_subtasks)
+                                else stringResource(R.string.editor_plan_subtasks, state.subtasks.count { it.status == OrganizerStatus.COMPLETED }, state.subtasks.size))
+                        }
+                        TextButton({ model.new(OrganizerKind.TASK, current.id) }, enabled = !state.busy) { Text(uiText("Add subtask")) }
+                    }
                     if (current.timer != null && current.status == OrganizerStatus.ACTIVE) {
                         if (current.timer.startedAt != null) TextButton({ model.timer(current, "pause") }, enabled = !state.busy) { Text(uiText("Pause")) }
                         else if (current.timer.remainingMs > 0) TextButton({ model.timer(current, "resume") }, enabled = !state.busy) { Text(uiText("Resume")) }
@@ -448,10 +476,10 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                     }
                 }
             }
-            if (!kids && dateMode && layoutDraft == null && !setup) item("daily-book") {
+            if (!kids && dateMode && layoutDraft == null && !setup && toolsExpanded) item("daily-book") {
                 com.halo.app.cross.DailyBookButton(com.halo.app.cross.BookKind.HABIT)
             }
-            if (!kids && dateMode && layoutDraft == null && !setup && !state.busy && !easy) item("date-calculator") {
+            if (!kids && dateMode && layoutDraft == null && !setup && !state.busy && !easy && toolsExpanded) item("date-calculator") {
                 com.halo.app.cross.ScenarioButton(day = agendaDay,onDate = { selectDate(it) })
             }
             if (!kids && dateMode && layoutDraft == null && !setup) item("phone-busy") {
@@ -465,6 +493,15 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
                             viewScope.launch { weekends.apply(weekends.value, if (enabled) "on" else "off", "on") }
                         }
                     }
+                }
+                if (!kids && currentRange && dateMode && calendarView == PlannerView.YEAR) {
+                    PlannerYearOverview(agendaDay, today, state.yearCounts, locale, !state.busy) { month ->
+                        selectDate(month)
+                        selectView(PlannerView.MONTH)
+                    }
+                }
+                if (!kids && currentRange && dateMode && calendarView == PlannerView.THREE) {
+                    PlannerThreeDays(agendaDay, calendarCounts, locale, ::selectDate)
                 }
                 if (!easy && (dateMode || kids) && (calendarView == PlannerView.WEEK || calendarView == PlannerView.MONTH)) AnimatedContent(selectedDay, transitionSpec = {
                     (if (targetState >= initialState) dateForward else dateBackward) togetherWith
@@ -597,7 +634,7 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
         instrumentSearch = false
     }
     layoutDraft?.takeIf { !kids }?.let { preview ->
-        layout.Choose(defaultLayout, uiText("Planner view"), PlannerView.entries.map { it.key to uiText(it.label) },
+        layout.Choose(defaultLayout, uiText("Planner view"), PlannerView.entries.map { it.key to it.displayName() },
             preview, { layoutDraft = it }, { layoutDraft = null })
     }
     if (speaking && !kids) PlannerSpeakSheet(agendaDay, onDismiss = { speaking = false }, onCreate = { speaking = false; model.previewDictation(it) }) {
@@ -644,7 +681,10 @@ fun OrganizerScreen(model: OrganizerViewModel, onBack: () -> Unit, onClocks: () 
             findingTime = false
             model.clearFreeTime()
         })
-    if (!kids) state.draft?.let { OrganizerEditor(model, state, it) }
+    if (!kids && canShow && subtaskPanel && state.draft == null) PlannerSubtasks(state, close = { subtaskPanel = false },
+        open = { id -> model.open(id) }, add = { parent -> model.new(OrganizerKind.TASK, parent, selectedDate = agendaDay) },
+        complete = { model.complete(it) })
+    if (!kids) state.draft?.let { OrganizerEditor(model, state, it, schedulePanel) }
     if (exportReview && !kids) EverydaySheet({ if (!state.busy) exportReview = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -724,7 +764,7 @@ private fun LazyListScope.plannerCalendarRows(
     onToggle: (OrganizerRecord, OrganizerOccurrence?) -> Unit, onOccurrence: (OrganizerOccurrence) -> Unit,
     onReschedule: ((OrganizerOccurrence, OrganizerScheduleEdit, Int) -> Unit)?,
 ) {
-    val multiDay = !kids && (view == PlannerView.WEEK || view == PlannerView.AGENDA)
+    val multiDay = !kids && view in setOf(PlannerView.WEEK, PlannerView.THREE, PlannerView.AGENDA)
     val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
     val canChange = !kids && !state.busy
     fun addRows(day: LocalDate, entries: List<OrganizerOccurrence>) {
@@ -736,12 +776,12 @@ private fun LazyListScope.plannerCalendarRows(
         return
     }
     if (multiDay) {
-        val days = view.dates(date).filter { showWeekends || !it.isPlannerWeekend() || it == date }
+        val days = view.dates(date).filter { view == PlannerView.THREE || showWeekends || !it.isPlannerWeekend() || it == date }
         val planned = days.associateWith { filterPlannerRows(state.calendarDays[it].orEmpty(), onlyEvents) }
         val hasItems = planned.values.any { it.isNotEmpty() }
         if (!hasItems) item { Text(uiText("Nothing planned in this period.")) }
         for ((day, entries) in planned) {
-            if (entries.isNotEmpty() || view == PlannerView.WEEK && hasItems) {
+            if (entries.isNotEmpty() || view in setOf(PlannerView.WEEK, PlannerView.THREE) && hasItems) {
                 item(key = "heading:$day") {
                     Text(dateFormat.format(day), style = MaterialTheme.typography.titleMedium,
                         color = if (day == date) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)

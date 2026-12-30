@@ -106,6 +106,8 @@ internal fun HaloOfflineTurnOutput(turn: OfflineTurn, language: String, allowed:
             fallback = SpeechOutputFallback.DISALLOW_PHONE, language = language, localOnly = true))
     }
     Column {
+        if (display.endpoints.isEmpty() && shown == null)
+            Text(stringResource(R.string.editor_map_screen), style = MaterialTheme.typography.bodySmall)
         if (display.endpoints.isNotEmpty() && shown == null) TextButton({ choosingDisplay = true }) {
             Text(stringResource(R.string.halo11_offline_show_turns))
         }

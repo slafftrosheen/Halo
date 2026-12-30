@@ -7,24 +7,31 @@ import kotlin.coroutines.coroutineContext
 
 internal data class StudioPixelSelection(
     val projectId: String, val projectRevision: Long, val ownerToken: String, val mask: StudioPixelMask,
+    val selectionId: String = java.util.UUID.randomUUID().toString(),
 )
 
 internal enum class StudioPixelOperation(val receipt: String) {
     COPY("studio-pixel-copy"), ERASE("studio-pixel-erase"), SMUDGE("studio-pixel-smudge"),
+    RETOUCH("studio-retouch"),
 }
 
 internal sealed interface StudioPixelEdit {
     data class Select(
         val shape: StudioSelectionRequest, val feather: Int, val combine: StudioSelectionCombine, val sampleAll: Boolean = true,
     ) : StudioPixelEdit {
-        init { require(feather in 0..200) }
+        init {
+            require(feather in 0..200)
+            if (shape is StudioSelectionRequest.Refine) require(combine == StudioSelectionCombine.REPLACE)
+        }
     }
     data object Clear : StudioPixelEdit
     data class Apply(
         val operation: StudioPixelOperation, val name: String? = null, val strokes: List<StudioSmudgeStroke> = emptyList(),
+        val retouch: StudioRetouch? = null,
     ) : StudioPixelEdit {
         init {
-            require(if (operation == StudioPixelOperation.COPY) name != null && name.isNotBlank() && name.length <= 120 else name == null)
+            require((operation == StudioPixelOperation.RETOUCH) == (retouch != null))
+            require(if (operation == StudioPixelOperation.COPY || operation == StudioPixelOperation.RETOUCH) name != null && name.isNotBlank() && name.length <= 120 else name == null)
             require(if (operation == StudioPixelOperation.SMUDGE) strokes.size in 1..STUDIO_SMUDGE_DRAFT_LIMIT else strokes.isEmpty())
         }
     }
@@ -40,6 +47,7 @@ internal fun studioPixelEdit(operation: String, fields: Map<String, Any?>): Stud
         StudioPixelEdit.Apply(StudioPixelOperation.COPY, name)
     }
     "erase_selected_pixels" -> StudioPixelEdit.Apply(StudioPixelOperation.ERASE).also { require(fields.isEmpty()) }
+    "retouch_pixels" -> studioRetouchEdit(fields)
     "smudge_pixels" -> {
         require(fields.keys.all { it in setOf("points", "strength", "radius", "wetMix") })
         StudioPixelEdit.Apply(StudioPixelOperation.SMUDGE, strokes = listOf(
@@ -47,6 +55,22 @@ internal fun studioPixelEdit(operation: String, fields: Map<String, Any?>): Stud
                 fields.whole("radius", 30, 4..120), fields.flag("wetMix", false))))
     }
     else -> null
+}
+
+internal fun studioRetouchEdit(fields: Map<String, Any?>, cube: StudioColourCube? = null,
+                                source: StudioSource? = null): StudioPixelEdit.Apply {
+    val kind = StudioRetouchKind.entries.single { it.id == fields["effect"] }
+    val common = setOf("effect", "name", "strength")
+    val optional = when (kind) {
+        StudioRetouchKind.PATCH, StudioRetouchKind.PUSH -> setOf("points", "radius")
+        StudioRetouchKind.SOFTEN -> setOf("radius")
+        StudioRetouchKind.CUBE -> emptySet()
+    }
+    require(fields.keys.all { it in common || it in optional })
+    val points = if ("points" in fields) fields.artPoints() else emptyList()
+    return StudioPixelEdit.Apply(StudioPixelOperation.RETOUCH, fields["name"] as? String,
+        retouch = StudioRetouch(kind, fields.whole("strength", 65, 1..100),
+            fields.whole("radius", 24, 4..120), points, cube, source))
 }
 
 private fun parseStudioPixelSelection(fields: Map<String, Any?>): StudioPixelEdit.Select {
@@ -65,6 +89,18 @@ private fun parseStudioPixelSelection(fields: Map<String, Any?>): StudioPixelEdi
         "wand" -> {
             require(fields.keys.all { it in axes || it in setOf("tolerance", "contiguous", "sampleAll") } && points.size == 1)
             StudioSelectionRequest.Wand(points.single(), fields.whole("tolerance", 12, 0..100), fields.flag("contiguous", true))
+        }
+        "sky" -> {
+            require(fields.keys.all { it in axes || it in setOf("tolerance", "sampleAll") } && points.size <= 1)
+            StudioSelectionRequest.Sky(points.singleOrNull(), fields.whole("tolerance", 28, 0..100))
+        }
+        "colour_range" -> {
+            require(fields.keys.all { it in axes || it in setOf("tolerance", "falloff", "sampleAll") })
+            StudioSelectionRequest.Range(points, fields.whole("tolerance", 12, 0..100), fields.whole("falloff", 8, 0..100))
+        }
+        "refine_edge" -> {
+            require(fields.keys.all { it in setOf("shape", "feather", "shift") })
+            StudioSelectionRequest.Refine(fields.whole("shift", 0, -50..50))
         }
         "subject" -> {
             require(fields.keys.all { it in axes || it in setOf("edgeRefine", "sampleAll") } && points.size <= 1)

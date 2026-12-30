@@ -3,6 +3,7 @@ package com.halo.app.ui.instruments
 import android.content.res.Resources
 import android.view.KeyEvent
 import com.halo.app.R
+import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,6 +11,13 @@ import org.json.JSONObject
 internal enum class InstrumentLevel(val code: String, val label: String) {
     EASY("E", "Easy"), STANDARD("S", "Standard"), PRO("P", "Pro")
 }
+
+private val combiningAccent = Regex("\\p{M}+")
+private val separators = Regex("[\\s._/·–—-]+")
+
+private fun instrumentSearchKey(value: String): String =
+    Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(combiningAccent, "").replace('ł', 'l').replace(separators, " ").trim()
 
 internal data class InstrumentSpec(
     val id: String,
@@ -25,32 +33,69 @@ internal data class InstrumentSpec(
     val states: List<String>,
     val hardStop: Boolean,
     val menu: InstrumentMenu = instrumentMenu(group, id),
+    val terms: List<String> = emptyList(),
 ) {
     fun isVisible(level: InstrumentLevel): Boolean = level.code in levels || "E" in levels
 
-    fun matches(query: String): Boolean {
-        val words = query.lowercase(Locale.ROOT).trim().split(Regex("\\s+")).filter(String::isNotBlank)
-        val searchable = listOf(id.replace('_', ' '), name, russianName, group, description, russianDescription, parameters, shortcut.orEmpty())
-            .joinToString(" ").lowercase(Locale.ROOT)
-        return words.all { it in searchable }
+    private val searchable by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        instrumentSearchKey((listOf(id, name, russianName, group, description, russianDescription, parameters,
+            shortcut.orEmpty()) + terms).joinToString(" "))
+    }
+
+    fun matches(query: String, category: String = ""): Boolean {
+        if (query.isBlank()) return true
+        val words = instrumentSearchKey(query)
+        if (words.isEmpty()) return false
+        val groupTerms = instrumentSearchKey(category)
+        return words.split(' ').all { it in searchable || it in groupTerms }
     }
 }
 
 internal object HaloInstrumentCatalogue {
-    @Volatile private var tools: Map<String, List<InstrumentSpec>>? = null
+    // Never cache a device locale. All four variants retain the same identity, permissions and shortcut.
+    private class Entry(base: InstrumentSpec, guide: JSONObject?) {
+        private fun JSONObject?.pair(locale: String) = this?.optJSONArray(locale)?.takeIf { it.length() == 2 }
+            ?.let { listOf(it.optString(0), it.optString(1)) }?.takeIf { it.none(String::isBlank) }
+        private val lv = guide.pair("lv")
+        private val pl = guide.pair("pl")
+        private val ru = guide.pair("ru")
+        private val english = base.copy(
+            name = guide?.optString("name")?.takeIf(String::isNotBlank) ?: base.name,
+            description = guide?.optString("en")?.takeIf(String::isNotBlank) ?: base.description,
+            russianName = ru?.get(0) ?: base.russianName,
+            russianDescription = ru?.get(1) ?: base.russianDescription,
+            terms = listOf(base.name, base.russianName) + lv.orEmpty() + pl.orEmpty() +
+                listOfNotNull(guide?.optString("name")),
+        )
+        private val latvian by lazy { lv?.let { localized(it) } ?: english }
+        private val polish by lazy { pl?.let { localized(it) } ?: english }
 
-    fun entries(resources: Resources, tool: String): List<InstrumentSpec> {
-        val entries = (tools ?: synchronized(this) { tools ?: load(resources).also { tools = it } })[tool].orEmpty()
-        if (tool != "measure" || resources.configuration.locales[0].language !in setOf("lv", "pl")) return entries
-        // The catalogue is process-wide. Only the displayed copy may use the current app language.
-        return entries.map { spec ->
-            if (spec.id != "measure.keep") spec else spec.copy(
-                name = resources.getString(R.string.measure_polish_review),
-                description = resources.getString(R.string.measure_review_guide))
+        private fun localized(parts: List<String>) = english.copy(
+            name = parts[0], description = parts[1], terms = english.terms + english.name + english.description,
+        )
+
+        fun display(language: String) = when (language) {
+            "lv" -> latvian
+            "pl" -> polish
+            else -> english
         }
     }
 
-    private fun load(resources: Resources): Map<String, List<InstrumentSpec>> {
+    @Volatile private var tools: Map<String, List<Entry>>? = null
+
+    fun entries(resources: Resources, tool: String): List<InstrumentSpec> {
+        val entries = (tools ?: synchronized(this) { tools ?: load(resources).also { tools = it } })[tool].orEmpty()
+        val language = resources.configuration.locales[0].language
+        return entries.map {
+            val spec = it.display(language)
+            if (spec.id == "measure.keep" && (language == "pl" || language == "lv")) spec.copy(
+                name = resources.getString(R.string.measure_polish_review),
+                description = resources.getString(R.string.measure_review_guide)) else spec
+        }
+    }
+
+    private fun load(resources: Resources): Map<String, List<Entry>> {
+        val guides = resources.assets.open("toolshell/editor-labels.json").bufferedReader().use { JSONObject(it.readText()) }
         fun objectFrom(id: Int) = resources.openRawResource(id).bufferedReader().use { JSONObject(it.readText()) }
         val rawTools = objectFrom(R.raw.halo_instruments).getJSONObject("tools")
         val translations = objectFrom(R.raw.halo_instrument_ru)
@@ -102,7 +147,7 @@ internal object HaloInstrumentCatalogue {
             val designed = additions[tool].orEmpty().associateBy { it.getString("id").substringAfter('.') }
             val used = entries.mapTo(mutableSetOf()) { it.id.substringAfter('.').replace('_', '-') }
             fun JSONObject.menu() = InstrumentMenu.valueOf(getJSONArray("menu").getString(0))
-            entries.map { spec ->
+            val merged = entries.map { spec ->
                 val design = designed[spec.id.substringAfter('.').replace('_', '-')]
                 spec.copy(
                     icon = instrumentArtwork(spec.id) ?: spec.icon,
@@ -116,6 +161,7 @@ internal object HaloInstrumentCatalogue {
                     null, item.getJSONArray("menu").getString(1), label, label, "", item.getJSONArray("levels").strings()
                         .mapTo(mutableSetOf()) { InstrumentLevel.valueOf(it).code }, emptyList(), !item.isNull("askFirst"), item.menu())
             }
+            merged.map { Entry(it, guides.optJSONObject(it.id)) }
         }
     }
 

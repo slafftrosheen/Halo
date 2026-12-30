@@ -67,10 +67,20 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var translateSpoken by rememberSaveable { mutableStateOf(true) }
     var voiceSettings by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
-    var replyInput by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<TranslationTurn?>(null) }
-    var turns by remember { mutableStateOf(emptyList<TranslationTurn>()) }
+    val retained: TranslationDrafts = androidx.lifecycle.viewmodel.compose.viewModel()
+    val pause by Graph.haloPause.state.collectAsState()
+    val family by Graph.kidsPreferences.enabled.collectAsState()
+    val owner = remember(pause.version, family) {
+        if (pause.paused || family) null else runCatching { HaloRecordAuthority.current(Graph.haloPause) }.getOrNull()
+    }
+    val drafts = remember(owner, retained) { retained.apply { bind(owner) } }
+    var input by drafts.first
+    var replyInput by drafts.second
+    var result by drafts.last
+    var turns by drafts.history
+    var savedId by drafts.saved
+    val talkScroll = rememberScrollState()
+    val textScroll = rememberScrollState()
     var busy by remember { mutableStateOf(false) }
     var missing by remember(from, to) { mutableStateOf<Set<String>?>(null) }
     var checkFailed by remember(from, to) { mutableStateOf(false) }
@@ -81,12 +91,11 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val knownReply = from != to && backward.phraseTranslation(replyInput) != null
     var checked by remember { mutableIntStateOf(0) }
     var packs by remember { mutableStateOf(false) }
-    var keep by remember { mutableStateOf<TranslationTurn?>(null) }
-    var savedId by remember { mutableStateOf<String?>(null) }
-    val keptPhrases = remember { mutableStateMapOf<TranslationTurn, String>() }
-    var pendingQuickSave by remember { mutableStateOf<TranslationTurn?>(null) }
+    var keep by remember(owner) { mutableStateOf<TranslationTurn?>(null) }
+    val keptPhrases = remember(owner) { mutableStateMapOf<TranslationTurn, String>() }
+    var pendingQuickSave by remember(owner) { mutableStateOf<TranslationTurn?>(null) }
     var quickPhrases by rememberSaveable { mutableStateOf(false) }
-    var pendingPhrase by remember(from, to, conversation) { mutableStateOf<PhraseDraft?>(null) }
+    var pendingPhrase by remember(from, to, conversation, owner) { mutableStateOf<PhraseDraft?>(null) }
     var error by remember { mutableIntStateOf(0) }
     LaunchedEffect(from, to, checked) {
         missing = null
@@ -110,6 +119,7 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             input = swapped.first
             replyInput = swapped.second
         }
+        drafts.invalidateDirection()
         from = source
         to = target
         result = null
@@ -134,7 +144,7 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         busy = true
         error = 0
         scope.launch {
-            try { requireAdultToolkit(context); operation() }
+            try { checkNotNull(owner).verify(context, Graph.haloPause); requireAdultToolkit(context); operation() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = failure }
             finally { busy = false }
@@ -160,8 +170,10 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             val output = (if (reverse) backward else forward).phraseTranslation(original)
                 ?: translateScanLines(listOf(HaloScanLine(original, null, 0)), source, target, download = false).single().text
             requireAdultToolkit(context, family)
+            checkNotNull(owner).verify(context, Graph.haloPause)
             val turn = TranslationTurn(original, output, target, reverse)
             result = turn
+            drafts.cards = null
             savedId = null
             if (isConversation) {
                 turns = (turns + turn).takeLast(12)
@@ -178,21 +190,56 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         else if (latest != null) keep = latest
         else onOpen("notebook")
     }
+    val deckName = stringResource(R.string.editor_trans_cards) + " · ${from.uppercase()} → ${to.uppercase()}"
+    fun resetVoice() {
+        focus.clearFocus()
+        com.halo.app.ui.components.VoiceFieldCancellation.stop()
+        readerToken?.let(reader::stopSession)
+        readerToken = null
+    }
+    fun openPanel(target: TranslationPanel) {
+        if (busy || owner == null) return
+        resetVoice()
+        when (target) {
+            TranslationPanel.DOCUMENT -> if (drafts.document == null) drafts.document = TranslationDocument(input)
+            TranslationPanel.CARDS -> if (drafts.cards == null) {
+                val recent = vocabularyPairs(from, to, listOfNotNull(result) + turns.asReversed()).take(12)
+                drafts.cards = TranslationDeck((recent + forward).distinct(), false, recent.size, deckName)
+            }
+            TranslationPanel.PICTURES -> if (drafts.pictures == null)
+                drafts.pictures = TranslationDeck(forward, true, 0, deckName)
+        }
+        drafts.panel = target
+    }
+    val pairReady = !busy && from != to && owner != null
     Column(Modifier.fillMaxSize()) {
         ToolZoneHeader(stringResource(R.string.halo11_translate_title), onBack) {}
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(if (conversation) talkScroll else textScroll).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HaloInstrumentBar("translate", mapOf(
-                "translate.talk" to HaloInstrumentAction({
-                    focus.clearFocus()
+                "translate.conversation" to HaloInstrumentAction({
+                    resetVoice()
                     conversation = true
-                }, !busy, selected = conversation),
+                    faceToFace = true
+                    historyOpen = false
+                }, !busy, selected = conversation && faceToFace),
+                "translate.offline_packs" to HaloInstrumentAction({ packs = true }, !busy),
+                "translate.document_layout" to HaloInstrumentAction({ openPanel(TranslationPanel.DOCUMENT) },
+                    pairReady, unavailableReason = R.string.editor_trans_no_pair),
+                "translate.picture_cards_kids" to HaloInstrumentAction({ openPanel(TranslationPanel.PICTURES) },
+                    pairReady, unavailableReason = R.string.editor_trans_no_pair),
+                "translate.vocabulary_cards" to HaloInstrumentAction({ openPanel(TranslationPanel.CARDS) },
+                    pairReady, unavailableReason = R.string.editor_trans_no_pair),
+                "translate.talk" to HaloInstrumentAction({
+                    resetVoice()
+                    faceToFace = false
+                    conversation = true
+                }, !busy, selected = conversation && !faceToFace),
                 "translate.camera" to HaloInstrumentAction({
                     onOpen("scan?translate=true&from=${android.net.Uri.encode(from)}&to=${android.net.Uri.encode(to)}")
                 }, !busy),
                 "translate.type" to HaloInstrumentAction({
-                    com.halo.app.ui.components.VoiceFieldCancellation.stop()
-                    focus.clearFocus()
+                    resetVoice()
                     if (result?.fromFarSide == true || result?.original != input.trim()) {
                         result = null
                         savedId = null
@@ -347,6 +394,16 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             }
         }
     }
+    val dismissPanel = { drafts.panel = null }
+    when (drafts.panel) {
+        TranslationPanel.DOCUMENT -> drafts.document?.let {
+            TranslationDocumentReview(it, from, to, forward, owner, installed, busy,
+                checkFailed || error == R.string.halo11_translate_pack_failed, { packs = true }, onOpen, dismissPanel)
+        }
+        TranslationPanel.CARDS -> drafts.cards?.let { TranslationCardReview(it, from, to, owner, onOpen, dismissPanel) }
+        TranslationPanel.PICTURES -> drafts.pictures?.let { TranslationCardReview(it, from, to, owner, onOpen, dismissPanel) }
+        null -> Unit
+    }
     if (packs) AlertDialog(onDismissRequest = { packs = false },
         title = { Text(stringResource(R.string.halo11_translate_packs)) },
         text = { TranslationPackDetails(from, to, missing, checkFailed) },
@@ -410,6 +467,7 @@ internal fun HaloTranslateScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         check(!Graph.haloPause.isPaused())
                         note.id
                     }
+                    checkNotNull(owner).verify(context, Graph.haloPause)
                     if (turn === result) savedId = id else keptPhrases[turn] = id
                     pendingQuickSave = null
                 }

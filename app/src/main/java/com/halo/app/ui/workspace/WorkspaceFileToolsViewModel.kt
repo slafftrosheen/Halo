@@ -25,12 +25,25 @@ internal data class OfficeLibraryStatus(val objectsLoading: Boolean = true, val 
     val failed get() = objectsError || filesError || sheetsError
 }
 
+internal class FileToolInkEdit(val note: WorkspacePdfAnnotations, val file: WorkspaceFile, var recovery: CanvasDrawingDraft?)
+internal class FileToolImageEdit(val sources: List<WorkspaceFile>, val batch: Boolean) {
+    val session = com.halo.app.ui.instruments.PhotoSession(CanvasImageRecipe())
+}
+
 /** Screen adapter only. Mutations use the same revision/source contracts as assistant actions. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initialId: String? = null,
     private val savedState: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     private val mutable = MutableStateFlow(WorkspaceFileToolsState())
     val state = mutable.asStateFlow()
+    // Keep references and edit values only. After process loss the owners reload their own recovery records.
+    val inkEdit = androidx.compose.runtime.mutableStateOf<FileToolInkEdit?>(null)
+    val photoEdit = androidx.compose.runtime.mutableStateOf<FileToolImageEdit?>(null)
+    val pdfEdit = androidx.compose.runtime.mutableStateOf<FilePdfSession?>(null)
+    val videoEdit = androidx.compose.runtime.mutableStateOf<FileVideoSession?>(null)
+    val extracting = androidx.compose.runtime.mutableStateOf<WorkspaceFile?>(null)
+    fun reviewPdf(file: WorkspaceFile) { pdfEdit.value = FilePdfSession(file, tools.media.pdfCopies.authority) }
+    fun reviewVideo(file: WorkspaceFile) { videoEdit.value = FileVideoSession(file, tools.media.video.authority) }
     private val libraryRevision = MutableStateFlow(0L)
     private val mutableLibraryStatus = MutableStateFlow(OfficeLibraryStatus())
     val libraryStatus = mutableLibraryStatus.asStateFlow()
@@ -98,6 +111,41 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
         tools.prepareForEditing(id)
         observe(id, true)
     }
+    fun preparePdf(file: WorkspaceFile, guard: () -> Unit, onReady: (WorkspaceFile) -> Unit) =
+        operation(FileToolOperation.PREVIEW) {
+            guard()
+            require(file.mimeType == "application/pdf" && selectedId == file.objectId.value)
+            val pinned = tools.versions.pin(reference(file), PDF_COPY_INPUT_LIMIT)
+            guard()
+            refresh(file.objectId.value)
+            if (selectedId == file.objectId.value) onReady(pinned)
+        }
+
+    suspend fun keepReviewedPdf(
+        draft: PdfCopyDraft, bytes: ByteArray, included: List<Int>, archive: Boolean, masked: Boolean,
+    ): WorkspaceFile {
+        check(!mutable.value.busy && selectedId == draft.source.objectId)
+        val saved = tools.media.pdfCopies.keep(draft, bytes, included, archive, masked)
+        if (selectedId == draft.source.objectId) mutable.value = mutable.value.copy(output = saved)
+        return saved
+    }
+
+    fun prepareVideo(file: WorkspaceFile, guard: () -> Unit, onReady: (WorkspaceFile) -> Unit) =
+        operation(FileToolOperation.PREVIEW) {
+            guard()
+            require(file.mimeType in videoTypes && selectedId == file.objectId.value)
+            val pinned = tools.versions.pin(reference(file), VIDEO_INPUT_LIMIT)
+            guard()
+            refresh(file.objectId.value)
+            if (selectedId == file.objectId.value) onReady(pinned)
+        }
+    fun trimVideo(file: WorkspaceFile, cut: VideoCut, guard: () -> Unit, onSaved: (VideoCutResult) -> Unit) =
+        operation(FileToolOperation.TRANSFORM) {
+            require(selectedId == file.objectId.value)
+            val result = tools.media.video.trim(reference(file), cut, guard)
+            mutable.value = mutable.value.copy(output = result.file)
+            onSaved(result)
+        }
     fun prepareImages(files: List<WorkspaceFile>, onReady: (List<WorkspaceFile>) -> Unit) = operation(FileToolOperation.PREVIEW) {
         require(files.size in 1..6)
         val pinned = files.map { tools.versions.pin(reference(it)) }
@@ -126,6 +174,11 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
     }
     fun closeSelection() {
         if (mutable.value.busy) return
+        inkEdit.value = null
+        photoEdit.value = null
+        videoEdit.value = null
+        pdfEdit.value = null
+        extracting.value = null
         observation?.cancel(); selectedId = null; savedState["fileToolsObject"] = null
         mutable.value = WorkspaceFileToolsState()
     }
@@ -144,6 +197,11 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
     fun editCsv(id: String, revision: Long, command: WorkspaceCsvCommand, onSaved: () -> Unit = {}) = operation(FileToolOperation.EDIT) {
         tools.text.editCsv(id, revision, command); refresh(id); onSaved()
     }
+    fun updateSheetBookmark(document: WorkspaceTextDocument, item: SheetBookmark, remove: Boolean, onSaved: () -> Unit) =
+        operation(FileToolOperation.EDIT) {
+            tools.text.updateSheetBookmark(document.id, document.revision, item, remove)
+            onSaved()
+        }
     fun setSheetEntryRule(document: WorkspaceTextDocument, rule: HaloSheetEntryRule?, onSaved: () -> Unit) = operation(FileToolOperation.EDIT) {
         tools.text.setSheetEntryRule(document.id, document.revision, rule); onSaved()
     }
@@ -153,12 +211,16 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
         mutable.value = mutable.value.copy(output = tools.text.exportNote(selected.id, selected.version.toLong(), format))
     }
     fun transform(file: WorkspaceFile, recipe: CanvasImageRecipe) = operation(FileToolOperation.TRANSFORM) {
-        mutable.value = mutable.value.copy(output = tools.media.transform(reference(file), recipe))
+        val saved = tools.media.transform(reference(file), recipe)
+        mutable.value = mutable.value.copy(output = saved)
+        if (photoEdit.value?.sources == listOf(file)) photoEdit.value = null
     }
     fun batch(title: String, files: List<WorkspaceFile>, recipe: CanvasImageRecipe) = operation(FileToolOperation.BATCH) {
         activeBatchId = null
         val receipt = tools.media.batch(title, files.map(::reference), recipe) { started ->
-            activeBatchId = started.id; observe(started.id, true)
+            activeBatchId = started.id
+            photoEdit.value = null
+            observe(started.id, true)
         }
         mutable.value = mutable.value.copy(receipt = receipt)
     }
@@ -166,19 +228,26 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
         mutable.value = mutable.value.copy(output = tools.media.collage(files.map(::reference), recipe))
     }
     fun extractPdfPage(file: WorkspaceFile, page: Int) = operation(FileToolOperation.EXPORT) {
-        mutable.value = mutable.value.copy(output = tools.media.extractPdfPageImage(reference(file), page))
+        val result = tools.media.extractPdfPageImage(reference(file), page)
+        mutable.value = mutable.value.copy(output = result)
+        extracting.value = null
     }
     fun createAnnotations(file: WorkspaceFile, title: String) = operation(FileToolOperation.ANNOTATE) {
         observe(tools.annotations.create(reference(file), title).id, true)
     }
     fun saveAnnotations(note: WorkspacePdfAnnotations, pages: Map<Int, String>) = operation(FileToolOperation.ANNOTATE) {
         val sequence = recoverySequence
-        tools.annotations.setPages(note.id, note.revision, pages, sequence)
-        refresh(note.id)
+        val saved = tools.annotations.setPages(note.id, note.revision, pages, sequence)
+        if (inkEdit.value?.note == note) inkEdit.value = null
+        if (selectedId == note.id) {
+            mutable.value = mutable.value.copy(annotations = saved, recovery = null)
+            refresh(note.id)
+        }
     }
     fun keepDrawingRecovery(note: WorkspacePdfAnnotations, draft: CanvasDrawingDraft) {
         if (mutable.value.busy) return
         if (draft.original != note.block.text || draft.fileVersion != null && draft.fileVersion != note.source.version) { reportError(); return }
+        inkEdit.value?.takeIf { it.note == note }?.recovery = draft
         val sequence = ++recoverySequence
         if (recoveryWrites.trySend(DrawingRecovery(note.id, note.revision, draft.pages.toMap(), sequence)).isFailure) reportError()
     }

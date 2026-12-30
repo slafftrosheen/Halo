@@ -48,6 +48,19 @@ internal enum class DayReportCard(val label: String, val explanation: String) {
 internal data class DayReportChoices(val plans: Boolean = true, val messages: Boolean = true, val photos: Boolean = true,
     val places: Boolean = false, val focus: Boolean = false, val news: Boolean = false, val hidden: Set<DayReportCard> = emptySet())
 
+internal data class FocusDay(val date: LocalDate, val sessions: Int, val millis: Long)
+
+/** Calendar boundaries in the user's zone can be 23 or 25 hours apart. Count each ending once. */
+internal fun focusDays(history: List<Pair<Long, Long>>, today: LocalDate, zone: ZoneId): List<FocusDay> =
+    (6 downTo 0).map { offset ->
+        val date = today.minusDays(offset.toLong())
+        val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val sessions = history.count { (from, to) -> to > from && to > start && to <= end }
+        val duration = history.sumOf { (from, to) -> (minOf(to, end) - maxOf(from, start)).coerceAtLeast(0L) }
+        FocusDay(date, sessions, duration)
+    }
+
 internal data class FocusNote(val sessionId: String, val text: String, val completedAt: Long)
 
 internal class DayReportSettings private constructor(private val context: Context) {
@@ -114,6 +127,11 @@ internal class DayReportSettings private constructor(private val context: Contex
 
     @Synchronized fun focusHistory(): List<Pair<Long, Long>> = if (!current.value.focus) emptyList()
         else history().map { it.start to it.end }
+
+    @Synchronized fun focusWeek(zone: ZoneId = ZoneId.systemDefault()): List<FocusDay>? {
+        if (!current.value.focus) return null
+        return focusDays(focusHistory(), LocalDate.now(zone), zone)
+    }
 
     private data class FocusSpan(val id: String, val start: Long, val end: Long)
     companion object {

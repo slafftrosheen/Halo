@@ -1,5 +1,6 @@
 package com.halo.app.ui.screens.notebook
 
+import com.halo.app.R
 import com.halo.app.data.notebook.NotePageSettings
 import com.halo.app.data.notebook.isPendingDeletion
 import com.halo.app.data.notebook.retainNoteAnchors
@@ -19,9 +20,14 @@ import com.halo.app.data.notebook.DocumentProposal
 import com.halo.app.data.notebook.DocumentReducer
 import com.halo.app.data.notebook.DocumentRejection
 import com.halo.app.data.notebook.DocumentSearch
+import com.halo.app.data.notebook.NoteFindOptions
 import com.halo.app.data.notebook.DocumentSelection
 import com.halo.app.data.notebook.InlineFormatting
 import com.halo.app.data.notebook.InlineStyle
+import com.halo.app.data.notebook.NoteInsertion
+import com.halo.app.data.notebook.NoteCleanup
+import com.halo.app.data.notebook.cleanup
+import com.halo.app.data.notebook.canCleanText
 import com.halo.app.data.notebook.NoteBlock
 import com.halo.app.data.notebook.NoteBlockType
 import com.halo.app.data.notebook.NotebookDocumentCodec
@@ -41,9 +47,7 @@ import com.halo.app.notebook.WorkspaceUseCases
 
 import com.halo.app.study.StudyStartResult
 import com.halo.app.study.StudyUseCases
-import com.halo.sdk.provider.AiContext
 import com.halo.sdk.provider.AiProviderRouter
-import com.halo.sdk.provider.AiRequest
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,12 +69,20 @@ enum class SaveStatus { LOADING, SAVED, SAVING, CONFLICT, FAILED, MISSING, TRASH
 enum class EditorMode { EDIT, READ, SOURCE }
 
 /** Cursor restoration request; the token lets the UI apply it exactly once. */
-data class EditorFocusRequest(val blockId: String, val offset: Int, val token: Long)
+data class EditorFocusRequest(val blockId: String, val offset: Int, val token: Long, val end: Int = offset)
+
+internal data class NoteCleanupTarget(
+    val noteId: String, val revision: Long, val sequence: Long,
+    val block: NoteBlock, val selection: DocumentSelection,
+) {
+    val range = if (selection.isEmpty) selection.copy(start = 0, end = block.text.length) else selection
+}
 
 data class DocumentConflict(
     val storedRevision: Long,
     val storedBlocks: List<NoteBlock>,
     val detectedAtEpochMs: Long,
+    val storedTitle: String = "", val storedPage: NotePageSettings? = null,
 )
 
 data class NoteEditorUiState(
@@ -95,7 +107,6 @@ data class NoteEditorUiState(
     val appliedDraftEvent: Long = 0L,
     val proposal: DocumentProposal? = null,
     val isGenerating: Boolean = false,
-    val proposalError: String? = null,
     val recoveryPending: Boolean = false,
     /** True only for the latest local edit after a successful recovery readback. */
     val draftKept: Boolean = false,
@@ -114,13 +125,15 @@ data class NoteEditorUiState(
      * Markdown body.
      */
     val structuredResult: com.halo.runtime.cognition.interaction.StructuredPresentation? = null,
+    val findOptions: NoteFindOptions = NoteFindOptions(),
 ) {
     val matches: List<DocumentSelection> by lazy {
-        if (findQuery.isBlank()) emptyList() else DocumentSearch.find(blocks, findQuery)
+        if (findQuery.isBlank()) emptyList() else DocumentSearch.find(blocks, findQuery, findOptions, DocumentSearch.REVIEW_LIMIT + 1)
     }
     val currentMatchIndex: Int get() = activeMatchIndex.coerceIn(0, matches.lastIndex.coerceAtLeast(0))
     val currentMatch: DocumentSelection? get() = matches.getOrNull(currentMatchIndex)
-    val canReplaceMatches: Boolean get() = isEditable && !isGenerating && conflict == null
+    val canReplaceMatches: Boolean get() = isEditable && !isGenerating && !recoveryPending && conflict == null
+    val canChangeHistory: Boolean get() = canReplaceMatches && (status == SaveStatus.SAVED || status == SaveStatus.SAVING)
     val canFindInDocument: Boolean get() = mode != EditorMode.SOURCE && status !in setOf(SaveStatus.LOADING, SaveStatus.MISSING)
     val sourceDirty: Boolean get() = mode == EditorMode.SOURCE && sourceDraft != NotebookDocumentCodec.serialize(blocks)
     val isEditable: Boolean
@@ -162,6 +175,8 @@ class NoteEditorViewModel(
     private val structuredResults: NotebookStructuredResults? = null,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val imageService: com.halo.app.ai.WorkspaceImageService? = null,
+    private val canvasOwner: com.halo.app.data.notebook.NotebookCanvasRepository? = null,
+    private val permitsAi: suspend (String, Boolean) -> Boolean = { _, _ -> false },
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(NoteEditorUiState())
     val uiState: StateFlow<NoteEditorUiState> = mutableUiState.asStateFlow()
@@ -169,46 +184,6 @@ class NoteEditorViewModel(
     val imageStudio = if (imageService != null && assets != null) com.halo.app.ui.workspace.WorkspaceImageStudio(
         viewModelScope, imageService, assets, save = { image, prompt -> assets.addGenerated(noteId, image, prompt) }
     ) else null
-
-    /**
-     * Create a new Canvas from a section snapshot and retain a typed link to the source note.
-     * The snapshot is intentionally separate from the original, so subsequent edits cannot
-     * silently rewrite the note. A failure is surfaced without discarding the source.
-     */
-    fun sendSectionToCanvas(headingId: String) {
-        val state = mutableUiState.value
-        if (state.status == SaveStatus.LOADING || state.status == SaveStatus.MISSING ||
-            state.status == SaveStatus.TRASHED) return
-        val section = com.halo.app.data.notebook.NotebookSectionTools.sections(state.blocks)
-            .firstOrNull { it.headingId == headingId } ?: return
-        val snapshot = com.halo.app.data.notebook.NotebookSectionTools.extract(state.blocks, headingId)
-        val text = snapshot.joinToString("\\n\\n") { block ->
-            when (block.type) {
-                NoteBlockType.HEADING -> "# ${block.text}"
-                NoteBlockType.HEADING_2 -> "## ${block.text}"
-                NoteBlockType.HEADING_3 -> "### ${block.text}"
-                else -> block.text
-            }
-        }.take(24_000)
-        viewModelScope.launch {
-            try {
-                val canvas = com.halo.app.di.ManualDependencyGraph.notebookCanvasRepository
-                val id = canvas.create(section.title.take(80))
-                val source = canvas.addReference(id, noteId, 0f, 0f)
-                val excerpt = canvas.addTextNode(id, 300f, 0f, text)
-                canvas.connect(id, source, excerpt, "section: ${section.headingId}")
-                mutableUiState.value = mutableUiState.value.copy(
-                    notice = "Section sent to a new Canvas. Find it in Workspace → Canvas."
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutableUiState.value = mutableUiState.value.copy(
-                    notice = "Could not create Canvas from this section."
-                )
-            }
-        }
-    }
 
     fun reviewCaptureImage() = viewModelScope.launch {
         runCatching { com.halo.app.di.ManualDependencyGraph.contextualCapture.reviewSaved(noteId) }
@@ -222,13 +197,27 @@ class NoteEditorViewModel(
         } catch(error: Exception) { mutableUiState.value = mutableUiState.value.copy(notice = "Source unavailable") }
     }
 
+    internal val assistance = NoteAssistanceSession()
+    private var assistGeneration = 0L
+
     fun editProposal(text: String) {
         val current = mutableUiState.value
-        if (current.isGenerating) return
-        mutableUiState.value = current.copy(proposal = current.proposal?.copy(content = text.take(40_000)))
+        if (current.isGenerating || assistance.saving || text.length > 40_000) return
+        mutableUiState.value = current.copy(proposal = current.proposal?.copy(content = text))
     }
-    fun regenerateProposal() { mutableUiState.value.proposal?.let { requestAssistance(it.operation) } }
-    fun cancelAssistance() { assistJob?.cancel(); mutableUiState.value = mutableUiState.value.copy(isGenerating = false) }
+
+    fun regenerateProposal() {
+        val state = mutableUiState.value
+        if (!draftIsCurrent(state)) return
+        state.proposal?.let { generateDraft(it.operation, replacing = true) }
+    }
+
+    fun cancelAssistance() {
+        if (assistance.saving) return
+        assistGeneration++
+        assistJob?.cancel()
+        mutableUiState.value = mutableUiState.value.copy(isGenerating = false)
+    }
 
     private var saveJob: Job? = null
     private var draftJob: Job? = null
@@ -261,15 +250,14 @@ class NoteEditorViewModel(
     /** Live workspace object ids, used to flag references whose target no longer exists. */
     private var knownObjectIds: Set<String> = emptySet()
     private var explicitTitle: String? = null
+    private var reviewedVersion: NotebookDocument? = null
     private var focusToken: Long = 0
 
-    private data class EditorHistory(
-        val blocks: List<NoteBlock>,
-        val pageSettings: NotePageSettings,
-        val selection: DocumentSelection?,
-    )
-    private val undoStack = ArrayDeque<EditorHistory>()
-    private val redoStack = ArrayDeque<EditorHistory>()
+    private val undoStack = ArrayDeque<NoteEditState>()
+    private val redoStack = ArrayDeque<NoteEditState>()
+    private val typing = NoteTypingRun()
+    private var checkpoint: NoteEditState? = null
+    internal val historyReview = androidx.compose.runtime.mutableStateOf<NoteHistoryReview?>(null)
 
     /**
      * Real workspace objects offered by the object picker. Inserting one stores a typed reference (the
@@ -321,6 +309,12 @@ class NoteEditorViewModel(
                     // External writers (tools, restore) update the header; local unsaved blocks win.
                     if (localEditSequence != committedEditSequence || current.sourceDirty ||
                         current.status in setOf(SaveStatus.SAVING, SaveStatus.CONFLICT, SaveStatus.FAILED)) return@collect
+                    if (snapshot.revision > revision) {
+                        // Old local Undo must never overwrite an accepted external change.
+                        clearHistory()
+                        explicitTitle = null
+                        reviewedVersion = null
+                    }
                     revision = snapshot.revision
                     mutableUiState.value = current.copy(pageSettings = snapshot.pageSettings)
                     publishBlocks(
@@ -401,7 +395,7 @@ class NoteEditorViewModel(
                 publishBlocks(recovery.blocks, recovery.title ?: stored.title, stored.lifecycle, recovery.baseRevision, SaveStatus.CONFLICT)
                 mutableUiState.value = mutableUiState.value.copy(
                     pageSettings = recovery.pageSettings ?: stored.pageSettings,
-                    conflict = DocumentConflict(stored.revision, stored.blocks, System.currentTimeMillis()),
+                    conflict = DocumentConflict(stored.revision, stored.blocks, System.currentTimeMillis(), stored.title, stored.pageSettings),
                     recoveryPending = true, draftKept = true,
                     mode = if (recovery.sourceDraft != null) EditorMode.SOURCE else EditorMode.EDIT,
                     sourceDraft = recovery.sourceDraft.orEmpty(),
@@ -518,7 +512,9 @@ class NoteEditorViewModel(
         val request = reduction.focusBlockId?.let { blockId ->
             EditorFocusRequest(blockId, reduction.focusOffset ?: 0, ++focusToken)
         }
+        val projected = explicitTitle == null && current.title == NotebookDocumentCodec.deriveTitle(current.blocks)
         mutableUiState.value = current.copy(
+            title = if (projected) NotebookDocumentCodec.deriveTitle(normalized) else current.title,
             blocks = normalized,
             body = NotebookDocumentCodec.serialize(normalized),
             outline = normalized.outline(),
@@ -578,7 +574,14 @@ class NoteEditorViewModel(
         dispatch(DocumentCommand.InsertBlock(afterBlockId, type, text = text, indent = indent))
     }
 
-    fun updateBlock(blockId: String, text: String) = dispatch(DocumentCommand.SetText(blockId, text))
+    fun updateBlock(blockId: String, text: String) {
+        val state = mutableUiState.value
+        val block = state.blocks.singleOrNull { it.id == blockId }
+        if (block?.text == text) return
+        val grouped = block != null && typing.continues(block, text, localEditSequence,
+            android.os.SystemClock.elapsedRealtime()) && undoStack.isNotEmpty() && redoStack.isEmpty()
+        dispatch(DocumentCommand.SetText(blockId, text), recordUndo = !grouped)
+    }
 
     fun changeBlockType(blockId: String, type: NoteBlockType) = dispatch(DocumentCommand.SetType(blockId, type))
 
@@ -621,28 +624,148 @@ class NoteEditorViewModel(
     fun insertReference(objectId: String, label: String?, afterBlockId: String? = null) =
         dispatch(DocumentCommand.InsertReference(afterBlockId, objectId, label))
 
-    internal suspend fun addLinkedDrawing(after: String?, label: String, sheets: List<String>): Boolean =
-        writeLinkedDrawing { version, verify ->
-            com.halo.app.di.ManualDependencyGraph.notebookDrawingLinks.create(noteId, version, after, label, sheets, verify)
-        }
+    internal val inserts = NoteInsertSession()
+    internal fun insertTarget() = NoteInsertTarget(mutableUiState.value, localEditSequence)
+    internal fun accepts(target: NoteInsertTarget): Boolean = target.accepts(mutableUiState.value, localEditSequence)
+    private var importJob: kotlinx.coroutines.Job? = null
 
-    internal suspend fun linkDrawing(after: String?, canvasId: String, nodeId: String, label: String): Boolean =
-        writeLinkedDrawing { version, verify ->
-            com.halo.app.di.ManualDependencyGraph.notebookDrawingLinks.insert(noteId, version, after, canvasId, nodeId, label, verify)
+    /** Never retain the Activity during a long file import or recognition pass. */
+    internal fun pickedImage(context: android.content.Context, uri: Uri?, scan: Boolean) {
+        val picker = if (scan) inserts.scan else inserts.image
+        val target = picker.value
+        picker.value = null
+        if (uri == null) return
+        if (target == null || !accepts(target) || inserts.importing.value) {
+            inserts.feedback.value = R.string.editor_insert_pick_again
+            return
         }
+        if (mutableUiState.value.blocks.size >= DocumentReducer.MAX_BLOCKS) {
+            inserts.feedback.value = R.string.editor_insert_limit
+            return
+        }
+        val app = context.applicationContext
+        inserts.importing.value = true
+        importJob = viewModelScope.launch {
+            var imported = false
+            try {
+                val image = checkNotNull(workspace).importForCanvas(uri)
+                imported = true
+                val text = if (scan) CanvasSketchOcr.recognizeNoteSource(app, image) else null
+                val before = mutableUiState.value.blocks
+                when {
+                    !accepts(target) -> inserts.feedback.value = R.string.editor_insert_inbox
+                    text == null -> insertReference(image.objectId.value, image.displayName, target.after)
+                    text.length > NoteScanDraft.MAX_CHARS -> inserts.feedback.value = R.string.editor_ocr_large
+                    else -> inserts.scanReview.value = NoteScanDraft(target, image, text)
+                }
+                if (!scan && before == mutableUiState.value.blocks && inserts.feedback.value == null)
+                    inserts.feedback.value = R.string.editor_insert_inbox
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                inserts.feedback.value = when {
+                    !imported -> R.string.editor_insert_error
+                    scan -> R.string.editor_insert_inbox_ocr
+                    else -> R.string.editor_insert_inbox
+                }
+            } finally {
+                inserts.importing.value = false
+            }
+        }
+    }
 
-    private suspend fun writeLinkedDrawing(write: suspend (Long, () -> Unit) -> NotebookDocument): Boolean {
+    internal fun applyScannedText(review: NoteScanDraft) {
+        if (inserts.scanReview.value !== review || review.busy.value || !review.ready() || !accepts(review.target)) return
+        val content = review.includedText()
+        val link = review.link.value
+        review.busy.value = true
+        viewModelScope.launch {
+            try {
+                val current = checkNotNull(workspace).getFile(review.source.objectId.value)
+                check(current != null && current.uri == review.source.uri && current.version == review.source.version)
+                check(inserts.scanReview.value === review && content == review.includedText() &&
+                    review.ready() && link == review.link.value && accepts(review.target))
+                val before = mutableUiState.value
+                val plan = scannedNoteInsert(before.blocks, review.target.after, content,
+                    if (link) current.objectId.value to current.displayName else null, newId)
+                dispatch(plan)
+                check(mutableUiState.value.blocks.size == before.blocks.size + content.size + (if (link) 1 else 0))
+                inserts.scanReview.value = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { review.failed.value = true }
+            finally { review.busy.value = false }
+        }
+    }
+
+    /** Seal the reviewed drawing before flushing. A rotation must not submit or attach it twice. */
+    internal fun saveDrawing(target: NoteInsertTarget, label: String, sheets: List<String>? = null,
+        canvasId: String? = null, nodeId: String? = null) {
+        if (inserts.saving.value) return
+        if (!accepts(target) || (sheets != null && target !== inserts.drawing.value) ||
+            (sheets == null && (target !== inserts.existingDrawing.value || canvasId == null || nodeId == null))) {
+            inserts.failed.value = true
+            return
+        }
+        inserts.saving.value = true
+        inserts.failed.value = false
+        viewModelScope.launch {
+            try {
+                val saved = writeLinkedDrawing(target) { version, verify ->
+                    val owner = com.halo.app.di.ManualDependencyGraph.notebookDrawingLinks
+                    if (sheets != null) owner.create(noteId, version, target.after, label, sheets, verify)
+                    else owner.insert(noteId, version, target.after, checkNotNull(canvasId), checkNotNull(nodeId), label, verify)
+                }
+                if (saved) inserts.clearDrawing() else inserts.failed.value = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                inserts.failed.value = true
+            } finally {
+                inserts.saving.value = false
+            }
+        }
+    }
+
+    internal fun keepDrawingSeparate(target: NoteInsertTarget, label: String, sheets: List<String>) {
+        if (inserts.saving.value || target !== inserts.drawing.value || !inserts.review.value ||
+            inserts.sheets !== sheets || sheets.isEmpty()) return
+        inserts.saving.value = true
+        inserts.separateFailed.value = false
+        viewModelScope.launch {
+            try {
+                val family = com.halo.app.di.ManualDependencyGraph.kidsPreferences
+                val authority = family.adultActionRevision()
+                val ink = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    sheets.filter { requireNotNull(com.halo.sdk.runtime.ink.InkCodec.decode(it)).strokes.isNotEmpty() }
+                }
+                val result = com.halo.app.di.ManualDependencyGraph.notebookDrawingLinks.keepSeparate(noteId, label, ink) {
+                    family.requireAdultAction(authority)
+                    check(target === inserts.drawing.value && inserts.sheets === sheets)
+                }
+                inserts.clearDrawing()
+                inserts.saved.value = result
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { inserts.separateFailed.value = true }
+            finally { inserts.saving.value = false }
+        }
+    }
+
+    private suspend fun writeLinkedDrawing(target: NoteInsertTarget, write: suspend (Long, () -> Unit) -> NotebookDocument): Boolean {
         val family = com.halo.app.di.ManualDependencyGraph.kidsPreferences
         val authority = family.adultActionRevision()
         if (!flushBeforeStudy()) return false
         return commitMutex.withLock {
             val before = mutableUiState.value
-            if (!before.isEditable || before.mode != EditorMode.EDIT || before.status != SaveStatus.SAVED) return@withLock false
-            val changed = write(revision) { family.requireAdultAction(authority) }
+            if (!accepts(target) || before.status != SaveStatus.SAVED) return@withLock false
+            val changed = write(revision) {
+                family.requireAdultAction(authority)
+                check(accepts(target))
+            }
             pushUndo(before.blocks)
             revision = changed.revision
             mutableUiState.value = before.copy(title = changed.title, blocks = changed.blocks,
                 body = NotebookDocumentCodec.serialize(changed.blocks), revision = changed.revision,
+                outline = changed.blocks.outline(), focusRequest = null,
                 selection = null, status = SaveStatus.SAVED, canUndo = true, canRedo = false)
             recomputeUnlinkedReferences()
             true
@@ -675,9 +798,13 @@ class NoteEditorViewModel(
     }
 
     fun renameTitle(title: String) {
+        val current = mutableUiState.value
+        if (!current.isEditable || current.title == title) return
+        if (document != null) pushUndo(current.blocks)
         explicitTitle = title
         localEditSequence += 1
-        mutableUiState.value = mutableUiState.value.copy(title = title, status = SaveStatus.SAVING)
+        mutableUiState.value = current.copy(title = title, status = SaveStatus.SAVING,
+            canUndo = undoStack.isNotEmpty(), canRedo = false)
         scheduleDraft(mutableUiState.value.blocks, revision)
         scheduleCommit()
     }
@@ -688,13 +815,107 @@ class NoteEditorViewModel(
         mutableUiState.value = mutableUiState.value.copy(selection = selection)
     }
 
+    internal fun insertReviewed(expected: NoteEditorUiState, plan: NoteInsertion): Boolean {
+        val current = mutableUiState.value
+        if (document == null || !current.canReplaceMatches || current.status != SaveStatus.SAVED ||
+            current.blocks != expected.blocks || current.blocks != plan.blocks || current.selection != expected.selection ||
+            current.revision != expected.revision || current.recoveryPending || current.recoveryCandidate != null) return false
+        dispatch(plan.command(newId))
+        val next = mutableUiState.value.blocks.firstOrNull { block -> current.blocks.none { it.id == block.id } }
+            ?: return false
+        if (plan.marker != null) {
+            val end = plan.offset + plan.marker.length
+            restoreTextRange(DocumentSelection(plan.anchor, end, end))
+        } else restoreTextRange(DocumentSelection(next.id, 0, next.text.length))
+        return true
+    }
+
+    internal fun applyDictation(expected: NoteEditorUiState, spoken: String): Boolean {
+        val current = mutableUiState.value
+        if (!current.canReplaceMatches || current.status !in setOf(SaveStatus.SAVED, SaveStatus.SAVING) ||
+            current.blocks != expected.blocks || current.selection != expected.selection ||
+            current.revision != expected.revision || spoken.isBlank()) return false
+        val selection = current.selection
+        if (selection == null) {
+            insertBlock(current.blocks.lastOrNull()?.id, text = spoken)
+        } else {
+            val block = current.blocks.firstOrNull { it.id == selection.blockId } ?: return false
+            if (block.isPendingDeletion() || block.type == NoteBlockType.REFERENCE || block.type == NoteBlockType.DIVIDER) return false
+            val range = selection.normalized(block.text.length)
+            val text = block.text.replaceRange(range.start, range.end, spoken)
+            if (text.length > 12000) return false
+            dispatch(DocumentCommand.SetText(block.id, text))
+            val end = range.start + spoken.length
+            restoreTextRange(range.copy(start = end, end = end))
+        }
+        return true
+    }
+
+    internal fun selectedPassage(): com.halo.app.data.notebook.NotePassage? {
+        val state = mutableUiState.value
+        if (document == null || state.conflict != null || state.mode != EditorMode.EDIT ||
+            state.recoveryPending || state.recoveryCandidate != null || state.isGenerating ||
+            state.status !in setOf(SaveStatus.SAVING, SaveStatus.SAVED)) return null
+        val selection = state.selection ?: return null
+        val block = state.blocks.firstOrNull { it.id == selection.blockId } ?: return null
+        return runCatching { com.halo.app.data.notebook.NotePassage(noteId, state.revision, block,
+            selection.normalized(block.text.length)) }.getOrNull()
+    }
+
+    internal suspend fun destinationVersion(id: String) = canvasOwner?.currentVersion(id)
+
+    internal suspend fun copyPassage(
+        selected: com.halo.app.data.notebook.NotePassage, destination: String?, version: String?, title: String?,
+        verify: () -> Unit,
+    ): com.halo.app.data.notebook.CanvasPassageReceipt {
+        val owner = requireNotNull(canvasOwner)
+        val source = requireNotNull(document)
+        val initial = mutableUiState.value
+        check(selectedPassage() == selected && initial.status == SaveStatus.SAVED)
+        // The guard can run on a Room thread. Compare immutable UI snapshots there.
+        return owner.placeNotePassage(source, selected, destination, version, title) {
+            verify()
+            val current = mutableUiState.value
+            check(current.status == SaveStatus.SAVED && current.mode == EditorMode.EDIT &&
+                current.conflict == null && !current.isGenerating && current.revision == initial.revision &&
+                current.selection == initial.selection && current.blocks == initial.blocks) { "Source changed" }
+        }
+    }
+
+    internal fun cleanupTarget(): NoteCleanupTarget? {
+        val state = mutableUiState.value
+        if (document == null || !state.canReplaceMatches || state.status !in setOf(SaveStatus.SAVED, SaveStatus.SAVING) ||
+            state.recoveryCandidate != null || state.recoveryPending) return null
+        val selection = state.selection ?: return null
+        val block = state.blocks.firstOrNull { it.id == selection.blockId } ?: return null
+        if (!block.canCleanText() || selection.start !in 0..block.text.length || selection.end !in 0..block.text.length) return null
+        return NoteCleanupTarget(noteId, state.revision, localEditSequence, block, selection.normalized(block.text.length))
+    }
+
+    internal fun applyCleanup(target: NoteCleanupTarget, kind: NoteCleanup): Boolean {
+        if (target != cleanupTarget() || mutableUiState.value.status != SaveStatus.SAVED) return false
+        val replacement = target.block.cleanup(target.range, kind) ?: return false
+        if (replacement.text == target.block.text) return false
+        dispatch(DocumentCommand.SetText(target.block.id, replacement.text))
+        restoreTextRange(replacement.selection)
+        return true
+    }
+
+    private fun restoreTextRange(range: DocumentSelection) {
+        val state = mutableUiState.value
+        val block = state.blocks.firstOrNull { it.id == range.blockId && !it.isPendingDeletion() } ?: return
+        val selected = range.normalized(block.text.length)
+        mutableUiState.value = state.copy(selection = selected, focusRequest =
+            EditorFocusRequest(block.id, selected.start, ++focusToken, selected.end))
+    }
+
     fun toggleInlineStyle(style: InlineStyle) {
         val state = mutableUiState.value
         val selection = state.selection ?: return
         val block = state.blocks.firstOrNull { it.id == selection.blockId } ?: return
         val edit = InlineFormatting.toggle(block, selection, style)
         dispatch(DocumentCommand.SetText(block.id, edit.text))
-        setSelection(edit.selection)
+        restoreTextRange(edit.selection)
     }
 
     fun insertLink(url: String) {
@@ -703,7 +924,7 @@ class NoteEditorViewModel(
         val block = state.blocks.firstOrNull { it.id == selection.blockId } ?: return
         val edit = InlineFormatting.link(block, selection, url)
         dispatch(DocumentCommand.SetText(block.id, edit.text))
-        setSelection(edit.selection)
+        restoreTextRange(edit.selection)
     }
 
     /** Selection-scoped block command used by the selection toolbar. */
@@ -715,31 +936,76 @@ class NoteEditorViewModel(
 
     // ---- undo / redo --------------------------------------------------------------------------
 
+    internal fun openHistory() {
+        val state = mutableUiState.value
+        if (!state.canCompare || document == null) return
+        typing.reset()
+        historyReview.value = NoteHistoryReview(state, localEditSequence, undoStack.reversed(), checkpoint)
+    }
+
+    internal fun matchesHistory(review: NoteHistoryReview) =
+        historyReview.value === review && review.current(mutableUiState.value, localEditSequence)
+
+    internal fun markHistory(review: NoteHistoryReview, clear: Boolean) {
+        if (!matchesHistory(review)) return
+        checkpoint = if (clear) null else review.current
+        typing.reset()
+        historyReview.value = null
+    }
+
+    internal fun restoreHistory(review: NoteHistoryReview): Boolean {
+        if (!matchesHistory(review) || !review.restore || review.other) return false
+        val selected = review.restored() ?: return false
+        val old = review.earlier ?: return false
+        if (old !== checkpoint && undoStack.none { it === old }) return false
+        val current = mutableUiState.value
+        pushUndo(current.blocks)
+        historyReview.value = null
+        applyHistorySnapshot(selected)
+        return true
+    }
+
+    internal fun compareSaved(id: String): Flow<NotebookDocument?> =
+        if (id == noteId || id !in knownObjectIds) flowOf(null)
+        else document?.observeForComparison(id) ?: flowOf(null)
+
+    private fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        typing.reset()
+        checkpoint = null
+    }
+
     private fun pushUndo(blocks: List<NoteBlock>) {
         val current = mutableUiState.value
-        undoStack.addLast(EditorHistory(blocks, current.pageSettings, current.selection))
+        undoStack.addLast(NoteEditState(blocks, current.pageSettings, current.selection, current.title))
         while (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
         redoStack.clear()
     }
 
     fun undo() {
-        val previous = undoStack.removeLastOrNull() ?: return
         val current = mutableUiState.value
-        redoStack.addLast(EditorHistory(current.blocks, current.pageSettings, current.selection))
+        if (!current.canChangeHistory) return
+        val previous = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(current.editState())
         applyHistorySnapshot(previous)
     }
 
     fun redo() {
-        val next = redoStack.removeLastOrNull() ?: return
         val current = mutableUiState.value
-        undoStack.addLast(EditorHistory(current.blocks, current.pageSettings, current.selection))
+        if (!current.canChangeHistory) return
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(current.editState())
         applyHistorySnapshot(next)
     }
 
-    private fun applyHistorySnapshot(snapshot: EditorHistory) {
+    private fun applyHistorySnapshot(snapshot: NoteEditState) {
+        typing.reset()
         localEditSequence += 1
         val normalized = DocumentReducer.normalize(snapshot.blocks)
+        explicitTitle = snapshot.title
         mutableUiState.value = mutableUiState.value.copy(
+            title = snapshot.title,
             blocks = normalized,
             selection = snapshot.selection?.let { selection ->
                 normalized.firstOrNull { it.id == selection.blockId && !it.isPendingDeletion() }
@@ -754,6 +1020,8 @@ class NoteEditorViewModel(
             canRedo = redoStack.isNotEmpty(),
             notice = null,
         )
+        recomputeUnlinkedReferences()
+        if (mutableUiState.value.mode == EditorMode.EDIT) mutableUiState.value.selection?.let(::restoreTextRange)
         scheduleDraft(normalized, revision)
         scheduleCommit()
     }
@@ -824,11 +1092,11 @@ class NoteEditorViewModel(
     // ---- find and replace ---------------------------------------------------------------------
 
     fun setFindQuery(query: String) {
-        mutableUiState.value = mutableUiState.value.copy(findQuery = query, activeMatchIndex = 0)
+        mutableUiState.value = mutableUiState.value.copy(findQuery = query.take(512).dropLastWhile { it.isHighSurrogate() }, activeMatchIndex = 0)
     }
 
     fun setReplaceText(text: String) {
-        mutableUiState.value = mutableUiState.value.copy(replaceText = text)
+        mutableUiState.value = mutableUiState.value.copy(replaceText = text.take(12000).dropLastWhile { it.isHighSurrogate() })
     }
 
     fun findNext() = rotateMatch(1)
@@ -842,22 +1110,63 @@ class NoteEditorViewModel(
         mutableUiState.value = state.copy(activeMatchIndex = index)
     }
 
+    internal fun setFindOptions(options: NoteFindOptions) {
+        val current = mutableUiState.value
+        if (!options.current(current.blocks)) return
+        mutableUiState.value = current.copy(findOptions = options, activeMatchIndex = 0)
+    }
+
+    internal fun findSelection(limitToSelection: Boolean) {
+        val state = mutableUiState.value
+        val range = state.selection ?: return
+        val block = state.blocks.singleOrNull { it.id == range.blockId && !it.isPendingDeletion() } ?: return
+        val exact = range.normalized(block.text.length).takeUnless { it.isEmpty } ?: return
+        if (limitToSelection) setFindOptions(state.findOptions.copy(scope = exact, source = block.text))
+        else {
+            setFindOptions(state.findOptions.clearScope())
+            if (exact.end - exact.start <= 512) setFindQuery(block.text.substring(exact.start, exact.end))
+        }
+    }
+
+    internal fun replaceReviewed(expected: NoteEditorUiState, hits: List<DocumentSelection>): Boolean {
+        val state = mutableUiState.value
+        if (!state.canReplaceMatches || !state.canFindInDocument || state.revision != expected.revision ||
+            state.blocks != expected.blocks || state.findQuery != expected.findQuery ||
+            state.replaceText != expected.replaceText || state.findOptions != expected.findOptions ||
+            !state.findOptions.current(state.blocks) || hits.isEmpty() || hits.size > DocumentSearch.REVIEW_LIMIT) return false
+        val selected = hits.toSet()
+        if (selected.size != hits.size || state.matches.filter { it in selected } != hits) return false
+        val edit = DocumentSearch.prepare(state.blocks, hits, state.replaceText) ?: return false
+        if (edit.blocks == state.blocks) { findNext(); return true }
+        val first = edit.ranges.getValue(hits.first())
+        val pinned = state.findOptions.scope
+        val options = if (pinned == null) state.findOptions else {
+            val text = edit.blocks.single { it.id == pinned.blockId }.text
+            state.findOptions.copy(source = text, scope = pinned.copy(end = pinned.end + text.length -
+                requireNotNull(state.findOptions.source).length))
+        }
+        dispatch(DocumentCommand.ReplaceAll(edit.blocks))
+        val next = mutableUiState.value.copy(findOptions = options, activeMatchIndex = 0,
+            selection = options.scope ?: first)
+        val index = if (hits.size == 1) {
+            val order = state.blocks.mapIndexed { i, block -> block.id to i }.toMap()
+            next.matches.indexOfFirst { match ->
+                if (match.blockId == first.blockId) match.start >= first.end
+                else order.getValue(match.blockId) > order.getValue(first.blockId)
+            }.coerceAtLeast(0)
+        } else 0
+        mutableUiState.value = next.copy(activeMatchIndex = index)
+        return true
+    }
+
     fun replaceActiveMatch() {
         val state = mutableUiState.value
-        if (!state.canReplaceMatches) return
-        val match = state.currentMatch ?: return
-        val block = state.blocks.firstOrNull { it.id == match.blockId } ?: return
-        val range = match.normalized(block.text.length)
-        val next = block.text.replaceRange(range.start, range.end, state.replaceText)
-        dispatch(DocumentCommand.SetText(block.id, next))
+        state.currentMatch?.let { replaceReviewed(state, listOf(it)) }
     }
 
     fun replaceAllMatches() {
         val state = mutableUiState.value
-        if (!state.canReplaceMatches || state.findQuery.isBlank() || state.matches.isEmpty()) return
-        val replaced = DocumentSearch.replaceAll(state.blocks, state.findQuery, state.replaceText)
-        dispatch(DocumentCommand.ReplaceAll(replaced))
-        setFindQuery(state.findQuery)
+        replaceReviewed(state, state.matches)
     }
 
     fun consumeFocusRequest(token: Long) {
@@ -882,32 +1191,97 @@ class NoteEditorViewModel(
     }
 
     /** Keep the local unsaved blocks and overwrite the stored document at its current revision. */
-    fun keepLocalOnConflict() {
-        viewModelScope.launch {
-            val documents = document ?: return@launch
-            val stored = documents.load(noteId) ?: return@launch
-            revision = stored.revision
-            mutableUiState.value = mutableUiState.value.copy(conflict = null, status = SaveStatus.SAVING)
-            scheduleDraft(mutableUiState.value.blocks, stored.revision)
-            commitNow()
-        }
-    }
+    fun keepLocalOnConflict() = resolveConflict(keepMine = true)
 
-    /** Abandon local blocks and take the stored revision. */
-    fun useStoredOnConflict() {
+    fun useStoredOnConflict() = resolveConflict(keepMine = false)
+
+    /** Never treat a second writer's newer change as the version that the user reviewed. */
+    internal fun combineOnConflict(plan: NoteMergePlan) = resolveConflict(keepMine = true, merge = plan)
+
+    private fun resolveConflict(keepMine: Boolean, merge: NoteMergePlan? = null) {
+        val expected = mutableUiState.value.conflict ?: return
+        val sequence = localEditSequence
         viewModelScope.launch {
             val documents = document ?: return@launch
-            val stored = documents.load(noteId) ?: return@launch
-            documents.discardRecovery(noteId)
-            undoStack.clear()
-            redoStack.clear()
-            revision = stored.revision
-            committedEditSequence = localEditSequence
-            explicitTitle = null
-            mutableUiState.value = mutableUiState.value.copy(pageSettings = stored.pageSettings)
-            publishBlocks(stored.blocks, stored.title, stored.lifecycle, stored.revision, SaveStatus.SAVED)
-            mutableUiState.value = mutableUiState.value.copy(conflict = null, recoveryPending = false, draftKept = false,
-                mode = EditorMode.EDIT, sourceDraft = "", notice = "Loaded the stored version")
+            try {
+                commitMutex.withLock {
+                    draftJob?.join()
+                    val stored = documents.load(noteId)
+                    val current = mutableUiState.value
+                    if (current.conflict != expected || sequence != localEditSequence) return@withLock
+                    if (stored == null || !stored.isWritable) {
+                        mutableUiState.value = current.copy(
+                            status = if (stored == null) SaveStatus.MISSING else SaveStatus.TRASHED, conflict = null)
+                        return@withLock
+                    }
+                    if (stored.revision != expected.storedRevision || stored.blocks != expected.storedBlocks ||
+                        stored.title != expected.storedTitle || stored.pageSettings != expected.storedPage) {
+                        mutableUiState.value = current.copy(status = SaveStatus.CONFLICT, conflict = DocumentConflict(
+                            stored.revision, stored.blocks, System.currentTimeMillis(), stored.title, stored.pageSettings))
+                        return@withLock
+                    }
+                    if (merge != null) {
+                        val result = merge.reviewed(current) ?: return@withLock
+                        clearHistory()
+                        undoStack.addLast(NoteEditState(stored.blocks, stored.pageSettings, current.selection, stored.title))
+                        revision = stored.revision
+                        reviewedVersion = stored
+                        explicitTitle = result.title
+                        localEditSequence++
+                        val selected = current.selection?.let { range ->
+                            result.blocks.firstOrNull { it.id == range.blockId && !it.isPendingDeletion() }
+                                ?.let { range.normalized(it.text.length) }
+                        }
+                        mutableUiState.value = current.copy(pageSettings = result.page, mode = EditorMode.EDIT,
+                            sourceDraft = "", selection = selected, focusRequest = null,
+                            recoveryPending = false, notice = null)
+                        publishBlocks(result.blocks, result.title, stored.lifecycle, revision, SaveStatus.SAVING)
+                        selected?.let(::restoreTextRange)
+                        scheduleDraft(result.blocks, revision)
+                        drainCommitsLocked()
+                    } else if (keepMine) {
+                        reviewedVersion = stored
+                        revision = stored.revision
+                        mutableUiState.value = current.copy(conflict = null, status = SaveStatus.SAVING, revision = revision)
+                        scheduleDraft(current.blocks, revision)
+                        // A raw source draft remains a draft until the explicit source Apply.
+                        if (current.sourceDirty) {
+                            draftJob?.join()
+                            if (!mutableUiState.value.draftKept && sequence == localEditSequence) {
+                                mutableUiState.value = mutableUiState.value.copy(status = SaveStatus.FAILED)
+                            }
+                        } else {
+                            drainCommitsLocked()
+                        }
+                    } else {
+                        documents.discardRecovery(noteId)
+                        if (sequence != localEditSequence || mutableUiState.value.conflict != expected) {
+                            scheduleDraft(mutableUiState.value.blocks, revision)
+                            return@withLock
+                        }
+                        clearHistory()
+                        revision = stored.revision
+                        committedEditSequence = localEditSequence
+                        explicitTitle = null
+                        reviewedVersion = null
+                        mutableUiState.value = current.copy(pageSettings = stored.pageSettings)
+                        publishBlocks(stored.blocks, stored.title, stored.lifecycle, stored.revision, SaveStatus.SAVED)
+                        val selected = current.selection?.let { range ->
+                            stored.blocks.firstOrNull { it.id == range.blockId && !it.isPendingDeletion() }
+                                ?.let { range.normalized(it.text.length) }
+                        }
+                        mutableUiState.value = mutableUiState.value.copy(conflict = null, recoveryPending = false, draftKept = false,
+                            mode = EditorMode.EDIT, sourceDraft = "", selection = selected, focusRequest = null,
+                            notice = "Loaded the stored version")
+                        selected?.let(::restoreTextRange)
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                val current = mutableUiState.value
+                mutableUiState.value = current.copy(status = if (current.conflict != null) SaveStatus.CONFLICT else SaveStatus.FAILED,
+                    notice = "Could not save this note. Try again.")
+            }
         }
     }
 
@@ -923,7 +1297,7 @@ class NoteEditorViewModel(
     }
 
     fun clearNotice() {
-        mutableUiState.value = mutableUiState.value.copy(notice = null, proposalError = null)
+        mutableUiState.value = mutableUiState.value.copy(notice = null)
     }
 
     // ---- attachments ---------------------------------------------------------------------------
@@ -961,154 +1335,121 @@ class NoteEditorViewModel(
      * Every AI action produces an attributable proposal bound to the revision and selection it was
      * generated from. Nothing is applied until the learner accepts it.
      */
-    fun requestAssistance(operation: DocumentOperation) {
+    internal suspend fun draftRoute(): DraftRoute = draftRoute(listOf(noteId), permitsAi, allowCloudSharing)
+
+    fun requestAssistance(operation: DocumentOperation) = generateDraft(operation, replacing = false)
+
+    private fun generateDraft(operation: DocumentOperation, replacing: Boolean) {
         val state = mutableUiState.value
-        if (state.isGenerating) return
+        if (state.isGenerating || assistance.saving) return
+        if (state.proposal != null && !replacing) {
+            assistance.visible = true
+            return
+        }
         val router = aiProviderRouter
-        if (router == null) {
-            mutableUiState.value = state.copy(proposalError = "No AI provider is available")
+        if (router == null || document == null) {
+            assistance.error = R.string.editor_ai_failed
             return
         }
-        val selection = state.selection
-        val selectionText = selection?.let { sel ->
-            val block = state.blocks.firstOrNull { it.id == sel.blockId } ?: return@let null
-            val range = sel.normalized(block.text.length)
-            block.text.substring(range.start, range.end)
-        }.orEmpty()
-        if (operation.placement == ProposalPlacement.REPLACE_SELECTION && selectionText.isBlank()) {
-            mutableUiState.value = state.copy(proposalError = "Select the passage you want to replace first")
-            return
-        }
-        val source = when (operation) {
-            DocumentOperation.REWRITE, DocumentOperation.EXPLAIN, DocumentOperation.TRANSLATE,
-            DocumentOperation.TURN_INTO_TASKS, DocumentOperation.STUDY_QUESTIONS ->
-                selectionText.ifBlank { state.body }
-            else -> state.body
-        }
-        if (source.isBlank()) {
-            mutableUiState.value = state.copy(proposalError = "Select some text first")
-            return
-        }
-        val baseRevision = revision
-        val anchors = selection?.copy() ?: DocumentSelection(
-            state.blocks.firstOrNull()?.id.orEmpty(),
-            0,
-            state.blocks.firstOrNull()?.text?.length ?: 0,
-        )
-        assistJob?.cancel()
+        val sequence = localEditSequence
+        val generation = ++assistGeneration
+        assistance.error = null
+        mutableUiState.value = state.copy(isGenerating = true)
         assistJob = viewModelScope.launch {
-            mutableUiState.value = mutableUiState.value.copy(isGenerating = true, proposalError = null)
+            fun fail(message: Int) {
+                if (assistGeneration == generation) assistance.error = message
+            }
             try {
-                val request = AiRequest(text = buildPrompt(operation, source), toolUseMode = com.halo.sdk.provider.ToolUseMode.NONE)
-                val workload = com.halo.sdk.provider.AiWorkloadSpec(
-                    kind = com.halo.sdk.provider.AiWorkloadKind.DOCUMENT_CONTEXT,
-                    requiredCapabilities = setOf(com.halo.sdk.provider.AiCapability.TEXT),
-                    allowRemote = allowCloudSharing(),
-                )
-                val result = router.execute(request, workload, AiContext.EMPTY)
-                val text = result.text.trim()
-                if (text.isEmpty()) {
-                    mutableUiState.value = mutableUiState.value.copy(
-                        isGenerating = false,
-                        proposalError = "Halo returned an empty response",
-                    )
-                    return@launch
+                if (!flushBeforeStudy()) return@launch fail(R.string.editor_ai_not_ready)
+                val saved = mutableUiState.value
+                if (generation != assistGeneration) return@launch
+                if (sequence != localEditSequence || saved.selection != state.selection || saved.blocks != state.blocks ||
+                    saved.title != state.title || saved.pageSettings != state.pageSettings) {
+                    return@launch fail(R.string.editor_ai_not_ready)
                 }
-                // Keep the generated text as a separate, revision-bound draft
-                // even when the note changed during inference. The editor shows
-                // "Write it again" instead of Apply; Save as new note remains
-                // possible. No generated content is silently written to the note.
+                val source = NoteDraftSource.capture(saved, sequence, operation)
+                    ?: return@launch fail(R.string.editor_ai_select)
+                val answer = requestEditorDraft(router, buildPrompt(operation, source.text), listOf(noteId),
+                    cloud = { !assistance.localOnly && allowCloudSharing() }, permits = permitsAi,
+                    current = { generation == assistGeneration && source.current(mutableUiState.value, localEditSequence) })
+                if (generation != assistGeneration) return@launch
+                val text = answer.text
+                assistance.credit = answer.credit
+                if (answer.credit.local) assistance.localOnly = true
+                // Regeneration replaces the previous draft only when a complete new draft is ready.
+                assistance.source = source
                 mutableUiState.value = mutableUiState.value.copy(
-                    isGenerating = false,
                     proposal = DocumentProposal(
-                        id = newId(),
-                        operation = operation,
-                        baseRevision = baseRevision,
-                        blockId = anchors.blockId.takeIf { it.isNotBlank() },
-                        selectionStart = anchors.start,
-                        selectionEnd = anchors.end,
-                        content = text,
-                        generationId = newId(),
-                        sourceObjectIds = listOf(noteId),
-                        createdAt = System.currentTimeMillis(),
-                    ),
+                        id = newId(), operation = operation, baseRevision = source.revision,
+                        blockId = source.anchor, selectionStart = source.range?.start ?: 0,
+                        selectionEnd = source.range?.end ?: 0, content = text,
+                        generationId = newId(), sourceObjectIds = listOf(noteId), createdAt = System.currentTimeMillis(),
+                    )
                 )
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                mutableUiState.value = mutableUiState.value.copy(
-                    isGenerating = false,
-                    proposalError = "Assistance failed",
-                )
+                assistance.visible = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (issue: DraftUnavailable) {
+                fail(issue.reason)
+            } catch (_: Exception) {
+                fail(R.string.editor_ai_failed)
+            } finally {
+                if (generation == assistGeneration) mutableUiState.value = mutableUiState.value.copy(isGenerating = false)
             }
         }
     }
 
-    /** Accept the proposal. Revision checked, transactional and undoable. */
+    internal fun draftIsCurrent(state: NoteEditorUiState) =
+        state.proposal?.isStale(revision) == false && assistance.source?.current(state, localEditSequence) == true
+
     fun applyProposal() {
         val state = mutableUiState.value
+        if (state.isGenerating || assistance.saving || !draftIsCurrent(state)) return
         val proposal = state.proposal ?: return
-        if (proposal.isStale(revision)) {
-            mutableUiState.value = state.copy(
-                proposalError = "Your note changed. Ask halo to write the draft again.",
-            )
+        val source = assistance.source ?: return
+        val command = source.command(proposal.content) ?: return
+        val before = localEditSequence
+        dispatch(command)
+        if (localEditSequence == before) {
+            assistance.error = R.string.editor_ai_no_change
             return
         }
-        val block = proposal.blockId?.let { id -> state.blocks.firstOrNull { it.id == id } }
-        val literal = state.blocks.singleOrNull()?.takeIf { it.type == NoteBlockType.CODE &&
-            com.halo.app.data.workspace.WorkspaceTextFormat.fromLanguage(it.language) != null }
-        if (literal != null && proposal.operation.placement != ProposalPlacement.REPLACE_SELECTION) {
-            val separator = if (literal.text.isEmpty() || literal.text.endsWith('\n')) "" else "\n"
-            dispatch(DocumentCommand.SetText(literal.id, literal.text + separator + proposal.content))
-        } else when (proposal.operation.placement) {
-            ProposalPlacement.REPLACE_SELECTION -> {
-                if (block == null) {
-                    mutableUiState.value = state.copy(proposalError = "The selected passage no longer exists")
-                    return
-                }
-                val range = DocumentSelection(block.id, proposal.selectionStart, proposal.selectionEnd)
-                    .normalized(block.text.length)
-                val replaced = block.text.replaceRange(range.start, range.end, proposal.content)
-                dispatch(DocumentCommand.SetText(block.id, replaced))
-            }
-            ProposalPlacement.INSERT_BELOW ->
-                dispatch(DocumentCommand.InsertBlock(proposal.blockId, NoteBlockType.PARAGRAPH, proposal.content))
-            ProposalPlacement.APPEND_AT_END ->
-                dispatch(
-                    DocumentCommand.InsertBlock(state.blocks.lastOrNull()?.id, NoteBlockType.PARAGRAPH, proposal.content)
-                )
+        if (source.placement == ProposalPlacement.REPLACE_SELECTION) {
+            source.range?.let { restoreTextRange(it.copy(end = it.start + proposal.content.length)) }
         }
-        mutableUiState.value = mutableUiState.value.copy(proposal = null, appliedDraftEvent = mutableUiState.value.appliedDraftEvent + 1L, notice = "Draft applied to your note. You can undo this change.")
+        assistance.close()
+        mutableUiState.value = mutableUiState.value.copy(proposal = null,
+            appliedDraftEvent = mutableUiState.value.appliedDraftEvent + 1L,
+            notice = "Draft applied to your note. You can undo this change.")
     }
 
     fun discardProposal() {
-        mutableUiState.value = mutableUiState.value.copy(proposal = null, proposalError = null)
+        if (assistance.saving || mutableUiState.value.isGenerating) return
+        assistance.close()
+        mutableUiState.value = mutableUiState.value.copy(proposal = null)
     }
 
-    /** Keep the generation as its own note instead of touching this document. */
     fun saveProposalAsNewNote() {
-        val proposal = mutableUiState.value.proposal ?: return
+        val state = mutableUiState.value
+        val proposal = state.proposal ?: return
+        val documents = document ?: return
+        if (state.isGenerating || assistance.saving || proposal.content.isBlank()) return
+        assistance.saving = true
+        assistance.error = null
         viewModelScope.launch {
             try {
-                val created = useCases.createNote(proposal.content)
-                document?.let { documents ->
-                    documents.ensureDocument(created.id, proposal.content)
-                }
-                // Only acknowledge success after both the note and its editor
-                // document are durably created. The original note is untouched.
+                documents.createReviewedText(proposal.content) { body -> useCases.createNote(body).id }
+                assistance.close()
                 mutableUiState.value = mutableUiState.value.copy(
-                    proposal = null,
-                    proposalError = null,
-                    notice = "Saved as a new note",
+                    proposal = null, notice = "Saved as a new note",
                 )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // An interrupted multi-store write may have saved part of the
-                // document; do not erase the proposal or invent a success.
-                mutableUiState.value = mutableUiState.value.copy(
-                    proposalError = "Could not finish saving. Check Notebook before retrying.",
-                )
+                // A failed Room transaction rolled back the new note and all of its blocks.
+                assistance.error = R.string.editor_ai_save_failed
+            } finally {
+                assistance.saving = false
             }
         }
     }
@@ -1130,7 +1471,7 @@ class NoteEditorViewModel(
         )
         appendLine("Reply with the replacement text only, in plain text.")
         appendLine("<note>")
-        appendLine(source.take(12_000))
+        appendLine(source)
         appendLine("</note>")
     }
 
@@ -1266,6 +1607,10 @@ class NoteEditorViewModel(
         if (mutableUiState.value.status == SaveStatus.SAVED && localEditSequence == committedEditSequence) {
             return@withLock
         }
+        drainCommitsLocked()
+    }
+
+    private suspend fun drainCommitsLocked() {
         commitInFlight = true
         try {
             var pass = 0
@@ -1289,6 +1634,10 @@ class NoteEditorViewModel(
         // sequence and is therefore never acknowledged by this commit.
         draftJob?.join()
         val snapshot = mutableUiState.value
+        if (snapshot.conflict != null) {
+            mutableUiState.value = snapshot.copy(status = SaveStatus.CONFLICT)
+            return false
+        }
         if (snapshot.status == SaveStatus.MISSING || snapshot.status == SaveStatus.TRASHED || snapshot.sourceDirty) return false
         val acknowledged = draftSequence
         val sequenceAtCommit = localEditSequence
@@ -1300,11 +1649,14 @@ class NoteEditorViewModel(
                 title = explicitTitle,
                 acknowledgeDraftSequence = acknowledged,
                 pageSettings = snapshot.pageSettings,
+                reviewedVersion = reviewedVersion,
             )
         ) {
             is CommitOutcome.Committed -> {
                 revision = outcome.revision
                 committedEditSequence = sequenceAtCommit
+                reviewedVersion = null
+                if (localEditSequence == sequenceAtCommit) explicitTitle = null
                 val editedDuringCommit = localEditSequence != sequenceAtCommit || commitAgainRequested
                 mutableUiState.value = mutableUiState.value.copy(
                     status = if (editedDuringCommit) SaveStatus.SAVING else SaveStatus.SAVED,
@@ -1318,7 +1670,8 @@ class NoteEditorViewModel(
                 mutableUiState.value = mutableUiState.value.copy(
                     status = SaveStatus.CONFLICT,
                     conflict = DocumentConflict(
-                        storedRevision = outcome.storedRevision,
+                        storedRevision = stored?.revision ?: outcome.storedRevision,
+                        storedTitle = stored?.title.orEmpty(), storedPage = stored?.pageSettings,
                         storedBlocks = stored?.blocks.orEmpty(),
                         detectedAtEpochMs = System.currentTimeMillis(),
                     ),
@@ -1369,6 +1722,14 @@ class NoteEditorViewModel(
     }
 
     suspend fun keepBeforeLeaving(): Boolean {
+        if (assistance.saving) return false
+        if (mutableUiState.value.proposal != null && mutableUiState.value.status != SaveStatus.MISSING) {
+            assistance.visible = true
+            return false
+        }
+        if (mutableUiState.value.isGenerating) cancelAssistance()
+        importJob?.join()
+        if (inserts.feedback.value != null || inserts.scanReview.value != null || inserts.saving.value || inserts.importing.value) return false
         val current = mutableUiState.value
         if (current.sourceDirty) {
             if (!current.draftKept) scheduleDraft(current.blocks, revision)
@@ -1458,6 +1819,8 @@ class NoteEditorViewModel(
         private val study: StudyUseCases? = null,
         private val structuredResults: NotebookStructuredResults? = null,
         private val imageService: com.halo.app.ai.WorkspaceImageService? = null,
+        private val canvasOwner: com.halo.app.data.notebook.NotebookCanvasRepository? = null,
+        private val permitsAi: suspend (String, Boolean) -> Boolean = { _, _ -> false },
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -1466,6 +1829,8 @@ class NoteEditorViewModel(
                 study = study,
                 structuredResults = structuredResults,
                 imageService = imageService,
+                canvasOwner = canvasOwner,
+                permitsAi = permitsAi,
             ) as T
     }
 

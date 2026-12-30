@@ -4,6 +4,8 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,12 +64,16 @@ internal fun CanvasBoardModeSwitch(
     onFind: (() -> Unit)?,
     onFit: (() -> Unit)?,
     onUndo: (() -> Unit)?,
+    onRedo: (() -> Unit)? = null,
+    onInspect: (() -> Unit)? = null,
+    onPresent: (() -> Unit)? = null,
+    onNavigation: (() -> Unit)? = null,
     onSelect: (Boolean) -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val buttons = listOfNotNull(onFind, onFit, onUndo).size
+    val buttons = listOfNotNull(onFind, onFit, onUndo, onRedo, onInspect, onPresent, onNavigation).size
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        val separate = maxWidth - (buttons * 48).dp < 174.dp * fontScale
+        val separate = maxWidth - (minOf(2, buttons) * 48).dp < 158.dp * fontScale
         val modes: @Composable (Modifier) -> Unit = { modifier ->
             Row(modifier.selectableGroup().background(MaterialTheme.colorScheme.surfaceContainerHigh,
                 RoundedCornerShape(16.dp)).padding(3.dp)) {
@@ -91,28 +97,43 @@ internal fun CanvasBoardModeSwitch(
             }
         }
         val actions: @Composable () -> Unit = {
-            onFind?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.ic_halo_action_search, stringResource(R.string.canvas_find_title))
-                }
-            }
-            onFit?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.ic_halo_canvas_fit, stringResource(R.string.canvas_find_fit))
-                }
+            onInspect?.let {
+                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_select, stringResource(R.string.editor_inspect)) }
             }
             onUndo?.let {
                 IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
                     HaloIcon(R.drawable.ic_halo_action_undo, stringResource(R.string.canvas_find_undo))
                 }
             }
+            onRedo?.let {
+                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(R.drawable.halo_ic_redo, uiText("Redo"))
+                }
+            }
+            onFind?.let {
+                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(R.drawable.ic_halo_action_search, stringResource(R.string.canvas_find_title))
+                }
+            }
+            onPresent?.let {
+                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_play, uiText("Present")) }
+            }
+            onFit?.let {
+                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(R.drawable.ic_halo_canvas_fit, stringResource(R.string.canvas_find_fit))
+                }
+            }
+            onNavigation?.let {
+                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_grid_view, stringResource(R.string.editor_board_tools)) }
+            }
         }
         if (separate) Column {
             modes(Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) { actions() }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            modes(Modifier.weight(1f).widthIn(max = 320.dp))
-            actions()
+            val modesWidth = maxOf(158.dp * fontScale, this@BoxWithConstraints.maxWidth - (buttons * 48).dp).coerceAtMost(320.dp)
+            modes(Modifier.width(modesWidth))
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) { actions() }
         }
     }
 }

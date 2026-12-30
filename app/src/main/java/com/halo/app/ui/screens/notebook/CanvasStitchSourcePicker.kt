@@ -99,7 +99,7 @@ internal fun CanvasStitchSourcePicker(
 }
 
 @Composable
-private fun CanvasStitchSourceThumbnail(source: CanvasStitchSource) {
+internal fun CanvasStitchSourceThumbnail(source: CanvasStitchSource, modifier: Modifier = Modifier.size(52.dp)) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, source.sourceKey) {
         try { value = withContext(Dispatchers.IO) { source.decode(context, preview = true, thumbnail = true) } }
@@ -109,9 +109,9 @@ private fun CanvasStitchSourceThumbnail(source: CanvasStitchSource) {
     // Published preview pixels must outlive any retained Android display list.
     if (bitmap != null) {
         Image(bitmap!!.asImageBitmap(), contentDescription = null,
-            modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+            modifier = modifier, contentScale = ContentScale.Crop)
     } else {
-        Surface(Modifier.size(52.dp), tonalElevation = 2.dp) {
+        Surface(modifier, tonalElevation = 2.dp) {
             Box(contentAlignment = Alignment.Center) {
                 Text(uiText("Image"), style = MaterialTheme.typography.labelSmall)
             }
