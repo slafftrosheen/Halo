@@ -4,8 +4,7 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,14 +69,38 @@ internal fun CanvasBoardModeSwitch(
     onNavigation: (() -> Unit)? = null,
     onSelect: (Boolean) -> Unit,
 ) {
-    val fontScale = LocalDensity.current.fontScale
-    val buttons = listOfNotNull(onFind, onFit, onUndo, onRedo, onInspect, onPresent, onNavigation).size
+    val labels = listOf(stringResource(R.string.canvas_presentation_board), stringResource(R.string.canvas_presentation_list))
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val labelWidth = with(density) {
+        labels.maxOf { measurer.measure(it, style = style, softWrap = false).size.width }.toDp()
+    }
+    val commands = buildList {
+        if (onInspect != null) add(BoardCommand(R.drawable.halo_ic_select, stringResource(R.string.editor_inspect), onInspect))
+        // Preserve the two entry points while undoing. A second tap must not silently redo.
+        if (onUndo != null || onRedo != null) {
+            add(BoardCommand(R.drawable.ic_halo_action_undo, stringResource(R.string.canvas_find_undo), onUndo))
+            add(BoardCommand(R.drawable.halo_ic_redo, uiText("Redo"), onRedo))
+        }
+        if (onFind != null) add(BoardCommand(R.drawable.ic_halo_action_search, stringResource(R.string.canvas_find_title), onFind))
+        if (onPresent != null) add(BoardCommand(R.drawable.halo_ic_play, uiText("Present"), onPresent))
+        if (onFit != null) add(BoardCommand(R.drawable.ic_halo_canvas_fit, stringResource(R.string.canvas_find_fit), onFit))
+        if (onNavigation != null) add(BoardCommand(R.drawable.halo_ic_grid_view, stringResource(R.string.editor_board_tools), onNavigation))
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        val separate = maxWidth - (minOf(2, buttons) * 48).dp < 158.dp * fontScale
-        val modes: @Composable (Modifier) -> Unit = { modifier ->
-            Row(modifier.selectableGroup().background(MaterialTheme.colorScheme.surfaceContainerHigh,
+        // Use the current typeface, translation and accessibility settings. Prefer dropping the
+        // decorative icons to wrapping a word, or to leaving half an action outside the viewport.
+        val textWidth = maxOf(48.dp, labelWidth + 16.dp) * 2 + 6.dp
+        val withIcons = textWidth + 48.dp
+        val separate = maxWidth < textWidth + 48.dp * minOf(commands.size, 2)
+        val modeWidth = if (separate) maxWidth else
+            (maxWidth - 48.dp * commands.size).coerceIn(textWidth, maxOf(320.dp, withIcons))
+        val modes: @Composable () -> Unit = {
+            Row(Modifier.width(modeWidth).selectableGroup().background(MaterialTheme.colorScheme.surfaceContainerHigh,
                 RoundedCornerShape(16.dp)).padding(3.dp)) {
-                for (isList in listOf(false, true)) {
+                for (i in labels.indices) {
+                    val isList = i == 1
                     val chosen = isList == list
                     val ink = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
@@ -86,54 +109,53 @@ internal fun CanvasBoardModeSwitch(
                         .heightIn(min = 48.dp).padding(horizontal = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (fontScale <= 1.25f) {
+                        if (modeWidth >= withIcons) {
                             HaloIcon(if (isList) R.drawable.halo_ic_list_view else R.drawable.halo_ic_canvas,
                                 null, Modifier.size(18.dp), tint = ink)
                         }
-                        Text(stringResource(if (isList) R.string.canvas_presentation_list else R.string.canvas_presentation_board),
-                            color = ink, style = MaterialTheme.typography.labelLarge)
+                        Text(labels[i], color = ink, style = style)
                     }
                 }
             }
         }
-        val actions: @Composable () -> Unit = {
-            onInspect?.let {
-                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_select, stringResource(R.string.editor_inspect)) }
-            }
-            onUndo?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.ic_halo_action_undo, stringResource(R.string.canvas_find_undo))
-                }
-            }
-            onRedo?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.halo_ic_redo, uiText("Redo"))
-                }
-            }
-            onFind?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.ic_halo_action_search, stringResource(R.string.canvas_find_title))
-                }
-            }
-            onPresent?.let {
-                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_play, uiText("Present")) }
-            }
-            onFit?.let {
-                IconButton(onClick = it, modifier = Modifier.size(48.dp)) {
-                    HaloIcon(R.drawable.ic_halo_canvas_fit, stringResource(R.string.canvas_find_fit))
-                }
-            }
-            onNavigation?.let {
-                IconButton(onClick = it) { HaloIcon(R.drawable.halo_ic_grid_view, stringResource(R.string.editor_board_tools)) }
-            }
-        }
         if (separate) Column {
-            modes(Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) { actions() }
+            modes()
+            if (commands.isNotEmpty()) CanvasBoardCommands(commands, Modifier.fillMaxWidth())
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val modesWidth = maxOf(158.dp * fontScale, this@BoxWithConstraints.maxWidth - (buttons * 48).dp).coerceAtMost(320.dp)
-            modes(Modifier.width(modesWidth))
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) { actions() }
+            modes()
+            if (commands.isNotEmpty()) CanvasBoardCommands(commands, Modifier.weight(1f))
+        }
+    }
+}
+
+private data class BoardCommand(val icon: Int, val label: String, val invoke: (() -> Unit)?)
+
+@Composable
+private fun CanvasBoardCommands(commands: List<BoardCommand>, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val slots = (maxWidth / 48.dp).toInt().coerceAtLeast(1)
+        val direct = if (commands.size <= slots) commands.size else slots - 1
+        val overflow = commands.drop(direct)
+        var expanded by remember(overflow.map { it.icon }) { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            for (command in commands.take(direct)) key(command.icon) {
+                IconButton(onClick = { command.invoke?.invoke() }, enabled = command.invoke != null,
+                    modifier = Modifier.size(48.dp)) {
+                    HaloIcon(command.icon, command.label)
+                }
+            }
+            if (overflow.isNotEmpty()) Box {
+                IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+                    HaloIcon(R.drawable.ic_halo_action_more, uiText("More"))
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    overflow.forEach { command ->
+                        DropdownMenuItem(text = { Text(command.label) }, enabled = command.invoke != null,
+                            leadingIcon = { HaloIcon(command.icon, null) },
+                            onClick = { expanded = false; command.invoke?.invoke() })
+                    }
+                }
+            }
         }
     }
 }

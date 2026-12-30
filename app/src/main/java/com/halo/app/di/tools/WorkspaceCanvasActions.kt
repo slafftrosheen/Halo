@@ -80,7 +80,7 @@ class WorkspaceCanvasActions(private val database: AppDatabase, private val canv
             listOf("canvasId", "version", "nodeIds", "operation")),
         definition("halo_canvas_delete", "After approval, remove exactly the selected cards and their incident links from the current board revision. Linked source documents/files and other cards remain intact. This is not source deletion; no automatic undo or replay.", mapOf("canvasId" to id, "version" to version, "nodeIds" to selectedNodes)),
         definition("halo_canvas_ungroup", "After approval, remove only the explicitly selected GROUP zones and their incident links at the observed board revision. All member/content cards and source objects remain intact. Never replay an uncertain removal.", mapOf("canvasId" to id, "version" to version, "nodeIds" to selectedNodes)),
-        definition("halo_canvas_disconnect", "After approval, remove one exact existing board connection at the observed revision. Both cards and their linked sources remain intact. Never replay an uncertain removal.", mapOf("canvasId" to id, "version" to version, "edgeId" to id))
+        definition("halo_canvas_disconnect", "After approval, remove one exact existing board connection between unlocked cards at the observed revision. Check both endpoints including group locks. Both cards and their linked sources remain intact. Never replay an uncertain removal.", mapOf("canvasId" to id, "version" to version, "edgeId" to id))
     )
     override suspend fun execute(toolCall: ToolCall): ToolExecutionResult {
         val args = toolCall.arguments

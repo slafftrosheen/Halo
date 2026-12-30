@@ -1,0 +1,89 @@
+<#
+Verify the debug APK on a named phone. -Install replaces a changed APK in place.
+-CheckEditors additionally checks the test APK and runs only the isolated linked-editor case.
+Building and installation are separate. No phone or compiler data is cleared.
+#>
+[CmdletBinding()]
+param(
+    [string]$Serial = $env:HALO_HIL_SERIAL,
+    [string]$Sdk = (Join-Path $PSScriptRoot '../../.local-android/sdk'),
+    [switch]$Install,
+    [switch]$CheckEditors
+)
+$ErrorActionPreference = 'Stop'
+if (!$Serial) { throw 'Specify a physical phone with -Serial or HALO_HIL_SERIAL.' }
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$adb = (Resolve-Path -LiteralPath (Join-Path $Sdk 'platform-tools/adb.exe')).Path
+. (Join-Path $PSScriptRoot 'Assert-HaloPhone.ps1')
+Assert-HaloPhone -Adb $adb -Serial $Serial
+
+$tools = Get-ChildItem -LiteralPath (Join-Path $Sdk 'build-tools') -Directory |
+    Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'apksigner.bat')) -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'aapt.exe')) } |
+    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+if (!$tools) { throw 'Android build tools with aapt and apksigner are required.' }
+$signer = Join-Path $tools.FullName 'apksigner.bat'
+$aapt = Join-Path $tools.FullName 'aapt.exe'
+$package = 'com.aistudio.braintool.xkqzps'
+$runner = "$package.test/androidx.test.runner.AndroidJUnitRunner"
+$paths = [ordered]@{ $package = 'app/build/outputs/apk/debug/app-debug.apk' }
+if ($CheckEditors) { $paths["$package.test"] = 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk' }
+
+function Get-HaloInstalledDigest([string]$Id) {
+    $location = & $adb -s $Serial shell pm path $Id |
+        Where-Object { $_ -match '^package:.+/base\.apk\s*$' } | Select-Object -First 1
+    if (!$location) { return $null }
+    $base = $location.Substring(8).Trim()
+    if ($base -notmatch '^/[A-Za-z0-9._~+/=-]+/base\.apk$') { throw "Unexpected location for $Id" }
+    $sum = (& $adb -s $Serial shell sha256sum $base | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $sum -notmatch '^([0-9a-f]{64})\s') { throw "Cannot verify the installed $Id" }
+    return $matches[1].ToUpperInvariant()
+}
+
+# Check the complete requested set before changing the first package.
+$certificate = $null
+$hashes = @{}
+foreach ($id in $paths.Keys) {
+    $file = (Resolve-Path -LiteralPath (Join-Path $root $paths[$id])).Path
+    $cert = & $signer verify --print-certs $file
+    if ($LASTEXITCODE -ne 0) { throw "Invalid signature for $id" }
+    $digest = @($cert | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest: [0-9a-f]{64}$' })
+    if ($digest.Count -ne 1 -or ($certificate -and $digest[0] -ne $certificate)) { throw 'Check APK signers.' }
+    $certificate = $digest[0]
+    $manifest = & $aapt dump badging $file
+    if ($LASTEXITCODE -ne 0 -or !($manifest | Where-Object { $_.StartsWith("package: name='$id'") })) {
+        throw "Unexpected package in $file"
+    }
+    $hashes[$id] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+}
+
+foreach ($id in $paths.Keys) {
+    Assert-HaloPhone -Adb $adb -Serial $Serial
+    if ((Get-HaloInstalledDigest $id) -ne $hashes[$id]) {
+        if (!$Install) { throw "Installed $id differs. Review the build and use -Install to update." }
+        $file = Join-Path $root $paths[$id]
+        if ((Get-FileHash -LiteralPath $file).Hash -ne $hashes[$id]) { throw 'APK changed during verification.' }
+        Write-Host "Updating $id. Confirm on the phone if prompted."
+        & $adb -s $Serial install -r -t --no-streaming $file
+        if ($LASTEXITCODE -ne 0 -or (Get-HaloInstalledDigest $id) -ne $hashes[$id]) {
+            throw "Could not verify the update of $id. No uninstall was attempted."
+        }
+    }
+    Write-Host "Verified $id $($hashes[$id])"
+}
+
+if ($CheckEditors) {
+    Assert-HaloPhone -Adb $adb -Serial $Serial
+    $registered = & $adb -s $Serial shell pm list instrumentation $package
+    if ($LASTEXITCODE -ne 0 -or !($registered -contains "instrumentation:$runner (target=$package)")) {
+        throw 'The expected instrumentation runner is unavailable.'
+    }
+    $result = & $adb -s $Serial shell am instrument -w -e class com.halo.app.notebook.LinkedEditorsDeviceTest $runner
+    if ($LASTEXITCODE -ne 0 -or !($result -match '^\s*OK \(1 test\)\s*$') -or
+        ($result -match '(FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed)')) {
+        $result | Select-Object -Last 25 | Write-Output
+        throw 'Editor verification did not finish successfully.'
+    }
+    Write-Host 'LinkedEditorsDeviceTest passed on the selected phone.'
+}

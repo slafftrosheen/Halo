@@ -57,6 +57,7 @@ internal fun NotePassageReview(
             choose -> stringResource(R.string.editor_passage_add)
             else -> null
         }, enabled = receipt != null || ready, busy = busy,
+        dismissLabel = if (receipt != null) stringResource(R.string.editor_return_to_text) else null,
         onApply = {
             if (receipt != null) {
                 close()
@@ -81,7 +82,6 @@ internal fun NotePassageReview(
         }) {
         if (receipt != null) {
             Text(selected?.title ?: name, style = MaterialTheme.typography.titleMedium)
-            TextButton(close) { Text(stringResource(R.string.editor_return_to_text)) }
         } else {
             if (!fresh) Text(stringResource(R.string.editor_changed), color = MaterialTheme.colorScheme.error)
             if (failed) Text(stringResource(R.string.editor_passage_unavailable), color = MaterialTheme.colorScheme.error)

@@ -17,10 +17,12 @@ hil_record_stage "install.build"
 APK="$HIL_ROOT/app/build/outputs/apk/debug/app-debug.apk"
 [ -f "$APK" ] || hil_die "expected APK not found: $APK"
 
+# A build can take several minutes. Verify the same target again before writing.
+hil_require_phone "$SERIAL"
 hil_record_stage "install.push"
 hil_adb "$SERIAL" install -r "$APK"
 
-VERSION="$(hil_adb "$SERIAL" shell dumpsys package "${HALO_HIL_APP_PACKAGE:-com.halo.app}" 2>/dev/null \
+VERSION="$(hil_adb "$SERIAL" shell dumpsys package "$HALO_HIL_APP_PACKAGE" 2>/dev/null \
   | grep -m1 versionName | tr -d '\r' || true)"
 hil_safe_log install.txt "installed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) apk=$APK $VERSION commit=$(git rev-parse HEAD)"
 hil_info "installed: $APK ($VERSION)"

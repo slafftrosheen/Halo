@@ -943,4 +943,11 @@
     <string name="editor_layer_select_hint">Select a layer to position it in the stack.</string>
     <string name="editor_layer_reset">Reset order</string>
     <string name="editor_layer_follow">Show selection</string>
+    <string name="editor_connection_follow">Go to card</string>
+    <string name="editor_connection_keep">Both cards and their sources will stay in place. Only this connection will be removed.</string>
+    <string name="editor_connection_group">This card may move differently with its group after you remove the link.</string>
+    <string name="editor_note_change_checked">Only checked matches will be replaced.</string>
+    <string name="editor_note_delete_checked">The replacement is empty. Checked matches will be deleted.</string>
+    <string name="editor_note_change_one">Review this replacement</string>
+    <string name="editor_note_remove_one">Delete this match?</string>
 </resources>

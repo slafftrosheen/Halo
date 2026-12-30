@@ -1857,15 +1857,17 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             }
         },
         bottomBar = {
-            if (selected != null && state.edges.any { it.fromNodeId == selected.id || it.toNodeId == selected.id }) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    state.edges.filter { it.fromNodeId == selected.id || it.toNodeId == selected.id }.forEach { edge ->
-                        val other = state.nodes.firstOrNull { it.id == if (edge.fromNodeId == selected.id) edge.toNodeId else edge.fromNodeId }
-                        TextButton(onClick = { viewModel.removeConnection(edge.id) }, enabled = boardEditingEnabled) {
-                            Text(uiText("Remove") + " " + (edge.label ?: other?.readableText()?.take(24) ?: uiText("connection")))
-                        }
-                    }
-                }
+            if (allowSideTools && selected != null && !state.selectionMode && !pinPlacing &&
+                !WindowInsets.isImeVisible && state.aiDraft == null) {
+                CanvasConnections(state, selected, lockedIds,
+                    onFollow = { id ->
+                        if (showAsList) {
+                            viewModel.selectNode(id)
+                            listJump = id
+                        } else viewModel.focusNode(id)
+                    },
+                    onOpen = { viewModel.openReference(it) },
+                    onRemove = { viewModel.removeConnection(it) })
             }
             // Editing commands are not actionable while a file, model draft or export
             // is mutating the board. Selection/viewport are preserved on suspension.

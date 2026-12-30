@@ -31,6 +31,7 @@ import com.halo.app.ui.icons.HaloIcon
 internal fun EditorReview(
     title: String, onClose: () -> Unit, confirm: String? = null,
     enabled: Boolean = true, busy: Boolean = false, onApply: () -> Unit = {},
+    dismissLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -59,7 +60,7 @@ internal fun EditorReview(
                             content = content)
                         if (confirm != null) {
                             HorizontalDivider()
-                            ReviewFooter(confirm, enabled && !busy, busy, onClose, onApply)
+                            ReviewFooter(confirm, dismissLabel ?: uiText("Cancel"), enabled && !busy, busy, onClose, onApply)
                         }
                     }
                 }
@@ -69,20 +70,21 @@ internal fun EditorReview(
 }
 
 @Composable
-private fun ReviewFooter(confirm: String, enabled: Boolean, busy: Boolean, close: () -> Unit, apply: () -> Unit) {
+private fun ReviewFooter(confirm: String, dismiss: String, enabled: Boolean, busy: Boolean, close: () -> Unit, apply: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val stack = maxWidth < 260.dp * scale || confirm.length > 18 && maxWidth < 360.dp * scale
+        val stack = maxWidth < 260.dp * scale ||
+            (confirm.length > 18 || dismiss.length > 11 || confirm.length + dismiss.length > 26) && maxWidth < 360.dp * scale
         if (stack) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(apply, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Text(confirm) }
-                TextButton(close, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text(uiText("Cancel")) }
+                TextButton(close, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text(dismiss) }
             }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             TextButton(onClick = close, enabled = !busy, modifier = Modifier.weight(1f, false).heightIn(min = 48.dp)) {
-                Text(uiText("Cancel"))
+                Text(dismiss)
             }
             Button(onClick = apply, enabled = enabled, modifier = Modifier.weight(1.6f, false).heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text(confirm) }

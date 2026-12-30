@@ -7,8 +7,7 @@ no script in this directory runs as part of `./gradlew test`, `check` or `haloVe
 
 | Layer | Command | Requires |
 | --- | --- | --- |
-| Automatic, hardware-free | `./gradlew haloVerify` | nothing; runs static analysis + every unit test layer |
-| Hermetic emulator | `.github/workflows/android-emulator.yml` | an emulator only; deterministic instrumentation, no credentials, no cloud |
+| Editors | `tools/hil/Run-LinkedEditors.ps1 -Serial $env:HALO_HIL_SERIAL -CheckEditors` | a physical Android phone with the matching debug and instrumentation APKs |
 | Phone, no glasses | `HALO_HIL_LOCAL_AI=true tools/hil/run_local_ai.sh cold\|preload` | one lab phone |
 | Phone + glasses | `HALO_HIL_HEYCYAN=true tools/hil/run_heycyan_roundtrip.sh` | one lab phone + connected HeyCyan glasses |
 
@@ -26,13 +25,25 @@ Enabling a layer is always an explicit environment change, on a machine that has
 
 ## Target selection
 
-Every script resolves its target through `hil_resolve_serial`:
+The Bash scripts resolve their target through `hil_resolve_serial` using one of these choices.
 
 * `HALO_HIL_SERIAL` names the exact device, or
 * exactly one online adb device exists.
 
-With two or more devices attached the scripts **refuse to guess** and abort. There is no
-"first connected device" fallback anywhere in this suite.
+When multiple devices are connected, specify a serial explicitly. The PowerShell tools always need an explicit target. The hardware checks reject emulator serials, QEMU flags and known virtual hardware identifiers. An unreadable hardware identifier stops the run. The default application ID is `com.aistudio.braintool.xkqzps`.
+
+### Linked editors on a physical phone
+
+In PowerShell, use the matching Java 21 and Android SDK installation. Build both APKs together when their sources change. The script defaults to the repository's `.local-android/sdk`. Pass `-Sdk` to select another SDK.
+
+```powershell
+.\.local-android\gradle-halo.cmd :app:assembleDebug :app:assembleDebugAndroidTest
+.\tools\hil\Run-LinkedEditors.ps1 -Serial $env:HALO_HIL_SERIAL -Install -CheckEditors
+```
+
+With no switches the script only verifies the installed main package against the debug build. `-Install` updates changed packages in place and verifies the installed SHA-256. A signature conflict stops the update. The compiler stays untouched.
+
+`-CheckEditors` also verifies the test package and runs only `LinkedEditorsDeviceTest`. Finish active work first because instrumentation restarts Halo. This case uses a disposable database, two synthetic notes and a linked board. It covers the tool registry, comparison permissions, revision checks, layer order, connection locks, undo and database reopen. See the [editor phone record](../../docs/testing/HALO-EDITOR-WORKSPACES.md) for user interface and speech coverage.
 
 ## Scripts
 
@@ -76,6 +87,6 @@ confirmation explicitly rather than inferring it.
 ## Infrastructure retry policy
 
 `tools/ci/run_instrumentation_with_retry.sh` retries **at most once**, and only when the failure
-looks like a broken harness (instrumentation process disconnected, adb/emulator hiccup, install
+looks like a broken harness (instrumentation process disconnected, ADB transport interruption, install
 failure, timeout) *and* there is no product evidence. Failing JUnit results or assertion failures
 are never retried.

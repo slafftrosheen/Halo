@@ -943,4 +943,11 @@
     <string name="editor_layer_select_hint">Wybierz warstwę, aby zmienić jej kolejność.</string>
     <string name="editor_layer_reset">Przywróć kolejność</string>
     <string name="editor_layer_follow">Pokaż zaznaczenie</string>
+    <string name="editor_connection_follow">Przejdź do karty</string>
+    <string name="editor_connection_keep">Obie karty i ich źródła pozostaną na miejscu. Usunięte zostanie tylko to połączenie.</string>
+    <string name="editor_connection_group">Po usunięciu połączenia karta może inaczej poruszać się z grupą.</string>
+    <string name="editor_note_change_checked">Zastąpione zostaną tylko zaznaczone dopasowania.</string>
+    <string name="editor_note_delete_checked">Pole zamiany jest puste. Zaznaczone fragmenty zostaną usunięte.</string>
+    <string name="editor_note_change_one">Sprawdź zamianę</string>
+    <string name="editor_note_remove_one">Usunąć to dopasowanie?</string>
 </resources>

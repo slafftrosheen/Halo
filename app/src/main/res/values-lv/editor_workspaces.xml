@@ -943,4 +943,11 @@
     <string name="editor_layer_select_hint">Atlasiet slāni, lai mainītu secību.</string>
     <string name="editor_layer_reset">Atiestatīt secību</string>
     <string name="editor_layer_follow">Rādīt atlasi</string>
+    <string name="editor_connection_follow">Doties uz kartīti</string>
+    <string name="editor_connection_keep">Abas kartītes un to avoti paliks savā vietā. Tiks noņemta tikai šī saite.</string>
+    <string name="editor_connection_group">Pēc saites noņemšanas kartīte var pārvietoties citādi kopā ar grupu.</string>
+    <string name="editor_note_change_checked">Tiks aizstāti tikai atzīmētie rezultāti.</string>
+    <string name="editor_note_delete_checked">Aizstāšanas lauks ir tukšs. Atzīmētie fragmenti tiks dzēsti.</string>
+    <string name="editor_note_change_one">Pārskatīt aizstāšanu</string>
+    <string name="editor_note_remove_one">Vai dzēst šo fragmentu?</string>
 </resources>

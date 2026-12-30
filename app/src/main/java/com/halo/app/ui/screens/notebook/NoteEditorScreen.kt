@@ -273,6 +273,7 @@ fun NoteEditorScreen(
     val historyReview by viewModel.historyReview
     var conflictReview by remember(viewModel.noteId) { mutableStateOf<NoteConflictPreview?>(null) }
     var focusMode by rememberSaveable(viewModel.noteId) { mutableStateOf(false) }
+    var browseTools by remember(viewModel.noteId) { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val focused = focusMode && literalFileFormat == null && state.mode != EditorMode.SOURCE
@@ -650,7 +651,11 @@ fun NoteEditorScreen(
     BackHandler(enabled = true, onBack = leaveSafely)
     BackHandler(enabled = focused && !imeVisible) { focusMode = false }
     BackHandler(enabled = canNavigateNote && showOutline && hasSideRoom && !showFindBar) { showOutline = false }
-    BackHandler(enabled = showFindBar) { showFindBar = false }
+    fun closeFind() {
+        showFindBar = false
+        viewModel.setFindOptions(viewModel.uiState.value.findOptions.clearScope())
+    }
+    BackHandler(enabled = showFindBar, onBack = ::closeFind)
 
     val startStudy: (String?) -> Unit = remember(viewModel, onOpenStudy, onStartStudySetup) {
         { passage ->
@@ -923,7 +928,7 @@ fun NoteEditorScreen(
                 val canStructure = insertEnabled && state.status == SaveStatus.SAVED && state.blocks.isNotEmpty() &&
                     !state.recoveryPending && state.recoveryCandidate == null
                 val canPublish = canExport && onExportReadingCopy != null && state.blocks.any { !it.isPendingDeletion() && it.text.isNotBlank() }
-                if (!showFindBar && !compactEditor) HaloInstrumentBar("notes", mapOf(
+                if (!showFindBar) HaloInstrumentBar("notes", mapOf(
                     "notes.footnotes" to HaloInstrumentAction({ insertReview = NoteInsertKind.FOOTNOTE to state }, canStructure &&
                         (state.blocks.firstOrNull { it.id == state.selection?.blockId } ?: state.blocks.lastOrNull())?.type !in
                             setOf(NoteBlockType.REFERENCE, NoteBlockType.DIVIDER, NoteBlockType.CODE)),
@@ -984,6 +989,7 @@ fun NoteEditorScreen(
                     "notes.templates" to HaloInstrumentAction({ showTemplates = true }, insertEnabled),
                     "notes.export" to HaloInstrumentAction({ exportDialog = true }, canExport, working = exporting),
                 ), primary = if (state.mode == EditorMode.READ) "notes.outline" else "notes.paragraph_styles", selectionOnly = excerpt != null,
+                    showQuickActions = !compactEditor, openToolsRequested = browseTools, onToolsOpened = { browseTools = false },
                     textSource = if (state.mode != EditorMode.SOURCE && !state.isGenerating && deskSource.isNotBlank())
                         ({ deskSource }) else null)
                 val selection = state.selection
@@ -1049,12 +1055,9 @@ fun NoteEditorScreen(
                     }) else null)
             }
             if (showFindBar && state.canFindInDocument) {
-                if (!imeVisible) com.halo.app.cross.TextDeskButton(remember(state.blocks) {
-                    state.blocks.asSequence().map { it.text }.filter { it.isNotBlank() }.joinToString("\n").take(80000)
-                })
                 NoteFindBar(state, viewModel::setFindQuery, viewModel::findPrevious, viewModel::findNext,
                     viewModel::setReplaceText, viewModel::replaceActiveMatch, viewModel::replaceAllMatches,
-                    onClose = { showFindBar = false; viewModel.setFindOptions(state.findOptions.clearScope()) },
+                    onClose = ::closeFind,
                     options = viewModel::setFindOptions, review = viewModel::replaceReviewed)
             }
         },
@@ -1123,7 +1126,7 @@ fun NoteEditorScreen(
                     onHighlight = { viewModel.toggleInlineStyle(InlineStyle.HIGHLIGHT) },
                     onUndo = viewModel::undo, onRedo = viewModel::redo,
                     onFind = { scoped -> viewModel.findSelection(scoped); showFindBar = true },
-                    onTools = { keyboard?.hide(); focusMode = false; toolsExpanded = true })
+                    onTools = { keyboard?.hide(); browseTools = true })
             }
             if (!contextVisible && !shellOwnsOrb && state.mode == EditorMode.EDIT && state.isEditable) NoteFocusDock(state, viewModel,
                 onAdd = { filePicker.launch(arrayOf("image/*", "application/pdf", "text/*", "audio/*", "video/*")) },

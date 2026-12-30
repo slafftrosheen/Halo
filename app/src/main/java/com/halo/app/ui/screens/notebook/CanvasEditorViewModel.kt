@@ -36,6 +36,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.halo.app.data.notebook.CanvasEdge
+import com.halo.app.data.notebook.CanvasConnectionTarget
 import com.halo.app.data.notebook.WorkspaceObject
 import com.halo.app.data.workspace.WorkspaceQuery
 import com.halo.app.notebook.WorkspaceUseCases
@@ -2254,9 +2255,14 @@ class CanvasEditorViewModel(
         record(repository.connectNodes(canvasId, from, toId, label))
         mutableState.value = mutableState.value.copy(undoAvailable = true)
     }
-    fun removeConnection(edgeId: String) = command {
+    internal fun removeConnection(target: CanvasConnectionTarget) = command {
+        val current = mutableState.value
+        check(current.canEditBoard() && target.matches(current.nodes, current.edges) &&
+            current.selectedNodeId?.let(target::other) != null) { "Canvas changed. Review it again." }
         flushPendingEdits()
-        boardChange { repository.disconnect(canvasId, edgeId) }
+        boardChange {
+            check(repository.disconnect(canvasId, target.edge.id, target)) { "Canvas changed. Review it again." }
+        }
     }
     fun openReference(nodeId: String) = command {
         val id = mutableState.value.nodes.firstOrNull { it.id == nodeId }?.refObjectId ?: return@command

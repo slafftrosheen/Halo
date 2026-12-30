@@ -943,4 +943,11 @@
     <string name="editor_layer_select_hint">Выберите слой, чтобы изменить порядок.</string>
     <string name="editor_layer_reset">Исходный порядок</string>
     <string name="editor_layer_follow">Показать выбранное</string>
+    <string name="editor_connection_follow">Перейти к карточке</string>
+    <string name="editor_connection_keep">Обе карточки и их источники сохранятся. Будет удалена только эта связь.</string>
+    <string name="editor_connection_group">После удаления связи карточка может иначе перемещаться вместе с группой.</string>
+    <string name="editor_note_change_checked">Будут заменены только отмеченные совпадения.</string>
+    <string name="editor_note_delete_checked">Поле замены пусто. Отмеченные фрагменты будут удалены.</string>
+    <string name="editor_note_change_one">Проверить замену</string>
+    <string name="editor_note_remove_one">Удалить это совпадение?</string>
 </resources>

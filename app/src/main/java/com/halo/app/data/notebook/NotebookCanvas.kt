@@ -101,6 +101,19 @@ data class CanvasNode(
 
 data class CanvasEdge(val id: String, val fromNodeId: String, val toNodeId: String, val label: String?)
 
+/** A link review is valid for one edge and the exact endpoints that were shown. */
+data class CanvasConnectionTarget(val edge: CanvasEdge, val from: CanvasNode, val to: CanvasNode) {
+    fun matches(nodes: List<CanvasNode>, edges: List<CanvasEdge>): Boolean =
+        from.id == edge.fromNodeId && to.id == edge.toNodeId && from.id != to.id &&
+            edge in edges && from in nodes && to in nodes
+
+    fun other(id: String): CanvasNode? = when (id) {
+        from.id -> to
+        to.id -> from
+        else -> null
+    }
+}
+
 /** Shared saved/editor drag semantics: explicit group membership wins over spatial fallback. */
 fun canvasDragTargets(nodes: List<CanvasNode>, edges: List<CanvasEdge>, selectedIds: Set<String>): Set<String> {
     val targets = selectedIds.toMutableSet()
@@ -999,8 +1012,19 @@ class NotebookCanvasRepository(
         id
     }
 
-    suspend fun disconnect(canvasId: String, edgeId: String): Boolean = database.withTransaction {
+    suspend fun disconnect(canvasId: String, edgeId: String, expected: CanvasConnectionTarget? = null): Boolean = database.withTransaction {
         requireWritable(canvasId)
+        val (nodes, edges) = snapshot(canvasId)
+        val edge = edges.singleOrNull { it.id == edgeId } ?: return@withTransaction false
+        if (expected != null) {
+            check(expected.edge.id == edgeId && expected.matches(nodes.map(CanvasNodeEntity::toCanvasNode),
+                listOf(CanvasEdge(edge.id, edge.fromNodeId, edge.toNodeId, edge.label)))) {
+                "Canvas changed. Review it again."
+            }
+        }
+        // Removing a group link changes which cards move with it. Both endpoints must be editable.
+        val fixed = lockedIds(nodes, edges)
+        check(edge.fromNodeId !in fixed && edge.toNodeId !in fixed) { "Source is locked" }
         val changed = canvasDao.deleteEdge(canvasId, edgeId) == 1
         if (changed) touch(canvasId)
         changed

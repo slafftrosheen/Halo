@@ -45,99 +45,119 @@ internal fun NoteFindBar(state: NoteEditorUiState, onQuery: (String) -> Unit, pr
     var confirming by remember(state.blocks, state.revision, state.findQuery, state.replaceText,
         state.findOptions, state.canReplaceMatches) { mutableStateOf<List<DocumentSelection>?>(null) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    val replacement = remember { FocusRequester() }
+    val showReplacement = replaceExpanded && state.canReplaceMatches
     val match = state.currentMatch
+    val overLimit = state.matches.size > DocumentSearch.REVIEW_LIMIT
+    val editable = match != null && state.blocks.any { it.id == match.blockId && it.acceptsReplacement() }
+    val canApply = remember(showReplacement, state.blocks, match, state.replaceText) {
+        showReplacement && editable && match != null &&
+            DocumentSearch.prepare(state.blocks, listOf(match), state.replaceText) != null
+    }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HaloTextField(state.findQuery, onQuery, modifier = Modifier.weight(1f).focusRequester(focus), singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (state.matches.size > 1) next() }),
-                    label = { Text(uiText("Find")) }, kind = VoiceFieldKind.SEARCH, clearable = true)
-                IconButton(onClick = onClose) {
-                    HaloIcon(R.drawable.ic_halo_action_close, uiText("Close find"))
-                }
+        // Keep Close and the two actions reachable without scrolling past a focused field.
+        // On very short screens let the entire form scroll as a single unit.
+        BoxWithConstraints(Modifier.heightIn(max = 320.dp).fillMaxWidth()) {
+            val scrollAll = maxHeight < 224.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+            val scroll = rememberScrollState()
+            LaunchedEffect(showReplacement) {
+                withFrameNanos { }
+                if (showReplacement) replacement.requestFocus() else focus.requestFocus()
             }
-            if (options != null) {
-                val filters = state.findOptions
-                val range = state.selection
-                val block = state.blocks.singleOrNull { it.id == range?.blockId && !it.isPendingDeletion() }
-                val pinned = filters.scope != null
-                EditorStrip {
-                    if (pinned || block != null && range != null && range.start != range.end) {
-                        FilterChip(pinned, onClick = {
-                            if (pinned) options(filters.clearScope())
-                            else if (block != null && range != null) options(filters.copy(
-                                scope = range.normalized(block.text.length), source = block.text))
-                        }, label = { Text(stringResource(R.string.editor_note_scope)) })
-                    }
-                    FilterChip(filters.matchCase, { options(filters.copy(matchCase = !filters.matchCase)) },
-                        label = { Text(stringResource(R.string.editor_note_case)) })
-                    FilterChip(filters.wholeWords, { options(filters.copy(wholeWords = !filters.wholeWords)) },
-                        label = { Text(stringResource(R.string.editor_note_words)) })
-                }
-                if (!filters.current(state.blocks)) Text(stringResource(R.string.editor_note_scope_stale),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            if (state.findQuery.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().then(if (scrollAll) Modifier.verticalScroll(scroll) else Modifier)
+                .padding(horizontal = 10.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (match == null) uiText("No matches") else stringResource(R.string.note_find_position,
-                        state.currentMatchIndex + 1, state.matches.size),
-                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = previous, enabled = state.matches.size > 1) {
-                        HaloIcon(R.drawable.ic_halo_action_up, uiText("Previous match"))
-                    }
-                    IconButton(onClick = next, enabled = state.matches.size > 1) {
-                        HaloIcon(R.drawable.ic_halo_action_down, uiText("Next match"))
+                    HaloTextField(state.findQuery, onQuery, modifier = Modifier.weight(1f).focusRequester(focus), singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { if (state.matches.size > 1) next() }),
+                        label = { Text(uiText("Find")) }, kind = VoiceFieldKind.SEARCH, clearable = true)
+                    IconButton(onClick = onClose) {
+                        HaloIcon(R.drawable.ic_halo_action_close, uiText("Close find"))
                     }
                 }
-                if (match != null) {
-                    val text = state.blocks.first { it.id == match.blockId }.text
-                    val start = if (match.start <= 40) 0 else
-                        text.offsetByCodePoints(match.start, -minOf(20, text.codePointCount(0, match.start)))
-                    val end = text.offsetByCodePoints(match.end, minOf(40, text.codePointCount(match.end, text.length)))
-                    val snippet = buildAnnotatedString {
-                        if (start > 0) append("…")
-                        append(text.substring(start, match.start))
-                        withStyle(SpanStyle(background = MaterialTheme.colorScheme.primaryContainer,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(match.start, match.end)) }
-                        append(text.substring(match.end, end))
-                        if (end < text.length) append("…")
+                Column(if (scrollAll) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                    if (options != null) {
+                        val filters = state.findOptions
+                        val range = state.selection
+                        val block = state.blocks.singleOrNull { it.id == range?.blockId && !it.isPendingDeletion() }
+                        val pinned = filters.scope != null
+                        EditorStrip {
+                            if (pinned || block != null && range != null && range.start != range.end) {
+                                FilterChip(pinned, onClick = {
+                                    if (pinned) options(filters.clearScope())
+                                    else if (block != null && range != null) options(filters.copy(
+                                        scope = range.normalized(block.text.length), source = block.text))
+                                }, label = { Text(stringResource(R.string.editor_note_scope)) })
+                            }
+                            FilterChip(filters.matchCase, { options(filters.copy(matchCase = !filters.matchCase)) },
+                                label = { Text(stringResource(R.string.editor_note_case)) })
+                            FilterChip(filters.wholeWords, { options(filters.copy(wholeWords = !filters.wholeWords)) },
+                                label = { Text(stringResource(R.string.editor_note_words)) })
+                        }
+                        if (!filters.current(state.blocks)) Text(stringResource(R.string.editor_note_scope_stale),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    if (state.findQuery.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (match == null) uiText("No matches") else stringResource(R.string.note_find_position,
+                                state.currentMatchIndex + 1, state.matches.size),
+                                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge)
+                            IconButton(onClick = previous, enabled = state.matches.size > 1) {
+                                HaloIcon(R.drawable.ic_halo_action_up, uiText("Previous match"))
+                            }
+                            IconButton(onClick = next, enabled = state.matches.size > 1) {
+                                HaloIcon(R.drawable.ic_halo_action_down, uiText("Next match"))
+                            }
+                        }
+                        if (match != null) {
+                            val text = state.blocks.first { it.id == match.blockId }.text
+                            val start = if (match.start <= 40) 0 else
+                                text.offsetByCodePoints(match.start, -minOf(20, text.codePointCount(0, match.start)))
+                            val end = text.offsetByCodePoints(match.end, minOf(40, text.codePointCount(match.end, text.length)))
+                            val snippet = buildAnnotatedString {
+                                if (start > 0) append("…")
+                                append(text.substring(start, match.start))
+                                withStyle(SpanStyle(background = MaterialTheme.colorScheme.primaryContainer,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(match.start, match.end)) }
+                                append(text.substring(match.end, end))
+                                if (end < text.length) append("…")
+                            }
+                            Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (state.canReplaceMatches) {
+                        TextButton(onClick = { replaceExpanded = !replaceExpanded }) {
+                            HaloIcon(if (replaceExpanded) R.drawable.ic_halo_action_up else R.drawable.ic_halo_action_down, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (replaceExpanded) stringResource(R.string.note_find_hide_replace) else uiText("Replace with"))
+                        }
+                    }
+                    if (showReplacement) {
+                        HaloTextField(state.replaceText, onReplaceText,
+                            modifier = Modifier.fillMaxWidth().focusRequester(replacement),
+                            label = { Text(uiText("Replace with")) }, kind = VoiceFieldKind.SEARCH, clearable = true)
+                        if (match != null && state.replaceText.isEmpty()) {
+                            Text(stringResource(R.string.notebook_empty_replacement), Modifier.padding(vertical = 6.dp),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (overLimit || match != null && !canApply) Text(stringResource(when {
+                            overLimit -> R.string.editor_note_replace_long
+                            !editable -> R.string.editor_note_replace_ref
+                            else -> R.string.editor_note_replace_limit
+                        }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
-            }
-            if (state.canReplaceMatches) {
-                TextButton(onClick = { replaceExpanded = !replaceExpanded }) {
-                    HaloIcon(if (replaceExpanded) R.drawable.ic_halo_action_up else R.drawable.ic_halo_action_down, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (replaceExpanded) stringResource(R.string.note_find_hide_replace) else uiText("Replace with"))
-                }
-                if (replaceExpanded) {
-                    HaloTextField(state.replaceText, onReplaceText, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(uiText("Replace with")) }, kind = VoiceFieldKind.TEXT, compactSpeechSetup = true)
-                    if (match != null && state.replaceText.isEmpty()) {
-                        Text(stringResource(R.string.notebook_empty_replacement), Modifier.padding(vertical = 6.dp),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val overLimit = state.matches.size > DocumentSearch.REVIEW_LIMIT
-                    val editable = match != null && state.blocks.any { it.id == match.blockId && it.acceptsReplacement() }
-                    val canApply = remember(state.blocks, match, state.replaceText) {
-                        editable && match != null && DocumentSearch.prepare(state.blocks, listOf(match), state.replaceText) != null
-                    }
-                    if (overLimit || match != null && !canApply) Text(stringResource(when {
-                        overLimit -> R.string.editor_note_replace_long
-                        !editable -> R.string.editor_note_replace_ref
-                        else -> R.string.editor_note_replace_limit
-                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showReplacement) {
+                    HorizontalDivider()
+                    EditorStrip {
                         FilledTonalButton(onClick = {
                             if (match != null && state.replaceText.isEmpty()) confirming = listOf(match)
                             else replace()
                         }, enabled = canApply, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(uiText("Replace"))
+                            Text(if (state.replaceText.isEmpty()) uiText("Remove") else uiText("Replace"))
                         }
-                        TextButton(onClick = { confirming = state.matches }, enabled = match != null && !overLimit, modifier = Modifier.heightIn(min = 48.dp)) {
+                        TextButton(onClick = { confirming = state.matches }, enabled = match != null && !overLimit,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.note_find_replace_all))
                         }
                     }
@@ -174,12 +194,18 @@ private fun NoteReplacementReview(
     }
     val after = remember(edits) { edits?.blocks?.associateBy(NoteBlock::id).orEmpty() }
     val rows = remember(hits) { hits.withIndex().toList() }
-    EditorReview(stringResource(R.string.note_find_replace_all), close, uiText("Replace"),
+    val removing = state.replaceText.isEmpty()
+    val title = when {
+        hits.size > 1 -> R.string.note_find_replace_all
+        removing -> R.string.editor_note_remove_one
+        else -> R.string.editor_note_change_one
+    }
+    EditorReview(stringResource(title), close, if (removing) uiText("Remove") else uiText("Replace"),
         enabled = edits != null && edits.blocks != state.blocks, onApply = { apply(included) }) {
         Text(stringResource(R.string.editor_note_replace_n, included.size, hits.size),
             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        Text(stringResource(if (state.replaceText.isEmpty()) R.string.notebook_remove_matches
-            else R.string.notebook_replace_matches, included.size))
+        if (allowSubset && available.size > 1) Text(stringResource(if (removing) R.string.editor_note_delete_checked
+            else R.string.editor_note_change_checked))
         if (included.isNotEmpty() && edits == null) Text(stringResource(R.string.editor_note_replace_limit),
             color = MaterialTheme.colorScheme.error)
         if (allowSubset && available.size > 1) EditorStrip {

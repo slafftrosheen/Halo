@@ -9,6 +9,9 @@ set -euo pipefail
 HIL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HIL_ROOT"
 
+# The debug application ID and its Kotlin namespace differ.
+: "${HALO_HIL_APP_PACKAGE:=com.aistudio.braintool.xkqzps}"
+
 HIL_DIR="$HIL_ROOT/build/hil"
 HIL_SAFE_DIR="$HIL_DIR/diagnostics-safe"
 HIL_PRIVATE_DIR="$HIL_DIR/diagnostics-private"
@@ -66,12 +69,13 @@ hil_resolve_serial() {
   local serial="${HALO_HIL_SERIAL:-}"
   if [ -n "$serial" ]; then
     hil_adb_require_online "$serial" || hil_die "HALO_HIL_SERIAL=$serial is not an online adb device"
+    hil_require_phone "$serial"
     printf '%s' "$serial"
     return 0
   fi
 
   local devices
-  devices="$(adb devices | awk 'NR>1 && $2=="device" {print $1}')"
+  devices="$(adb devices | tr -d '\r' | awk 'NR>1 && $2=="device" {print $1}')"
   local count
   count="$(printf '%s\n' "$devices" | grep -c . || true)"
   if [ "$count" -eq 0 ]; then
@@ -82,12 +86,29 @@ hil_resolve_serial() {
     printf '  %s\n' $devices >&2
     hil_die "set HALO_HIL_SERIAL to the exact lab device serial"
   fi
+  hil_require_phone "$devices"
   printf '%s' "$devices"
 }
 
 hil_adb_require_online() {
   local serial="$1"
-  [ -n "$(adb -s "$serial" get-state 2>/dev/null | grep -x device || true)" ]
+  [ -n "$(adb -s "$serial" get-state 2>/dev/null | tr -d '\r' | grep -x device || true)" ]
+}
+
+# Also check network ADB targets. A network serial does not identify a virtual device.
+hil_require_phone() {
+  local serial="$1" kernel boot hardware
+  case "$serial" in
+    emulator-*) hil_die "a physical Android device is required" ;;
+  esac
+  kernel="$(hil_adb "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" || hil_die "unable to check device"
+  boot="$(hil_adb "$serial" shell getprop ro.boot.qemu | tr -d '\r')" || hil_die "unable to check device"
+  hardware="$(hil_adb "$serial" shell getprop ro.hardware | tr -d '\r')" || hil_die "unable to read hardware"
+  case "$kernel" in ''|0|false) ;; *) hil_die "a physical device is required" ;; esac
+  case "$boot" in ''|0|false) ;; *) hil_die "a physical device is required" ;; esac
+  case "$hardware" in
+    ''|ranchu*|goldfish*|cuttlefish*|vbox86*|qemu*|vsoc*) hil_die "cannot verify physical Android hardware" ;;
+  esac
 }
 
 hil_adb() {

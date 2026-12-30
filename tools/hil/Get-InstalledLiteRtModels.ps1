@@ -28,8 +28,8 @@ if ($ready.Count -ne 1) {
     $unavailable | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $OutputDir "installed-models.json") -Encoding utf8
     return $unavailable
 }
-$virtual = (& $Adb -s $Serial shell getprop ro.kernel.qemu | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $virtual -eq "1") { throw "Physical device identity could not be confirmed." }
+. (Join-Path $PSScriptRoot 'Assert-HaloPhone.ps1')
+Assert-HaloPhone -Adb $Adb -Serial $Serial
 $listing = & $Adb -s $Serial shell run-as $Package ls -1 no_backup/models 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Read-only run-as inventory failed; stop and check the debug package. No root or private-data copy is attempted." }
 $listing | Set-Content (Join-Path $OutputDir "filenames.txt") -Encoding utf8

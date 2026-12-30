@@ -16,6 +16,7 @@ import com.halo.app.R
 import com.halo.app.data.notebook.*
 import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.instruments.*
 
 internal val CanvasEditorUiState.layerSelection get() = selectedNodeIds.ifEmpty { setOfNotNull(selectedNodeId) }
@@ -97,11 +98,12 @@ internal fun CanvasLayerReview(state: CanvasEditorUiState, model: CanvasEditorVi
                                 if (node.type == CanvasNodeType.SKETCH || node.type == CanvasNodeType.SHAPE)
                                     CanvasPresentedCard(node, state, Modifier.size(36.dp))
                                 Column(Modifier.weight(1f)) {
+                                    CanvasLayerKind(node, active)
                                     Text(canvasNodeLabel(node), style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     if (node.id in plan.fixed) Text(uiText("Position locked"), style = MaterialTheme.typography.labelSmall)
                                 }
-                                if (active) HaloIcon(R.drawable.halo_ic_select, null, Modifier.size(18.dp))
+                                if (active) HaloIcon(HaloGlyph.SUCCESS, null, Modifier.size(18.dp))
                             }
                         }
                     }

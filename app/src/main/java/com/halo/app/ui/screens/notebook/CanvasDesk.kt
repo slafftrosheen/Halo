@@ -22,6 +22,7 @@ import com.halo.app.ui.instruments.EditorStrip
 import com.halo.app.data.notebook.CanvasNodeType
 import com.halo.app.language.uiText
 import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.ui.icons.HaloGlyph
 import com.halo.app.ui.instruments.EditorDock
 import kotlin.math.roundToInt
 
@@ -67,7 +68,7 @@ internal fun CanvasLayers(
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(ordered, key = { it.id }) { node ->
-                    val chosen = node.id in state.selectedNodeIds
+                    val chosen = node.id in chosenIds
                     Surface(onClick = { select(node) }, modifier = Modifier.fillMaxWidth().semantics { selected = chosen },
                         color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
                         shape = MaterialTheme.shapes.medium) {
@@ -75,9 +76,10 @@ internal fun CanvasLayers(
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (node.type == CanvasNodeType.SKETCH || node.type == CanvasNodeType.SHAPE) {
                                 CanvasPresentedCard(node, state, Modifier.size(44.dp))
-                            } else HaloIcon(if (chosen) R.drawable.halo_ic_select else R.drawable.halo_ic_card,
-                                null, Modifier.size(22.dp))
+                            } else if (chosen) HaloIcon(HaloGlyph.SUCCESS, null, Modifier.size(22.dp))
+                            else HaloIcon(R.drawable.halo_ic_card, null, Modifier.size(22.dp))
                             Column(Modifier.weight(1f)) {
+                                CanvasLayerKind(node, chosen)
                                 Text(canvasNodeLabel(node), style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (node.id in locked) Text(uiText("Position locked"), style = MaterialTheme.typography.labelSmall)
@@ -88,6 +90,14 @@ internal fun CanvasLayers(
             }
         }
     }
+}
+
+/** An excerpt and its source often share the same title. Keep their roles visible in both views. */
+@Composable
+internal fun CanvasLayerKind(node: CanvasNode, chosen: Boolean) {
+    val kind = if (node.isLinkedPosterFrame) stringResource(R.string.poster_frame_kind) else canvasKindName(node.type)
+    Text(kind, style = MaterialTheme.typography.labelSmall,
+        color = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

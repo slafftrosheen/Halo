@@ -95,6 +95,9 @@ fun HaloInstrumentBar(
     primary: String? = null,
     textSource: (() -> String)? = null,
     selectionOnly: Boolean = false,
+    showQuickActions: Boolean = true,
+    openToolsRequested: Boolean = false,
+    onToolsOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -159,6 +162,12 @@ fun HaloInstrumentBar(
         settings = false
         searchOnOpen = search
         toolsOpen = true
+    }
+    LaunchedEffect(tool, openToolsRequested) {
+        if (openToolsRequested) {
+            browse(search = false)
+            onToolsOpened()
+        }
     }
     var help by rememberSaveable(tool) { mutableStateOf(false) }
     var demonstration by rememberSaveable(tool) { mutableStateOf<String?>(null) }
@@ -257,6 +266,8 @@ fun HaloInstrumentBar(
             browse(search = true)
             return true
         }
+        // In writing mode the text field owns formatting and document shortcuts.
+        if (!showQuickActions) return false
         val spec = usable.firstOrNull {
             val state = actionsById[it.id]
             state?.enabled == true && !state.working && it.matchesShortcut(event)
@@ -295,7 +306,9 @@ fun HaloInstrumentBar(
             listOfNotNull(primaryInstrument) + shown.filter { actions[it.id]?.selected == true } + shown)
             .distinctBy { it.id }.take(5)
     }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // The IME also opens for a sheet's own search field. Only collapse the strip.
+    // Removing its parent would dismiss the sheet and return input to the document.
+    if (showQuickActions) BoxWithConstraints(modifier.fillMaxWidth()) {
         val iconMenu = maxWidth < 270.dp + (62.dp * LocalDensity.current.fontScale)
         Row(Modifier.fillMaxWidth().onPreviewKeyEvent { handleShortcut(it.nativeKeyEvent) }, verticalAlignment = Alignment.CenterVertically) {
             val labels = panes.isNotEmpty() || level != InstrumentLevel.PRO || target != null
