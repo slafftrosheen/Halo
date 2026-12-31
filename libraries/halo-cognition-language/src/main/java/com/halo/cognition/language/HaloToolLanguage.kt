@@ -272,5 +272,6 @@ object HaloToolLanguage {
         bind(HaloRequest.ROUTINE_CHANGE, "(?:run|start|enable|disable|turn on|turn off) (?:the |my )?routine .+|(?:run|enable|disable) (?:the |my )?.+ routine")
         bind(HaloRequest.MOD_MEMORY, "(?:forget|update|correct) (?:the |my )?(?:saved )?(?:fact|memory|preference) .+")
     }
-    internal fun match(s: String): HaloRequest? = parse(s)?.kind ?: requests.firstOrNull { it.first.matches(s) }?.second
+    internal fun match(s: String): HaloRequest? = parse(s)?.kind ?: EditorRequests.match(s)
+        ?: requests.firstOrNull { it.first.matches(s) }?.second
 }

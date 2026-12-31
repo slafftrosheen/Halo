@@ -5,6 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +29,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.first
 
 /** Render the bytes about to go through the picker, never the source bitmap or the editable marks. */
 internal fun renderImagePdf(context: Context, bytes: ByteArray, expectedPages: Int, index: Int): Bitmap {
@@ -49,7 +58,7 @@ internal fun renderImagePdf(context: Context, bytes: ByteArray, expectedPages: I
 @Composable
 internal fun ImagePdfPreview(
     bytes: ByteArray, sources: List<Int>, saving: Boolean = false, onBack: (() -> Unit)? = null,
-    labelForSource: ((Int) -> String)? = null,
+    labelForSource: ((Int) -> String)? = null, backLabel: String? = null,
     export: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -68,7 +77,7 @@ internal fun ImagePdfPreview(
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EditorStrip {
-            if (onBack != null) OutlinedButton(onBack, enabled = !saving) { Text(stringResource(R.string.editor_pdf_back)) }
+            if (onBack != null) OutlinedButton(onBack, enabled = !saving) { Text(backLabel ?: stringResource(R.string.editor_pdf_back)) }
             Text(stringResource(R.string.editor_pdf_review), style = MaterialTheme.typography.titleMedium)
         }
         Text(stringResource(R.string.editor_pdf_flat), style = MaterialTheme.typography.bodySmall)
@@ -85,15 +94,74 @@ internal fun ImagePdfPreview(
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
             val label = stringResource(R.string.capture_page_count, index + 1, sources.size)
-            Image(bitmap.asImageBitmap(), label, Modifier.fillMaxWidth().heightIn(min = 132.dp, max = 350.dp),
-                contentScale = ContentScale.Fit)
+            key(bitmap) { ZoomableProof(bitmap, label, !saving) }
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            val position = index
+            LaunchedEffect(bitmap, position, lifecycle) {
+                do {
+                    lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                    withFrameNanos { }
+                } while (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                if (position == index) visited = visited + position
+            }
             Text("$label  ·  ${(bytes.size + 1023) / 1024} KiB", style = MaterialTheme.typography.labelLarge)
             val next = sources.indices.firstOrNull { it !in visited && it != index }
             if (next != null) {
-                Button({ visited = visited + index; index = next }, Modifier.fillMaxWidth(), enabled = !saving) {
+                Button({ index = next }, Modifier.fillMaxWidth(), enabled = !saving) {
                     Text(stringResource(R.string.editor_pdf_next))
                 }
-            } else export()
+            } else if (visited.size == sources.size) export()
+        }
+    }
+}
+
+@Composable
+internal fun ZoomableProof(bitmap: Bitmap, label: String, enabled: Boolean) {
+    var zoom by remember(bitmap) { mutableIntStateOf(1) }
+    val horizontal = rememberScrollState()
+    val vertical = rememberScrollState()
+    var centre by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0.5f, 0.5f)) }
+    val ratio = bitmap.width.toFloat() / bitmap.height
+    val inLabel = stringResource(R.string.desk_pdf_enlarge)
+    val outLabel = stringResource(R.string.desk_pdf_reduce)
+    val fit = stringResource(R.string.desk_pdf_fit)
+    fun magnify(level: Int, x: Float = 0.5f, y: Float = 0.5f) {
+        centre = androidx.compose.ui.geometry.Offset(x, y)
+        zoom = level.coerceIn(1, 4)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = minOf(maxWidth, 350.dp * ratio)
+        val height = width / ratio
+        val window = height.coerceIn(132.dp, 350.dp)
+        LaunchedEffect(zoom, maxWidth) {
+            withFrameNanos { }
+            fun centreOn(max: Int, view: Int, fraction: Float) = ((max.toFloat() + view) * fraction - view * 0.5f)
+                .roundToInt().coerceIn(0, max)
+            horizontal.scrollTo(centreOn(horizontal.maxValue, horizontal.viewportSize, centre.x))
+            vertical.scrollTo(centreOn(vertical.maxValue, vertical.viewportSize, centre.y))
+        }
+        Box(Modifier.fillMaxWidth().height(window).clipToBounds()
+            .horizontalScroll(horizontal, enabled = zoom > 1)
+            .verticalScroll(vertical, enabled = zoom > 1), contentAlignment = Alignment.Center) {
+            Image(bitmap.asImageBitmap(), label, Modifier.size(width * zoom.toFloat(), height * zoom.toFloat())
+                .pointerInput(zoom, enabled) {
+                    if (enabled) detectTapGestures(onDoubleTap = { point ->
+                        magnify(if (zoom == 1) 3 else 1, point.x / size.width.coerceAtLeast(1), point.y / size.height.coerceAtLeast(1))
+                    })
+                }, contentScale = ContentScale.Fit)
+        }
+    }
+    EditorStrip {
+        IconButton({ magnify(zoom - 1) }, enabled = enabled && zoom > 1,
+            modifier = Modifier.semantics { contentDescription = outLabel }) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        TextButton({ magnify(1) }, enabled = enabled && zoom > 1, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("${zoom * 100}%  ·  $fit")
+        }
+        IconButton({ magnify(zoom + 1) }, enabled = enabled && zoom < 4,
+            modifier = Modifier.semantics { contentDescription = inLabel }) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
         }
     }
 }

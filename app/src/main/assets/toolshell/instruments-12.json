@@ -1,6 +1,6 @@
 {
- "version": "12.0-b3",
- "count": 121,
+ "version": "12.1",
+ "count": 129,
  "instruments": [
   {
    "id": "studio.select-subject",
@@ -2049,6 +2049,142 @@
    "kids": "HIDDEN",
    "askFirst": null,
    "since": "12.0"
+  },
+  {
+   "id": "studio.layer-group",
+   "tool": "studio",
+   "name": "Layer groups",
+   "menu": [
+    "EDIT",
+    "Layers",
+    "Layer groups"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "studio.clipping-mask",
+   "tool": "studio",
+   "name": "Clipping mask",
+   "menu": [
+    "FORMAT",
+    "Layers",
+    "Clipping mask"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "studio.perspective",
+   "tool": "studio",
+   "name": "Perspective",
+   "menu": [
+    "FORMAT",
+    "Layers",
+    "Perspective"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "studio.frame-animation",
+   "tool": "studio",
+   "name": "Frame animation",
+   "menu": [
+    "TOOLS",
+    "Layers",
+    "Frame animation"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "studio.export-copy",
+   "tool": "studio",
+   "name": "Export a copy",
+   "menu": [
+    "FILE",
+    "Export",
+    "Export a copy"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "canvas.copy-page",
+   "tool": "canvas",
+   "name": "Duplicate frame",
+   "menu": [
+    "EDIT",
+    "Arrange",
+    "Duplicate frame"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "notes.organize-sections",
+   "tool": "notes",
+   "name": "Organize sections",
+   "menu": [
+    "EDIT",
+    "Page",
+    "Organize sections"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
+  },
+  {
+   "id": "sheets.range-to-note",
+   "tool": "sheets",
+   "name": "Range to Notes",
+   "menu": [
+    "FILE",
+    "Export",
+    "Range to Notes"
+   ],
+   "levels": [
+    "STANDARD",
+    "PRO"
+   ],
+   "kids": "ASK_GROWN_UP",
+   "askFirst": null,
+   "since": "12.1"
   }
  ]
 }

@@ -30,6 +30,9 @@ import com.halo.app.data.notebook.cleanup
 import com.halo.app.data.notebook.canCleanText
 import com.halo.app.data.notebook.NoteBlock
 import com.halo.app.data.notebook.NoteBlockType
+import com.halo.app.data.notebook.NoteSectionEdit
+import com.halo.app.data.notebook.NoteCell
+import com.halo.app.data.notebook.editableTable
 import com.halo.app.data.notebook.NotebookDocumentCodec
 import com.halo.app.data.notebook.NotebookDocument
 import com.halo.app.data.notebook.NotebookDocumentRepository
@@ -625,6 +628,70 @@ class NoteEditorViewModel(
         dispatch(DocumentCommand.InsertReference(afterBlockId, objectId, label))
 
     internal val inserts = NoteInsertSession()
+    internal val tableOutput = androidx.compose.runtime.mutableStateOf<NoteTableOutput?>(null)
+    internal fun startTableCopy(expected: NoteEditorUiState, block: NoteBlock): Boolean {
+        val table = block.editableTable() ?: return false
+        if (tableOutput.value != null || expected.revision != uiState.value.revision) return false
+        val draft = NoteTableOutput(expected, block, table)
+        if (!draft.current(uiState.value)) return false
+        tableOutput.value = draft
+        return true
+    }
+    internal fun saveTableCopy(output: NoteTableOutput) = output.save(viewModelScope, this)
+
+    internal val tableReview = androidx.compose.runtime.mutableStateOf<NoteTableDraft?>(null)
+    internal val sectionReview = androidx.compose.runtime.mutableStateOf<NoteSectionDraft?>(null)
+
+    internal fun openTable(block: NoteBlock? = null, cell: NoteCell = NoteCell(0, 0),
+        target: NoteInsertTarget = insertTarget()) {
+        val state = mutableUiState.value
+        if (document == null || !accepts(target)) return
+        if (block != null) {
+            if (block !in state.blocks) return
+            val table = block.editableTable() ?: return
+            if (cell.row !in table.rows.indices || cell.column !in table.columns.indices) return
+        }
+        tableReview.value = NoteTableDraft(target, block, initial = cell)
+    }
+
+    internal fun keepTable(draft: NoteTableDraft): Boolean {
+        val state = mutableUiState.value
+        if (tableReview.value !== draft || document == null || !accepts(draft.target) ||
+            !draft.current(state) || !draft.changed || draft.failed) return false
+        val existing = draft.source
+        val text = draft.table.markdown
+        val command = if (existing == null) DocumentCommand.InsertBlock(draft.target.after, NoteBlockType.PARAGRAPH, text)
+            else DocumentCommand.SetText(existing.id, text)
+        dispatch(command)
+        val after = mutableUiState.value
+        val id = existing?.id ?: after.focusRequest?.blockId ?: return false
+        if (after.blocks.none { it.id == id && it.text == text }) return false
+        mutableUiState.value = after.copy(selection = DocumentSelection(id, 0, 0), focusRequest = null)
+        tableReview.value = null
+        return true
+    }
+
+    internal fun reviewSection(headingId: String? = null) {
+        val state = mutableUiState.value
+        if (document == null || !state.canReplaceMatches || state.recoveryCandidate != null) return
+        val draft = NoteSectionDraft(state, insertTarget(), headingId)
+        if (draft.chapters.isNotEmpty()) sectionReview.value = draft
+    }
+
+    internal fun keepSection(draft: NoteSectionDraft, plan: NoteSectionEdit): Boolean {
+        val live = mutableUiState.value
+        if (sectionReview.value !== draft || document == null || !accepts(draft.target) ||
+            draft.plan != plan || plan.before != live.blocks) return false
+        val previous = live.selection
+        dispatch(DocumentCommand.ReplaceAll(plan.after))
+        val next = mutableUiState.value
+        if (next.blocks.none { it.id == plan.focusId }) return false
+        val range = previous?.takeIf { old -> plan.focusId == plan.section.headingId &&
+            plan.before.subList(plan.section.start, plan.section.endExclusive).any { it.id == old.blockId } }
+        restoreTextRange(range ?: DocumentSelection(plan.focusId, 0, 0))
+        sectionReview.value = null
+        return true
+    }
     internal fun insertTarget() = NoteInsertTarget(mutableUiState.value, localEditSequence)
     internal fun accepts(target: NoteInsertTarget): Boolean = target.accepts(mutableUiState.value, localEditSequence)
     private var importJob: kotlinx.coroutines.Job? = null

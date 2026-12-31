@@ -30,7 +30,8 @@ internal enum class CanvasColours(@StringRes val label: Int) {
 }
 
 internal enum class CanvasLinkStyle(@StringRes val label: Int) {
-    CURVED(R.string.alive_canvas_curved), STRAIGHT(R.string.alive_canvas_straight), DOTTED(R.string.alive_canvas_dotted)
+    CURVED(R.string.alive_canvas_curved), STRAIGHT(R.string.alive_canvas_straight), DOTTED(R.string.alive_canvas_dotted),
+    ELBOW(R.string.desk_elbow)
 }
 
 internal enum class CanvasCardPaint(@StringRes val label: Int, val color: Color) {
@@ -129,6 +130,14 @@ internal fun DrawScope.drawCanvasLink(start: Offset, end: Offset, color: Color, 
             val path = Path().apply {
                 moveTo(start.x, start.y)
                 cubicTo(start.x + bend, start.y, end.x - bend, end.y, end.x, end.y)
+            }
+            drawPath(path, color, style = Stroke(2.dp.toPx()))
+        }
+        CanvasLinkStyle.ELBOW -> {
+            val x = (start.x + end.x) / 2
+            val path = Path().apply {
+                moveTo(start.x, start.y)
+                lineTo(x, start.y); lineTo(x, end.y); lineTo(end.x, end.y)
             }
             drawPath(path, color, style = Stroke(2.dp.toPx()))
         }

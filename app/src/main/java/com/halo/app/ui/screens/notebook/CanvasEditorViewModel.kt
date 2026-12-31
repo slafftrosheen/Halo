@@ -12,6 +12,8 @@ import com.halo.app.data.notebook.bounds
 import com.halo.app.data.notebook.CanvasReviewPin
 import com.halo.app.data.notebook.CanvasLayerMove
 import com.halo.app.data.notebook.CanvasLayerPlan
+import com.halo.app.data.notebook.CanvasPageCopy
+import com.halo.app.data.notebook.CanvasLinkEdit
 import com.halo.app.data.notebook.canvasLockedIds
 
 import android.net.Uri
@@ -46,6 +48,7 @@ import com.halo.app.study.StartStudyRequest
 import com.halo.app.study.StudyStartResult
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancelAndJoin
@@ -222,6 +225,27 @@ class CanvasEditorViewModel(
     private val permitsAi: suspend (String, Boolean) -> Boolean = { _, _ -> false },
 ) : ViewModel(), CanvasWorkflowHost {
     override val workflowCanvasId: String get() = canvasId
+    internal val printDesk = CanvasPdfDesk(this) { objectId, local -> permitsAi(objectId, local) }
+    override fun releasePdfReview() = printDesk.dismiss()
+    override suspend fun workflowPdfStatus(local: Boolean) = withContext(Dispatchers.Main.immediate) {
+        printDesk.status(local)
+    }
+    override suspend fun workflowPdfPreview(version: String, plan: CanvasPdfPlan, local: Boolean, guard: () -> Unit) =
+        withContext(Dispatchers.Main.immediate) {
+            requireWorkflowVersion(version)
+            val proof = printDesk.prepare(plan, version, local, guard)
+            CanvasWorkflowReceipt(canvasId, version, "REVIEW_REQUIRED", print = proof.stamp())
+        }
+    override suspend fun workflowPdfSave(version: String, token: String, hash: String, local: Boolean, guard: () -> Unit) =
+        withContext(Dispatchers.Main.immediate) {
+            requireWorkflowVersion(version)
+            val proof = printDesk.proof
+            requireCanvasWorkflow(proof != null && proof.ticket.version == version && proof.token == token &&
+                proof.digest == hash && proof.saved == null, "Review the same Canvas PDF before saving")
+            val reviewed = requireNotNull(proof)
+            printDesk.save(reviewed, local, guard)
+            CanvasWorkflowReceipt(canvasId, version, "SAVED", print = reviewed.stamp())
+        }
     private var dragRoot: String? = null
     private var dragMembers: Set<String> = emptySet()
     private var dragMoved = false
@@ -454,33 +478,22 @@ class CanvasEditorViewModel(
     }
     private val commandMutex = Mutex()
 
-    private val imageObservers = mutableMapOf<String, Job>()
-    private var observedFileIds: Set<String> = emptySet()
-    private var fileLoad: Job? = null
-
-    /** Load only referenced file cards; no global file polling or image bytes in state. */
-    private fun loadFileCards(nodes: List<CanvasNode>) {
-        val ids = nodes.filter {
-            it.type == com.halo.app.data.notebook.CanvasNodeType.FILE ||
-                it.type == com.halo.app.data.notebook.CanvasNodeType.IMAGE
-        }.mapNotNull { it.refObjectId }.take(100).toSet()
-        if (ids == observedFileIds) return
-        observedFileIds = ids
-        fileLoad?.cancel()
-        mutableState.value = mutableState.value.copy(files = mutableState.value.files.filterKeys { it in ids })
-        val source = workspace ?: return
-        if (ids.isEmpty()) return
-        fileLoad = viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(ids.map { source.observeFile(it) }) { files ->
-                files.filterNotNull().associateBy { it.objectId.value }
-            }.collect { found ->
-                if (observedFileIds == ids) mutableState.value = mutableState.value.copy(files = found)
+    init {
+        // Two scoped Room streams replace per-reference collectors and the old hundred-file cap.
+        // Payloads are still decoded only by the mounted, size-bounded card or print renderer.
+        assets?.let { store ->
+            viewModelScope.launch {
+                store.observeCanvasImages(canvasId).distinctUntilChanged().collect { rows ->
+                    mutableState.value = mutableState.value.copy(images = rows.associateBy { it.noteId })
+                }
             }
         }
-    }
-
-    init {
         workspace?.let { source ->
+            viewModelScope.launch {
+                source.observeCanvasFiles(canvasId).distinctUntilChanged().collect { rows ->
+                    mutableState.value = mutableState.value.copy(files = rows.associateBy { it.objectId.value })
+                }
+            }
             viewModelScope.launch {
                 source.observe(WorkspaceQuery()).collect { objects ->
                     mutableState.value = mutableState.value.copy(references = objects.filter { it.id.value != canvasId })
@@ -492,13 +505,12 @@ class CanvasEditorViewModel(
             repository.observe(canvasId).collect { canvas ->
                 if (canvas == null) {
                     history.clear()
-                    observeImages(emptySet())
-                    loadFileCards(emptyList())
                     mutableState.value = mutableState.value.copy(
                         nodes = emptyList(),
                         undoAvailable = false, redoAvailable = false,
                         selectedNodeIds = emptySet(),
                         images = emptyMap(),
+                        files = emptyMap(),
                         edges = emptyList(),
                         selectedNodeId = null,
                         loading = false,
@@ -506,8 +518,6 @@ class CanvasEditorViewModel(
                         addingNode = false,
                     )
                 } else {
-                    observeImages(canvas.nodes.mapNotNull { it.refObjectId }.toSet())
-                    loadFileCards(canvas.nodes)
                     val viewport = pendingViewport
                     mutableState.value = mutableState.value.copy(
                         title = canvas.title,
@@ -526,22 +536,6 @@ class CanvasEditorViewModel(
                         loading = false,
                         missing = false,
                     )
-                }
-            }
-        }
-    }
-
-    private fun observeImages(ids: Set<String>) {
-        val store = assets ?: return
-        imageObservers.keys.filter { it !in ids }.forEach { id -> imageObservers.remove(id)?.cancel() }
-        mutableState.value = mutableState.value.copy(images = mutableState.value.images.filterKeys { it in ids })
-        ids.filter { it !in imageObservers }.forEach { id ->
-            imageObservers[id] = viewModelScope.launch {
-                store.observe(id).collect { attachments ->
-                    val image = attachments.firstOrNull { it.type == "IMAGE" }
-                    val images = mutableState.value.images.toMutableMap()
-                    if (image == null) images.remove(id) else images[id] = image
-                    mutableState.value = mutableState.value.copy(images = images)
                 }
             }
         }
@@ -836,6 +830,7 @@ class CanvasEditorViewModel(
     /** Freeze card bodies, z order, edges and linked-object revisions in one read before rendering. */
     internal suspend fun printTicket(
         state: CanvasEditorUiState, order: List<String>, images: Boolean, connectors: Boolean, resolution: Int,
+        style: CanvasLinkStyle = CanvasLinkStyle.STRAIGHT, labels: Boolean = false,
     ): CanvasPrintTicket = commandMutex.withLock {
         flushPendingEdits()
         val version = checkNotNull(repository.currentVersion(canvasId))
@@ -848,7 +843,14 @@ class CanvasEditorViewModel(
                 edges.map { CanvasEdge(it.id, it.fromNodeId, it.toNodeId, it.label) }.toSet() == state.edges.toSet()) { "Canvas changed" }
             refs.associateWith { requireNotNull(repository.sourceObjectVersion(it)) }
         }
-        CanvasPrintTicket(version, state, versions, pages, images, connectors, resolution).also { checkPrintTicket(it) }
+        val posters = pages.mapNotNull { page ->
+            page.frame.refObjectId?.let { project ->
+                val frame = com.halo.app.data.studio.StudioService.Frame(canvasId, version, page.frame.id)
+                page.frame.id to com.halo.app.di.ManualDependencyGraph.studioService.printPage(frame, project)
+            }
+        }.toMap()
+        CanvasPrintTicket(version, state, versions, pages, images, connectors, resolution, style, labels, posters)
+            .also { checkPrintTicket(it) }
     }
 
     internal suspend fun checkPrintTicket(ticket: CanvasPrintTicket) {
@@ -857,6 +859,7 @@ class CanvasEditorViewModel(
             ticket.sources.forEach { (id, version) ->
                 check(repository.sourceObjectVersion(id) == version)
             }
+            ticket.posters.values.forEach { com.halo.app.di.ManualDependencyGraph.studioService.checkPrintPage(it) }
         }
     }
 
@@ -1264,6 +1267,7 @@ class CanvasEditorViewModel(
     }
 
     override fun onCleared() {
+        printDesk.dismiss()
         val texts = pendingNodeText.toMap()
         val positions = pendingNodePositions.toMap()
         val origins = pendingOrigins.toMap()
@@ -1687,7 +1691,7 @@ class CanvasEditorViewModel(
             .flatMap { node ->
                 val ref = node.refObjectId ?: return@flatMap emptyList()
                 val file = snapshot.files[ref]
-                if (file != null && file.mimeType.startsWith("image/")) {
+                if (file != null && file.isCanvasPhoto()) {
                     listOf(node.id to com.halo.app.data.workspace.CanvasStitchSource.WorkspaceImage(file))
                 } else if (noteStore.getNote(ref)?.lifecycle == com.halo.app.data.notebook.WorkspaceLifecycle.ACTIVE) {
                     assetStore.observe(ref).first().asSequence()
@@ -1732,7 +1736,7 @@ class CanvasEditorViewModel(
                 is com.halo.app.data.workspace.CanvasStitchSource.WorkspaceImage -> {
                     val current = snapshot.files[input.ownerObjectId]
                     current != null && current.version == input.file.version && current.uri == input.file.uri &&
-                        input.file.mimeType.startsWith("image/")
+                        input.file.isCanvasPhoto()
                 }
                 is com.halo.app.data.workspace.CanvasStitchSource.NoteImage ->
                     input.attachment.noteId == input.ownerObjectId &&
@@ -1755,7 +1759,7 @@ class CanvasEditorViewModel(
                                 val file = requireNotNull(source.getFile(original.ownerObjectId)) {
                                     "Image source missing."
                                 }
-                                check(file.mimeType.startsWith("image/") &&
+                                check(file.isCanvasPhoto() &&
                                     file.version == original.file.version && file.uri == original.file.uri &&
                                     file.availability in setOf(
                                         com.halo.app.data.workspace.WorkspaceFileAvailability.AVAILABLE,
@@ -1933,7 +1937,7 @@ class CanvasEditorViewModel(
                 ?: throw CanvasWorkflowConflict("Review source unavailable")
             requireCanvasWorkflow(permitsAi(source.refObjectId ?: canvasId, true), "Review source is excluded from assistant processing")
         }
-        CanvasWorkflowStatus(canvasId, version, !state.canEditBoard() || state.transcribing || state.aiDraft != null || state.drawingDraft != null || pendingNodeText.isNotEmpty() ||
+        CanvasWorkflowStatus(canvasId, version, printDesk.busy || !state.canEditBoard() || state.transcribing || state.aiDraft != null || state.drawingDraft != null || pendingNodeText.isNotEmpty() ||
             pendingNodePositions.isNotEmpty() || pendingViewport != null,
             draft?.operationId, draft?.let(::reviewedDraftHash), draft?.text?.length ?: 0, draft?.sourceNodeId, draft?.fileVersion)
     }
@@ -2010,7 +2014,7 @@ class CanvasEditorViewModel(
         if (edit != null && (edit.nodeId != nodeId || !edit.currentIn(snapshot))) return
         val node = snapshot.nodes.firstOrNull { it.id == nodeId } ?: return
         val original = node.refObjectId?.let { snapshot.files[it] } ?: return
-        if (!original.mimeType.startsWith("image/") || snapshot.importing || snapshot.imageToolBusy || snapshot.loading || snapshot.missing) return
+        if (!original.isCanvasPhoto() || snapshot.importing || snapshot.imageToolBusy || snapshot.loading || snapshot.missing) return
         edit?.failed?.value = false
         mutableState.value = snapshot.copy(imageToolBusy = true, notice = null)
         viewModelScope.launch {
@@ -2062,6 +2066,14 @@ class CanvasEditorViewModel(
                     "Image editing could not finish. The original is unchanged; check Inbox before retrying.")
             } finally { mutableState.value = mutableState.value.copy(imageToolBusy = false) }
         }
+    }
+
+    internal fun showPdfPage(card: CanvasNode, version: String, number: Int) = command {
+        flushPendingEdits()
+        check(inkSession.active == null)
+        val source = com.halo.app.data.workspace.WorkspaceFileVersion(requireNotNull(card.refObjectId), version)
+        val page = com.halo.app.di.ManualDependencyGraph.workspaceMediaFiles.verifyCardPage(source, number)
+        boardChange { repository.showPdfPage(canvasId, card.id, card.text, page) }
     }
 
     fun saveFileMarkup(nodeId: String, pageUpdates: Map<Int, String>, expectedText: String? = null,
@@ -2245,7 +2257,7 @@ class CanvasEditorViewModel(
             state.nodes.none { it.id == fromId } || state.nodes.none { it.id == toId })
             return@command
         flushPendingEdits()
-        record(repository.connectNodes(canvasId, setOf(fromId), toId, label.take(120)))
+        record(repository.connectNodes(canvasId, setOf(fromId), toId, label.take(100)))
         mutableState.value = mutableState.value.copy(undoAvailable = history.canUndo)
     }
     fun connectSelected(toId: String, label: String) = command {
@@ -2255,6 +2267,45 @@ class CanvasEditorViewModel(
         record(repository.connectNodes(canvasId, from, toId, label))
         mutableState.value = mutableState.value.copy(undoAvailable = true)
     }
+    internal fun addConnection(from: CanvasNode, to: CanvasNode, label: String) = command {
+        check(mutableState.value.canEditBoard()) { "Canvas changed" }
+        flushPendingEdits()
+        boardChange { repository.linkCards(canvasId, from.id, to.id, label, Pair(from, to)) }
+    }
+
+    internal fun reviseConnection(edit: CanvasLinkEdit) = command {
+        val current = mutableState.value
+        check(current.canEditBoard() && edit.proposed(current.nodes, current.edges) != null) { "Canvas changed. Review it again." }
+        flushPendingEdits()
+        boardChange { repository.changeConnection(canvasId, edit) }
+    }
+
+    internal fun renamePage(frame: CanvasNode, name: String) = command {
+        check(mutableState.value.canEditBoard()) { "Canvas changed" }
+        flushPendingEdits()
+        boardChange { repository.renameFrame(canvasId, frame, name) }
+    }
+
+    internal fun duplicatePage(plan: CanvasPageCopy, name: String) = command {
+        val live = mutableState.value
+        check(live.canEditBoard() && plan.current(live.nodes, live.edges)) { "Canvas changed" }
+        flushPendingEdits()
+        val copy = boardChange { repository.duplicatePage(canvasId, plan, name) }
+        // The committed ID can precede Room's next list emission. Finder only targets existing rows.
+        mutableState.value = mutableState.value.copy(selectedNodeId = copy.id, selectedNodeIds = setOf(copy.id),
+            selectionMode = false, inkSelection = null)
+        fitNodes(listOf(copy))
+    }
+
+    internal fun arrangePages(plan: CanvasLayerPlan) = command {
+        val live = mutableState.value
+        check(live.canEditBoard() && plan.changed && plan.containers && plan.current(live.nodes, live.edges)) {
+            "Canvas changed. Review it again."
+        }
+        flushPendingEdits()
+        record(repository.applyLayerOrder(canvasId, plan))
+    }
+
     internal fun removeConnection(target: CanvasConnectionTarget) = command {
         val current = mutableState.value
         check(current.canEditBoard() && target.matches(current.nodes, current.edges) &&

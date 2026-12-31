@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halo.app.R
 import com.halo.app.data.notebook.*
 import com.halo.app.data.workspace.*
+import com.halo.app.data.studio.studioProjectType
 import com.halo.app.ui.icons.HaloIcon
 import com.halo.app.ui.screens.notebook.*
 import com.halo.app.ui.zone5.Zone5InstrumentHeading
@@ -37,14 +38,14 @@ private data class FileToolImageSelection(val minimum: Int, val sources: List<Wo
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack: () -> Unit,
-    onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (String?) -> Unit,
+    onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (WorkspaceFileVersion?) -> Unit,
     onStudy: (String) -> Unit, onOpenSheets: (String, String) -> Unit, onAttach: (WorkspaceFileToolsObject) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val objects by model.objects.collectAsStateWithLifecycle()
     val files by model.files.collectAsStateWithLifecycle()
     val library by model.libraryStatus.collectAsStateWithLifecycle()
     val active = objects.mapTo(HashSet()) { it.id.value }
-    val availableImages = files.filter { it.objectId.value in active && it.mimeType.startsWith("image/") && it.version != null &&
+    val availableImages = files.filter { it.objectId.value in active && it.studioProjectType() == null && it.mimeType.startsWith("image/") && it.version != null &&
         it.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL) }.take(100)
     val selected = state.selected
     val busy = state.busy
@@ -78,7 +79,7 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
     val batchTitle = stringResource(R.string.file52_batch_receipt)
     val annotationTitle = stringResource(R.string.file52_annotation_name)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importFile) }
-    val importFile = { picker.launch(arrayOf("text/*", "image/*", "video/*", "application/pdf", "application/octet-stream")) }
+    val importFile = { picker.launch(arrayOf("text/*", "image/*", "video/*", "application/pdf", "application/zip", "application/octet-stream")) }
     val shellOwnsOrb = com.halo.app.ui.presence.LocalShellHaloOrb.current
     val sourceAvailable = state.file?.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL)
     val canExport = enabled && selected != null && when (selected.kind) {
@@ -86,7 +87,7 @@ internal fun WorkspaceFileToolsScreen(model: WorkspaceFileToolsViewModel, onBack
         WorkspaceFileToolsKind.TEXT_DOCUMENT -> state.text != null
         WorkspaceFileToolsKind.FILE -> sourceAvailable && state.file?.let {
             it.objectId.value == selected.id && it.version == selected.version &&
-                (it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" || it.mimeType in videoTypes)
+                (it.studioProjectType() == null && it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" || it.mimeType in videoTypes)
         } == true
         WorkspaceFileToolsKind.PDF_ANNOTATIONS -> sourceAvailable && state.annotations != null && state.file?.version == state.annotations?.source?.version
         WorkspaceFileToolsKind.BATCH_RECEIPT -> false
@@ -141,9 +142,20 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onOpenFile(file.objectId.value) }, enabled = !busy) { Text(stringResource(R.string.file52_open_original)) }
                             if (WorkspaceTextFormat.fromFile(file.displayName, file.mimeType) != null) Button(onClick = { model.importText(file) }, enabled = !busy && available) { Text(stringResource(R.string.file52_edit_text)) }
-                            else if (file.mimeType.startsWith("image/")) {
+                            else if (file.studioProjectType() != null) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (file.ownership != ContentOwnership.HALO_OWNED)
+                                        Text(stringResource(R.string.desk_source_keep), style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = {
+                                        sourceToolsOpen = false
+                                        model.openStudioSource(file, onOpenStudio)
+                                    }, enabled = !busy && available && file.version != null, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(stringResource(R.string.desk_open_as_project))
+                                    }
+                                }
+                            } else if (file.mimeType.startsWith("image/")) {
                                 Button(onClick = { imageEdit = FileToolImageEdit(listOf(file), false) }, enabled = !busy && available) { Text(stringResource(R.string.file52_convert_image)) }
-                                TextButton(onClick = { onOpenStudio(file.objectId.value) }, enabled = !busy && available) { Text(stringResource(R.string.file52_create_image)) }
+                                TextButton(onClick = { model.openStudioSource(file, onOpenStudio) }, enabled = !busy && available) { Text(stringResource(R.string.file52_create_image)) }
                             } else if (file.mimeType in videoTypes) {
                                 Button(onClick = { sourceToolsOpen = false; model.reviewVideo(file) }, enabled = !busy && available) {
                                     Text(stringResource(R.string.editor_video_trim))
@@ -376,7 +388,7 @@ FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton({ preview = !preview }) { Text(uiText(if (preview) "Close" else "Interactive preview")) }
                             if (preview) com.halo.app.ui.cards.ChatLocalPreview(file)
                         }
-                        if (available && (file.mimeType.startsWith("image/") || file.mimeType == "application/pdf"))
+                        if (available && file.studioProjectType() == null && (file.mimeType.startsWith("image/") || file.mimeType == "application/pdf"))
                             CanvasAnnotatedFilePreview(file, file.displayName, Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 400.dp), maxDimension = 640)
 
                     } }

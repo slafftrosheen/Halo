@@ -209,7 +209,7 @@ internal fun SheetStatistics(review: SheetRangeReview, enabled: Boolean, onJump:
 internal fun SheetReviewDialog(
     table: WorkspaceCsv, rows: IntRange, columns: IntRange, visibleRows: List<Int>,
     rule: HaloSheetEntryRule?, enabled: Boolean, failed: Boolean,
-    onDismiss: () -> Unit, onChart: () -> Unit, onJump: (HaloSheetCell) -> Unit,
+    onDismiss: () -> Unit, onChart: () -> Unit, onNote: () -> Unit, onJump: (HaloSheetCell) -> Unit,
     onFill: (WorkspaceCsvCommand.FillDown) -> Unit,
 ) {
     val start = HaloSheetCell(rows.first, columns.first)
@@ -252,6 +252,10 @@ internal fun SheetReviewDialog(
                 if (review == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else {
                     SheetStatistics(review, enabled, onJump)
+                    OutlinedButton(onClick = onNote, modifier = Modifier.fillMaxWidth(), enabled = enabled &&
+                        visibleRows.any { it in rows }) {
+                        Text(stringResource(R.string.desk_sheet_note))
+                    }
                     TextButton(onClick = onChart, enabled = enabled) {
                         HaloIcon(R.drawable.halo_control_chart, null)
                         Spacer(Modifier.width(6.dp))

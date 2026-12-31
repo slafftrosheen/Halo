@@ -110,7 +110,7 @@ internal fun StudioWorkbench(service: StudioService, project: StudioProject, bus
         }
         selected?.let { layer ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(layer.name + if (layer.locked) " · " + uiText("Locked") else "", Modifier.weight(1f),
+                Text(layer.name + if (layer.editLocked) " · " + uiText("Locked") else "", Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { onEdit(layer) }, enabled = !busy) { Text(stringResource(R.string.studio_edit_layer)) }
             }
@@ -174,9 +174,11 @@ internal fun StudioControlStrip(
                         Column {
                             Text(layer.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(stringResource(layer.kind.studioKindLabel()), style = MaterialTheme.typography.bodySmall)
-                            if (layer.locked || !layer.visible) Text(listOfNotNull(
-                                stringResource(R.string.studio_layer_locked_short).takeIf { layer.locked },
-                                stringResource(R.string.studio_layer_hidden_short).takeIf { !layer.visible },
+                            if (layer.group?.cel == layer.id) Text(stringResource(R.string.desk_active_frame),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            if (layer.editLocked || !layer.inPicture) Text(listOfNotNull(
+                                stringResource(R.string.studio_layer_locked_short).takeIf { layer.editLocked },
+                                stringResource(R.string.studio_layer_hidden_short).takeIf { !layer.inPicture },
                             ).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                     }, leadingIcon = { RadioButton(selected = current, onClick = null) },

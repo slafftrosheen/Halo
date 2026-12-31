@@ -7,7 +7,6 @@ import android.graphics.RectF
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.ceil
 import kotlin.math.abs
@@ -15,20 +14,24 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class StudioProjectFormat(val extension: String, val mime: String) {
-    SVG("svg", "image/svg+xml"), DXF("dxf", "application/dxf"), PDF("pdf", "application/pdf"), HALO("halo", "application/zip")
+    SVG("svg", "image/svg+xml"), DXF("dxf", "application/dxf"), PDF("pdf", "application/pdf"), HALO("halo", "application/zip"),
+    ORA("ora", "image/openraster"), PSD("psd", "image/vnd.adobe.photoshop"),
+    APNG("apng", "image/apng"), FLAT_PDF("pdf", "application/pdf")
 }
 
 internal object StudioProjectExport {
     fun allows(document: StudioDocument, format: StudioProjectFormat): Boolean {
-        if (format == StudioProjectFormat.HALO) return document.layers.none { it.source != null }
+        if (format == StudioProjectFormat.APNG) return document.animation() != null
+        if (format.layered) return document.canExchange(format)
+        if (format == StudioProjectFormat.HALO || format == StudioProjectFormat.FLAT_PDF) return true
         val recipe = document.recipe
-        if (format == StudioProjectFormat.PDF) return document.layers.none { it.source != null } && !recipe.squareCrop &&
+        if (format == StudioProjectFormat.PDF) return document.layers.none { it.source != null || it.perspective != null || it.clipTo != null } && !recipe.squareCrop &&
             recipe.crop == null && !recipe.mirrorHorizontal && recipe.quarterTurns == 0
-        val visible = document.layers.filter { it.visible && it.opacity > 0 }
+        val visible = document.layers.filter { it.inPicture }
         return !recipe.squareCrop && recipe.crop == null && !recipe.mirrorHorizontal && recipe.quarterTurns == 0 &&
             visible.isNotEmpty() && visible.all {
                 it.kind in setOf(StudioLayerKind.RECTANGLE, StudioLayerKind.ELLIPSE) &&
-                    it.mask == null && it.brightness == 0 && it.contrast == 1000 && it.saturation == 1000 &&
+                    it.mask == null && it.perspective == null && it.clipTo == null && it.brightness == 0 && it.contrast == 1000 && it.saturation == 1000 &&
                     it.vector?.shape != StudioShape.DIMENSION
             }
     }
@@ -38,6 +41,7 @@ internal object StudioProjectExport {
         require(allows(document, format)) { "The project contains content unsupported by this format." }
         return when (format) {
             StudioProjectFormat.HALO -> ByteArrayOutputStream().use { bytes ->
+                require(document.layers.none { it.source != null }) { "Pack image sources through Studio" }
                 ZipOutputStream(bytes).use { archive ->
                     archive.putNextEntry(ZipEntry("project.json"))
                     archive.write(StudioDocumentCodec.encode(document).toByteArray(Charsets.UTF_8))
@@ -47,32 +51,18 @@ internal object StudioProjectExport {
             }
             StudioProjectFormat.SVG -> svg(document).toByteArray(Charsets.UTF_8)
             StudioProjectFormat.DXF -> dxf(document).toByteArray(Charsets.UTF_8)
-            StudioProjectFormat.PDF -> error("PDF export requires the shared Studio renderer")
+            StudioProjectFormat.APNG, StudioProjectFormat.ORA, StudioProjectFormat.PSD -> error("Layer export requires the Studio renderer")
+            StudioProjectFormat.PDF, StudioProjectFormat.FLAT_PDF -> error("PDF export requires the shared Studio renderer")
         }
     }
 
-    fun readPackage(source: InputStream): StudioDocument = ZipInputStream(source).use { archive ->
-        val entry = requireNotNull(archive.nextEntry)
-        require(!entry.isDirectory && entry.name == "project.json")
-        val limit = StudioDocument.MAX_ENCODED_CHARS * 4
-        require(entry.size <= limit)
-        val buffer = ByteArray(8192)
-        val content = ByteArrayOutputStream()
-        while (true) {
-            val count = archive.read(buffer)
-            if (count < 0) break
-            require(content.size() + count <= limit) { "Invalid Studio package size" }
-            content.write(buffer, 0, count)
-        }
-        archive.closeEntry()
-        require(archive.nextEntry == null)
-        val decoded = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(content.toByteArray())).toString()
-        StudioDocumentCodec.decode(decoded).also { require(it.layers.none { layer -> layer.source != null }) }
+    fun readPackage(source: InputStream): StudioDocument = source.use {
+        StudioPackage.read(it.studioBytes(), {}).plain()
     }
 
     private data class Shape(val layer: StudioLayer, val path: Path, val stroke: Float, val box: RectF)
 
-    private fun shapes(document: StudioDocument) = document.layers.filter { it.visible && it.opacity > 0 }.map { layer ->
+    private fun shapes(document: StudioDocument) = document.layers.filter { it.inPicture }.map { layer ->
         val rect = layer.bounds.let { bounds ->
             RectF(bounds.x * document.width / 1000f, bounds.y * document.height / 1000f,
                 (bounds.x + bounds.width) * document.width / 1000f, (bounds.y + bounds.height) * document.height / 1000f)

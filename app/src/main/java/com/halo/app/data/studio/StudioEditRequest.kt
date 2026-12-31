@@ -16,6 +16,7 @@ object StudioEditParser {
     fun parse(document: StudioDocument, operation: String, fields: Map<String, Any?>): StudioEditRequest {
         fun only(vararg keys: String) = require(fields.keys.all { it in keys }) { "Unexpected edit field" }
         fun layer(): StudioLayer = requireNotNull(document.layers.find { it.id == fields.text("layerId") }) { "Layer unavailable" }
+        stackCommand(operation, fields)?.let { document.apply(it); return StudioEditRequest.Command(it) }
         val command: StudioCommand = when (operation) {
             "undo" -> { only(); return StudioEditRequest.Undo }
             "redo" -> { only(); return StudioEditRequest.Redo }
@@ -133,7 +134,7 @@ object StudioEditParser {
                     if ("offsetY" in fields) fields.integer("offsetY") else 0,
                 )
             }
-            "select_layer" -> { only("layerId"); StudioCommand.Select(fields["layerId"]?.let { require(it is String); it }) }
+            "select_layer" -> { only("layerId"); document.chooseLayer(fields["layerId"]?.let { require(it is String); it }) }
             "resize" -> { only("width", "height"); StudioCommand.Resize(fields.integer("width"), fields.integer("height")) }
             "background" -> { only("color"); StudioCommand.Background(color(fields["color"])) }
             "transform" -> {
@@ -157,6 +158,67 @@ object StudioEditParser {
         require(this is Map<*, *> && keys.all { it is String })
         return entries.associate { (key, value) -> key as String to value }
     }
+    private fun stackCommand(operation: String, fields: Map<String, Any?>): StudioStackEdit? {
+        fun only(vararg allowed: String) = require(fields.keys.all { it in allowed })
+        fun group() = fields.text("groupId")
+        fun id() = fields.text("layerId")
+        return when (operation) {
+            "group_layers" -> {
+                only("layerIds", "name")
+                val ids = fields["layerIds"] as? List<*> ?: error("Specify adjacent layers")
+                require(ids.size in 2..StudioDocument.MAX_LAYERS)
+                StudioStackEdit.Group(ids.map { requireNotNull(it as? String) }, fields.text("name"))
+            }
+            "ungroup_layers" -> { only("groupId"); StudioStackEdit.Ungroup(group()) }
+            "update_group" -> {
+                only("groupId", "name", "visible", "locked")
+                StudioStackEdit.ChangeGroup(group(), if ("name" in fields) fields.text("name") else null,
+                    if ("visible" in fields) fields.flag("visible") else null,
+                    if ("locked" in fields) fields.flag("locked") else null)
+            }
+            "position_group" -> {
+                only("groupId", "offsetX", "offsetY")
+                StudioStackEdit.ShiftGroup(group(), fields.integer("offsetX"), fields.integer("offsetY"))
+            }
+            "order_group" -> {
+                only("groupId", "forward")
+                StudioStackEdit.OrderGroup(group(), fields.flag("forward"))
+            }
+            "clip_layer" -> { only("layerId", "baseId"); StudioStackEdit.Clip(id(), fields.text("baseId")) }
+            "release_clip" -> { only("layerId"); StudioStackEdit.Clip(id(), null) }
+            "perspective" -> {
+                only("layerId", "quad")
+                val vertices = fields["quad"] as? List<*> ?: error("Specify four corners")
+                require(vertices.size == 4)
+                StudioStackEdit.Perspective(id(), StudioQuad(vertices.map { point ->
+                    val corner = point.objectFields()
+                    require(corner.keys == setOf("x", "y"))
+                    StudioCorner(corner.integer("x"), corner.integer("y"))
+                }))
+            }
+            "reset_perspective" -> { only("layerId"); StudioStackEdit.Perspective(id(), null) }
+            "insert_frame" -> {
+                only("layerId", "name", "duplicate", "seriesName")
+                StudioStackEdit.AddFrame(id(), fields.text("name"), fields.flag("duplicate"),
+                    if ("seriesName" in fields) fields.text("seriesName") else null)
+            }
+            "frame_duration" -> {
+                only("layerId", "ticks")
+                StudioStackEdit.Exposure(id(), fields.integer("ticks"))
+            }
+            "set_frames", "stop_frames" -> {
+                if (operation == "stop_frames") {
+                    only("groupId")
+                    StudioStackEdit.Frames(group(), null, 220, 6)
+                } else {
+                    only("groupId", "layerId", "onion", "fps")
+                    StudioStackEdit.Frames(group(), id(), fields.integer("onion"), fields.integer("fps"))
+                }
+            }
+            else -> null
+        }
+    }
+
     private fun vector(value: Any?, previous: StudioVectorGeometry? = null): StudioVectorGeometry {
         val fields = value.objectFields()
         require(fields.keys.all { it in setOf("kind", "closed", "nodes", "corners", "sides", "innerRadius",

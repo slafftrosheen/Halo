@@ -48,7 +48,8 @@ internal data class VideoCutResult(val file: WorkspaceFile, val details: VideoDe
 
 /** Local-only media. Reading metadata never imports a source, starts a player or dispatches a provider. */
 internal class WorkspaceVideoClips(private val context: Context, private val files: WorkspaceFileRepository,
-    private val versions: WorkspaceFileVersions, val authority: () -> (() -> Unit)) {
+    private val versions: WorkspaceFileVersions, val authority: () -> (() -> Unit),
+    private val policy: WorkspaceMediaAiPolicy? = null) {
     private val encoding = Mutex()
 
     private suspend fun local(source: WorkspaceFileVersion): WorkspaceFile = versions.current(source).also {
@@ -62,6 +63,85 @@ internal class WorkspaceVideoClips(private val context: Context, private val fil
         val file = local(source)
         videoDetails { setDataSource(context, file.uri) }.also { local(source); verify() }
     }
+
+    private suspend fun captionFile(ref: WorkspaceFileVersion): WorkspaceFile = versions.current(ref).also {
+        require(it.ownership == ContentOwnership.HALO_OWNED && it.sha256 == ref.version &&
+            it.displayName.substringAfterLast('.').lowercase() in setOf("srt", "vtt") &&
+            it.uri.scheme == "content" && (it.sizeBytes ?: 0L) in 1L..CAPTION_BYTES.toLong())
+    }
+
+    suspend fun readCaptions(source: WorkspaceFileVersion, duration: Int, guard: () -> Unit = authority()): VideoCaptions {
+        guard()
+        val file = captionFile(source)
+        check(versions.pin(source, CAPTION_BYTES.toLong()).sha256 == file.sha256)
+        val track = readCaptions(file.uri, duration, guard)
+        captionFile(source)
+        guard()
+        return track
+    }
+
+    suspend fun readCaptions(uri: Uri, duration: Int, guard: () -> Unit): VideoCaptions = withContext(Dispatchers.IO) {
+        guard()
+        require(uri.scheme == "content")
+        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            val result = java.io.ByteArrayOutputStream()
+            val block = ByteArray(8192)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(block)
+                if (count < 0) break
+                require(count > 0 && result.size() + count <= CAPTION_BYTES)
+                result.write(block, 0, count)
+            }
+            result.toByteArray()
+        }
+        VideoCaptions.read(duration, WorkspaceTextEncoding.decode(bytes)).also { guard() }
+    }
+
+    /** A companion file is a separate, explicitly requested output. Saving it never launches the
+     * media encoder. A reviewed MP4 receipt can be its parent after frame-accurate duration checks. */
+    suspend fun saveCaptions(source: WorkspaceFileVersion, copy: VideoCaptionCopy, input: WorkspaceFileVersion?,
+        clip: VideoCutResult? = null, guard: () -> Unit = authority(), access: suspend () -> Unit = {}): WorkspaceFile =
+        encoding.withLock {
+            guard()
+            access()
+            val original = local(source)
+            val actual = info(source)
+            require(copy.start >= 0 && copy.end <= actual.durationMs && copy.end - copy.start >= (if (clip == null) VIDEO_MINIMUM else VIDEO_MINIMUM - VIDEO_MINIMUM / 8))
+            val owner = if (clip == null) source else WorkspaceFileVersion(clip.file.objectId.value, requireNotNull(clip.file.version))
+            val parent = local(owner)
+            if (clip != null) {
+                val checked = info(owner)
+                require(checked == clip.details && abs(checked.durationMs - (copy.end - copy.start)) <= 125 &&
+                    copy.cues.all { it.endMs <= checked.durationMs })
+            }
+            check(versions.pin(source, VIDEO_INPUT_LIMIT).sha256 == original.sha256)
+            if (clip != null) check(versions.pin(owner, VIDEO_INPUT_LIMIT).sha256 == parent.sha256)
+            if (input != null) {
+                captionFile(input)
+                check(versions.pin(input, CAPTION_BYTES.toLong()).sha256 == input.version)
+            }
+            val bytes = withContext(Dispatchers.Default) { WorkspaceTextEncoding.encode(copy.encode()) }
+            val metadata = JSONObject().put("operation", "video-captions")
+                .put("sourceId", source.objectId).put("sourceVersion", source.version)
+                .put("startMs", copy.start).put("endMs", copy.end).put("lines", copy.cues.size)
+                .put("boundaryText", copy.includeBoundary).put("format", copy.format.name)
+                .put("trackId", input?.objectId).put("trackVersion", input?.version).toString()
+            val name = parent.displayName.substringBeforeLast('.').take(80).ifBlank { "Halo" } + "." + copy.format.extension
+            currentCoroutineContext().ensureActive()
+            guard()
+            access()
+            files.createManagedFile(name, copy.format.mime, bytes, owner.objectId, owner.version, metadata,
+                published = { policy?.protectCopy(it.objectId.value, listOfNotNull(source.objectId, owner.objectId, input?.objectId)) },
+                validateSource = {
+                    guard()
+                    check(local(source).sha256 == original.sha256)
+                    if (clip != null) check(local(owner).sha256 == parent.sha256)
+                    if (input != null) captionFile(input)
+                    access()
+                    guard()
+                })
+        }
 
     suspend fun trim(source: WorkspaceFileVersion, cut: VideoCut, verifyAccess: () -> Unit = authority()): VideoCutResult =
         encoding.withLock {
@@ -88,6 +168,7 @@ internal class WorkspaceVideoClips(private val context: Context, private val fil
                 val name = original.displayName.substringBeforeLast('.').take(80).ifBlank { "Halo" } + "-clip.mp4"
                 verifyAccess()
                 val result = files.createManagedFile(name, "video/mp4", bytes, source.objectId, source.version, metadata,
+                    published = { policy?.protectCopy(it.objectId.value, listOf(source.objectId)) },
                     validateSource = { verifyAccess(); check(local(source).sha256 == original.sha256) })
                 VideoCutResult(result, details)
             } finally {

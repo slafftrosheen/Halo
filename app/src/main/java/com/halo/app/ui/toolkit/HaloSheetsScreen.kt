@@ -132,6 +132,7 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
     val shell = LocalShellHaloOrb.current
     val easy = rememberVisualPreferences().viewMode == HaloViewMode.EASY
     var dialog by remember { mutableStateOf<SheetDialog?>(null) }
+    val noteDraft = model.rangeNote.value
     var cell by remember(document?.id) { mutableStateOf<SelectedCell?>(null) }
     var activeCell by remember(document?.id) { mutableStateOf(resume?.cell) }
     var rangeAnchor by remember(document?.id, document?.revision) { mutableStateOf(resume?.takeIf { it.revision == document?.revision }?.anchor) }
@@ -248,6 +249,18 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         axis = null
         dialog = null
     }
+    fun reviewNote(rows: IntRange, columns: IntRange) {
+        if (state.busy || document == null || rows.isEmpty() || columns.isEmpty() || noteDraft != null) return
+        val chosen = visibleRows.filter { it in rows }
+        if (chosen.isEmpty()) return
+        try {
+            val lease = HaloRecordAuthority.current(ManualDependencyGraph.haloPause)
+            lease.verify(context, ManualDependencyGraph.haloPause)
+            model.rangeNote.value = SheetNoteDraft(document, chosen, columns, rows.count() - chosen.size,
+                header && chosen.first() == 0, showFormulas, lease)
+            closeReview()
+        } catch (_: Exception) { model.reportError() }
+    }
     fun toggleRange() {
         if (rangeMode) stopRange() else {
             rangeMode = true
@@ -330,13 +343,13 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
             else selectedData.map { HaloSheetCell(it, analysisColumn).address },
         sourceIdentity = document?.let { "${it.id}:${it.revision}" },
         canonicalSourceVersion = document?.revision?.toString(), activeToolId = "sheets",
-        canonicalToolIds = listOf("halo_text_create", "halo_text_import", "halo_text_get", "halo_text_edit", "halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status", "halo_sheets_delete"),
-        helpDescription = stringResource(R.string.sheets_help), guidanceBlocked = state.busy || dialog != null || cell != null), toolbar)
-    BackHandler(enabled = document != null && dialog == null && cell == null) {
+        canonicalToolIds = listOf("halo_text_create", "halo_text_import", "halo_text_get", "halo_text_edit", "halo_sheets_analyze", "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status", "halo_sheets_note_preview", "halo_sheets_note_save", "halo_sheets_delete"),
+        helpDescription = stringResource(R.string.sheets_help), guidanceBlocked = state.busy || dialog != null || cell != null || noteDraft != null), toolbar)
+    BackHandler(enabled = document != null && dialog == null && cell == null && noteDraft == null) {
         if (!state.busy) { if (rangeMode) stopRange() else goBack() }
     }
 
-    val canSwitch = !state.busy && dialog == null && cell == null
+    val canSwitch = !state.busy && dialog == null && cell == null && noteDraft == null
     if (document != null && table != null) SideEffect {
         tabs.keep(document.id, SheetTab(document.revision, activeColumn, cursor, anchor, rangeMode,
             showFormulas, visibleFilter, scanHeader))
@@ -413,6 +426,10 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
                         selectedColumns.first >= 0 && selectedColumns.last < columnCount
                     HaloInstrumentBar("sheets", mapOf(
                         "sheets.cell_select_range" to HaloInstrumentAction({ toggleRange() }, ready, selected = rangeMode),
+                        "sheets.range_to_note" to HaloInstrumentAction({
+                            reviewNote(selectedRows, selectedColumns)
+                        }, ready && useRange, working = state.busy,
+                            unavailableReason = R.string.editor_sheet_need_range.takeIf { ready }),
                         "sheets.formula_bar" to HaloInstrumentAction({ openFormula(SheetDialog.FORMULA) }, ready && formulaTarget != null,
                             unavailableReason = R.string.editor_sheet_need_cell.takeIf { ready }),
                         "sheets.ask_in_words" to HaloInstrumentAction({ openFormula(SheetDialog.ASK_FORMULA) }, ready && hasData && formulaTarget != null,
@@ -800,6 +817,7 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
             if (document != null) AskAboutSavedSheet(document, !state.busy)
         }
     }
+    if (noteDraft != null) SheetNoteReview(model, noteDraft, document, state.busy, open)
     if (dialog == SheetDialog.REVIEW && table != null && document != null) {
         val originalRevision = remember { document.revision }
         if (reviewRows.isEmpty() || reviewColumns.isEmpty() || originalRevision != document.revision) {
@@ -807,6 +825,7 @@ internal fun HaloSheetsRoute(savedState: SavedStateHandle, objectId: String?, so
         } else SheetReviewDialog(table, reviewRows, reviewColumns, visibleRows, entryRule, !state.busy, state.error,
             onDismiss = ::closeReview,
             onChart = { dialog = SheetDialog.CHART },
+            onNote = { reviewNote(reviewRows, reviewColumns) },
             onJump = { target ->
                 stopRange()
                 activeCell = target

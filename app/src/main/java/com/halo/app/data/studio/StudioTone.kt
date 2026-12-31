@@ -116,7 +116,7 @@ internal suspend fun StudioTone.applyTo(bitmap: Bitmap) {
 }
 
 internal fun StudioDocument.toneCommand(layer: StudioLayer, tone: StudioTone, copyName: String?): StudioCommand {
-    require(layer.kind == StudioLayerKind.IMAGE && !layer.locked && layer.visible && layer.opacity > 0)
+    require(layer.kind == StudioLayerKind.IMAGE && !layer.editLocked && layer.inPicture)
     val index = layers.indexOf(layer)
     require(index >= 0)
     val next = layer.copy(tone = tone.takeUnless { it == StudioTone() })
@@ -124,6 +124,5 @@ internal fun StudioDocument.toneCommand(layer: StudioLayer, tone: StudioTone, co
     if (copyName == null) return StudioCommand.Replace(next)
     require(layers.size < StudioDocument.MAX_LAYERS && copyName.isNotBlank() && copyName.length <= 120)
     val copy = next.copy(id = java.util.UUID.randomUUID().toString(), name = copyName)
-    return StudioCommand.Batch(listOf(StudioCommand.Replace(layer.copy(visible = false)),
-        StudioCommand.Add(copy), StudioCommand.Move(copy.id, index + 1)))
+    return StudioStackEdit.Insert(layer.id, copy, hideOriginal = true)
 }

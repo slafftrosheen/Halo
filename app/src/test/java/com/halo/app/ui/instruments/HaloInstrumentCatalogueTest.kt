@@ -32,7 +32,7 @@ class HaloInstrumentCatalogueTest {
     }
 
     @Test fun suppliedCatalogueResolvesEveryIconAndBilingualName() {
-        val tools = mapOf("studio" to 33, "notes" to 32, "sheets" to 26, "canvas" to 26,
+        val tools = mapOf("studio" to 38, "notes" to 33, "sheets" to 26, "canvas" to 27,
             "scan" to 17, "record" to 16, "planner" to 18, "study" to 17, "memory" to 13,
             "album" to 17, "vault" to 13, "coach" to 15, "maps" to 15, "calc" to 13,
             "translate" to 10, "measure" to 9, "focus" to 9)
@@ -54,7 +54,7 @@ class HaloInstrumentCatalogueTest {
             org.json.JSONObject(it.readText())
         }
         val ids = guide.keys().asSequence().toSet()
-        assertEquals(299, ids.size)
+        assertEquals(307, ids.size)
         fun specs(language: String): Map<String, InstrumentSpec> {
             val config = Configuration(resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }
             val local = app.createConfigurationContext(config).resources
@@ -148,7 +148,7 @@ class HaloInstrumentCatalogueTest {
         val additions = (0 until raw.length()).map {
             raw.getJSONObject(it).getString("id").replace("lock.", "vault.").replace('-', '_')
         }.filterNot { it in baseline }
-        assertEquals(110, additions.size)
+        assertEquals(117, additions.size)
         additions.forEach { id ->
             val spec = HaloInstrumentCatalogue.entries(resources, id.substringBefore('.')).single { it.id == id }
             assertNotNull(id, instrumentArtwork(id))

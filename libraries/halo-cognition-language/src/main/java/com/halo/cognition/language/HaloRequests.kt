@@ -19,6 +19,9 @@ enum class HaloRequest(val reason: ToolActionReason = ToolActionReason.WORKSPACE
     NEW_REMINDER(ToolActionReason.ACTION_INTENT), NEW_CANVAS(ToolActionReason.ACTION_INTENT),
     NEW_STUDIO(ToolActionReason.ACTION_INTENT), START_FOCUS(ToolActionReason.ACTION_INTENT),
     END_FOCUS(ToolActionReason.ACTION_INTENT), SKILL_TASK(ToolActionReason.ACTION_INTENT),
+    CANVAS_PRINT(ToolActionReason.ACTION_INTENT), CANVAS_PDF_CARD(ToolActionReason.ACTION_INTENT),
+    NOTE_STRUCTURE(ToolActionReason.ACTION_INTENT), NOTE_TABLE_COPY(ToolActionReason.ACTION_INTENT), SHEET_NOTE(ToolActionReason.ACTION_INTENT),
+    CAPTION_EDIT(ToolActionReason.ACTION_INTENT), STUDIO_IMPORT(ToolActionReason.ACTION_INTENT),
 }
 
 /** Full matches keep explanatory prose, examples and negated commands out of the action route. */

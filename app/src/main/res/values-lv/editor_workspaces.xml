@@ -285,10 +285,10 @@
     <string name="editor_vector_need_pair">Atlasiet divas atbloķētas pamata figūras.</string>
     <string name="editor_vector_need_one">Atlasiet vienu atbloķētu objektu.</string>
     <string name="editor_print">Drukas komplekti</string>
-    <string name="editor_print_need">Vispirms pievienojiet rāmi. Saistītos Studio projektus eksportē lietotnē Studio.</string>
+    <string name="editor_print_need">Vispirms pievieno rāmi vai piesaisti Studijas plakātu.</string>
     <string name="editor_print_pick">Izvēlieties līdz %1$d rāmjiem drukas secībā. Kartītes paliks savās vietās.</string>
     <string name="editor_print_info">Katra rāmja lapā ir kartītes, kuru centrs atrodas rāmī. Teksts ietilpst kartītē. Piezīmēm redzams virsraksts. Komentāri un tintes grāmatzīmes paliek privātas.</string>
-    <string name="editor_print_images">Iekļaut vietējos attēlus un PDF pirmās lapas</string>
+    <string name="editor_print_images">Iekļaut vietējos attēlus un kartītēs redzamās PDF lappuses</string>
     <string name="editor_print_linked">Tikai faila nosaukums būs redzams %1$d kartītēs. Priekšskatījumam piespraudiet lokālu kopiju.</string>
     <string name="editor_print_lines">Rādīt saites</string>
     <string name="editor_print_prepare">PDF priekšskatījums</string>

@@ -285,10 +285,10 @@
     <string name="editor_vector_need_pair">Select two unlocked basic shapes.</string>
     <string name="editor_vector_need_one">Select one unlocked object.</string>
     <string name="editor_print">Print sets</string>
-    <string name="editor_print_need">Add a Canvas frame first. Linked Studio projects export in Studio.</string>
+    <string name="editor_print_need">Add a frame or link a Studio poster first.</string>
     <string name="editor_print_pick">Choose up to %1$d frames in print order. This does not move cards on the board.</string>
     <string name="editor_print_info">One page per frame. Only cards centred inside the frame appear. Text fits the card. Notes show their title. Comments and ink bookmarks stay private.</string>
-    <string name="editor_print_images">Include local pictures and PDF first pages</string>
+    <string name="editor_print_images">Include local images and the PDF pages shown on cards</string>
     <string name="editor_print_linked">%1$d file cards will show their titles only. Pin a local copy to include a preview.</string>
     <string name="editor_print_lines">Show connections</string>
     <string name="editor_print_prepare">Preview PDF</string>

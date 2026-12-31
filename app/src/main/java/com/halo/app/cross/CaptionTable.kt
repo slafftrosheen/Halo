@@ -12,8 +12,10 @@ private fun cueTime(clock: String,web: Boolean): Long {
     return parts.fold(0L) { total,n -> total*60+n }*1000 + clock.takeLast(3).toLong()
 }
 
-internal fun readCues(input: String): List<Cue> {
-    require(input.length in 1..EXCERPT_LIMIT)
+internal fun readCues(input: String): List<Cue> = readTimedCues(input, EXCERPT_LIMIT)
+
+internal fun readTimedCues(input: String, limit: Int): List<Cue> {
+    require(limit in 1..160_000 && input.length in 1..limit)
     val blocks = input.removePrefix("\uFEFF").replace("\r\n","\n").replace('\r','\n').trim()
         .replace(Regex("""(?m)^[ \t]+$"""),"").split(Regex("""\n{2,}"""))
     val web = blocks.first().substringBefore('\n').let { it == "WEBVTT" || it.startsWith("WEBVTT ") }

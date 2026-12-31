@@ -335,7 +335,10 @@ class NotebookCanvasRepository(
         requireWritable(canvasId)
         val (nodes, edges) = snapshot(canvasId)
         require(ids.isNotEmpty())
-        ids.filter { it != to }.forEach { connect(canvasId, it, to, label) }
+        val fixed = lockedIds(nodes, edges)
+        require(to !in fixed && ids.none { it in fixed })
+        val relation = label.connectionLabel()
+        ids.filter { it != to }.forEach { connect(canvasId, it, to, relation) }
         boardUndo(nodes, edges, canvasDao.getNodes(canvasId), canvasDao.getEdges(canvasId))
     }
 
@@ -708,6 +711,48 @@ class NotebookCanvasRepository(
             CanvasRoomReceipt(board, id, version)
         }
 
+    internal data class ArtworkPlacement(val canvasId: String, val canvasVersion: String, val nodeId: String)
+
+    /** The board and the exact saved artwork must still be active together. Creating a destination
+     * is part of this transaction, so a failed placement never leaves an empty board behind. */
+    internal suspend fun placeArtwork(
+        sourceId: String, version: String, image: Boolean, canvasId: String?, canvasVersion: String?,
+        title: String?, requestId: String?, guard: () -> Unit = {}, protect: (String) -> Unit = {},
+    ): ArtworkPlacement = database.withTransaction {
+        guard()
+        val file = requireNotNull(database.workspaceFileDao().getFile(sourceId))
+        require(file.isReadable() && file.contentVersion() == version && file.sha256 == version)
+        require(notebookDao.getWorkspaceObject(sourceId)?.lifecycle == WorkspaceLifecycle.ACTIVE.name)
+        val newBoard = canvasId == null
+        val destination = if (canvasId == null) {
+            require(canvasVersion == null && title != null && title.isNotBlank() && title.length <= 120 &&
+                title.none(Char::isISOControl))
+            require(!requestId.isNullOrEmpty() && UUID.fromString(requestId).toString() == requestId)
+            require(database.workspaceContextDao().handoffResults("%\"artworkPlacement\":\"$requestId\"%").isEmpty())
+            create(title.trim())
+        } else {
+            require(title == null && requestId == null && canvasVersion != null)
+            check(currentVersion(canvasId) == canvasVersion) { "Canvas changed" }
+            canvasId
+        }
+        requireWritable(destination)
+        val cards = canvasDao.getNodes(destination)
+        val right = cards.maxOfOrNull { it.x + it.width }?.plus(24f) ?: 0f
+        val bottom = cards.maxOfOrNull { it.y + it.height }?.plus(24f) ?: 0f
+        val x = if (right <= 99760f) right else 0f
+        val y = if (right <= 99760f) cards.minOfOrNull { it.y } ?: 0f else bottom
+        require(x in -100000f..99760f && y in -100000f..99720f)
+        val node = addReference(destination, sourceId, x, y, image, canvasVersion)
+        if (newBoard) {
+            protect(destination)
+            val data = org.json.JSONObject().put("operation", "studio-board-v1")
+                .put("artworkPlacement", requestId).put("nodeId", node)
+            database.workspaceContextDao().provenance(com.halo.app.data.ObjectProvenance(destination, sourceId, version, data.toString()))
+        }
+        guard()
+        ArtworkPlacement(destination, checkNotNull(currentVersion(destination)), node)
+    }
+
     /** A linked source and an independent excerpt are a single operation, including optional board creation. */
     internal suspend fun placeNotePassage(
         documents: NotebookDocumentRepository, passage: NotePassage, canvasId: String?, canvasVersion: String?,
@@ -991,6 +1036,84 @@ class NotebookCanvasRepository(
         id
     }
 
+    internal suspend fun duplicatePage(canvasId: String, plan: CanvasPageCopy, title: String): CanvasNode =
+        database.withTransaction {
+            requireWritable(canvasId)
+            val (rows, saved) = snapshot(canvasId)
+            val nodes = rows.map(CanvasNodeEntity::toCanvasNode)
+            val edges = saved.map { CanvasEdge(it.id, it.fromNodeId, it.toNodeId, it.label) }
+            check(plan.current(nodes, edges)) { "Canvas changed. Review it again." }
+            val live = checkNotNull(CanvasPageCopy.plan(nodes, edges, plan.source.id, plan.placement))
+            val caption = title.frameTitle()
+            for (reference in live.page.mapNotNull { it.refObjectId }.distinct()) {
+                check(notebookDao.getWorkspaceObject(reference)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE.name) {
+                    "Source unavailable. Review the referenced cards."
+                }
+            }
+            val nowMs = now()
+            val map = live.page.associate { it.id to newId() }
+            val originals = rows.associateBy { it.id }
+            var layer = rows.maxOf { it.zIndex }
+            for (item in live.page) {
+                val row = originals.getValue(item.id)
+                canvasDao.insertNode(row.copy(id = map.getValue(item.id),
+                    text = if (item.id == live.source.id) caption else item.text,
+                    x = item.x + live.dx, y = item.y + live.dy, zIndex = ++layer,
+                    createdAtEpochMs = nowMs, updatedAtEpochMs = nowMs))
+            }
+            for (link in live.links) {
+                canvasDao.insertEdge(CanvasEdgeEntity(newId(), canvasId, map.getValue(link.fromNodeId),
+                    map.getValue(link.toNodeId), link.label, nowMs))
+            }
+            val id = map.getValue(live.source.id)
+            val copy = checkNotNull(canvasDao.getNode(canvasId, id)).toCanvasNode()
+            val contents = copy.pageCards(canvasDao.getNodes(canvasId).map(CanvasNodeEntity::toCanvasNode))
+            check(contents.map { it.id } == live.page.filterNot { it.type.isCanvasContainer() }.map { map.getValue(it.id) })
+            touch(canvasId)
+            copy
+        }
+
+    internal suspend fun renameFrame(canvasId: String, frame: CanvasNode, title: String) = database.withTransaction {
+        requireWritable(canvasId)
+        val (nodes, edges) = snapshot(canvasId)
+        val name = title.frameTitle()
+        require(frame.type == CanvasNodeType.FRAME && frame.refObjectId == null && name != frame.text)
+        check(nodes.any { it.id == frame.id && it.toCanvasNode() == frame } &&
+            frame.id !in lockedIds(nodes, edges)) { "Canvas changed. Review it again." }
+        check(canvasDao.updateNodeText(canvasId, frame.id, name, now()) == 1)
+        touch(canvasId)
+    }
+
+    internal suspend fun changeConnection(canvasId: String, edit: CanvasLinkEdit): CanvasEdge = database.withTransaction {
+        requireWritable(canvasId)
+        val (nodes, edges) = snapshot(canvasId)
+        val proposed = checkNotNull(edit.proposed(nodes.map(CanvasNodeEntity::toCanvasNode),
+            edges.map { CanvasEdge(it.id, it.fromNodeId, it.toNodeId, it.label) })) { "Canvas changed. Review it again." }
+        val original = edges.single { it.id == proposed.id }
+        check(canvasDao.deleteEdge(canvasId, original.id) == 1)
+        canvasDao.insertEdge(original.copy(fromNodeId = proposed.fromNodeId, toNodeId = proposed.toNodeId,
+            label = proposed.label))
+        touch(canvasId)
+        proposed
+    }
+
+    /** User-drawn connections share the board lock policy. Structural links use their own operations. */
+    internal suspend fun linkCards(canvasId: String, from: String, to: String, label: String,
+        expected: Pair<CanvasNode, CanvasNode>? = null): String =
+        database.withTransaction {
+            val (nodes, edges) = snapshot(canvasId)
+            val fixed = lockedIds(nodes, edges)
+            require(from !in fixed && to !in fixed)
+            if (expected != null) {
+                val (first, last) = expected
+                check(first.id == from && last.id == to && first in nodes.map(CanvasNodeEntity::toCanvasNode) &&
+                    last in nodes.map(CanvasNodeEntity::toCanvasNode) && edges.none { it.fromNodeId == from && it.toNodeId == to }) {
+                    "Canvas changed. Review it again."
+                }
+            }
+            connect(canvasId, from, to, label.connectionLabel())
+        }
+
     suspend fun duplicateNode(canvasId: String, nodeId: String): String = database.withTransaction {
         val node = requireNotNull(canvasDao.getNodes(canvasId).firstOrNull { it.id == nodeId })
         val type = CanvasNodeType.valueOf(node.type)
@@ -1125,6 +1248,27 @@ class NotebookCanvasRepository(
         val ink = requireNotNull(com.halo.sdk.runtime.ink.InkCodec.decode(node.text)) { "Sketch format unavailable" }
         if (ink.strokes.isEmpty()) return@withTransaction false
         check(updateText(canvasId, nodeId, com.halo.sdk.runtime.ink.InkCodec.encode(ink.copy(strokes = emptyList())), node.text))
+        true
+    }
+
+    /** Set the card's visible page without losing ink, unlocking it or rewriting its source. */
+    internal suspend fun showPdfPage(canvasId: String, nodeId: String, expectedText: String,
+        page: com.halo.app.data.workspace.CanvasPdfPage): Boolean = database.withTransaction {
+        requireWritable(canvasId)
+        val nodes = canvasDao.getNodes(canvasId)
+        val card = requireNotNull(nodes.singleOrNull { it.id == nodeId })
+        require(card.type in setOf(CanvasNodeType.FILE.name, CanvasNodeType.IMAGE.name))
+        check(card.refObjectId == page.file.objectId && card.text == expectedText) { "Source changed" }
+        check(nodeId !in lockedIds(nodes, canvasDao.getEdges(canvasId))) { "Source is locked" }
+        check(drawingDraft(canvasId)?.nodeId != nodeId) { "Annotations changed" }
+        val file = requireNotNull(database.workspaceFileDao().getFile(page.file.objectId))
+        check(notebookDao.getWorkspaceObject(page.file.objectId)?.lifecycle == "ACTIVE" && file.isReadable() &&
+            file.mimeType == "application/pdf" && file.contentVersion() == page.file.version) { "Source changed" }
+        require(page.number in 1..minOf(9999, page.count))
+        val next = CanvasFileMarkupCodec.merge(expectedText, emptyMap(), displayPage = page.number)
+        if (next == expectedText) return@withTransaction false
+        check(canvasDao.updateNodeText(canvasId, nodeId, next, now()) == 1)
+        touch(canvasId)
         true
     }
 

@@ -2,19 +2,22 @@
 Verify the debug APK on a named phone. -Install replaces a changed APK in place.
 -CheckEditors additionally checks the test APK and runs only the isolated linked-editor case.
 -SavedAppSha256 selects the saved release copy. With -CheckEditors, also supply -SavedTestSha256.
+-PackagesOnly checks local files without using ADB. With -CheckEditors it includes the test APK.
 Building and installation are separate. No phone or compiler data is cleared.
 #>
 [CmdletBinding()]
 param(
     [string]$Serial = $env:HALO_HIL_SERIAL,
-    [string]$Sdk = (Join-Path $PSScriptRoot '../../.local-android/sdk'),
+    [string]$Sdk,
     [switch]$Install,
+    [switch]$PackagesOnly,
     [switch]$CheckEditors,
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SavedAppSha256,
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SavedTestSha256
 )
 $ErrorActionPreference = 'Stop'
-if (!$Serial) { throw 'Specify a physical phone with -Serial or HALO_HIL_SERIAL.' }
+if ($PackagesOnly -and $Install) { throw 'Choose package verification or installation.' }
+if (!$PackagesOnly -and !$Serial) { throw 'Specify a physical phone with -Serial or HALO_HIL_SERIAL.' }
 if ($SavedTestSha256 -and (!$SavedAppSha256 -or !$CheckEditors)) {
     throw 'The saved test digest requires both the saved app digest and -CheckEditors.'
 }
@@ -22,10 +25,7 @@ if ($SavedAppSha256 -and $CheckEditors -and !$SavedTestSha256) {
     throw 'Supply the matching saved test digest. Do not mix build outputs and saved packages.'
 }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-$adb = (Resolve-Path -LiteralPath (Join-Path $Sdk 'platform-tools/adb.exe')).Path
-. (Join-Path $PSScriptRoot 'Assert-HaloPhone.ps1')
-Assert-HaloPhone -Adb $adb -Serial $Serial
-
+if (!$Sdk) { $Sdk = Join-Path $root '.local-android/sdk' }
 $tools = Get-ChildItem -LiteralPath (Join-Path $Sdk 'build-tools') -Directory |
     Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and
         (Test-Path -LiteralPath (Join-Path $_.FullName 'apksigner.bat')) -and
@@ -64,17 +64,29 @@ foreach ($id in $paths.Keys) {
         $expected = if ($id -eq $package) { $SavedAppSha256 } else { $SavedTestSha256 }
         if ($hashes[$id] -ne $expected) { throw "Saved package changed for $id. Review the current APKs." }
     }
-    $cert = & $signer verify --print-certs $file
-    if ($LASTEXITCODE -ne 0) { throw "Invalid signature for $id" }
-    $digest = @($cert | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest: [0-9a-f]{64}$' })
-    if ($digest.Count -ne 1 -or ($certificate -and $digest[0] -ne $certificate)) { throw 'Check APK signers.' }
-    $certificate = $digest[0]
+    $cert = & $signer verify --verbose --print-certs $file
+    if ($LASTEXITCODE -ne 0 -or !($cert -contains 'Number of signers: 1') -or
+        !($cert -match '^Verified using v2 scheme .*: true$')) { throw "Invalid signature for $id" }
+    # Build Tools 36 uses 'Signer #1' and 37 uses 'V2 Signer'. Compare the certificate itself.
+    $digests = @($cert | ForEach-Object {
+        if ($_ -match '^(?:Signer #1 |V2 Signer: )certificate SHA-256 digest: ([0-9a-f]{64})$') { $matches[1] }
+    } | Select-Object -Unique)
+    if ($digests.Count -ne 1 -or ($certificate -and $digests[0] -ne $certificate)) { throw 'Check APK signers.' }
+    $certificate = $digests[0]
     $manifest = & $aapt dump badging $file
     if ($LASTEXITCODE -ne 0 -or !($manifest | Where-Object { $_.StartsWith("package: name='$id'") })) {
         throw "Unexpected package in $file"
     }
 }
 
+if ($PackagesOnly) {
+    foreach ($id in $paths.Keys) { Write-Host "Verified file $id $($hashes[$id])" }
+    Write-Host "Signing certificate SHA-256 $certificate"
+    return
+}
+
+$adb = (Resolve-Path -LiteralPath (Join-Path $Sdk 'platform-tools/adb.exe')).Path
+. (Join-Path $PSScriptRoot 'Assert-HaloPhone.ps1')
 foreach ($id in $paths.Keys) {
     Assert-HaloPhone -Adb $adb -Serial $Serial
     if ((Get-HaloInstalledDigest $id) -ne $hashes[$id]) {

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.data.studio.StudioDocument
 import com.halo.app.data.studio.StudioService
+import com.halo.app.data.studio.isolated
 import com.halo.app.language.uiText
 import kotlinx.coroutines.CancellationException
 
@@ -45,7 +46,7 @@ internal fun StudioEyedropperDialog(service: StudioService, document: StudioDocu
     val bitmap by produceState<Bitmap?>(null, document, currentLayer) {
         value = null
         try {
-            val source = if (currentLayer && selected != null) document.copy(background = 0, layers = listOf(selected)) else document
+            val source = if (currentLayer && selected != null) document.isolated(selected) else document
             value = service.previewDocument(source)
         } catch (cancelled: CancellationException) {
             throw cancelled

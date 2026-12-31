@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.halo.app.cross.ImageOnlyPdf
 import com.halo.app.data.notebook.*
+import com.halo.app.data.studio.StudioService
 import com.halo.app.data.workspace.NoteAttachment
 import com.halo.app.data.workspace.WorkspaceFileAvailability
 import com.halo.app.ui.toolkit.SCAN_PAGE_LIMIT
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withContext
 internal data class CanvasPrintPage(val frame: CanvasNode, val cards: List<CanvasNode>)
 
 internal fun canvasPrintFrames(state: CanvasEditorUiState) =
-    state.nodes.filter { it.type == CanvasNodeType.FRAME && it.refObjectId == null }.sortedBy { it.zIndex }
+    state.nodes.filter { it.type == CanvasNodeType.FRAME }.sortedBy { it.zIndex }
 
 internal fun canvasPrintPages(state: CanvasEditorUiState, order: List<String>): List<CanvasPrintPage> {
     require(order.size in 1..SCAN_PAGE_LIMIT && order.distinct().size == order.size)
@@ -40,10 +41,7 @@ internal fun canvasPrintPages(state: CanvasEditorUiState, order: List<String>): 
     return order.map { id ->
         val frame = requireNotNull(frames[id])
         require(frame.width > 0 && frame.height > 0 && frame.width.isFinite() && frame.height.isFinite())
-        // Private review pins and ink bookmarks are never copied into the print set.
-        val cards = state.nodes.filter { !it.type.isCanvasContainer() && frame.containsCenter(it) &&
-            it.type != CanvasNodeType.COMMENT && it.type != CanvasNodeType.INK_SELECTION }.sortedBy { it.zIndex }
-        CanvasPrintPage(frame, cards)
+        CanvasPrintPage(frame, if (frame.refObjectId == null) frame.pageCards(state.nodes) else emptyList())
     }
 }
 
@@ -55,8 +53,20 @@ internal data class CanvasPrintTicket(
     val images: Boolean,
     val connectors: Boolean,
     val resolution: Int,
+    val linkStyle: CanvasLinkStyle = CanvasLinkStyle.STRAIGHT,
+    val linkLabels: Boolean = false,
+    val posters: Map<String, StudioService.PosterPage> = emptyMap(),
 ) {
-    init { require(resolution in setOf(1080, 1920, 2560)) }
+    init {
+        require(resolution in setOf(1080, 1920, 2560))
+        require(pages.filter { it.frame.refObjectId != null }.map { it.frame.id }.toSet() == posters.keys)
+        require(posters.values.all { page ->
+            page.frame.canvasVersion == version && pages.any {
+                it.frame.id == page.frame.nodeId && it.frame.refObjectId == page.projectId && it.cards.isEmpty()
+            }
+        })
+    }
+    val dependencies = sources.keys + posters.values.flatMap { listOf(it.projectId) + it.sources.map { file -> file.objectId } }
     val originals: Set<Uri> = sources.keys.mapNotNull { board.files[it]?.uri }.toSet()
     fun current(live: CanvasEditorUiState) = live.saveState == CanvasSaveState.SAVED && live.canEditBoard() &&
         live.nodes == board.nodes && live.edges == board.edges &&
@@ -70,7 +80,9 @@ internal fun CanvasEditorUiState.printablePreview(id: String): Boolean {
 }
 
 internal suspend fun CanvasPrintTicket.render(
-    context: Context, attachment: suspend (NoteAttachment) -> ByteArray, archive: Boolean = false, guard: suspend () -> Unit,
+    context: Context, attachment: suspend (NoteAttachment) -> ByteArray, archive: Boolean = false,
+    studio: suspend (StudioService.PosterPage) -> Bitmap = { error("Studio unavailable") },
+    guard: suspend () -> Unit,
 ): ByteArray = withContext(Dispatchers.IO) {
     val bytes = ImageOnlyPdf.writeOwned(pages.size, if (archive) ImageOnlyPdf.archive(context) else null) { index ->
         guard()
@@ -82,9 +94,21 @@ internal suspend fun CanvasPrintTicket.render(
         try {
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.WHITE)
+            val poster = posters[frame.id]
+            if (poster != null) {
+                val image = studio(poster)
+                try {
+                    val fit = minOf(bitmap.width.toFloat() / image.width, bitmap.height.toFloat() / image.height)
+                    val x = (bitmap.width - image.width * fit) * 0.5f
+                    val y = (bitmap.height - image.height * fit) * 0.5f
+                    canvas.drawBitmap(image, null, RectF(x, y, bitmap.width - x, bitmap.height - y),
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                } finally { image.recycle() }
+                return@writeOwned bitmap
+            }
             canvas.scale(scale, scale)
             canvas.translate(-frame.x, -frame.y)
-            if (connectors) canvas.printConnections(page, board.edges)
+            if (connectors) canvas.printConnections(page, board.edges, linkStyle, linkLabels)
             for (card in page.cards) {
                 currentCoroutineContext().ensureActive()
                 val saved = canvas.save()
@@ -100,9 +124,11 @@ internal suspend fun CanvasPrintTicket.render(
                             if (images && ref != null && board.printablePreview(ref) &&
                                 card.type in setOf(CanvasNodeType.IMAGE, CanvasNodeType.FILE)) {
                                 val file = board.files[ref]
+                                val markup = CanvasFileMarkupCodec.decode(card.text)
+                                val shown = if (file?.mimeType == "application/pdf") markup.displayPage else 1
                                 val image = if (file != null && file.isCanvasVisualSource() &&
                                     file.availability == WorkspaceFileAvailability.OWNED_LOCAL && !file.version.isNullOrBlank()) {
-                                    requireNotNull(renderInkPage(context, file, 1, 1536)).bitmap
+                                    requireNotNull(renderInkPage(context, file, shown, 1536)).bitmap
                                 } else {
                                     val data = attachment(requireNotNull(board.images[ref]))
                                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -119,7 +145,7 @@ internal suspend fun CanvasPrintTicket.render(
                                     val dy = (card.height - image.height * zoom) / 2f
                                     val drawArea = RectF(dx, dy, card.width - dx, card.height - dy)
                                     canvas.drawBitmap(image, null, drawArea, Paint(Paint.FILTER_BITMAP_FLAG))
-                                    CanvasFileMarkupCodec.decode(card.text).pages[1]?.takeIf { it.isNotBlank() }?.let {
+                                    markup.pages[shown]?.takeIf { it.isNotBlank() }?.let {
                                         canvas.printInk(it, card, Rect(drawArea.left, drawArea.top, drawArea.right, drawArea.bottom))
                                     }
                                 } finally { image.recycle() }
@@ -145,17 +171,14 @@ private fun Canvas.printInk(raw: String, card: CanvasNode, bounds: Rect?) {
         Size(card.width, card.height)) { drawInk(ink, androidx.compose.ui.graphics.Color(0xff202438), area) }
 }
 
-private fun Canvas.printConnections(page: CanvasPrintPage, edges: List<CanvasEdge>) {
-    val nodes = page.cards.associateBy { it.id }
-    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xff676481.toInt()
-        strokeWidth = 2f
-        strokeCap = Paint.Cap.ROUND
-    }
+internal fun Canvas.printConnections(page: CanvasPrintPage, edges: List<CanvasEdge>, kind: CanvasLinkStyle, labels: Boolean,
+    color: Int = 0xff676481.toInt(), paper: Int = 0xfff1f1f7.toInt(), ink: Int = 0xff1f2132.toInt()) {
+    val boxes = page.cards.associate { it.id to RectF(it.x, it.y, it.x + it.width, it.y + it.height) }
+    val lines = CanvasLinkPainter(this, kind, 1f, color, paper, ink, labels)
     for (edge in edges) {
-        val from = nodes[edge.fromNodeId] ?: continue
-        val to = nodes[edge.toNodeId] ?: continue
-        drawLine(from.x + from.width / 2, from.y + from.height / 2, to.x + to.width / 2, to.y + to.height / 2, line)
+        val from = boxes[edge.fromNodeId] ?: continue
+        val to = boxes[edge.toNodeId] ?: continue
+        lines.connect(edge, from, to)
     }
 }
 

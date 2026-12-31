@@ -9,7 +9,13 @@ data class CanvasWorkflowStatus(val canvasId: String, val version: String, val b
 data class CanvasWorkflowReceipt(val canvasId: String, val version: String, val phase: String,
     val noteId: String? = null, val nodeId: String? = null, val edgeId: String? = null,
     val reviewedDraftToken: String? = null, val draftHash: String? = null, val draftCharacters: Int = 0,
-    val navigationTarget: String? = null)
+    val navigationTarget: String? = null, val print: CanvasPdfStamp? = null)
+
+/** A local image-only PDF. Never carries board text, URIs or document bytes. */
+data class CanvasPdfStamp(val token: String, val digest: String, val pages: Int, val resolution: Int,
+    val archive: Boolean, val canSave: Boolean, val objectId: String? = null, val fileVersion: String? = null)
+data class CanvasPdfPlan(val frameIds: List<String>, val resolution: Int, val archive: Boolean,
+    val pictures: Boolean, val connections: Boolean, val labels: Boolean, val style: String)
 class CanvasWorkflowConflict(message: String) : IllegalStateException(message)
 fun requireCanvasWorkflow(value: Boolean, message: String) { if (!value) throw CanvasWorkflowConflict(message) }
 
@@ -17,6 +23,12 @@ fun requireCanvasWorkflow(value: Boolean, message: String) { if (!value) throw C
 interface CanvasWorkflowHost {
     val workflowCanvasId: String
     suspend fun workflowStatus(): CanvasWorkflowStatus
+    suspend fun workflowPdfStatus(local: Boolean): CanvasPdfStamp? = null
+    suspend fun workflowPdfPreview(version: String, plan: CanvasPdfPlan, local: Boolean, guard: () -> Unit): CanvasWorkflowReceipt =
+        throw CanvasWorkflowConflict("Canvas print preview is unavailable")
+    suspend fun workflowPdfSave(version: String, token: String, hash: String, local: Boolean, guard: () -> Unit): CanvasWorkflowReceipt =
+        throw CanvasWorkflowConflict("Canvas print preview is unavailable")
+    fun releasePdfReview() = Unit
     suspend fun workflowPalette(version: String, nodeId: String, fileVersion: String, guard: () -> Unit): CanvasWorkflowReceipt
     suspend fun workflowTranscribe(version: String, nodeId: String, fileVersion: String, guard: () -> Unit): CanvasWorkflowReceipt
     suspend fun workflowReviewedText(version: String, token: String, draftHash: String, action: String, text: String?, guard: () -> Unit): CanvasWorkflowReceipt
@@ -32,7 +44,11 @@ class CanvasWorkflowBridge {
         UUID.randomUUID().toString().also { bindings[it] = Binding(host) }
     }
     fun detach(token: String) {
-        val jobs = synchronized(lock) { bindings.remove(token)?.jobs?.toList().orEmpty() }
+        val (owner, jobs) = synchronized(lock) {
+            val binding = bindings.remove(token) ?: return
+            binding.host to binding.jobs.toList()
+        }
+        owner.releasePdfReview()
         jobs.forEach { it.cancel(CancellationException("Canvas view closed")) }
     }
     suspend fun <T> withHost(canvasId: String?, block: suspend (CanvasWorkflowHost, () -> Unit) -> T): T = coroutineScope {

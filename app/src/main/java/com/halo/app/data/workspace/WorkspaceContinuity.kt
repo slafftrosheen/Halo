@@ -5,11 +5,17 @@ import com.halo.app.data.AppDatabase
 import com.halo.app.data.WorkspaceContextStore
 import com.halo.app.data.notebook.*
 import com.halo.app.data.studio.StudioDocumentCodec
+import com.halo.app.data.studio.studioProjectType
 import org.json.JSONObject
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 
 /** Read-only handoff metadata; content and edits remain with their existing canonical owners. */
+private fun WorkspaceFile.canOpenArtwork(): Boolean =
+    if (studioProjectType() == null) mimeType in setOf("image/png", "image/jpeg", "image/webp")
+    else ownership == ContentOwnership.HALO_OWNED && sha256 != null &&
+        availability in setOf(WorkspaceFileAvailability.OWNED_LOCAL, WorkspaceFileAvailability.AVAILABLE)
+
 enum class WorkspaceDestination { OPEN, FILE_TOOLS, STUDIO, STUDY, CHAT, SHEETS }
 enum class WorkspaceStudioEffect { OPEN_PROJECT, NEW_PROJECT_FROM_SOURCE }
 enum class WorkspaceSourceState { CURRENT, EARLIER_VERSION, UNAVAILABLE, VERSION_UNVERIFIED }
@@ -44,13 +50,15 @@ class WorkspaceContinuity(private val database: AppDatabase, private val context
         val version = requireNotNull(objectVersion(id)) { "Source unavailable" }
         val file = files.getFile(WorkspaceObjectId(id))
         val destinations = linkedSetOf(WorkspaceDestination.OPEN)
-        val localFileTools = file?.let { WorkspaceTextFormat.fromFile(it.displayName, it.mimeType) != null || it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" } == true
+        val localFileTools = file?.let { it.studioProjectType() != null || WorkspaceTextFormat.fromFile(it.displayName, it.mimeType) != null || it.mimeType.startsWith("image/") || it.mimeType == "application/pdf" } == true
         if (item.type == "NOTE" || localFileTools) destinations += WorkspaceDestination.FILE_TOOLS
-        if (item.contentRef.startsWith("studio:") || file?.mimeType?.startsWith("image/") == true) destinations += WorkspaceDestination.STUDIO
+        if (item.contentRef.startsWith("studio:") || file?.let {
+                it.canOpenArtwork() || it.studioProjectType() == null && it.mimeType.startsWith("image/")
+            } == true) destinations += WorkspaceDestination.STUDIO
         val marker = if (item.type == "NOTE") database.notebookDocumentDao().getBlocks(id).singleOrNull()?.language else null
         if (marker == WorkspaceTextFormat.CSV.blockLanguage) destinations += WorkspaceDestination.SHEETS
         val text = (item.type == "NOTE" && marker !in setOf(WorkspaceFileReceipts.LANGUAGE, WorkspaceFileAnnotations.LANGUAGE)) || file?.mimeType?.startsWith("text/") == true || file?.mimeType in setOf("application/json", com.halo.app.study.StudyTextExtractor.DOCX)
-        val image = file?.mimeType in setOf("image/png", "image/jpeg", "image/webp") && file?.sha256 != null
+        val image = file?.studioProjectType() == null && file?.mimeType in setOf("image/png", "image/jpeg", "image/webp") && file?.sha256 != null
         if (text || image || file?.mimeType == "application/pdf") destinations += WorkspaceDestination.STUDY
         if (text || image) destinations += WorkspaceDestination.CHAT
         WorkspaceContinuityItem(id, version, item.title, WorkspaceObjectType.valueOf(item.type), destinations, lineage(id),
@@ -60,7 +68,7 @@ class WorkspaceContinuity(private val database: AppDatabase, private val context
                 else -> null
             }, openStudioEffect = when {
                 item.contentRef.startsWith("studio:") -> WorkspaceStudioEffect.OPEN_PROJECT
-                file?.mimeType in setOf("image/png", "image/jpeg", "image/webp") -> WorkspaceStudioEffect.NEW_PROJECT_FROM_SOURCE
+                file?.canOpenArtwork() == true -> WorkspaceStudioEffect.NEW_PROJECT_FROM_SOURCE
                 else -> null
             })
     }
@@ -105,10 +113,10 @@ class WorkspaceContinuity(private val database: AppDatabase, private val context
                 header.type == "CANVAS" || header.contentRef.startsWith("canvas:") -> "notebook/canvas/$encoded"
                 header.type == "NOTE" && header.contentRef == "file-tools:$id" -> "file_tools?objectId=$encoded"
                 header.type == "NOTE" -> "notebook/note/$encoded"
-                file?.mimeType in setOf("image/png", "image/jpeg", "image/webp") ->
+                file?.canOpenArtwork() == true ->
                     "studio?sourceId=$encoded&sourceVersion=${android.net.Uri.encode(item.version)}" +
                         (handoffId?.let { "&handoffId=${android.net.Uri.encode(it)}" } ?: "")
-                file != null && (WorkspaceTextFormat.fromFile(file.displayName, file.mimeType) != null || file.mimeType == "application/pdf") ->
+                file != null && (file.studioProjectType() != null || WorkspaceTextFormat.fromFile(file.displayName, file.mimeType) != null || file.mimeType == "application/pdf") ->
                     "file_tools?objectId=$encoded"
                 else -> "notebook/file/$encoded"
             }

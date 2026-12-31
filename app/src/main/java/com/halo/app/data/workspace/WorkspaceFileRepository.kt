@@ -47,6 +47,10 @@ interface WorkspaceFileRepository {
         source: WorkspaceObjectSource = WorkspaceObjectSource.IMPORT
     ): WorkspaceFile
 
+    /** Enroll one reviewed local layered source together with its new Studio project. */
+    suspend fun importLayeredSource(name: String, mime: String, bytes: ByteArray,
+        attach: suspend (WorkspaceFile) -> Unit): WorkspaceFile = error("Layered import unavailable")
+
     /** Publish new local bytes through the canonical managed-file owner; never replace a source. */
     suspend fun createManagedFile(displayName: String, mimeType: String, bytes: ByteArray,
         sourceObjectId: String, sourceRevision: String, metadata: String,
@@ -56,6 +60,7 @@ interface WorkspaceFileRepository {
 
     suspend fun getFile(objectId: WorkspaceObjectId): WorkspaceFile?
     fun observeFile(id: WorkspaceObjectId): Flow<WorkspaceFile?> = observeFiles().map { list -> list.firstOrNull { it.objectId == id } }
+    fun observeCanvasFiles(canvasId: String): Flow<List<WorkspaceFile>> = kotlinx.coroutines.flow.flowOf(emptyList())
     fun observeFiles(): Flow<List<WorkspaceFile>>
     suspend fun keepLocalCopy(objectId: WorkspaceObjectId): WorkspaceFile
     suspend fun keepLocalCopyBounded(objectId: WorkspaceObjectId, maxBytes: Long): WorkspaceFile {
@@ -215,12 +220,28 @@ class RoomWorkspaceFileRepository(
         }
     }
 
+    override suspend fun importLayeredSource(name: String, mime: String, bytes: ByteArray,
+        attach: suspend (WorkspaceFile) -> Unit): WorkspaceFile {
+        require(mime in setOf("image/openraster", "image/vnd.adobe.photoshop", "application/zip", "image/apng"))
+        return publishManaged(name, mime, bytes, published = attach, imported = true) { _, _ -> null }
+    }
+
     private suspend fun publishManaged(displayName: String, mimeType: String, bytes: ByteArray,
         published: suspend (WorkspaceFile) -> Unit,
-        provenance: suspend (String, String) -> ObjectProvenance): WorkspaceFile = withContext(Dispatchers.IO) {
+        imported: Boolean = false,
+        provenance: suspend (String, String) -> ObjectProvenance?): WorkspaceFile = withContext(Dispatchers.IO) {
         require(displayName.isNotBlank() && displayName.length <= 120)
         require(mimeType.length <= 100)
-        if (mimeType.startsWith("image/")) require(bytes.size in 1..20_000_000)
+        if (mimeType in setOf("application/zip", "image/openraster", "image/vnd.adobe.photoshop", "application/dxf")) {
+            require(bytes.size in 8..20_000_000)
+            val prefix = String(bytes, 0, minOf(16, bytes.size), Charsets.US_ASCII)
+            when (mimeType) {
+                "image/vnd.adobe.photoshop" -> require(prefix.startsWith("8BPS") && displayName.endsWith(".psd", true))
+                "application/dxf" -> require(prefix.startsWith("0\nSECTION\n") && displayName.endsWith(".dxf", true))
+                "image/openraster" -> require(prefix.startsWith("PK\u0003\u0004") && displayName.endsWith(".ora", true))
+                else -> require(prefix.startsWith("PK\u0003\u0004") && displayName.endsWith(".halo", true))
+            }
+        } else if (mimeType.startsWith("image/")) require(bytes.size in 1..20_000_000)
         else if (mimeType == "application/pdf") {
             // A bounded native PDF projection, not UTF-8 document content.
             require(bytes.size in 8..32 * 1024 * 1024 && bytes.copyOfRange(0, 5).contentEquals("%PDF-".toByteArray(Charsets.US_ASCII))) {
@@ -229,6 +250,17 @@ class RoomWorkspaceFileRepository(
         } else if (mimeType == "video/mp4") {
             require(bytes.size in 12..64 * 1024 * 1024)
             require(bytes.copyOfRange(4, 8).contentEquals(byteArrayOf(0x66, 0x74, 0x79, 0x70))) { "Invalid MP4 output" }
+        }
+        else if (mimeType == NoteEpub.MIME) {
+            require(displayName.endsWith(".epub", true))
+            NoteEpub.checkPackage(bytes)
+        }
+        else if (mimeType == "application/x-subrip" || mimeType == "text/vtt") {
+            val kind = VideoCaptionFormat.entries.single { it.mime == mimeType }
+            require(bytes.size in 1..CAPTION_BYTES && displayName.endsWith("." + kind.extension, true))
+            val content = WorkspaceTextEncoding.decode(bytes)
+            require((kind == VideoCaptionFormat.WEBVTT) == content.startsWith("WEBVTT"))
+            com.halo.app.cross.readTimedCues(content, CAPTION_LIMIT)
         }
         else if (mimeType == "text/calendar") {
             require(bytes.size in 1..2 * 1024 * 1024)
@@ -253,14 +285,15 @@ class RoomWorkspaceFileRepository(
             val timestamp = now()
             db.withTransaction {
                 val origin = provenance(id, digest) // Owner revalidation shares the publication transaction.
+                check((origin == null) == imported)
                 db.notebookDao().insertWorkspaceObject(WorkspaceObjectEntity(id, "FILE", displayName, timestamp, timestamp,
-                    "USER_CREATED", "ACTIVE", true, "READY", "file:$id"))
+                    if (imported) "IMPORT" else "USER_CREATED", "ACTIVE", true, "READY", "file:$id"))
                 db.workspaceFileDao().insertFile(WorkspaceFileEntity(objectId = id, uri = ownedUri(destination).toString(),
                     displayName = displayName, mimeType = mimeType, sizeBytes = bytes.size.toLong(), modifiedAt = timestamp,
                     ownedCopyPath = destination.absolutePath, permissionPersisted = false,
                     ownership = ContentOwnership.HALO_OWNED.name, availability = WorkspaceFileAvailability.OWNED_LOCAL.name,
                     sha256 = digest))
-                db.workspaceContextDao().provenance(origin)
+                if (origin != null) db.workspaceContextDao().provenance(origin)
                 requireNotNull(db.workspaceFileDao().getFile(id)).toDomain().also { published(it) }
             }
         } catch (failure: Throwable) {
@@ -366,6 +399,9 @@ class RoomWorkspaceFileRepository(
     }
 
     override fun observeFile(id: WorkspaceObjectId): Flow<WorkspaceFile?> = db.workspaceFileDao().observeFile(id.value).map { it?.toDomain() }
+
+    override fun observeCanvasFiles(canvasId: String): Flow<List<WorkspaceFile>> =
+        db.workspaceFileDao().observeCanvasFiles(canvasId).map { rows -> rows.map { it.toDomain() } }
 
     override fun observeFiles(): Flow<List<WorkspaceFile>> {
         return db.workspaceFileDao().observeFiles().map { list ->

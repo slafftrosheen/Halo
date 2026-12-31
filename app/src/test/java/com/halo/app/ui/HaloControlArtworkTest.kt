@@ -101,7 +101,7 @@ class HaloControlArtworkTest {
         val instruments = listOf("studio", "canvas", "notes", "sheets", "planner", "record", "scan", "album",
             "vault", "memory", "study", "maps", "coach", "calc", "measure", "translate", "focus")
             .flatMap { HaloInstrumentCatalogue.entries(context.resources, it) }
-        assertEquals(299, instruments.size)
+        assertEquals(307, instruments.size)
         val icons = instruments.map { it.icon } + HaloGlyph.entries.map { it.drawable() } + HaloInstrumentIcons.values +
             HaloToolkit.tools.map { it.symbol } + controls
         val bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)

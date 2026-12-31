@@ -1,7 +1,6 @@
 package com.halo.app.ui.screens.notebook
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,15 +14,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.halo.app.data.notebook.CanvasFramePreset
 import com.halo.app.data.notebook.CanvasNode
 import com.halo.app.data.notebook.CanvasNodeType
 import com.halo.app.data.notebook.CanvasShapeKind
 import com.halo.app.data.notebook.CanvasVisualShape
-import com.halo.app.data.notebook.containsCenter
-import com.halo.app.data.notebook.isCanvasContainer
 import com.halo.app.language.uiText
 import kotlin.math.roundToInt
 
@@ -90,50 +85,18 @@ internal fun CanvasFrameDialog(ready: Boolean, onInsert: (String, CanvasFramePre
 }
 
 @Composable
-internal fun CanvasPresentDialog(state: CanvasEditorUiState, onDismiss: () -> Unit) {
-    val frames = remember(state.nodes) { state.nodes.filter { it.type == CanvasNodeType.FRAME }.sortedBy { it.zIndex } }
-    if (frames.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
-    var page by remember { mutableIntStateOf(frames.indexOfFirst { it.id == state.selectedNodeId }.coerceAtLeast(0)) }
-    val current = page.coerceIn(frames.indices)
-    val frame = frames[current]
-    val cards = remember(frame, state.nodes) { state.nodes.filter { !it.type.isCanvasContainer() && frame.containsCenter(it) }.sortedBy { it.zIndex } }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(frame.text, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val zoom = minOf(maxWidth.value / frame.width, maxHeight.value / frame.height).coerceAtLeast(.001f)
-                    Box(Modifier.size((frame.width * zoom).dp, (frame.height * zoom).dp).clipToBounds()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        cards.forEach { card -> key(card.id) {
-                            val place = Modifier.offset(((card.x - frame.x) * zoom).dp, ((card.y - frame.y) * zoom).dp)
-                                .size((card.width * zoom).dp, (card.height * zoom).dp).clipToBounds()
-                            CanvasPresentedCard(card, state, place)
-                        } }
-                    }
-                }
-                com.halo.app.ui.instruments.EditorStrip {
-                    TextButton(onClick = onDismiss) { Text(uiText("Close")) }
-                    TextButton(onClick = { page = current - 1 }, enabled = current > 0) { Text(uiText("Previous")) }
-                    Text(uiText("%1\$d of %2\$d", current + 1, frames.size))
-                    TextButton(onClick = { page = current + 1 }, enabled = current < frames.lastIndex) { Text(uiText("Next")) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun CanvasPresentedCard(card: CanvasNode, state: CanvasEditorUiState, modifier: Modifier) {
     when (card.type) {
         CanvasNodeType.SHAPE -> CanvasVisualShapeContent(CanvasVisualShape.decode(card.text) ?: CanvasVisualShape(), modifier, card.width)
         CanvasNodeType.SKETCH -> CanvasSketchPreview(card.text, modifier)
         else -> {
             val file = card.refObjectId?.let { state.files[it] }
-            if (file != null && file.isCanvasVisualSource() && file.isCanvasPreviewAvailable()) CanvasLocalFileThumbnail(file, modifier)
+            val image = card.refObjectId?.let { state.images[it] }
+            val visual = card.type in setOf(CanvasNodeType.FILE, CanvasNodeType.IMAGE)
+            if (visual && image != null) com.halo.app.ui.workspace.WorkspaceAttachmentPreview(image, modifier,
+                maxDimension = 384, inspectable = false)
+            else if (visual && file != null && file.isCanvasVisualSource() && file.isCanvasPreviewAvailable())
+                CanvasAnnotatedFilePreview(file, card.text, modifier, maxDimension = 384)
             else Surface(modifier, shape = MaterialTheme.shapes.small, color = if (card.type == CanvasNodeType.STICKY)
                 MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(card.readableText(), Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall, overflow = TextOverflow.Ellipsis)

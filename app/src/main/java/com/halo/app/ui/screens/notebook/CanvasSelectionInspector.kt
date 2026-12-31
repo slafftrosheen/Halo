@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.halo.app.ui.screens.notebook
 
 import androidx.compose.foundation.layout.*
@@ -55,7 +57,7 @@ internal fun CanvasSelectedTools(
     val attached = one?.refObjectId?.let(state.files::get)
     val frame = one?.type == CanvasNodeType.FRAME && one.refObjectId == null
     val visuals = target.filter { card ->
-        card.refObjectId?.let { state.files[it]?.mimeType?.startsWith("image/") == true ||
+        card.refObjectId?.let { state.files[it]?.isCanvasPhoto() == true ||
             state.images[it]?.type == "IMAGE" || state.references.any { ref -> ref.id.value == it && ref.type == WorkspaceObjectType.NOTE } } == true
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -105,7 +107,7 @@ internal fun CanvasSelectedTools(
                 }
                 if (one.isLinkedPosterFrame) action(CanvasCardAction.REVIEW_POSTER, uiText("Review"))
                 if (one.refObjectId != null) action(CanvasCardAction.OPEN, uiText("Open source"))
-                if (attached?.mimeType?.startsWith("image/") == true) {
+                if (attached?.isCanvasPhoto() == true) {
                     action(CanvasCardAction.IMAGE, uiText("Image tools"))
                     action(CanvasCardAction.PALETTE, uiText("Extract color palette"))
                 }

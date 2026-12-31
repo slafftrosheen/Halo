@@ -179,7 +179,22 @@ object NotebookDocumentCodec {
                     index++
                 }
 
-                tableRow.matches(line) || mathFence.containsMatchIn(line) ||
+                tableRow.matches(line) -> {
+                    val start = index++
+                    while (index < lines.size && tableRow.matches(lines[index])) index++
+                    val group = lines.subList(start, index)
+                    val table = if (group.size <= NoteTable.MAX_ROWS + 2 &&
+                        group.sumOf { it.length.toLong() } <= NoteTable.MAX_TEXT)
+                        group.joinToString("\n").takeIf { NoteTable.parse(it) != null } else null
+                    if (table != null) add(NoteBlockType.PARAGRAPH, table)
+                    else {
+                        lossy = true
+                        preserved += group
+                        for (raw in group) add(NoteBlockType.PARAGRAPH, raw.trim())
+                    }
+                }
+
+                mathFence.containsMatchIn(line) ||
                     imageOrMedia.matches(line) || rawHtml.matches(line) -> {
                     // Unsupported structure is preserved verbatim as literal text. It round-trips
                     // unchanged, and `lossy` tells the UI this mode conversion is not faithful.

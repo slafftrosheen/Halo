@@ -18,6 +18,14 @@ interface WorkspaceFileDao {
     @Query("SELECT * FROM workspace_files WHERE objectId = :id LIMIT 1")
     fun observeFile(id: String): Flow<WorkspaceFileEntity?>
 
+    @Query("""SELECT f.* FROM workspace_files f
+        INNER JOIN workspace_objects w ON w.id = f.objectId AND w.lifecycle = 'ACTIVE'
+        WHERE f.objectId IN (SELECT n.refObjectId FROM canvas_nodes n
+            INNER JOIN workspace_objects b ON b.id = n.canvasId AND b.lifecycle = 'ACTIVE'
+            WHERE n.canvasId = :canvasId AND n.type IN ('FILE','IMAGE'))
+        ORDER BY f.objectId""")
+    fun observeCanvasFiles(canvasId: String): Flow<List<WorkspaceFileEntity>>
+
     @Query("SELECT * FROM workspace_files WHERE objectId = :objectId LIMIT 1")
     suspend fun getFile(objectId: String): WorkspaceFileEntity?
 

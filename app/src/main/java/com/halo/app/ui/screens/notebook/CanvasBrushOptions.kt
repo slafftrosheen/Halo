@@ -33,16 +33,21 @@ import com.halo.sdk.runtime.ink.InkStroke
 import com.halo.sdk.runtime.ink.InkTool
 import kotlin.math.roundToInt
 
+/** A brush follows the pen across pages of one open drawing. No per-document defaults are changed. */
+internal class InkBrushSelection(var style: InkBrushStyle? = null)
+
 @Composable
-internal fun CanvasBrushOptions(initialColor: Int, visible: Boolean = true, onChange: (InkBrushStyle?) -> Unit) {
+internal fun CanvasBrushOptions(initialColor: Int, visible: Boolean = true, choice: InkBrushSelection? = null,
+    onChange: (InkBrushStyle?) -> Unit) {
     val brushes = remember { InkBrushPresets.drawingBrushes() }
-    var id by rememberSaveable { mutableStateOf<String?>(null) }
+    val seed = remember(choice) { choice?.style?.takeIf { InkBrushPresets.find(it) != null } }
+    var id by rememberSaveable { mutableStateOf(seed?.id) }
     var showAll by remember { mutableStateOf(false) }
     var tune by remember { mutableStateOf(false) }
     var chooseColor by remember { mutableStateOf(false) }
-    var color by rememberSaveable(initialColor) { mutableIntStateOf(initialColor) }
-    var size by rememberSaveable { mutableIntStateOf(6000) }
-    var flow by rememberSaveable { mutableIntStateOf(1000) }
+    var color by rememberSaveable(initialColor) { mutableIntStateOf(seed?.argb ?: initialColor) }
+    var size by rememberSaveable { mutableIntStateOf(seed?.size ?: 6000) }
+    var flow by rememberSaveable { mutableIntStateOf(seed?.flow ?: 1000) }
     var recent by remember { mutableStateOf(emptyList<Int>()) }
     val preset = brushes.firstOrNull { it.id == id }
     val style = preset?.style(color, size, flow)
@@ -53,7 +58,10 @@ internal fun CanvasBrushOptions(initialColor: Int, visible: Boolean = true, onCh
         showAll = false
         tune = false
     }
-    SideEffect { onChange(if (visible) style else null) }
+    SideEffect {
+        if (visible) choice?.style = style
+        onChange(if (visible) style else null)
+    }
     if (!visible) return
     Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),

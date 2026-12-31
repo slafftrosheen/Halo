@@ -1,6 +1,17 @@
 package com.halo.app.ui.screens.notebook
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.halo.app.R
+import com.halo.app.data.notebook.*
+import com.halo.app.ui.icons.HaloIcon
+import com.halo.app.ui.instruments.EditorStrip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,55 +24,84 @@ import com.halo.app.language.uiText
 import com.halo.app.ui.zone6.Zone6ButtonSheet
 
 @Composable
-internal fun NoteInstrumentTableDialog(enabled: Boolean, onInsert: (String) -> Unit, onDismiss: () -> Unit) {
-    var columns by remember { mutableStateOf("2") }
-    var rows by remember { mutableStateOf("2") }
-    val countX = columns.toIntOrNull()?.takeIf { it in 1..20 }
-    val countY = rows.toIntOrNull()?.takeIf { it in 1..50 }
-    val columnLabel = uiText("Column")
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(uiText("Insert table")) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(columns, { columns = it.take(2) }, singleLine = true, label = { Text(uiText("Columns (1–20)")) })
-            OutlinedTextField(rows, { rows = it.take(2) }, singleLine = true, label = { Text(uiText("Rows (1–50)")) })
-            if (!enabled) Text(uiText("The note changed. Open Insert table again."))
-        }
-    }, confirmButton = {
-        TextButton(onClick = {
-            val width = requireNotNull(countX)
-            val height = requireNotNull(countY)
-            fun row(cells: List<String>) = cells.joinToString(" | ", "| ", " |")
-            onInsert(buildList {
-                add(row(List(width) { "$columnLabel ${it + 1}" }))
-                add(row(List(width) { "---" }))
-                repeat(height) { add(row(List(width) { " " })) }
-            }.joinToString("\n"))
-        }, enabled = enabled && countX != null && countY != null) { Text(uiText("Insert")) }
-    }, dismissButton = { TextButton(onDismiss) { Text(uiText("Cancel")) } })
-}
-
-internal fun isNoteInstrumentTable(text: String): Boolean {
-    val lines = text.lines()
-    if (lines.size < 2 || lines.any { !it.trim().let { line -> line.startsWith('|') && line.endsWith('|') } }) return false
-    val fields = noteInstrumentTableCells(lines[1])
-    return fields.isNotEmpty() && fields.all { it.trim(':').let { marks -> marks.length >= 3 && marks.all { char -> char == '-' } } } &&
-        lines.all { noteInstrumentTableCells(it).size == fields.size }
-}
-
-private fun noteInstrumentTableCells(line: String): List<String> = line.trim().removePrefix("|").removeSuffix("|")
-    .split('|').map(String::trim)
-
-@Composable
-internal fun NoteInstrumentTable(text: String) {
-    val rows = remember(text) { text.lines().filterIndexed { index, _ -> index != 1 }.map(::noteInstrumentTableCells) }
-    Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-        rows.forEachIndexed { index, row ->
-            Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)) {
-                row.forEach { value ->
-                    Text(value.ifEmpty { " " }, Modifier.width(120.dp).heightIn(min = 40.dp).padding(8.dp),
-                        fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)
+internal fun NoteInstrumentTable(table: NoteTable, cursor: NoteCell? = null,
+    select: ((NoteCell) -> Unit)? = null, pageSize: Int = 8, displayed: List<List<String>> = table.rows) {
+    val colors = MaterialTheme.colorScheme
+    val horizontal = rememberScrollState()
+    var start by remember(table.height, pageSize) { mutableIntStateOf(1) }
+    val count = table.bodyRows
+    val last = minOf(count, start + pageSize - 1)
+    LaunchedEffect(cursor?.row, pageSize, count) {
+        val row = cursor?.row ?: 0
+        if (row > 0 && row !in start..last) start = 1 + (row - 1) / pageSize * pageSize
+    }
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val field = (maxWidth / minOf(3, table.width)).coerceAtLeast(108.dp * density.fontScale.coerceIn(1f, 1.55f))
+            val stride = with(density) { field.roundToPx() }
+            val viewport = with(density) { maxWidth.roundToPx() }
+            LaunchedEffect(cursor?.column, stride, viewport, table.width) {
+                val at = cursor?.column ?: return@LaunchedEffect
+                val x = stride * at
+                if (x < horizontal.value || x + stride > horizontal.value + viewport)
+                    horizontal.scrollTo((x - (viewport - stride) / 2).coerceAtLeast(0))
+            }
+            Column(Modifier.horizontalScroll(horizontal).semantics {
+                collectionInfo = CollectionInfo(table.height, table.width)
+            }) {
+                for (row in listOf(0) + (start..last)) {
+                    Row(Modifier.height(IntrinsicSize.Min)) {
+                        for (column in table.columns.indices) {
+                            val coordinate = NoteCell(row, column)
+                            val text = displayed[coordinate.row][coordinate.column]
+                            val picked = cursor == coordinate
+                            val color = when {
+                                picked -> colors.primaryContainer
+                                row == 0 -> colors.secondaryContainer
+                                row % 2 == 0 -> colors.surfaceContainerLow
+                                else -> colors.surface
+                            }
+                            val cell = Modifier.width(field).fillMaxHeight().heightIn(min = 48.dp)
+                                .border(if (picked) 2.dp else .5.dp, if (picked) colors.primary else colors.outlineVariant)
+                                .background(color).semantics(mergeDescendants = true) {
+                                    collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
+                                    if (row == 0) heading()
+                                    if (cursor != null) selected = picked
+                                    contentDescription = coordinate.name
+                                }
+                            val interaction = if (select == null) Modifier else Modifier.clickable { select(coordinate) }
+                            Box(cell.then(interaction).padding(9.dp), contentAlignment = Alignment.CenterStart) {
+                                Text(if (text.isEmpty()) coordinate.name.takeIf { cursor != null }.orEmpty() else text,
+                                    modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (row == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = when {
+                                        picked -> colors.onPrimaryContainer
+                                        row == 0 -> colors.onSecondaryContainer
+                                        text.isEmpty() -> colors.onSurfaceVariant
+                                        else -> colors.onSurface
+                                    },
+                                    textAlign = when (table.columns[column]) {
+                                        NoteColumn.CENTER -> TextAlign.Center
+                                        NoteColumn.RIGHT -> TextAlign.Right
+                                        NoteColumn.LEFT -> TextAlign.Left
+                                        NoteColumn.PLAIN -> TextAlign.Start
+                                    },
+                                    maxLines = if (cursor != null) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
-            HorizontalDivider()
+        }
+        if (count > pageSize) EditorStrip {
+            IconButton({ start = (start - pageSize).coerceAtLeast(1) }, enabled = start > 1) {
+                HaloIcon(R.drawable.ic_halo_action_up, uiText("Previous"))
+            }
+            Text("$start–$last / $count", style = MaterialTheme.typography.labelLarge)
+            IconButton({ start += pageSize }, enabled = last < count) {
+                HaloIcon(R.drawable.ic_halo_action_down, uiText("Next"))
+            }
         }
     }
 }

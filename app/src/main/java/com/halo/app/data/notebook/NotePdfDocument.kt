@@ -21,7 +21,9 @@ import kotlin.math.roundToInt
 internal class NotePdfDocument(context: Context) {
     private val fonts = NoteFontLibrary(context)
 
-    private data class TextRun(val layout: StaticLayout, val left: Int, val top: Int, val firstLine: Int, val lastLine: Int)
+    private data class Cell(val width: Int, val height: Int, val header: Boolean)
+    private data class TextRun(val layout: StaticLayout, val left: Int, val top: Int,
+        val firstLine: Int, val lastLine: Int, val cell: Cell? = null)
     private data class PageGeometry(val width: Int, val height: Int, val margin: Int, val bodyTop: Int,
         val bodyBottom: Int, val columnWidth: Int, val gap: Int)
 
@@ -129,12 +131,47 @@ internal class NotePdfDocument(context: Context) {
             }
             y += if (heading) 14 else 6
         }
+        fun addTable(table: NoteTable) {
+            val width = geometry.columnWidth
+            val band = geometry.bodyBottom - geometry.bodyTop
+            val layouts = if (width / table.width >= 44) layoutTable(table, width) else null
+            val heights = layouts?.map { row -> row.maxOf { it.height } + 10 }
+            if (layouts == null || heights == null || heights.first() + (heights.drop(1).maxOrNull() ?: 0) > band) {
+                // Very wide tables or cells taller than a page become labelled, breakable lines.
+                // Keep all values at reading size and expose the address for cross-reference.
+                for ((r, row) in table.rows.withIndex()) for ((c, value) in row.withIndex()) {
+                    add(NoteCell(r, c).name + "   " + value, null)
+                }
+                return
+            }
+            fun place(index: Int) {
+                val row = layouts[index]
+                val height = heights[index]
+                val origin = geometry.margin + column * (width + geometry.gap)
+                for ((i, cell) in row.withIndex()) {
+                    val left = width * i / row.size
+                    val right = width * (i + 1) / row.size
+                    pages.last().add(TextRun(cell, origin + left + 4, y + 5, 0, cell.lineCount,
+                        Cell(right - left, height, index == 0)))
+                }
+                y += height
+            }
+            if (y + heights.first() + heights.getOrElse(1) { 0 } > geometry.bodyBottom) advance()
+            place(0)
+            for (i in 1 until layouts.size) {
+                if (y + heights[i] > geometry.bodyBottom) { advance(); place(0) }
+                place(i)
+            }
+            y += 8
+        }
         if (note.title.isNotBlank() && !note.titleIsDerived) add(note.title, null, heading = true)
         for (block in note.blocks) {
             currentCoroutineContext().ensureActive()
             if (block.isPendingDeletion()) continue
             if (block.text.isEmpty() && block.type != NoteBlockType.DIVIDER) continue
-            if (block.id == chartId && snapshot != null && geometry.columnWidth >= 148 && block.indent == 0) {
+            val table = if (block.type == NoteBlockType.PARAGRAPH) NoteTable.parse(block.text) else null
+            if (table != null) addTable(table)
+            else if (block.id == chartId && snapshot != null && geometry.columnWidth >= 148 && block.indent == 0) {
                 add(SpannableStringBuilder("\uFFFC").apply {
                     setSpan(ReportPlotSpan(snapshot, geometry.columnWidth), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }, block)
@@ -199,7 +236,39 @@ internal class NotePdfDocument(context: Context) {
         return text
     }
 
+    private fun layoutTable(table: NoteTable, width: Int): List<List<StaticLayout>> =
+        table.rows.mapIndexed { row, values ->
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 10f
+                typeface = if (row == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            values.mapIndexed { col, value ->
+                val available = width * (col + 1) / table.width - width * col / table.width - 8
+                StaticLayout.Builder.obtain(value, 0, value.length, paint, available)
+                    .setIncludePad(false).setLineSpacing(0f, 1.12f)
+                    .setAlignment(when (table.columns[col]) {
+                        NoteColumn.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+                        NoteColumn.CENTER -> Layout.Alignment.ALIGN_CENTER
+                        else -> Layout.Alignment.ALIGN_NORMAL
+                    }).build()
+            }
+        }
+
     private fun drawRun(canvas: Canvas, run: TextRun) {
+        run.cell?.let { cell ->
+            val x = run.left - 4f
+            val y = run.top - 5f
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+            if (cell.header) {
+                fill.color = 0xffe8ecf1.toInt()
+                canvas.drawRect(x, y, x + cell.width, y + cell.height, fill)
+            }
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = .55f
+            fill.color = 0xff9aa5ae.toInt()
+            canvas.drawRect(x, y, x + cell.width, y + cell.height, fill)
+        }
         val inset = run.layout.getLineTop(run.firstLine)
         val height = run.layout.getLineTop(run.lastLine) - inset
         canvas.save()

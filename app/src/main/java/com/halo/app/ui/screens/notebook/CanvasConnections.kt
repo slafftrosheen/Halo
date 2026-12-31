@@ -10,6 +10,12 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.R
 import com.halo.app.data.notebook.CanvasConnectionTarget
 import com.halo.app.data.notebook.CanvasNode
+import com.halo.app.data.notebook.CanvasLinkEdit
+import com.halo.app.data.notebook.CanvasEdge
+import com.halo.app.data.notebook.connectionLabel
+import com.halo.app.data.notebook.structuralLink
+import com.halo.app.ui.components.HaloTextField
+import com.halo.app.ui.components.VoiceFieldKind
 import com.halo.app.language.uiText
 import com.halo.app.ui.instruments.EditorActions
 import com.halo.app.ui.instruments.EditorResultPage
@@ -26,6 +32,7 @@ internal fun CanvasConnections(
     onFollow: (String) -> Unit,
     onOpen: (String) -> Unit,
     onRemove: (CanvasConnectionTarget) -> Unit,
+    onEdit: (CanvasConnectionTarget) -> Unit,
 ) {
     val links = remember(selection.id, state.nodes, state.edges) {
         val adjacent = state.edges.filter { it.fromNodeId == selection.id || it.toNodeId == selection.id }
@@ -90,6 +97,9 @@ internal fun CanvasConnections(
                 if (card.refObjectId != null && !card.isLinkedPosterFrame) OutlinedButton(
                     onClick = { open = false; onOpen(card.id) }, enabled = ready,
                 ) { Text(stringResource(R.string.next_action_open_source)) }
+                if (!item.edge.label.structuralLink()) TextButton(
+                    onClick = { open = false; onEdit(item) }, enabled = ready && !fixed,
+                ) { Text(stringResource(R.string.desk_edit_link)) }
                 TextButton(onClick = { pending = item }, enabled = ready && !fixed) {
                     Text(uiText("Remove connection"))
                 }
@@ -105,4 +115,61 @@ private fun LinkEndpoint(node: CanvasNode, direction: Int) {
     Text(stringResource(direction, canvasKindName(node.type)), style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary)
     Text(canvasNodeLabel(node), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun CanvasLineReview(state: CanvasEditorUiState, from: CanvasNode, to: CanvasNode, locked: Set<String>,
+    model: CanvasEditorViewModel, existing: CanvasConnectionTarget? = null, close: () -> Unit) {
+    // Capture once. A later selection or Room emission must never turn a new link into an edit.
+    val first = remember { existing?.from ?: from }
+    val last = remember { existing?.to ?: to }
+    val target = remember {
+        existing ?: state.edges.firstOrNull { it.fromNodeId == first.id && it.toNodeId == last.id }?.let {
+            CanvasConnectionTarget(it, first, last)
+        }
+    }
+    var name by remember { mutableStateOf(target?.edge?.label.orEmpty()) }
+    var reverse by remember { mutableStateOf(false) }
+    val a = if (reverse) last else first
+    val b = if (reverse) first else last
+    val change = target?.let { CanvasLinkEdit(it, name, reverse) }
+    val conflict = state.edges.any { it.fromNodeId == a.id && it.toNodeId == b.id && it.id != target?.edge?.id }
+    val current = first == from && last == to && first in state.nodes && last in state.nodes &&
+        (target == null || target.edge in state.edges)
+    val fixed = a.id in locked || b.id in locked
+    val reserved = target?.edge?.label.structuralLink() || runCatching { name.connectionLabel() }.isFailure
+    val valid = state.canEditBoard() && current && !fixed && !reserved && !conflict &&
+        (change == null || change.proposed(state.nodes, state.edges) != null)
+    EditorReview(stringResource(if (target == null) R.string.z6_connect_label_title else R.string.desk_edit_link),
+        close, if (target == null) uiText("Connect") else stringResource(R.string.desk_review_apply), enabled = valid,
+        onApply = {
+            if (valid) {
+                close()
+                if (change == null) model.addConnection(a, b, name) else model.reviseConnection(change)
+            }
+        }) {
+        LinkEndpoint(a, R.string.canvas_presentation_linked_from)
+        OutlinedButton(onClick = { reverse = !reverse }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.desk_reverse))
+        }
+        LinkEndpoint(b, R.string.canvas_presentation_linked_to)
+        HorizontalDivider()
+        HaloTextField(name, { name = it.take(100) }, label = { Text(uiText("Connection label (optional)")) },
+            singleLine = true, kind = VoiceFieldKind.SHORT, maxChars = 100)
+        EditorStrip {
+            FilterChip(name.isBlank(), { name = "" }, label = { Text(stringResource(R.string.z6_connect_label_none)) })
+            for (key in listOf("part of", "leads to", "inspired by", "needs")) {
+                val text = uiText(key)
+                FilterChip(name == text, { name = text }, label = { Text(text) })
+            }
+        }
+        val issue = when {
+            !current -> R.string.editor_changed
+            fixed -> R.string.canvas_view_locked_selection
+            conflict -> R.string.desk_link_exists
+            reserved -> R.string.desk_link_reserved
+            else -> null
+        }
+        if (issue != null) Text(stringResource(issue), color = MaterialTheme.colorScheme.error)
+    }
 }

@@ -77,6 +77,7 @@ internal fun CanvasSketchPadDialog(
 ) {
     // Keep the source stable while the parent receives drafts. Unchanged v1 is saved byte-for-byte.
     val source = remember(initial) { recovery ?: initial }
+    val brushes = remember(source) { InkBrushSelection() }
     var sheets by remember(source) { mutableStateOf(listOf(source) + recoveredSheets) }
     var sheet by remember(source) { mutableIntStateOf(sheets.lastIndex) }
     var rollover by remember(source) { mutableIntStateOf(0) }
@@ -129,7 +130,8 @@ internal fun CanvasSketchPadDialog(
             CanvasInkSurface(sheetSource, onChanged = { encoded ->
                 publish(sheets.toMutableList().apply { set(sheet, encoded) })
             }, selectionOwnerId = selectionOwnerId.takeIf { sheet == 0 },
-                selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true, immersive = expanded, readOnly = saving,
+                selectionPageId = selectionPageId.takeIf { sheet == 0 }, showBrushes = true, brushChoice = brushes,
+                immersive = expanded, readOnly = saving,
                 onSelectionChanged = onSelectionChanged, onSaveSelection = onSaveSelection,
                 continueOnNewSheet = if (multiSheet) ({ encoded ->
                     if (sheet != sheets.lastIndex || sheets.size >= sheetLimit) false

@@ -56,8 +56,8 @@ internal object CanvasSketchOcr {
         return recognizeBitmap(bitmap)
         } finally { owned?.takeUnless { it.isRecycled }?.recycle() }
     }
-    suspend fun recognizeSource(context: Context, file: com.halo.app.data.workspace.WorkspaceFile): String {
-        val page = renderInkPage(context, file, 1) ?: error("Preview unavailable")
+    suspend fun recognizeSource(context: Context, file: com.halo.app.data.workspace.WorkspaceFile, number: Int = 1): String {
+        val page = renderInkPage(context, file, number) ?: error("Preview unavailable")
         return recognizeBitmap(page.bitmap)
     }
     /** Notes paginate the recognized text before insertion instead of taking a silent prefix. */

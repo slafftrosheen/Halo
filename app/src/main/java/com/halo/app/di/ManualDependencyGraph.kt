@@ -743,7 +743,7 @@ object ManualDependencyGraph {
     val workspaceFileReceipts by lazy { com.halo.app.data.workspace.WorkspaceFileReceipts(appDatabase, notebookRepository, notebookDocumentRepository) }
     val workspaceMediaFiles by lazy {
         com.halo.app.data.workspace.WorkspaceMediaFiles(applicationContext, workspaceFileRepository,
-            workspaceFileVersions, workspaceFileReceipts, videoAccess = {
+            workspaceFileVersions, workspaceFileReceipts, policy = workspaceMediaAiPolicy, videoAccess = {
                 val guard = com.halo.app.ui.toolkit.HaloRecordAuthority.current(haloPause)
                 val verify: () -> Unit = { guard.verify(applicationContext, haloPause) }
                 verify
@@ -758,7 +758,7 @@ object ManualDependencyGraph {
     val workspaceContinuity by lazy { com.halo.app.data.workspace.WorkspaceContinuity(appDatabase, workspaceContext,
         workspaceFileRepository, workspaceFileTools, com.halo.app.data.workspace.WorkspaceHandoffRequests(infra.scope,
             { com.halo.app.ui.shell.HaloScreenLauncher.dispatch(applicationContext, "workspace_handoff") })) }
-    val studioProjectRepository by lazy { com.halo.app.data.studio.StudioProjectRepository(appDatabase) }
+    val studioProjectRepository by lazy { com.halo.app.data.studio.StudioProjectRepository(appDatabase, policy = workspaceMediaAiPolicy) }
     val studioRenderer by lazy { com.halo.app.data.studio.StudioRenderer(applicationContext, workspaceFileRepository, workspaceRepository) }
     val studioService by lazy { com.halo.app.data.studio.StudioService(applicationContext, studioProjectRepository,
         workspaceFileRepository, workspaceRepository, studioRenderer, notebookAssetRepository, notebookCanvasRepository, appDatabase.workspaceContextDao(), com.halo.app.data.studio.StudioUiRequests(infra.scope,
@@ -1287,7 +1287,8 @@ object ManualDependencyGraph {
             savedReadAllowed = { kidsPreferences.loadedState.value && !kidsPreferences.enabled.value },
             studySessionDescriptions = { sessionId -> studyUseCases.describeSession(sessionId) },
             continuity = com.halo.app.di.tools.WorkspaceContinuityActions(workspaceContinuity),
-            canvas = com.halo.app.di.tools.WorkspaceCanvasActions(appDatabase, notebookCanvasRepository, currentCanvasContext),
+            canvas = com.halo.app.di.tools.WorkspaceCanvasActions(appDatabase, notebookCanvasRepository, currentCanvasContext,
+                media = workspaceMediaFiles, permitsFile = workspaceMediaAiPolicy::permitsObject),
             exactStudyStarter = { sourceId, sourceVersion -> studyUseCases.startExactMaterial(sourceId, sourceVersion, workspaceContext::versionFor) },
             studyActions = com.halo.app.di.tools.WorkspaceStudyActions(appDatabase, studyRepository, studyUseCases),
             noteActions = com.halo.app.di.tools.WorkspaceNoteActions(appDatabase, notebookDocumentRepository, notebookUseCases, workspaceContext,

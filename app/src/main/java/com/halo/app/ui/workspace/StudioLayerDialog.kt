@@ -27,6 +27,7 @@ internal fun StudioLayerDialog(layer: StudioLayer, onApply: (StudioLayer) -> Uni
     var name by remember(layer) { mutableStateOf(layer.name) }
     var text by remember(layer) { mutableStateOf(layer.text) }
     var color by remember(layer) { mutableStateOf("#" + layer.color.toUInt().toString(16).padStart(8, '0')) }
+    val exposed = layer.group?.cel == layer.id
     var visible by remember(layer) { mutableStateOf(layer.visible) }
     var locked by remember(layer) { mutableStateOf(layer.locked) }
     var opacity by remember(layer) { mutableFloatStateOf(layer.opacity.toFloat()) }
@@ -70,7 +71,7 @@ internal fun StudioLayerDialog(layer: StudioLayer, onApply: (StudioLayer) -> Uni
                         OutlinedTextField(name, { name = it.take(120) }, label = { Text(stringResource(R.string.studio_layer_name)) },
                             singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !locked, isError = name.isBlank())
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(visible, { visible = !visible }, label = { Text(stringResource(R.string.studio_visible)) }, enabled = !locked)
+                            FilterChip(visible, { visible = !visible }, label = { Text(stringResource(R.string.studio_visible)) }, enabled = !locked && !exposed)
                             FilterChip(locked, { locked = !locked }, label = { Text(stringResource(R.string.studio_locked)) })
                         }
                         if (layer.kind == StudioLayerKind.TEXT) {
@@ -90,7 +91,7 @@ internal fun StudioLayerDialog(layer: StudioLayer, onApply: (StudioLayer) -> Uni
                             StudioColorChoices(color, { color = it }, enabled = !locked)
                             StudioColorField(color, { color = it }, enabled = !locked)
                         }
-                        StudioSlider(stringResource(R.string.studio_opacity), opacity, 0f..1000f, !locked) { opacity = it }
+                        StudioSlider(stringResource(R.string.studio_opacity), opacity, if (exposed) 1f..1000f else 0f..1000f, !locked) { opacity = it }
                         StudioSlider(stringResource(R.string.studio_brightness), brightness, -1000f..1000f, !locked) { brightness = it }
                         StudioSlider(stringResource(R.string.studio_contrast), contrast, 0f..3000f, !locked) { contrast = it }
                         StudioSlider(stringResource(R.string.studio_saturation), saturation, 0f..3000f, !locked) { saturation = it }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -103,7 +104,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
     val availableImages = combine(files.observeFiles(), workspace.observe(WorkspaceQuery())) { sources, objects ->
         val active = objects.mapTo(HashSet()) { it.id.value }
         sources.filter { it.objectId.value in active && it.version != null && it.mimeType.startsWith("image/") &&
-            it.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL) }
+            it.studioProjectType() == null && it.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL) }
             .sortedBy { it.displayName.lowercase(java.util.Locale.ROOT) }.take(100)
     }
     suspend fun importImage(projectId: String, expectedRevision: Long, objectId: String, ensureAbsent: Boolean = false, expectedSourceVersion: String? = null): StudioProject {
@@ -123,7 +124,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
     private suspend fun pinnedImage(objectId: String, expectedSourceVersion: String?): Pair<WorkspaceFile, Pair<Int, Int>> {
         require(workspace.get(WorkspaceObjectId(objectId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE) { "Image source unavailable" }
         val original = requireNotNull(files.getFile(WorkspaceObjectId(objectId)))
-        require(original.mimeType.startsWith("image/")) { "Choose an image" }
+        require(original.mimeType.startsWith("image/") && original.studioProjectType() == null) { "Choose an image" }
         // Pin an immutable bounded managed copy before a layer can refer to mutable external bytes.
         val file = files.pinLocalCopy(WorkspaceObjectId(objectId), expectedSourceVersion ?: requireNotNull(original.version), 20_000_000)
         val version = requireNotNull(file.sha256)
@@ -171,6 +172,12 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             }
         return importImage(projectId, expectedRevision, file.objectId.value, ensureAbsent)
     }
+    internal suspend fun command(project: StudioProject, value: StudioCommand): StudioProject =
+        projects.apply(project.id, project.revision, value) {
+            if (value is StudioStackEdit || value is StudioCommand.Batch && value.commands.any { it is StudioStackEdit })
+                checkImageSources(project.session.current)
+        }
+
     suspend fun edit(id: String, expectedRevision: Long, operation: String, fields: Map<String, Any?>): StudioProject {
         val maskId = if ("selectionId" in fields) {
             require(operation in setOf("retouch_pixels", "select_pixels", "copy_selected_pixels",
@@ -210,9 +217,9 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             return result
         }
         return when (val request = StudioEditParser.parse(project.session.current, operation, fields)) {
-            is StudioEditRequest.Command -> projects.apply(id, expectedRevision, request.value) {
-                if (operation == "adjust_photo") checkImageSources(project.session.current)
-            }
+            is StudioEditRequest.Command -> if (operation == "adjust_photo") projects.apply(id, expectedRevision, request.value) {
+                checkImageSources(project.session.current)
+            } else command(project, request.value)
             StudioEditRequest.Undo -> projects.undo(id, expectedRevision)
             StudioEditRequest.Redo -> projects.redo(id, expectedRevision)
             is StudioEditRequest.Restore -> projects.restoreVersion(id, expectedRevision, request.revision, ::checkImageSources)
@@ -222,6 +229,18 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
     suspend fun inkBackdrop(document: StudioDocument, layer: StudioLayer): Bitmap = renderer.inkBackdrop(document, layer)
     fun inkWidthFraction(document: StudioDocument, layer: StudioLayer): Float = renderer.inkWidthFraction(document, layer)
     suspend fun previewDocument(document: StudioDocument): Bitmap = renderer.render(document, true)
+    /** Scoped playback cache. A 32-frame sequence costs at most 12.5 MiB of RGBA pixels.
+     * Each pass shares only this sequence's decoded layer archive. */
+    internal suspend fun previewFrames(pages: List<StudioDocument>, start: Int,
+        ready: (Int, Bitmap) -> Unit) {
+        require(pages.size in 1..StudioDocument.MAX_LAYERS && start in pages.indices)
+        val reader = renderer.LayerReader()
+        for (i in pages.indices) {
+            val position = (i + start) % pages.size
+            ready(position, renderer.renderWithSources(pages[position], true, reader, previewEdge = 320))
+        }
+    }
+
     internal suspend fun fillBase(document: StudioDocument, preview: Boolean): Bitmap =
         renderer.render(document.copy(recipe = com.halo.app.data.workspace.CanvasImageRecipe(maxEdge = 2048)), preview)
 
@@ -238,8 +257,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
     internal suspend fun pixelArtboard(document: StudioDocument, layerId: String?, preview: Boolean): Bitmap {
         val layer = if (layerId == null) null else requireNotNull(document.layers.find { it.id == layerId })
         val source = document.copy(recipe = CanvasImageRecipe(maxEdge = 4096))
-        return renderer.render(if (layer == null) source else source.copy(
-            background = 0, layers = listOf(layer), selectedLayerId = layer.id), preview)
+        return renderer.render(if (layer == null) source else source.isolated(layer), preview)
     }
 
     private suspend fun cubeFile(source: StudioSource): WorkspaceFile {
@@ -275,7 +293,7 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         val old = mutablePixelSelection.value
         val previous = currentPixelSelection(id, revision)
         verifySelection(previous)
-        val selected = document.layers.firstOrNull { it.id == document.selectedLayerId && it.visible && it.opacity > 0 }
+        val selected = document.layers.firstOrNull { it.id == document.selectedLayerId && it.inPicture }
         val layerId = if (request.sampleAll) null else requireNotNull(selected) { "Choose an artwork layer first" }.id
         val artboard = pixelArtboard(document, layerId, preview = true)
         val mask = try {
@@ -300,13 +318,13 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
         val document = initial.session.current
         val selection = currentPixelSelection(id, revision)
         verifySelection(selection)
-        val chosen = document.layers.firstOrNull { it.id == document.selectedLayerId && it.visible && it.opacity > 0 }
+        val chosen = document.layers.firstOrNull { it.id == document.selectedLayerId && it.inPicture }
         val layer = if (request.operation == StudioPixelOperation.COPY) chosen else
-            requireNotNull(chosen?.takeUnless { it.locked }) { "Choose an unlocked artwork layer first" }
+            requireNotNull(chosen?.takeUnless { it.editLocked }) { "Choose an unlocked artwork layer first" }
         val copyResult = request.operation == StudioPixelOperation.COPY || request.operation == StudioPixelOperation.RETOUCH
         if (copyResult) require(document.layers.size < StudioDocument.MAX_LAYERS)
         if (request.operation == StudioPixelOperation.COPY || request.operation == StudioPixelOperation.ERASE) requireNotNull(selection) { "Select pixels first" }
-        val sourceLayers = if (layer == null) document.layers.filter { it.visible && it.opacity > 0 } else listOf(layer)
+        val sourceLayers = if (layer == null) document.layers.filter { it.inPicture } else listOf(layer)
         val bitmap = pixelArtboard(document, layer?.id, preview = false)
         val bytes = try {
             val changed = withContext(Dispatchers.Default) {
@@ -337,15 +355,9 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
                 val replacement = StudioLayer(id = layerId, name = name, kind = StudioLayerKind.IMAGE,
                     source = StudioSource(file.objectId.value, requireNotNull(file.sha256)))
                 val change = when {
-                    !copyResult -> StudioCommand.Replace(replacement)
-                    request.operation == StudioPixelOperation.RETOUCH -> {
-                        val original = requireNotNull(layer)
-                        StudioCommand.Batch(listOf(StudioCommand.Replace(original.copy(visible = false)),
-                            StudioCommand.Add(replacement), StudioCommand.Move(layerId, document.layers.indexOf(original) + 1)))
-                    }
+                    !copyResult -> StudioCommand.Replace(replacement.copy(group = layer?.group, clipTo = layer?.clipTo))
                     layer == null -> StudioCommand.Add(replacement)
-                    else -> StudioCommand.Batch(listOf(StudioCommand.Add(replacement),
-                        StudioCommand.Move(layerId, document.layers.indexOf(layer) + 1)))
+                    else -> StudioStackEdit.Insert(layer.id, replacement, hideOriginal = request.operation == StudioPixelOperation.RETOUCH)
                 }
                 updated = projects.apply(id, revision, change)
                 check(active.get() == owner) { "Studio project closed" }
@@ -429,16 +441,33 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
                 kind = StudioLayerKind.IMAGE, source = StudioSource(file.objectId.value, requireNotNull(file.sha256)))))
         return projects.create(title.take(120), document, source.id, source.revision)
     }
-    suspend fun insertOutput(canvasId: String, outputId: String, expectedFileVersion: String, expectedCanvasVersion: String? = null): String {
-        val file = requireNotNull(files.getFile(WorkspaceObjectId(outputId)))
+    suspend fun insertOutput(canvasId: String, outputId: String, expectedFileVersion: String, expectedCanvasVersion: String? = null): String =
+        placeOutput(outputId, expectedFileVersion, canvasId, expectedCanvasVersion ?: boardVersion(canvasId)).nodeId
+
+    internal suspend fun placeOutput(outputId: String, expectedFileVersion: String, canvasId: String?, canvasVersion: String?,
+        title: String? = null, requestId: String? = null, guard: () -> Unit = {}):
+        com.halo.app.data.notebook.NotebookCanvasRepository.ArtworkPlacement {
+        guard()
+        val id = WorkspaceObjectId(outputId)
+        val file = requireNotNull(files.getFile(id))
         require(file.version == expectedFileVersion && file.ownership == ContentOwnership.HALO_OWNED &&
-            file.mimeType in setOf("image/png", "image/jpeg") &&
-            workspace.get(WorkspaceObjectId(outputId))?.lifecycle == WorkspaceObjectLifecycle.ACTIVE) { "Saved image unavailable" }
+            file.sha256 == expectedFileVersion && workspace.get(id)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE)
         val origin = requireNotNull(provenance.provenanceFor(outputId))
-        require(JSONObject(origin.metadata).optString("operation") == "studio-export") { "Choose a saved Studio output" }
-        val board = requireNotNull(canvases.observe(canvasId).first()) { "Canvas unavailable" }
-        val x = board.nodes.maxOfOrNull { it.x.toDouble() + it.width }?.plus(24.0)?.coerceIn(-100_000.0, 100_000.0)?.toFloat() ?: 0f
-        return canvases.addReference(canvasId, outputId, x, 0f, image = true, expectedCanvasVersion = expectedCanvasVersion)
+        val data = JSONObject(origin.metadata)
+        val project = file.studioProjectType()
+        val pdf = file.mimeType == "application/pdf"
+        when (data.optString("operation")) {
+            "studio-export" -> require(project == null && file.mimeType in setOf("image/png", "image/jpeg"))
+            "studio-project-export" -> {
+                val kind = StudioProjectFormat.valueOf(data.getString("format"))
+                require(if (pdf) kind in setOf(StudioProjectFormat.PDF, StudioProjectFormat.FLAT_PDF)
+                    else kind.canReopen && kind == project)
+            }
+            else -> error("Choose a saved Studio output")
+        }
+        if (data.has("sha256")) require(data.getString("sha256") == file.sha256)
+        return canvases.placeArtwork(outputId, expectedFileVersion, !pdf, canvasId, canvasVersion, title,
+            requestId, guard) { board -> projects.protectBoard(board, outputId) }
     }
     suspend fun boardVersion(canvasId: String) = requireNotNull(canvases.currentVersion(canvasId))
 
@@ -457,9 +486,105 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             require(current(id, revision).session.current.fixedPoster)
         }
 
+    internal data class PosterPage(val frame: Frame, val projectId: String, val revision: Long,
+        val sources: Set<StudioSource>)
+
+    /** The print owner holds identities only. A poster always renders the saved artboard at its
+     * actual revision, without nearby Canvas cards, hidden cels or onion-skin overlays. */
+    internal suspend fun printPage(frame: Frame, projectId: String): PosterPage {
+        val project = requireNotNull(projects.get(projectId))
+        val page = PosterPage(frame, projectId, project.revision,
+            project.session.current.layers.mapNotNull { it.source }.toSet())
+        checkPrintPage(page)
+        return page
+    }
+
+    internal suspend fun checkPrintPage(page: PosterPage) {
+        validateFrame(page.frame, page.projectId, page.revision)
+        val document = current(page.projectId, page.revision).session.current
+        check(document.layers.mapNotNull { it.source }.toSet() == page.sources)
+        checkImageSources(document)
+    }
+
+    internal suspend fun renderPrintPage(page: PosterPage): Bitmap {
+        checkPrintPage(page)
+        val document = current(page.projectId, page.revision).session.current
+        val bitmap = renderer.render(document, false)
+        try {
+            check(bitmap.width == document.width && bitmap.height == document.height)
+            checkPrintPage(page)
+            return bitmap
+        } catch (failure: Throwable) {
+            bitmap.recycle()
+            throw failure
+        }
+    }
+
     suspend fun openFrame(frame: Frame, id: String, revision: Long): StudioUiRequest {
         validateFrame(frame, id, revision)
         return uiRequests.offer(id, StudioUiRequestKind.OPEN, revision, frame = frame)
+    }
+
+    internal suspend fun prepareOutput(id: String, revision: Long, image: CanvasImageFormat?,
+        format: StudioProjectFormat?, includeHidden: Boolean = false, includeSources: Boolean = false): StudioOutputProof {
+        val project = current(id, revision)
+        checkImageSources(project.session.current)
+        val output = StudioOutputProof.prepare(context, renderer, project, image, format, includeHidden, includeSources)
+        checkImageSources(project.session.current)
+        current(id, revision)
+        return output
+    }
+
+    internal suspend fun publishOutput(proof: StudioOutputProof, frame: Frame? = null): WorkspaceFile {
+        val id = proof.projectId
+        val revision = proof.revision
+        if (frame != null) {
+            require(proof.image == CanvasImageFormat.PNG)
+            validateFrame(frame, id, revision)
+        }
+        val project = current(id, revision)
+        val page = project.session.current
+        page.checkArchiveChoices(proof.project, proof.includeHidden, proof.includeSources)
+        if (frame != null) check(proof.width == page.width && proof.height == page.height)
+        val metadata = withContext(Dispatchers.Default) {
+            check(studioLayerDigest(proof.bytes) == proof.digest)
+            JSONObject().apply {
+                put("projectId", id)
+                put("projectRevision", revision)
+                put("width", proof.width)
+                put("height", proof.height)
+                put("sha256", proof.digest)
+                if (frame != null) {
+                    put("canvasId", frame.canvasId)
+                    put("canvasVersion", frame.canvasVersion)
+                    put("nodeId", frame.nodeId)
+                }
+                if (proof.image != null) {
+                    put("operation", "studio-export")
+                    val view = page.copy(recipe = page.recipe.copy(format = proof.image))
+                    put("document", JSONObject(StudioDocumentCodec.encode(view)))
+                } else {
+                    put("operation", "studio-project-export")
+                    put("format", requireNotNull(proof.project).name)
+                    put("embeddedPictures", proof.includeSources)
+                    put("hiddenLayers", if (proof.includeHidden) page.hiddenLayerCount() else 0)
+                    if (proof.project == StudioProjectFormat.APNG) {
+                        val timeline = requireNotNull(page.animation())
+                        put("frames", timeline.frames.size)
+                        put("durationMs", timeline.durationMs)
+                        put("groupId", timeline.group.id)
+                    }
+                }
+            }.toString()
+        }
+        return files.createManagedFile(project.title.take(100) + "." + proof.extension, proof.mime, proof.bytes,
+            id, revision.toString(), metadata, published = {
+                check(it.sha256 == proof.digest)
+                projects.protectOutput(it.objectId.value, id, page)
+            }) {
+                if (frame != null) validateFrame(frame, id, revision) else current(id, revision)
+                checkImageSources(page)
+            }
     }
 
     suspend fun export(id: String, expectedRevision: Long, format: CanvasImageFormat, frame: Frame? = null): WorkspaceFile {
@@ -467,46 +592,188 @@ class StudioService(private val context: Context, val projects: StudioProjectRep
             require(format == CanvasImageFormat.PNG)
             validateFrame(frame, id, expectedRevision)
         }
-        val project = current(id, expectedRevision)
-        val document = project.session.current.copy(recipe = project.session.current.recipe.copy(format = format))
-        val bitmap = renderer.render(document, false)
-        val bytes = try {
-            if (frame != null) check(bitmap.width == document.width && bitmap.height == document.height)
-            CanvasImageTools.encodeBitmap(bitmap, format)
-        } finally { bitmap.recycle() }
-        val metadata = JSONObject().apply { if (frame != null) {
-            put("canvasId", frame.canvasId); put("canvasVersion", frame.canvasVersion); put("nodeId", frame.nodeId)
-        } }.put("operation", "studio-export").put("projectId", id)
-            .put("projectRevision", expectedRevision).put("document", JSONObject(StudioDocumentCodec.encode(document))).toString()
-        return files.createManagedFile(project.title.take(100) + "." + format.extension, format.mimeType, bytes,
-            id, expectedRevision.toString(), metadata) {
-                if (frame != null) validateFrame(frame, id, expectedRevision) else current(id, expectedRevision)
-                checkImageSources(document)
-            }
+        return publishOutput(prepareOutput(id, expectedRevision, format, null), frame)
     }
-    suspend fun exportProject(id: String, expectedRevision: Long, format: StudioProjectFormat): WorkspaceFile {
+
+    suspend fun exportProject(id: String, expectedRevision: Long, format: StudioProjectFormat,
+        includeHidden: Boolean = false, includeSources: Boolean = false): WorkspaceFile {
         val project = current(id, expectedRevision)
         val document = project.session.current
         require(StudioProjectExport.allows(document, format))
-        val bytes = if (format == StudioProjectFormat.PDF) renderer.exportPdf(document) else withContext(Dispatchers.Default) {
-            StudioProjectExport.encode(document, format)
-        }
+        document.checkArchiveChoices(format, includeHidden, includeSources)
+        if (format !in setOf(StudioProjectFormat.SVG, StudioProjectFormat.DXF))
+            return publishOutput(prepareOutput(id, expectedRevision, null, format, includeHidden, includeSources))
+        checkImageSources(document)
+        val bytes = withContext(Dispatchers.Default) { StudioProjectExport.encode(document, format) }
         val metadata = JSONObject().put("operation", "studio-project-export").put("projectId", id)
-            .put("projectRevision", expectedRevision).put("format", format.name).toString()
+            .put("projectRevision", expectedRevision).put("format", format.name)
+            .put("embeddedPictures", false).put("hiddenLayers", 0).toString()
         return files.createManagedFile(project.title.take(100) + "." + format.extension, format.mime, bytes,
-            id, expectedRevision.toString(), metadata) { current(id, expectedRevision) }
+            id, expectedRevision.toString(), metadata,
+            published = { projects.protectOutput(it.objectId.value, id, document) }) {
+                current(id, expectedRevision)
+                checkImageSources(document)
+            }
+    }
+
+    private suspend fun layerBytes(uri: android.net.Uri, verify: () -> Unit): ByteArray = withContext(Dispatchers.IO) {
+        require(uri.scheme == "content")
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        verify()
+        requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            input.studioBytes { job.ensureActive() }
+        }.also { verify() }
+    }
+
+    private val filePreviews = kotlinx.coroutines.sync.Semaphore(1)
+
+    /** Read one selected Workspace file without attaching its project or displaying hidden artwork. */
+    internal suspend fun inspectArtwork(file: WorkspaceFile, firstOnly: Boolean = false, maxEdge: Int = 640, verify: () -> Unit): StudioFileArtwork =
+        filePreviews.withPermit { withContext(Dispatchers.IO) {
+            suspend fun verifyFile() {
+                verify()
+                check(file.version != null && workspace.get(file.objectId)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE &&
+                    files.getFile(file.objectId) == file && file.availability in setOf(
+                        WorkspaceFileAvailability.OWNED_LOCAL, WorkspaceFileAvailability.AVAILABLE))
+            }
+            verifyFile()
+            val bytes = layerBytes(file.uri, verify)
+            if (file.sha256 != null) require(studioLayerDigest(bytes) == file.sha256)
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            val type = requireNotNull(file.studioProjectType())
+            require(studioLayerType(bytes) == type)
+            val result = if (type == StudioProjectFormat.HALO) {
+                val pack = StudioPackage.read(bytes, { job.ensureActive() }, decode = false)
+                val page = pack.page
+                val preview = renderer.renderWithSources(page, true, renderer.LayerReader(pack), maxEdge)
+                StudioFileArtwork(type, page.layers.size, page.hiddenLayerCount(), page.width, page.height, preview)
+            } else if (type == StudioProjectFormat.APNG) {
+                val animation = StudioFrameFile.read(bytes) { job.ensureActive() }
+                val movie = if (firstOnly) null else animation.preview { job.ensureActive() }
+                StudioFileArtwork(type, animation.count, 0, animation.width, animation.height,
+                    movie?.slides?.first() ?: animation.bitmap(0, maxEdge.coerceIn(128, 640)) { job.ensureActive() }, movie)
+            } else {
+                val page = StudioLayerFile.read(bytes, type) { job.ensureActive() }
+                val counts = page.document(StudioSource("preview", "local"))
+                StudioFileArtwork(type, page.layers.size, counts.hiddenLayerCount(), page.width, page.height,
+                    page.composite(maxEdge.coerceIn(128, 640)) { job.ensureActive() })
+            }
+            try {
+                verifyFile()
+                result
+            } catch (failure: Throwable) {
+                result.motion?.slides?.forEach { it.recycle() } ?: result.image.recycle()
+                throw failure
+            }
+        } }
+
+    private fun frameTitle(number: Int) = context.getString(com.halo.app.R.string.desk_frame_name, number)
+
+    private fun restoreArtwork(bytes: ByteArray, type: StudioProjectFormat, title: String, ref: StudioSource,
+        check: () -> Unit): StudioDocument = when (type) {
+        StudioProjectFormat.HALO -> StudioPackage.read(bytes, check).bind(ref)
+        StudioProjectFormat.APNG -> {
+            val movie = StudioFrameFile.read(bytes, check)
+            movie.validate(check)
+            movie.document(ref, title, ::frameTitle)
+        }
+        else -> StudioLayerFile.read(bytes, type, check).document(ref)
+    }
+
+    /** Previewing a picker result attaches no project, bytes or persistent grant. */
+    internal suspend fun inspectLayers(uri: android.net.Uri, verify: () -> Unit) = withContext(Dispatchers.IO) {
+        val bytes = layerBytes(uri, verify)
+        val type = studioLayerType(bytes)
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        if (type == StudioProjectFormat.APNG) {
+            val file = StudioFrameFile.read(bytes) { job.ensureActive() }
+            val movie = file.preview { job.ensureActive() }
+            verify()
+            return@withContext StudioLayerImport(uri, studioLayerDigest(bytes), type, file.width, file.height,
+                List(file.count) { frameTitle(it + 1) }, 0, movie.slides.first().studioPng(), movie)
+        }
+        if (type == StudioProjectFormat.HALO) {
+            val pack = StudioPackage.read(bytes, { job.ensureActive() })
+            val page = pack.page
+            val thumbnail = renderer.renderWithSources(page, true, renderer.LayerReader(pack), 512).using { it.studioPng() }
+            verify()
+            return@withContext StudioLayerImport(uri, studioLayerDigest(bytes), type, page.width, page.height,
+                page.layers.map { it.name }, page.hiddenLayerCount(), thumbnail)
+        }
+        val page = StudioLayerFile.read(bytes, type) { job.ensureActive() }
+        val thumbnail = page.composite(512) { job.ensureActive() }.using { it.studioPng() }
+        verify()
+        StudioLayerImport(uri, studioLayerDigest(bytes), type, page.width, page.height, page.layers.map { it.name },
+            page.document(StudioSource("preview", "local")).hiddenLayerCount(), thumbnail)
+    }
+
+    internal suspend fun keepLayers(review: StudioLayerImport, title: String, verify: () -> Unit): StudioProject =
+        withContext(Dispatchers.IO) {
+            require(title.isNotBlank() && title.length <= 120)
+            val bytes = layerBytes(review.uri, verify)
+            check(studioLayerDigest(bytes) == review.digest) { "Source changed after preview" }
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            require(studioLayerType(bytes) == review.format)
+            val page = restoreArtwork(bytes, review.format, title, StudioSource("review", review.digest)) { job.ensureActive() }
+            verify()
+            var result: StudioProject? = null
+            files.importLayeredSource(title.take(96) + "." + review.format.extension, review.format.mime, bytes) { source ->
+                verify()
+                val ref = StudioSource(source.objectId.value, requireNotNull(source.sha256))
+                require(ref.version == review.digest)
+                val document = page.copy(layers = page.layers.map { if (it.source == null) it else it.copy(source = ref) })
+                result = projects.create(title, document, archive = ref, validateSource = { verify() })
+                verify()
+            }
+            requireNotNull(result)
+        }
+
+    internal suspend fun fromSavedLayers(title: String, objectId: String, version: String,
+        format: StudioProjectFormat, handoff: String?, verify: () -> Unit = {}): StudioProject = withContext(Dispatchers.IO) {
+        verify()
+        require(format.canReopen && version.length in 1..200)
+        val id = WorkspaceObjectId(objectId)
+        require(workspace.get(id)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE)
+        val source = requireNotNull(files.getFile(id))
+        require(source.version == version && source.ownership == ContentOwnership.HALO_OWNED &&
+            source.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL))
+        val bytes = layerBytes(source.uri, verify)
+        require(studioLayerType(bytes) == format && studioLayerDigest(bytes) == version)
+        if (handoff != null) projects.handoff(objectId, handoff, version, title)?.let { return@withContext it }
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        val ref = StudioSource(objectId, version)
+        val document = restoreArtwork(bytes, format, title, ref) { job.ensureActive() }
+        projects.create(title, document, archive = ref, observedSourceVersion = version, handoffId = handoff, validateSource = {
+            verify()
+            require(workspace.get(id)?.lifecycle == WorkspaceObjectLifecycle.ACTIVE && files.getFile(id) == source)
+            checkImageSources(document)
+            verify()
+        })
     }
 
     internal suspend fun restoreProjectFile(uri: android.net.Uri, title: String, dxf: Boolean, verify: () -> Unit): StudioProject {
         require(uri.scheme == "content" && title.isNotBlank())
-        val document = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             verify()
-            requireNotNull(context.contentResolver.openInputStream(uri)).use { source ->
-                if (dxf) StudioDxfImport.read(source) else StudioProjectExport.readPackage(source)
+            if (dxf) {
+                val document = requireNotNull(context.contentResolver.openInputStream(uri)).use { StudioDxfImport.read(it) }
+                return@withContext projects.create(title.take(120), document, validateSource = { verify() })
             }
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            val bytes = layerBytes(uri, verify)
+            val pack = StudioPackage.read(bytes, { job.ensureActive() })
+            verify()
+            if (!pack.hasPictures) return@withContext projects.create(title.take(120), pack.plain(), validateSource = { verify() })
+            var created: StudioProject? = null
+            files.importLayeredSource(title.take(96) + ".halo", StudioProjectFormat.HALO.mime, bytes) { source ->
+                verify()
+                val ref = StudioSource(source.objectId.value, requireNotNull(source.sha256))
+                require(ref.version == studioLayerDigest(bytes))
+                created = projects.create(title.take(120), pack.bind(ref), archive = ref, validateSource = { verify() })
+                verify()
+            }
+            requireNotNull(created)
         }
-        verify()
-        return projects.create(title.take(120), document, validateSource = { verify() })
     }
 
     private suspend fun current(id: String, expectedRevision: Long): StudioProject = requireNotNull(projects.get(id)) {

@@ -62,6 +62,7 @@ internal fun NoteNavigator(
     state: NoteEditorUiState, startWithTasks: Boolean, editTasks: Boolean,
     onCheck: (NoteBlock, Boolean) -> Unit, onJump: (String) -> Unit, onDismiss: () -> Unit,
     readChapter: String? = null, onReadAll: (() -> Unit)? = null, docked: Boolean = false,
+    onOrganize: ((String) -> Unit)? = null,
 ) {
     val visible = remember(state.blocks) { state.blocks.filterNot { it.isPendingDeletion() } }
     val sections = remember(visible) { visible.filter { it.type.isHeading } }
@@ -130,6 +131,9 @@ internal fun NoteNavigator(
                 Row(Modifier.fillMaxWidth().padding(start = (12 * (block.type.headingLevel - 1)).dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     NoteJumpButton(label, Modifier.weight(1f), chapter == block.id) { onJump(block.id) }
+                    if (onOrganize != null) IconButton(onClick = { onOrganize(block.id) }) {
+                        HaloIcon(R.drawable.halo_control_move, stringResource(R.string.desk_organize_one, label))
+                    }
                     IconButton(onClick = {
                         val section = NotebookSectionTools.extract(visible, block.id)
                         clipboard.setText(AnnotatedString(section.joinToString("\n\n") { it.text }))

@@ -53,10 +53,20 @@ internal fun StudioLayerPanel(
     project: StudioProject, busy: Boolean, images: List<WorkspaceFile>,
     onCommand: (StudioCommand) -> Unit, onAdd: () -> Unit, onEdit: (StudioLayer) -> Unit,
     onPosition: (StudioLayer) -> Unit, onRemove: (StudioLayer) -> Unit,
-    undo: () -> Unit, redo: () -> Unit, preview: @Composable () -> Unit,
+    undo: () -> Unit, redo: () -> Unit, service: StudioService? = null, preview: @Composable () -> Unit,
 ) {
     val document = project.session.current
     val layers = document.layers
+    var review by remember(project.id) { mutableStateOf<StackTarget?>(null) }
+    if (service != null) review?.let { target ->
+        val fresh = project.revision == target.project.revision && target.layer in layers
+        StudioStackReview(service, target, fresh, busy, { review = null }) { command ->
+            if (fresh && !busy) {
+                review = null
+                onCommand(command)
+            }
+        }
+    }
     val canAdd = !busy && layers.size < StudioDocument.MAX_LAYERS
     var showPreview by rememberSaveable(project.id) { mutableStateOf(false) }
     var rename by remember(project.id) { mutableStateOf<RenameTarget?>(null) }
@@ -106,11 +116,11 @@ internal fun StudioLayerPanel(
                 itemsIndexed(rows, key = { _, layer -> layer.id }) { rowIndex, layer ->
                     val index = layers.lastIndex - rowIndex
                     val isSelected = layer.id == document.selectedLayerId
-                    val editable = !busy && !layer.locked
+                    val editable = !busy && !layer.editLocked
                     val name = stringResource(R.string.studio_stack_copy_name, layer.name)
                     val duplicate = { onCommand(StudioCommand.Duplicate(layer.id, studioCopyName(name, layers))) }
-                    val up = editable && index < layers.lastIndex
-                    val down = editable && index > 0
+                    val up = editable && document.canMoveLayer(layer, index + 1)
+                    val down = editable && document.canMoveLayer(layer, index - 1)
                     val moveUp = { onCommand(StudioCommand.Move(layer.id, index + 1)) }
                     val moveDown = { onCommand(StudioCommand.Move(layer.id, index - 1)) }
                     val canDuplicate = editable && canAdd
@@ -127,7 +137,9 @@ internal fun StudioLayerPanel(
                                 Row((if (compact) Modifier.fillMaxWidth() else Modifier.weight(1f))
                                     .heightIn(min = 56.dp).semantics { selected = isSelected }
                                     .clickable(enabled = !busy, role = Role.Button, onClickLabel = action) {
-                                        if (!isSelected) onCommand(StudioCommand.Select(layer.id)) else onEdit(layer)
+                                        if (!isSelected) onCommand(document.chooseLayer(layer.id))
+                                        else if (layer.group?.locked == true) review = StackTarget(project, layer, StudioStackTool.GROUP)
+                                        else onEdit(layer)
                                     }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     LayerSwatch(layer, images)
                                     Column(Modifier.weight(1f)) {
@@ -135,8 +147,12 @@ internal fun StudioLayerPanel(
                                             overflow = TextOverflow.Ellipsis)
                                         val detail = listOfNotNull(
                                             stringResource(layer.kind.studioKindLabel()),
-                                            if (layer.locked) stringResource(R.string.studio_layer_locked_short) else null,
-                                            if (!layer.visible) stringResource(R.string.studio_layer_hidden_short) else null,
+                                            layer.group?.name,
+                                            if (layer.group?.cel == layer.id) stringResource(R.string.desk_active_frame) else null,
+                                            if (layer.clipTo != null) stringResource(R.string.desk_clip) else null,
+                                            if (layer.perspective != null) stringResource(R.string.desk_perspective) else null,
+                                            if (layer.editLocked) stringResource(R.string.studio_layer_locked_short) else null,
+                                            if (!layer.inPicture) stringResource(R.string.studio_layer_hidden_short) else null,
                                             if (layer.visible && layer.opacity < 1000)
                                                 stringResource(R.string.studio_stack_opacity, layer.opacity / 10) else null,
                                         )
@@ -146,12 +162,12 @@ internal fun StudioLayerPanel(
                                 }
                                 LayerButton(if (layer.visible) R.drawable.ic_halo_vision_see else R.drawable.halo_control_eye_off,
                                     stringResource(if (layer.visible) R.string.studio_stack_hide else R.string.studio_stack_show, layer.name),
-                                    enabled = editable) {
+                                    enabled = editable && layer.group?.cel != layer.id) {
                                     onCommand(StudioCommand.Replace(layer.copy(visible = !layer.visible)))
                                 }
                                 LayerButton(if (layer.locked) R.drawable.ic_halo_action_lock else R.drawable.ic_halo_action_unlock,
                                     stringResource(if (layer.locked) R.string.studio_stack_unlock else R.string.studio_stack_lock, layer.name),
-                                    enabled = !busy) {
+                                    enabled = !busy && layer.group?.locked != true) {
                                     onCommand(StudioCommand.Replace(layer.copy(locked = !layer.locked)))
                                 }
                                 Box {
@@ -159,7 +175,7 @@ internal fun StudioLayerPanel(
                                         !busy) { menu = true }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         LayerMenuItem(R.drawable.ic_halo_office_edit_text,
-                                            stringResource(R.string.studio_edit_layer), !busy) { menu = false; onEdit(layer) }
+                                            stringResource(R.string.studio_edit_layer), !busy && layer.group?.locked != true) { menu = false; onEdit(layer) }
                                         LayerMenuItem(R.drawable.ic_halo_action_rename,
                                             uiText("Rename"), editable) { menu = false; rename = RenameTarget(project.revision, layer) }
                                         LayerMenuItem(R.drawable.ic_halo_action_duplicate,
@@ -173,19 +189,19 @@ internal fun StudioLayerPanel(
                                             stringResource(R.string.studio_move_down), down) { menu = false; moveDown() }
                                         if (layers.size > 2) {
                                             LayerMenuItem(R.drawable.ic_halo_action_up,
-                                                stringResource(R.string.studio_controls_front), up) {
+                                                stringResource(R.string.studio_controls_front), editable && document.canMoveLayer(layer, layers.lastIndex)) {
                                                 menu = false
                                                 onCommand(StudioCommand.Move(layer.id, layers.lastIndex))
                                             }
                                             LayerMenuItem(R.drawable.ic_halo_action_down,
-                                                stringResource(R.string.studio_controls_back), down) {
+                                                stringResource(R.string.studio_controls_back), editable && document.canMoveLayer(layer, 0)) {
                                                 menu = false
                                                 onCommand(StudioCommand.Move(layer.id, 0))
                                             }
                                         }
                                         HorizontalDivider()
                                         LayerMenuItem(R.drawable.ic_halo_action_trash,
-                                            stringResource(R.string.z6_sheet_delete), editable, destructive = true) {
+                                            stringResource(R.string.z6_sheet_delete), editable && layers.none { it.clipTo == layer.id }, destructive = true) {
                                             menu = false; onRemove(layer)
                                         }
                                     }
@@ -196,9 +212,9 @@ internal fun StudioLayerPanel(
                                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                                     val edit = stringResource(R.string.studio_edit_layer)
                                     if (compact) {
-                                        LayerButton(R.drawable.ic_halo_office_edit_text, edit, !busy) { onEdit(layer) }
+                                        LayerButton(R.drawable.ic_halo_office_edit_text, edit, !busy && layer.group?.locked != true) { onEdit(layer) }
                                     } else {
-                                        TextButton(onClick = { onEdit(layer) }, enabled = !busy,
+                                        TextButton(onClick = { onEdit(layer) }, enabled = !busy && layer.group?.locked != true,
                                             modifier = Modifier.widthIn(max = editWidth).heightIn(min = 48.dp),
                                             contentPadding = PaddingValues(horizontal = 6.dp)) {
                                             HaloIcon(R.drawable.ic_halo_office_edit_text, edit, Modifier.size(22.dp))
@@ -213,6 +229,9 @@ internal fun StudioLayerPanel(
                                     LayerButton(R.drawable.halo_control_move, stringResource(R.string.studio_stack_position),
                                         editable) { onPosition(layer) }
                                 }
+                                if (service != null) StudioStackStrip(layer, !busy) { tool ->
+                                    review = StackTarget(project, layer, tool)
+                                }
                             }
                         }
                     }
@@ -221,7 +240,7 @@ internal fun StudioLayerPanel(
         }
     }
     rename?.let { target ->
-        val valid = !busy && target.revision == project.revision && target.layer in layers && !target.layer.locked
+        val valid = !busy && target.revision == project.revision && target.layer in layers && !target.layer.editLocked
         StudioNameDialog(target.layer.name, { name ->
             if (valid && name != target.layer.name) onCommand(StudioCommand.Replace(target.layer.copy(name = name)))
             rename = null

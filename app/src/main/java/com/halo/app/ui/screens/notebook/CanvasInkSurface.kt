@@ -75,6 +75,7 @@ internal fun CanvasInkSurface(
     initialMode: InkMode = InkMode.DRAW,
     hardPencil: Boolean = false,
     showBrushes: Boolean = false,
+    brushChoice: InkBrushSelection? = null,
     ghostGuide: (DrawScope.(Rect) -> Unit)? = null,
     mirrorCopies: Int = 1,
     immersive: Boolean = false,
@@ -282,7 +283,7 @@ internal fun CanvasInkSurface(
         }
         val height = (LocalConfiguration.current.screenHeightDp * 0.42f).coerceIn(180f, 440f).dp
         val inkColor = strokeColor ?: if (background != null) Color.Black else MaterialTheme.colorScheme.onSurface
-        if (showBrushes && readable) CanvasBrushOptions(inkColor.toArgb(), mode == InkMode.DRAW) { editor.nextBrush = it }
+        if (showBrushes && readable) CanvasBrushOptions(inkColor.toArgb(), mode == InkMode.DRAW, brushChoice) { editor.nextBrush = it }
         else SideEffect { editor.nextBrush = null }
         val selectionColor = MaterialTheme.colorScheme.primary
         val paper = MaterialTheme.colorScheme.surfaceVariant

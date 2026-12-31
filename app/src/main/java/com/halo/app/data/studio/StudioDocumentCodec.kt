@@ -55,6 +55,19 @@ object StudioDocumentCodec {
         .put("source", value.source?.let { JSONObject().put("id", it.objectId).put("version", it.version) } ?: JSONObject.NULL)
         .put("mask", value.mask?.let(::rect) ?: JSONObject.NULL)
         .put("brightness", value.brightness).put("contrast", value.contrast).put("saturation", value.saturation)
+        .apply {
+            value.group?.let { group ->
+                put("group", JSONObject().put("id", group.id).put("name", group.name).put("visible", group.visible)
+                    .put("locked", group.locked).put("cel", group.cel ?: JSONObject.NULL)
+                    .put("onion", group.onion).put("fps", group.fps))
+            }
+            if (value.frameTicks != 1) put("frameTicks", value.frameTicks)
+            value.archiveIndex?.let { put("archiveIndex", it) }
+            value.clipTo?.let { put("clipTo", it) }
+            value.perspective?.let { quad ->
+                put("perspective", JSONArray(quad.corners.map { JSONObject().put("x", it.x).put("y", it.y) }))
+            }
+        }
         .apply { value.tone?.let { put("tone", JSONObject(it.fields)) } }
         .apply { if (value.pencil) put("pencil", true) }
         .apply { value.vector?.let { put("vector", encodeVector(it)) } }
@@ -62,7 +75,7 @@ object StudioDocumentCodec {
     private fun readLayer(value: JSONObject): StudioLayer {
         val expected = arrayOf("id", "name", "kind", "bounds", "visible", "locked", "opacity", "rotation", "color", "text",
             "fontSize", "strokeWidth", "ink", "source", "mask", "brightness", "contrast", "saturation")
-        value.fields(*(expected + listOf("pencil", "symmetry", "vector", "tone").filter(value::has)))
+        value.fields(*(expected + listOf("pencil", "symmetry", "vector", "tone", "group", "clipTo", "perspective", "archiveIndex", "frameTicks").filter(value::has)))
         val source = if (value.isNull("source")) null else value.getJSONObject("source").let {
             it.fields("id", "version"); StudioSource(it.string("id"), it.string("version"))
         }
@@ -81,7 +94,22 @@ object StudioDocumentCodec {
                 val base = StudioTone()
                 values.fields(*base.fields.keys.toTypedArray())
                 base.changed(base.fields.keys.associateWith { values.integer(it) })
-            } else null)
+            } else null,
+            if (value.has("group")) value.getJSONObject("group").let {
+                it.fields("id", "name", "visible", "locked", "cel", "onion", "fps")
+                StudioGroup(it.string("id"), it.string("name"), it.boolean("visible"), it.boolean("locked"),
+                    it.nullableString("cel"), it.integer("onion"), it.integer("fps"))
+            } else null,
+            if (value.has("clipTo")) value.string("clipTo") else null,
+            if (value.has("perspective")) value.getJSONArray("perspective").let { corners ->
+                require(corners.length() == 4)
+                StudioQuad(List(4) { i -> corners.getJSONObject(i).let { point ->
+                    point.fields("x", "y")
+                    StudioCorner(point.integer("x"), point.integer("y"))
+                } })
+            } else null,
+            if (value.has("archiveIndex")) value.integer("archiveIndex") else null,
+            if (value.has("frameTicks")) value.integer("frameTicks") else 1)
     }
     private fun encodeVector(value: StudioVectorGeometry): JSONObject = JSONObject()
         .put("shape", value.shape.name).put("corners", JSONArray(value.corners))

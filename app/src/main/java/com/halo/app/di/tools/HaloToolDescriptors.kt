@@ -353,7 +353,7 @@ object HaloToolDescriptors {
         "halo_canvas_group_lock", "halo_canvas_add_comment", "halo_canvas_update_comment" -> descriptor(
             definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 16000),
-            keywords = setOf("canvas", "board", "card", "rename", "group", "lock", "comment", "reply", "resolve", "tag", "duplicate", "arrange", "layer", "vector", "shape", "path", "dimension"),
+            keywords = setOf("canvas", "board", "card", "rename", "group", "lock", "comment", "reply", "resolve", "tag", "duplicate", "arrange", "layer", "vector", "shape", "path", "dimension", "frame", "page", "storyboard"),
             presentation = ToolPresentation(title = when (definition.name) {
                 "halo_canvas_rename" -> "Rename canvas"
                 "halo_canvas_add_group" -> "Add group"
@@ -373,11 +373,15 @@ object HaloToolDescriptors {
         "halo_canvas_get", "halo_canvas_review_comment" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE, readOnly(definition.name),
             keywords = setOf("canvas", "board", "cards", "read", "drawing", "comment", "reply"),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
+        "halo_canvas_show_page" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
+            dependencies = setOf(ToolId("halo_canvas_current"), ToolId("halo_canvas_get"), ToolId("halo_get_file_metadata"), ToolId("halo_pdf_page_info")),
+            keywords = setOf("canvas", "pin", "card", "preview", "display", "page", "pdf"),
+            presentation = ToolPresentation(title = "Show PDF page on card", actionVerb = "Show"))
         "halo_canvas_create", "halo_canvas_add_text", "halo_canvas_edit_text", "halo_canvas_move", "halo_canvas_connect" -> descriptor(
             definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
             dependencies = if (definition.name == "halo_canvas_edit_text")
                 setOf(ToolId("halo_canvas_current"), ToolId("halo_canvas_get")) else emptySet(),
-            keywords = setOf("canvas", "board", "card", "text", "move", "connect", "drawing"),
+            keywords = setOf("canvas", "board", "card", "text", "move", "connect", "drawing", "arrow", "frame", "label", "reverse"),
             presentation = ToolPresentation(title = "Edit Canvas", actionVerb = "Edit"))
         "halo_workspace_describe", "halo_workspace_canvases", "halo_workspace_handoff_status" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             readOnly(definition.name), keywords = setOf("workspace", "source", "history", "continue", "canvas"))
@@ -385,11 +389,12 @@ object HaloToolDescriptors {
             reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("workspace", "continue", "context", "studio", "study", "canvas"),
             presentation = ToolPresentation(title = "Continue with this item", actionVerb = "Continue"))
         "halo_studio_list", "halo_studio_get", "halo_studio_current", "halo_studio_status" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
-            readOnly(definition.name), keywords = setOf("studio", "image", "drawing", "layers", "project", "vector", "nodes", "path", "poster", "illustration", "preview"),
+            readOnly(definition.name), keywords = setOf("studio", "image", "drawing", "layers", "project", "vector", "nodes", "path", "poster", "illustration", "preview", "group", "animation", "mask"),
             presentation = ToolPresentation(title = "Studio", actionVerb = "Open"))
         "halo_studio_create", "halo_studio_edit", "halo_studio_save", "halo_studio_export", "halo_studio_insert", "halo_studio_open", "halo_studio_ai_draft" -> descriptor(
             definition.name, definition, ToolCategory.WORKSPACE, reversible(ReplaySafety.NEVER_REPLAY),
-            keywords = setOf("studio", "image", "drawing", "layers", "project", "export", "canvas", "frame", "poster", "illustration", "png", "vector", "weld", "trim", "intersect", "node"),
+            keywords = setOf("studio", "image", "drawing", "layers", "project", "export", "canvas", "frame", "poster", "illustration", "png", "vector", "weld", "trim", "intersect", "node",
+                "group", "clipping", "perspective", "animation", "onion", "psd", "openraster", "apng"),
             presentation = ToolPresentation(title = "Studio", actionVerb = "Edit"))
         "halo_get_workspace_object" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             readOnly(definition.name), keywords = setOf("note", "workspace", "library", "read", "saved", "sheet", "canvas", "studio"))
@@ -431,7 +436,8 @@ object HaloToolDescriptors {
         "halo_note_archive", "halo_note_restore", "halo_note_remove_from_inbox", "halo_note_set_format", "halo_note_set_page_settings",
         "halo_note_comment" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
             reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("note", "notebook", "edit", "block", "save", "archive", "restore",
-                "font", "alignment", "spacing", "page", "header", "footer", "comment", "reply"),
+                "font", "alignment", "spacing", "page", "header", "footer", "comment", "reply",
+                "table", "section", "heading", "transpose", "sort", "row", "column", "duplicate"),
             presentation = ToolPresentation(title = "Notebook", actionVerb = "Save"),
             execution = com.halo.runtime.cognition.tools.ToolExecutionPolicy(maxOutputChars = 24000))
         "halo_study_sessions", "halo_study_state", "halo_study_card_get" -> descriptor(definition.name, definition, ToolCategory.WORKSPACE,
@@ -463,17 +469,22 @@ object HaloToolDescriptors {
 
     fun file(definition: ToolDefinition): ToolDescriptor? = when (definition.name) {
         "halo_video_info" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
-            dependencies = setOf(ToolId("halo_get_file_metadata")), keywords = setOf("video", "clip", "duration", "movie"))
+            dependencies = setOf(ToolId("halo_get_file_metadata")), keywords = setOf("video", "clip", "duration", "movie", "captions", "subtitles", "srt", "webvtt"))
         "halo_pdf_page_copy" -> descriptor(definition.name, definition, ToolCategory.FILES,
             ToolSecurityPolicy(ToolRiskClass.REVERSIBLE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
             dependencies = setOf(ToolId("halo_get_file_metadata"), ToolId("halo_pdf_page_info")),
             keywords = setOf("pdf", "pages", "rotate", "reorder", "copy", "archive"),
             presentation = ToolPresentation(title = "Save a separate image-only PDF", actionVerb = "Save"))
         "halo_video_trim" -> descriptor(definition.name, definition, ToolCategory.FILES, reversible(ReplaySafety.NEVER_REPLAY),
-            dependencies = setOf(ToolId("halo_video_info")), keywords = setOf("video", "clip", "trim", "mute", "mp4"),
-            presentation = ToolPresentation(title = "Save a separate video clip", actionVerb = "Save"))
+            dependencies = setOf(ToolId("halo_video_info")), keywords = setOf("video", "clip", "trim", "mute", "mp4", "captions", "subtitles", "srt", "webvtt"),
+            presentation = ToolPresentation(title = "Save clip or captions", actionVerb = "Save"))
         "halo_file_tool_capabilities", "halo_text_get", "halo_sheets_analyze", "halo_file_batch_status", "halo_pdf_page_info", "halo_pdf_annotation_get" -> descriptor(definition.name, definition, ToolCategory.FILES,
             readOnly(definition.name), keywords = setOf("file", "document", "csv", "pdf", "image"))
+        "halo_sheets_note_preview" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
+            dependencies = setOf(ToolId("halo_text_get")), keywords = setOf("table", "note", "sheets", "range", "cells"))
+        "halo_sheets_note_save" -> descriptor(definition.name, definition, ToolCategory.FILES, reversible(ReplaySafety.NEVER_REPLAY),
+            dependencies = setOf(ToolId("halo_sheets_note_preview")), keywords = setOf("save", "table", "note", "range", "sheet"),
+            presentation = ToolPresentation(title = "Copy cells into a new note", actionVerb = "Create"))
         "halo_sheets_chart", "halo_sheets_report_status" -> descriptor(definition.name, definition, ToolCategory.FILES, readOnly(definition.name),
             dependencies = setOf(ToolId("halo_text_get")), keywords = setOf("chart", "spreadsheet", "sheet", "plot", "rows"))
         "halo_sheets_save_report" -> descriptor(definition.name, definition, ToolCategory.FILES, reversible(ReplaySafety.NEVER_REPLAY),
@@ -489,7 +500,7 @@ object HaloToolDescriptors {
             keywords = setOf("canvas", "board", "note", "file", "card", "attach", "link", "linked", "reference"),
             presentation = ToolPresentation(title = "Add to Canvas", actionVerb = "Apply"))
         "halo_file_tools_open", "halo_text_create", "halo_text_import", "halo_text_edit", "halo_text_export", "halo_image_transform", "halo_image_batch", "halo_image_collage", "halo_pdf_extract_page_image", "halo_pdf_annotation_create", "halo_pdf_annotation_edit", "halo_pdf_annotation_export_page_image" -> descriptor(definition.name, definition, ToolCategory.FILES,
-            reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("file", "edit", "export", "csv", "pdf", "image"),
+            reversible(ReplaySafety.NEVER_REPLAY), keywords = setOf("file", "edit", "export", "csv", "pdf", "image", "table", "sheets", "epub"),
             presentation = ToolPresentation(title = "Edit local files", actionVerb = "Apply"))
         "halo_file_handoff" -> descriptor(definition.name, definition, ToolCategory.FILES,
             ToolSecurityPolicy(ToolRiskClass.SENSITIVE, ConfirmationPolicy.ALWAYS, ReplaySafety.NEVER_REPLAY),
@@ -1038,12 +1049,15 @@ object HaloToolDescriptors {
             "halo_canvas_edit_reviewed_text" -> "Edit Canvas review draft"
             "halo_canvas_discard_reviewed_text" -> "Discard Canvas review draft"
             "halo_canvas_export_note" -> "Export Canvas to a note"
+            "halo_canvas_pdf_preview" -> "Prepare Canvas PDF for review"
+            "halo_canvas_pdf_save" -> "Keep the reviewed Canvas PDF in Files"
             "halo_speech_inventory" -> "List local speech models"
             "halo_speech_model_action" -> "Manage local speech model"
             else -> if(everyday) EverydayToolContracts.title(definition.name) else return null
         }
         return descriptor(definition.name, definition, if (query) ToolCategory.INFORMATION else ToolCategory.HOST_CONTROL,
             security, keywords = if(definition.name.startsWith("halo_knowledge_")) setOf("offline knowledge", "wiki", "Wikipedia", "ZIM", "archive", "dataset", "база знаний", "энциклопедия")
+                else if (definition.name.startsWith("halo_canvas_pdf_")) setOf("canvas", "frame", "poster", "review", "print", "pdf", "холст", "tāfele", "tablica")
                 else if(definition.name == "halo_library_receipt_totals") setOf("receipt", "spent", "merchant", "total", "чек", "потратил")
                 else if (definition.name == "halo_source_query") setOf(
                     "sources", "subscriptions", "following", "feeds", "RSS", "news", "headlines", "latest",

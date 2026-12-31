@@ -26,7 +26,8 @@ import kotlinx.coroutines.CancellationException
 internal fun StudioAlertDialog(onDismissRequest: () -> Unit, title: @Composable () -> Unit,
     text: @Composable () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable () -> Unit, maxWidth: Dp = 640.dp) {
     val density = LocalDensity.current
-    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false,
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
         CompositionLocalProvider(LocalDensity provides density) {
             Surface(Modifier.imePadding().safeDrawingPadding().padding(16.dp).widthIn(max = maxWidth)
                 .fillMaxWidth().heightIn(max = 720.dp).testTag("studio-dialog"), shape = MaterialTheme.shapes.large) {

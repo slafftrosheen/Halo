@@ -9,7 +9,7 @@ object WorkspaceFileToolCatalog {
         WorkspaceFileToolCapability("text", WorkspaceFileToolState.READY, "UTF-8 TXT/Markdown; 200000 characters, 1 MB; original files preserved"),
         WorkspaceFileToolCapability("csv", WorkspaceFileToolState.READY, "Literal CSV; 1000 rows, 64 columns, 10000 cells, 16000 characters per cell; no formula execution"),
         WorkspaceFileToolCapability("image", WorkspaceFileToolState.READY, "Local crop/rotate/mirror/resize/PNG/JPEG; 20 MB input/output, 4096 px edge, 12 MP"),
-        WorkspaceFileToolCapability("video_trim", WorkspaceFileToolState.LIMITED, "Local video up to 256 MiB or 2 h, device codecs, MP4 copy up to 64 MiB with optional mute and duration verification"),
+        WorkspaceFileToolCapability("video_trim", WorkspaceFileToolState.LIMITED, "Local video up to 256 MiB or 2 h, device codecs, MP4 copy up to 64 MiB with optional mute and duration verification. Separate SRT or WebVTT tracks up to 999 cues and 160000 characters"),
         WorkspaceFileToolCapability("image_batch", WorkspaceFileToolState.READY, "1–6 images processed serially; durable per-item receipts; no automatic replay"),
         WorkspaceFileToolCapability("collage", WorkspaceFileToolState.READY, "2–6 images; horizontal/vertical/grid/hero; new managed output"),
         WorkspaceFileToolCapability("pdf_page_copy", WorkspaceFileToolState.LIMITED, "Separate image-only PDF or PDF/A-1b from 1–6 unique pages of one local PDF up to 32 MiB. Ordered pages, quarter turns, no text layer. Masking requires manual review."),

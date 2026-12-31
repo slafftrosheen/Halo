@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.halo.app.data.studio.StudioDocument
 import com.halo.app.data.studio.StudioLayer
 import com.halo.app.data.studio.StudioService
+import com.halo.app.data.studio.isolated
 import com.halo.app.data.studio.StudioSymmetry
 import com.halo.app.data.studio.StudioSymmetryAxis
 import com.halo.app.language.uiText
@@ -45,7 +46,7 @@ internal fun StudioSymmetryDialog(onChoose: (StudioSymmetry) -> Unit, onDismiss:
 @Composable
 internal fun StudioSymmetryPreview(service: StudioService, source: StudioDocument, layer: StudioLayer) {
     val symmetry = layer.symmetry ?: return
-    val document = source.copy(layers = listOf(layer), recipe = com.halo.app.data.workspace.CanvasImageRecipe(), selectedLayerId = layer.id)
+    val document = source.isolated(layer).copy(background = source.background, recipe = com.halo.app.data.workspace.CanvasImageRecipe())
     Text(uiText("Symmetry preview"), style = MaterialTheme.typography.labelMedium)
     BoxWithConstraints(Modifier.fillMaxWidth().height(120.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
         val ratio = source.width.toFloat() / source.height

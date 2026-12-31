@@ -12,7 +12,9 @@ object CanvasWorkflowOperability {
         "halo_canvas_save_reviewed_text" to ToolOperation.CREATE,
         "halo_canvas_edit_reviewed_text" to ToolOperation.EDIT,
         "halo_canvas_discard_reviewed_text" to ToolOperation.EDIT,
-        "halo_canvas_export_note" to ToolOperation.EXPORT)
+        "halo_canvas_export_note" to ToolOperation.EXPORT,
+        "halo_canvas_pdf_preview" to ToolOperation.PRESENT,
+        "halo_canvas_pdf_save" to ToolOperation.EXPORT)
     fun forDefinition(definition: ToolDefinition): ToolOperability? {
         val operation = operations[definition.name] ?: return null
         val query = operation == ToolOperation.QUERY
@@ -26,16 +28,24 @@ object CanvasWorkflowOperability {
         else fields.putAll(mapOf("noteId" to string(100, true), "nodeId" to string(100, true), "edgeId" to string(100, true),
             "navigationTarget" to string(2000, true), "navigationTruth" to mapOf("type" to "string", "enum" to listOf("NOT_DISPATCHED")),
             "studyStarted" to mapOf("type" to "boolean", "enum" to listOf(false))))
+        fields["print"] = mapOf("type" to listOf("object", "null"), "additionalProperties" to false,
+            "properties" to mapOf("proofToken" to string(100), "proofHash" to string(64),
+                "pages" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 8),
+                "resolution" to mapOf("type" to "integer", "enum" to listOf(1080, 1920, 2560)),
+                "archive" to mapOf("type" to "boolean"), "canSave" to mapOf("type" to "boolean"),
+                "objectId" to string(100, true), "fileVersion" to string(200, true)),
+            "required" to listOf("proofToken", "proofHash", "pages", "resolution", "archive", "canSave", "objectId", "fileVersion"))
         val parameters = definition.parameters["properties"] as? Map<*, *> ?: emptyMap<Any, Any>()
         return ToolOperability(capabilityId = CapabilityId(if (query) "workspace.read" else "workspace.write"),
             owner = "CanvasEditorViewModel", operation = operation, resultEncoding = ToolResultEncoding.JSON,
             resultSchema = mapOf("type" to "object", "properties" to fields, "required" to fields.keys.toList(), "additionalProperties" to false),
-            sourceVersionArguments = parameters.keys.filterIsInstance<String>().filter { it in setOf("version", "fileVersion", "reviewedDraftToken", "draftHash") }.toSet(),
+            sourceVersionArguments = parameters.keys.filterIsInstance<String>().filter { it in setOf("version", "fileVersion", "reviewedDraftToken", "draftHash", "proofToken", "proofHash") }.toSet(),
             resultIdFields = if (query) setOf("canvasId") else setOf("canvasId", "noteId", "nodeId", "edgeId"),
             limitations = setOf("Requires one attached current Canvas editor; active drafts and view leases are ephemeral and invalidate on detach/process death.",
                 "Source/board revisions, source assistant policy and exact existing review draft token/hash are rechecked by the canonical owner.",
                 "No transcript/card body or raw media bytes in results; transcription never saves automatically or captures a microphone.",
-                "Export confirms a persisted note, with navigation NOT_DISPATCHED; Study setup is a separate canonical open action, never tutor execution or cloud consent.",
+                "Canvas PDF requires a current editor and verified local review of every page. Saving commits one managed PDF only. Check print.objectId and print.fileVersion.",
+                "Note export confirms a persisted note, with navigation NOT_DISPATCHED; Study setup is a separate canonical open action, never tutor execution or cloud consent.",
                 "Mutations retain confirmation, Kids/Private/source policy and never replay uncertain effects; text/voice-final metadata does not attest actual speech/hardware."))
     }
 }

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.halo.app.data.notebook.*
 import com.halo.app.data.workspace.*
+import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.ui.toolkit.SheetNoteDraft
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -40,6 +42,7 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
     val inkEdit = androidx.compose.runtime.mutableStateOf<FileToolInkEdit?>(null)
     val photoEdit = androidx.compose.runtime.mutableStateOf<FileToolImageEdit?>(null)
     val pdfEdit = androidx.compose.runtime.mutableStateOf<FilePdfSession?>(null)
+    val rangeNote = androidx.compose.runtime.mutableStateOf<SheetNoteDraft?>(null)
     val videoEdit = androidx.compose.runtime.mutableStateOf<FileVideoSession?>(null)
     val extracting = androidx.compose.runtime.mutableStateOf<WorkspaceFile?>(null)
     fun reviewPdf(file: WorkspaceFile) { pdfEdit.value = FilePdfSession(file, tools.media.pdfCopies.authority) }
@@ -99,6 +102,18 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
             }
         }
     }
+    fun saveRangeNote(draft: SheetNoteDraft, preview: SheetNoteTransfer) = operation(FileToolOperation.CREATE) {
+        draft.failed = false
+        try {
+            val result = tools.text.saveRangeNote(preview.selection, preview.proof) {
+                draft.lease.verify(Graph.applicationContext, Graph.haloPause)
+                check(rangeNote.value === draft && draft.selection() == preview.selection && draft.saved == null)
+                check(selectedId == draft.id && mutable.value.text?.revision == draft.revision)
+            }
+            draft.saved = result
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { draft.failed = true }
+    }
     fun saveSheetReport(selection: SheetChartSelection, kind: SheetChartKind, labels: SheetReportLabels = SheetReportLabels(), saved: (String, Long) -> Unit) = operation(FileToolOperation.CREATE) {
         val receipt = tools.text.sheetReports.save(selection, kind, labels)
         saved(receipt.getString("reportId"), receipt.getLong("reportRevision"))
@@ -111,6 +126,21 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
         tools.prepareForEditing(id)
         observe(id, true)
     }
+    fun openStudioSource(file: WorkspaceFile, onReady: (WorkspaceFileVersion) -> Unit) =
+        operation(FileToolOperation.OPEN) {
+            require(selectedId == file.objectId.value && file.version == mutable.value.selected?.version)
+            val lease = com.halo.app.di.ManualDependencyGraph.kidsPreferences.adultActionRevision()
+            verifyStudioImport(lease)
+            val pinned = tools.versions.pin(reference(file), com.halo.app.data.studio.STUDIO_LAYER_BYTES.toLong())
+            verifyStudioImport(lease)
+            refresh(file.objectId.value)
+            val current = mutable.value.selected
+            if (selectedId == file.objectId.value && current?.version == pinned.version) {
+                verifyStudioImport(lease)
+                onReady(reference(pinned))
+            }
+        }
+
     fun preparePdf(file: WorkspaceFile, guard: () -> Unit, onReady: (WorkspaceFile) -> Unit) =
         operation(FileToolOperation.PREVIEW) {
             guard()
@@ -138,6 +168,13 @@ internal class WorkspaceFileToolsViewModel(val tools: WorkspaceFileTools, initia
             guard()
             refresh(file.objectId.value)
             if (selectedId == file.objectId.value) onReady(pinned)
+        }
+    fun saveVideoCaptions(session: FileVideoSession, copy: VideoCaptionCopy, input: WorkspaceFileVersion?,
+        clip: VideoCutResult?, guard: () -> Unit, onSaved: (WorkspaceFile) -> Unit) =
+        operation(FileToolOperation.CREATE) {
+            require(videoEdit.value === session && selectedId == session.file.objectId.value)
+            val saved = tools.media.video.saveCaptions(reference(session.file), copy, input, clip, guard)
+            if (videoEdit.value === session && selectedId == session.file.objectId.value) onSaved(saved)
         }
     fun trimVideo(file: WorkspaceFile, cut: VideoCut, guard: () -> Unit, onSaved: (VideoCutResult) -> Unit) =
         operation(FileToolOperation.TRANSFORM) {

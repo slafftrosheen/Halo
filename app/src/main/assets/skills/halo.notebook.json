@@ -1,7 +1,7 @@
 {
   "id": "halo.notebook",
   "name": "Workspace",
-  "description": "Create, search, and manage local notes and workspace items.",
+  "description": "Edit saved notes, tables, sections, Canvas frames and Studio layers. Create separate local copies and read their exact versions.",
   "category": "WORKSPACE",
   "risk": "REVERSIBLE",
   "tools": [
@@ -68,10 +68,13 @@
     "halo_canvas_edit_reviewed_text",
     "halo_canvas_discard_reviewed_text",
     "halo_canvas_export_note",
+    "halo_canvas_pdf_preview",
+    "halo_canvas_pdf_save",
     "halo_canvas_add_text",
     "halo_canvas_connect",
     "halo_canvas_create",
     "halo_canvas_edit_text",
+    "halo_canvas_show_page",
     "halo_canvas_get",
     "halo_canvas_move",
     "halo_studio_ai_draft",
@@ -351,6 +354,16 @@
       "requiredPermissions": []
     },
     {
+      "toolId": "halo_canvas_pdf_preview",
+      "risk": "SENSITIVE",
+      "requiredPermissions": []
+    },
+    {
+      "toolId": "halo_canvas_pdf_save",
+      "risk": "SENSITIVE",
+      "requiredPermissions": []
+    },
+    {
       "toolId": "halo_canvas_export_note",
       "risk": "SENSITIVE",
       "requiredPermissions": []
@@ -367,6 +380,11 @@
     },
     {
       "toolId": "halo_canvas_create",
+      "risk": "REVERSIBLE",
+      "requiredPermissions": []
+    },
+    {
+      "toolId": "halo_canvas_show_page",
       "risk": "REVERSIBLE",
       "requiredPermissions": []
     },

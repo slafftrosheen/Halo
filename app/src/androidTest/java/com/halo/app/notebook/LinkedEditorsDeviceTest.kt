@@ -52,6 +52,7 @@ class LinkedEditorsDeviceTest {
                 assertTrue("$name · $result", result is ToolExecutionResult.Success)
                 return JSONObject((result as ToolExecutionResult.Success).output)
             }
+            CreativeWorkspaceDeviceCheck(context, db, notes, documents, boards, noteTools).exercise()
             val source = saved("halo_note_get", mapOf("noteId" to original.id))
             val second = saved("halo_note_get", mapOf("noteId" to other.id))
             val exact = mapOf("noteId" to original.id, "version" to source.getString("version"))

@@ -8,6 +8,7 @@ import com.halo.app.ui.presence.ShellPageOwner
 import com.halo.app.ui.zone5.Zone5InstrumentHeading
 import com.halo.app.ui.zone5.Zone5ActionButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.halo.app.ui.zone5.Zone5Icon
 import com.halo.app.ui.instruments.HaloInstrumentAction
@@ -71,6 +72,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import com.halo.app.ui.components.HaloAlertDialog as AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -136,6 +138,8 @@ import com.halo.app.data.notebook.DocumentCommand
 import com.halo.app.data.notebook.NotebookDocumentCodec
 import com.halo.app.data.notebook.InlineStyle
 import com.halo.app.data.notebook.NoteBlock
+import com.halo.app.data.notebook.NoteTable
+import com.halo.app.data.notebook.editableTable
 import com.halo.app.data.notebook.NoteBlockType
 import com.halo.app.data.notebook.canCleanText
 import com.halo.app.data.notebook.NoteInsertKind
@@ -242,7 +246,9 @@ fun NoteEditorScreen(
         showOutline = true
     }
     var showTemplates by remember(viewModel.noteId) { mutableStateOf(false) }
-    var tableTarget by remember(viewModel.noteId) { mutableStateOf<NoteInsertTarget?>(null) }
+    val tableReview by viewModel.tableReview
+    val tableOutput by viewModel.tableOutput
+    val sectionReview by viewModel.sectionReview
     var dictationRequest by remember(viewModel.noteId) { mutableStateOf(0L) }
     var readRequest by remember(viewModel.noteId) { mutableStateOf(0L) }
     var chapter by rememberSaveable(viewModel.noteId) { mutableStateOf<String?>(null) }
@@ -343,7 +349,7 @@ fun NoteEditorScreen(
         helpDescription = stringResource(R.string.zone5_help_note),
         guidanceBlocked = historyReview != null || viewModel.assistance.visible || insertReview != null || epub != null || passageReview != null || cleanupReview != null || conflictReview != null || showOutline || pendingMode != null || noteReview != null || state.isGenerating || exporting || exportDialog || pdfExportReview ||
             exported != null || state.status in setOf(SaveStatus.LOADING, SaveStatus.FAILED, SaveStatus.CONFLICT, SaveStatus.MISSING, SaveStatus.TRASHED) ||
-            insertTarget != null || captureTarget != null || drawingTarget != null || existingDrawingTarget != null || linkTarget != null || tableTarget != null || showTemplates || insertingFile || insertSession.scanReview.value != null || insertFeedback != null || showRename || toolsExpanded || showHaloSheet || showAssistMenu || showReferencePicker || showFindBar || showImageStudio || showNoteAppearance,
+            insertTarget != null || captureTarget != null || drawingTarget != null || existingDrawingTarget != null || linkTarget != null || tableReview != null || tableOutput != null || sectionReview != null || showTemplates || insertingFile || insertSession.scanReview.value != null || insertFeedback != null || showRename || toolsExpanded || showHaloSheet || showAssistMenu || showReferencePicker || showFindBar || showImageStudio || showNoteAppearance,
         completedGuideIds = if (state.displayBody.isNotBlank() && (state.draftKept || state.status == SaveStatus.SAVED)) setOf("note-insert.v1", "library-new.v1") else emptySet(),
         helpSteps = listOf(
             com.halo.app.ui.presence.ShellGuideStep("note-insert.v1", "page.note.insert", stringResource(R.string.zone5_guide_note), state.displayBody.isNotBlank() && (state.draftKept || state.status == SaveStatus.SAVED)),
@@ -457,6 +463,7 @@ fun NoteEditorScreen(
         if (familyReady && childDrawing) {
             insertSession.clearDrawing()
             insertSession.saved.value = null
+            viewModel.tableOutput.value = null
         }
     }
     if (familyReady && !childDrawing) NoteSketchSession(viewModel, drawingLabel, onOpenCanvas)
@@ -469,12 +476,17 @@ fun NoteEditorScreen(
             viewModel.saveDrawing(target, drawingLabel, canvasId = board.id.value, nodeId = node)
         }, onBack = { if (!savingDrawing) { drawingBoard = null; failedDrawing = false } })
     }
-    tableTarget?.let { target ->
-        NoteInstrumentTableDialog(insertEnabled && canInsertAt(target), onInsert = { table ->
-            if (canInsertAt(target)) viewModel.insertBlock(target.after, NoteBlockType.PARAGRAPH, table)
-            tableTarget = null
-        }, onDismiss = { tableTarget = null })
+    val canTransfer = familyReady && !childDrawing && onSheetRoute != null && onExportCopy != null
+    if (canTransfer && onSheetRoute != null) tableOutput?.let { NoteTableCopyReview(viewModel, state, it, onSheetRoute) }
+    tableReview?.let { draft ->
+        NoteTableReview(viewModel, state, draft, insertEnabled, canTransfer) { anchor ->
+            val fresh = viewModel.uiState.value
+            fresh.noteListIndex(anchor, toolsExpanded)?.let { index ->
+                scope.launch { androidx.compose.runtime.withFrameNanos { }; editScroll.scrollToItem(index) }
+            }
+        }
     }
+    sectionReview?.let { NoteSectionReview(viewModel, it, insertEnabled) }
     if (showTemplates) NoteInstrumentTemplates { template ->
         showTemplates = false
         if (template != null) {
@@ -590,7 +602,7 @@ fun NoteEditorScreen(
                     Zone5ActionButton(uiText("Checklist"), "action_add", valid) { insert(NoteBlockType.CHECKLIST) }
                     Zone5ActionButton(uiText("Table"), "action_add", valid) {
                         insertTarget = null
-                        tableTarget = target
+                        viewModel.openTable(target = target)
                     }
                     if (canDraw) Zone5ActionButton(drawingLabel, "action_add", valid) {
                         insertTarget = null
@@ -701,7 +713,11 @@ fun NoteEditorScreen(
                 },
                 onDismiss = { showOutline = false }, readChapter = chapter,
                 onReadAll = if (state.mode == EditorMode.READ && noteAppearance.readBack) ({ chooseChapter(null) }) else null,
-                docked = hasSideRoom)
+                docked = hasSideRoom,
+                onOrganize = if (insertEnabled) ({ id ->
+                    if (!hasSideRoom) showOutline = false
+                    viewModel.reviewSection(id)
+                }) else null)
     }
     val navigationPanel: @Composable () -> Unit = {
         com.halo.app.ui.instruments.EditorDock(stringResource(R.string.note_nav_title), { showOutline = false },
@@ -970,7 +986,13 @@ fun NoteEditorScreen(
                     "notes.highlight" to HaloInstrumentAction({ viewModel.toggleInlineStyle(InlineStyle.HIGHLIGHT) }, insertEnabled && state.selection != null),
                     "notes.lists" to HaloInstrumentAction({ instrumentFormat = "lists"; formatOpen = true }, insertEnabled && blockSelected),
                     "notes.insert_picture" to HaloInstrumentAction({ imageTarget = currentInsertTarget(); imagePicker.launch(arrayOf("image/*")) }, insertEnabled, working = insertingFile),
-                    "notes.table" to HaloInstrumentAction({ tableTarget = currentInsertTarget() }, insertEnabled),
+                    "notes.table" to HaloInstrumentAction({
+                        val here = state.blocks.firstOrNull { it.id == state.selection?.blockId && it.editableTable() != null }
+                        viewModel.openTable(here)
+                    }, insertEnabled),
+                    "notes.organize_sections" to HaloInstrumentAction({ viewModel.reviewSection() },
+                        insertEnabled && state.outline.isNotEmpty(), selected = sectionReview != null,
+                        unavailableReason = if (state.outline.isEmpty()) R.string.editor_heading_needed else R.string.editor_need_saved),
                     "notes.link" to HaloInstrumentAction({ if (viewModel.uiState.value.selection != null) formatLink = true else linkTarget = currentInsertTarget() }, insertEnabled),
                     "notes.spelling_easier_words" to HaloInstrumentAction({ showAssistMenu = true }, insertEnabled && state.displayBody.isNotBlank(), working = state.isGenerating),
                     "notes.find_replace" to HaloInstrumentAction({ showFindBar = !showFindBar }, state.canFindInDocument, selected = showFindBar),
@@ -1077,6 +1099,7 @@ fun NoteEditorScreen(
                             onNavigate = openNavigator,
                             onFind = { scoped -> viewModel.findSelection(scoped); showFindBar = true },
                             onOpenComments = { openNoteReview(NoteReviewInstrument.COMMENTS, it) },
+                            tableEnabled = insertEnabled,
                             viewModel = viewModel,
                             showTools = toolsExpanded && literalFileFormat == null,
                             onImage = { attachment -> viewModel.imageStudio?.prepare(attachment); showImageStudio = true },
@@ -1188,31 +1211,21 @@ fun NoteEditorScreen(
                     }
                 }
             }
-            if (exportDialog && onExportCopy != null && !pdfExportReview && epub == null) AlertDialog(onDismissRequest = { if (!exporting) exportDialog = false },
-                title = { Text(stringResource(R.string.note_export_copy)) }, text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.note_export_format))
-                        if (exporting) CircularProgressIndicator()
-                        if (exportFailed) Text(stringResource(R.string.note_export_failed), color = MaterialTheme.colorScheme.error)
-                        val formats = literalFileFormat?.let(::listOf) ?: listOf(
-                            com.halo.app.data.workspace.WorkspaceTextFormat.MARKDOWN, com.halo.app.data.workspace.WorkspaceTextFormat.TXT) +
-                            listOfNotNull(com.halo.app.data.workspace.WorkspaceTextFormat.CSV.takeIf {
-                                state.blocks.count { block -> block.type == NoteBlockType.CODE && block.language == "csv" } == 1
-                            }) // The owner verifies the report's recorded block ID before exporting anything.
-                        if (literalFileFormat == null && onExportReadingCopy != null) {
-                            TextButton(onClick = startEpub, enabled = !exporting && state.blocks.any { !it.isPendingDeletion() && it.text.isNotBlank() },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.editor_epub_export)) }
-                        }
-                        if (literalFileFormat == null && onExportPaginatedNote != null) {
-                            TextButton(onClick = { pdfRevision = state.revision; pdfExportReview = true }, enabled = !exporting,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiText("PDF · print layout")) }
-                        }
-                        formats.forEach { format -> TextButton(onClick = {
-                            exporting = true; exportFailed = false
+            if (exportDialog && onExportCopy != null && !pdfExportReview && epub == null) {
+                NoteCopyChoices(viewModel, state, literalFileFormat, exporting, exportFailed, canTransfer,
+                    onClose = { exportDialog = false; exportFailed = false },
+                    onEpub = startEpub.takeIf { onExportReadingCopy != null },
+                    onPdf = if (onExportPaginatedNote == null) null else ({
+                        pdfRevision = state.revision
+                        exportFailed = false
+                        pdfExportReview = true
+                    }), onCopy = { sourceRevision, format ->
+                        if (!exporting) {
+                            exporting = true
+                            exportFailed = false
                             scope.launch {
                                 try {
-                                    check(viewModel.flushBeforeStudy())
-                                    val sourceRevision = viewModel.uiState.value.revision
+                                    check(viewModel.flushBeforeStudy() && viewModel.uiState.value.revision == sourceRevision)
                                     exported = onExportCopy(viewModel.noteId, sourceRevision, format)
                                     exportedRevision = sourceRevision
                                     exportDialog = false
@@ -1220,9 +1233,9 @@ fun NoteEditorScreen(
                                 catch (_: Exception) { exportFailed = true }
                                 finally { exporting = false }
                             }
-                        }, enabled = !exporting, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(format.extension.uppercase()) } }
-                    }
-                }, confirmButton = { TextButton(onClick = { exportDialog = false }, enabled = !exporting) { Text(uiText("Cancel")) } })
+                        }
+                    })
+            }
             if (pdfExportReview && onExportPaginatedNote != null) NotePdfExportDialog(exporting, exportFailed,
                 onApply = { comments, first, last ->
                     exporting = true
@@ -1241,11 +1254,15 @@ fun NoteEditorScreen(
                         finally { exporting = false }
                     }
                 }, onDismiss = { if (!exporting) { pdfExportReview = false; exportFailed = false } })
-            exported?.let { file -> AlertDialog(onDismissRequest = { exported = null },
-                title = { Text(stringResource(R.string.file52_output_saved)) },
-                text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(file.displayName); com.halo.app.ui.workspace.WorkspaceExportButton(file)
-                    com.halo.app.ui.workspace.WorkspaceContinueButton(file.objectId.value, file.version) } },
-                confirmButton = { TextButton(onClick = { exported = null }) { Text(stringResource(R.string.file52_done)) } }) }
+            exported?.let { file ->
+                com.halo.app.ui.instruments.EditorReview(stringResource(R.string.file52_output_saved), { exported = null }) {
+                    Text(file.displayName)
+                    com.halo.app.ui.workspace.WorkspaceExportButton(file)
+                    com.halo.app.ui.workspace.WorkspaceContinueButton(file.objectId.value, file.version)
+                    if (onOpenOffice != null) OutlinedButton({ exported = null; onOpenOffice(file.objectId.value) },
+                        Modifier.fillMaxWidth()) { Text(uiText("Open copy")) }
+                }
+            }
         },
     )
 }
@@ -1455,6 +1472,7 @@ private fun ColumnScope.EditModeView(
     context: android.content.Context,
     onOpenCanvas: (String, String) -> Unit,
     onOpenComments: (String) -> Unit,
+    tableEnabled: Boolean,
 ) {
     val enabled = state.isEditable
     val appearance = LocalNotePresentation.current
@@ -1595,7 +1613,24 @@ private fun ColumnScope.EditModeView(
             Column {
             NoteInlineReview(block)
             if (!block.isPendingDeletion()) {
-            NoteBlockEditor(
+            val table = remember(block) { block.editableTable() }
+            var sourceMode by rememberSaveable(block.id) { mutableStateOf(false) }
+            val focusTable = state.focusRequest?.blockId == block.id
+            if (table != null && focusTable) LaunchedEffect(block.id, state.focusRequest) { sourceMode = true }
+            if (table != null) {
+                com.halo.app.ui.instruments.EditorStrip {
+                    FilledTonalButton(onClick = { viewModel.openTable(block) }, enabled = tableEnabled) {
+                        Text(stringResource(R.string.desk_edit_table))
+                    }
+                    TextButton(onClick = { sourceMode = !sourceMode }) { Text(if (sourceMode) uiText("Table") else "Markdown") }
+                    TextButton(onClick = { viewModel.insertBlock(block.id) }, enabled = tableEnabled) {
+                        Text(stringResource(R.string.desk_below_table))
+                    }
+                }
+            }
+            if (table != null && !sourceMode && !focusTable) {
+                NoteInstrumentTable(table, select = if (tableEnabled) ({ cell -> viewModel.openTable(block, cell) }) else null)
+            } else NoteBlockEditor(
                 block = block,
                 marker = markers[block.id],
                 showTools = showTools,
@@ -1933,9 +1968,10 @@ private fun ReadBlock(block: NoteBlock, marker: String?) {
             Spacer(Modifier.width(8.dp))
             Text(renderInline(block.text, MaterialTheme.colorScheme.primary, styles), Modifier.weight(1f), style = body)
         }
-        else -> if (block.type == NoteBlockType.PARAGRAPH && isNoteInstrumentTable(block.text)) {
-            NoteInstrumentTable(block.text)
-        } else Text(
+        else -> {
+            val table = remember(block) { if (block.type == NoteBlockType.PARAGRAPH) NoteTable.parse(block.text) else null }
+            if (table != null) NoteInstrumentTable(table)
+            else Text(
             text = renderInline(block.text.ifBlank { " " }, MaterialTheme.colorScheme.primary, styles),
             style = noteParagraphStyle(appearance.textStyle(when (block.type) {
                 NoteBlockType.HEADING -> MaterialTheme.typography.headlineSmall
@@ -1945,7 +1981,8 @@ private fun ReadBlock(block: NoteBlock, marker: String?) {
             }, heading = block.type.isHeading), block.presentation),
             fontWeight = if (block.type.isHeading) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
-        )
+            )
+        }
     }
 }
 

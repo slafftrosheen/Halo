@@ -1,6 +1,8 @@
 package com.halo.app.data.workspace
 
 import com.halo.app.data.notebook.InlineFormatting
+import com.halo.app.data.notebook.NoteTable
+import com.halo.app.data.notebook.NoteColumn
 import com.halo.app.data.notebook.NoteBlock
 import com.halo.app.data.notebook.NoteBlockType
 import com.halo.app.data.notebook.NotebookDocument
@@ -33,6 +35,7 @@ internal object NoteEpub {
             val text = when (block.type) {
                 NoteBlockType.DIVIDER -> ""
                 NoteBlockType.CODE -> block.text
+                NoteBlockType.PARAGRAPH -> if (NoteTable.parse(block.text) != null) block.text else InlineFormatting.stripInlineMarkers(block.text)
                 NoteBlockType.REFERENCE -> {
                     val value = block.text.trim()
                     val label = if (value.startsWith("[[") && value.endsWith("]]"))
@@ -105,6 +108,29 @@ internal object NoteEpub {
                 if (group != null) content.append("<$group>")
                 list = group
             }
+            val table = if (part.type == NoteBlockType.PARAGRAPH) NoteTable.parse(part.text) else null
+            if (table != null) {
+                content.append("""<table id="b$i" style="border-collapse:collapse;max-width:100%">""")
+                for ((rowIndex, row) in table.rows.withIndex()) {
+                    if (rowIndex == 0) content.append("<thead>") else if (rowIndex == 1) content.append("<tbody>")
+                    content.append("<tr>")
+                    for ((column, value) in row.withIndex()) {
+                        val align = when (table.columns[column]) {
+                            NoteColumn.CENTER -> "center"
+                            NoteColumn.RIGHT -> "right"
+                            else -> "left"
+                        }
+                        val opening = if (rowIndex == 0) "<th scope=\"col\"" else "<td"
+                        content.append(opening).append(""" style="border:1px solid;padding:0.35em;text-align:$align;white-space:pre-wrap;overflow-wrap:anywhere">""")
+                        content.append(xml(value)).append(if (rowIndex == 0) "</th>" else "</td>")
+                    }
+                    content.append("</tr>")
+                    if (rowIndex == 0) content.append("</thead>")
+                }
+                if (table.bodyRows > 0) content.append("</tbody>")
+                content.append("</table>")
+                continue
+            }
             val foot = if (part.type == NoteBlockType.PARAGRAPH) definition.find(part.text) else null
             if (foot != null && foot.groupValues[1] in definitions) {
                 val key = foot.groupValues[1]
@@ -163,6 +189,38 @@ internal object NoteEpub {
             put("Book/text.xhtml", content.toString())
         }
         return output.toByteArray()
+    }
+
+    /** Validate our own five-entry projection before Workspace publishes any durable identity. */
+    fun checkPackage(bytes: ByteArray) {
+        require(bytes.size in 128..16_000_000)
+        val remaining = mutableSetOf("mimetype", "META-INF/container.xml", "Book/package.opf", "Book/nav.xhtml", "Book/text.xhtml")
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val entry = input.nextEntry ?: break
+                val first = remaining.size == 5
+                require(remaining.remove(entry.name) && !entry.isDirectory)
+                if (first) {
+                    require(entry.name == "mimetype" && entry.method == ZipEntry.STORED && entry.size == MIME.length.toLong())
+                    val label = ByteArray(MIME.length)
+                    java.io.DataInputStream(input).readFully(label)
+                    require(label.decodeToString() == MIME && input.read() == -1)
+                } else {
+                    val before = total
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(count > 0 && total <= 32_000_000L)
+                    }
+                    require(total > before)
+                }
+                input.closeEntry()
+            }
+        }
+        check(remaining.isEmpty())
     }
 
     private fun xml(text: String) = buildString {

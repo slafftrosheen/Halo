@@ -20,6 +20,9 @@ import com.halo.app.R
 import com.halo.app.data.notebook.WorkspaceObjectId
 import com.halo.app.data.notebook.WorkspaceObjectType
 import com.halo.app.data.workspace.*
+import com.halo.app.data.studio.studioProjectType
+import com.halo.app.data.studio.StudioFileArtwork
+import com.halo.app.ui.workspace.verifyStudioImport
 import com.halo.app.di.ManualDependencyGraph as Graph
 import com.halo.app.language.uiText
 import com.halo.app.study.StudyPdfPageRenderer
@@ -94,7 +97,9 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
         Text(uiText("Preview unavailable"))
     } else key(source.objectId, source.uri, source.version) {
         val context = LocalContext.current
-        if (source.mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/avif")) {
+        if (source.studioProjectType() != null) {
+            StudioFileCard(source)
+        } else if (source.mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/avif")) {
             var image by remember { mutableStateOf<Bitmap?>(null) }
             SubcomposeAsyncImage(model = coil.request.ImageRequest.Builder(context).data(source.uri).allowHardware(false)
                 .memoryCachePolicy(coil.request.CachePolicy.DISABLED).diskCachePolicy(coil.request.CachePolicy.DISABLED)
@@ -145,6 +150,33 @@ internal fun ChatLocalPreview(source: WorkspaceFile) {
                     Preview.Missing -> Text(uiText("Preview unavailable"))
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun StudioFileCard(file: WorkspaceFile) = key(file) {
+    var failed by remember(file) { mutableStateOf(false) }
+    val artwork by produceState<StudioFileArtwork?>(null, file) {
+        try {
+            val lease = Graph.kidsPreferences.adultActionRevision()
+            val result = Graph.studioService.inspectArtwork(file) { verifyStudioImport(lease) }
+            verifyStudioImport(lease)
+            value = result
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+        catch (_: OutOfMemoryError) { failed = true }
+    }
+    val current = artwork
+    when {
+        failed -> Text(uiText("Preview unavailable"))
+        current == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (current.motion != null) com.halo.app.ui.workspace.StudioLoopPlayer(current.motion, file.displayName)
+            else com.halo.app.cross.ZoomableProof(current.image, file.displayName, true)
+            Text(listOfNotNull(current.type.name, stringResource(R.string.desk_dimensions, current.width, current.height),
+                if (current.motion == null) stringResource(R.string.desk_layer_summary, current.count, current.hidden) else null).joinToString("  ·  "),
+                style = MaterialTheme.typography.labelMedium)
         }
     }
 }

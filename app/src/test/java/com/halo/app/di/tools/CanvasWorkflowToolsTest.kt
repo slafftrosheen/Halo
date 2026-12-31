@@ -16,9 +16,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class CanvasWorkflowToolsTest {
-    @Test fun sevenDefinitionsHaveBoundedActualOwnerContractsAndNoBodyResults() {
+    @Test fun printAndDraftDefinitionsHaveBoundedActualOwnerContractsAndNoBodyResults() {
         val definitions = CanvasWorkflowTools(CanvasWorkflowBridge()).definitions()
-        assertEquals(7, definitions.size)
+        assertEquals(9, definitions.size)
         definitions.forEach { definition ->
             val contract = requireNotNull(CanvasWorkflowOperability.forDefinition(definition))
             assertEquals("CanvasEditorViewModel", contract.owner)
@@ -26,6 +26,10 @@ class CanvasWorkflowToolsTest {
             assertFalse(fields.containsKey("text")); assertFalse(fields.containsKey("body")); assertFalse(fields.containsKey("bytes"))
             assertEquals(false, contract.resultSchema["additionalProperties"])
             if (definition.name.contains("reviewed_text")) assertTrue(contract.sourceVersionArguments.containsAll(setOf("version", "reviewedDraftToken", "draftHash")))
+            if (definition.name == "halo_canvas_pdf_save") {
+                assertTrue(fields.containsKey("print"))
+                assertEquals(setOf("version", "proofToken", "proofHash"), contract.sourceVersionArguments)
+            }
             if (definition.name == "halo_canvas_export_note") assertTrue(fields.containsKey("navigationTruth"))
         }
     }

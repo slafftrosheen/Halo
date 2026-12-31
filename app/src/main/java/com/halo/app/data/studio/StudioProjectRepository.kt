@@ -112,7 +112,19 @@ data class StudioProject(val id: String, val title: String, val revision: Long,
 
 /** All persisted state belongs to the existing Workspace/Room transaction owner. */
 class StudioProjectRepository(private val database: AppDatabase,
-    private val now: () -> Long = System::currentTimeMillis, private val newId: () -> String = { UUID.randomUUID().toString() }) {
+    private val now: () -> Long = System::currentTimeMillis, private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val policy: com.halo.app.data.workspace.WorkspaceMediaAiPolicy? = null) {
+    internal fun protectBoard(id: String, source: String) {
+        policy?.protectCopy(id, listOf(source))
+    }
+
+    internal fun protectOutput(id: String, projectId: String, document: StudioDocument) {
+        policy?.protectCopy(id, listOf(projectId) + document.layers.mapNotNull { it.source?.objectId }.distinct())
+    }
+    private fun protectProject(id: String, page: StudioDocument, source: String? = null) {
+        val sources = listOfNotNull(source) + page.layers.mapNotNull { it.source?.objectId }.distinct()
+        if (sources.isNotEmpty()) policy?.protectCopy(id, sources + id)
+    }
     private val dao get() = database.studioProjectDao()
     fun observeProjects(): Flow<List<WorkspaceObjectEntity>> = dao.observeProjects()
     fun observePosters(): Flow<List<WorkspaceObjectEntity>> = dao.observePosters()
@@ -143,18 +155,21 @@ class StudioProjectRepository(private val database: AppDatabase,
     }
     suspend fun create(title: String, document: StudioDocument = StudioDocument(), sourceProject: String? = null, sourceRevision: Long? = null,
         sourceImage: StudioSource? = null, handoffId: String? = null, observedSourceVersion: String? = null,
-        validateSource: suspend () -> Unit = {}): StudioProject = database.withTransaction {
+        archive: StudioSource? = null, validateSource: suspend () -> Unit = {}): StudioProject = database.withTransaction {
         document.requireValid(); require(title.isNotBlank() && title.length <= 120)
-        require(sourceProject == null || sourceImage == null)
+        val origin = sourceImage ?: archive
+        require(sourceProject == null || origin == null)
+        if (archive != null) require(sourceImage == null && document.layers.all { it.source == null || it.source == archive })
         if (sourceImage != null) require(document.layers.any { it.source == sourceImage })
         if (handoffId != null) {
-            require(sourceImage != null && observedSourceVersion != null)
-            handoff(sourceImage.objectId, handoffId, observedSourceVersion, title)?.let { return@withTransaction it }
+            require(origin != null && observedSourceVersion != null)
+            handoff(origin.objectId, handoffId, observedSourceVersion, title)?.let { return@withTransaction it }
         }
         validateSource()
         val id = newId(); val timestamp = now()
         database.notebookDao().insertWorkspaceObject(WorkspaceObjectEntity(id, "ARTIFACT", title, timestamp, timestamp,
             "USER_CREATED", "ACTIVE", false, "READY", "studio:$id"))
+        protectProject(id, document, sourceProject ?: origin?.objectId)
         val encoded = StudioDocumentCodec.encode(document)
         dao.insert(StudioProjectEntity(id, 1, encoded, StudioSession(document).encode()))
         dao.insertVersion(StudioProjectVersion(id, 1, encoded, timestamp))
@@ -165,9 +180,9 @@ class StudioProjectRepository(private val database: AppDatabase,
             database.workspaceContextDao().provenance(ObjectProvenance(id, source.id, revision.toString(),
                 JSONObject().put("operation", "studio-save-as").toString()))
         }
-        if (sourceImage != null) database.workspaceContextDao().provenance(ObjectProvenance(id, sourceImage.objectId, sourceImage.version,
-            JSONObject().put("operation", "studio-source-open").put("sourceVersion", sourceImage.version)
-                .put("observedVersion", observedSourceVersion ?: sourceImage.version).put("requestedTitle", title)
+        if (origin != null) database.workspaceContextDao().provenance(ObjectProvenance(id, origin.objectId, origin.version,
+            JSONObject().put("operation", "studio-source-open").put("sourceVersion", origin.version)
+                .put("observedVersion", observedSourceVersion ?: origin.version).put("requestedTitle", title)
                 .put("handoffId", handoffId ?: JSONObject.NULL).toString()))
         requireNotNull(current(id))
     }
@@ -209,6 +224,9 @@ class StudioProjectRepository(private val database: AppDatabase,
         val updated = change(existing)
         check(expectedRevision < MAX_REVISION) { "Project version limit reached" }
         if (updated == existing) return@withTransaction existing
+        val previous = existing.session.current.layers.mapNotNull { it.source }.toSet()
+        if (updated.session.current.layers.any { it.source != null && it.source !in previous })
+            protectProject(id, updated.session.current)
         check(dao.update(id, expectedRevision, StudioDocumentCodec.encode(updated.committed), updated.session.encode()) == 1)
         check(database.notebookDao().updateTitle(id, updated.title, now()) == 1)
         requireNotNull(current(id))

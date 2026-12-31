@@ -71,7 +71,10 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
         attachAfterOperation(kept.id)
     }
     private var observation: Job? = null
-    private var inkSession: StudioInkSession? = null
+    private val inkSession = MutableStateFlow<StudioInkSession?>(null)
+    internal val drawing = inkSession.asStateFlow()
+    private val turningPage = MutableStateFlow(false)
+    internal val turningFrame = turningPage.asStateFlow()
     private var openedId: String? = null
     private var retryOperation: (() -> Unit)? = null
     init {
@@ -98,6 +101,10 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
         observation = viewModelScope.launch {
             try {
                 service.projects.observe(id).collect { project ->
+                    // A late emission must not replace a newer acknowledged stroke or playhead.
+                    val visible = mutable.value.project
+                    if (project != null && visible?.id == id && visible.revision > project.revision) return@collect
+                    if (project == null) finishInk()
                     if (project == null) retryOperation = { open(id) }
                     mutable.value = mutable.value.copy(project = project, loading = false,
                         failure = if (project == null) StudioFailure(StudioOperation.OPEN, canRetry = true)
@@ -132,7 +139,13 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
                 val source = requireNotNull(files.getFile(com.halo.app.data.notebook.WorkspaceObjectId(sourceId)))
                 val observed = expectedSourceVersion ?: savedState.get<String>("studioSourceObservedVersion") ?: requireNotNull(source.version)
                 savedState["studioSourceObservedVersion"] = observed
-                service.createFromImage(title, sourceId, observed, token)
+                val layers = source.studioProjectType()
+                if (layers == null) service.createFromImage(title, sourceId, observed, token)
+                else {
+                    val lease = com.halo.app.di.ManualDependencyGraph.kidsPreferences.adultActionRevision()
+                    val label = title.substringBeforeLast('.').trim().ifEmpty { title }
+                    service.fromSavedLayers(label, sourceId, observed, layers, token) { verifyStudioImport(lease) }
+                }
             } else {
                 val target = existing ?: service.projects.create(title)
                 savedState["studioSourcePending"] = handoff; savedState["studioProject"] = target.id
@@ -154,7 +167,7 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
     }
     fun command(expectedRevision: Long, command: StudioCommand) {
         val project = visible(expectedRevision) ?: return
-        operation(StudioOperation.EDIT, retryable = true) { service.projects.apply(project.id, project.revision, command) }
+        operation(StudioOperation.EDIT, retryable = true) { service.command(project, command) }
     }
     internal fun fill(expectedRevision: Long, request: StudioFillRequest, name: String) {
         val project = visible(expectedRevision) ?: return
@@ -238,6 +251,20 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
             if (mutable.value.project?.id == expectedProjectId) onKept(file)
         }
     }
+    internal fun publishProof(project: StudioProject, proof: StudioOutputProof) {
+        if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision ||
+            project.id != proof.projectId || project.revision != proof.revision) {
+            reportError(StudioOperation.EXPORT, StudioFailureReason.CHANGED)
+            return
+        }
+        operation(StudioOperation.EXPORT, expected = project) {
+            val output = service.publishOutput(proof)
+            val receipt = "${project.id}:${project.revision}"
+            savedState["studioExportedSource"] = receipt
+            mutable.update { it.copy(output = output, exportedSource = receipt) }
+        }
+    }
+
     fun export(format: CanvasImageFormat, target: StudioProject? = mutable.value.project) {
         val project = target ?: return
         if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision) {
@@ -250,42 +277,131 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
             mutable.value = mutable.value.copy(output = output, exportedSource = sourceReceipt)
         }
     }
+    internal fun keepLayerImport(review: StudioLayerImport, title: String, verify: () -> Unit) =
+        operation(StudioOperation.IMPORT) {
+            require(mutable.value.project == null)
+            val restored = service.keepLayers(review, title, verify)
+            verify()
+            attachAfterOperation(restored.id)
+        }
+
+    internal fun openLayeredCopy(output: WorkspaceFile, format: StudioProjectFormat) {
+        if (mutable.value.output != output || mutable.value.busy) return
+        val token = runCatching { com.halo.app.di.ManualDependencyGraph.kidsPreferences.adultActionRevision() }.getOrNull()
+        if (token == null) {
+            reportError(StudioOperation.IMPORT, StudioFailureReason.ACCESS)
+            return
+        }
+        dismissOutput()
+        operation(StudioOperation.IMPORT) {
+            val title = output.displayName.substringBeforeLast('.').trim().ifBlank { format.name }.take(120)
+            val project = service.fromSavedLayers(title, output.objectId.value, requireNotNull(output.version),
+                format, null) { verifyStudioImport(token) }
+            verifyStudioImport(token)
+            attachAfterOperation(project.id)
+        }
+    }
+
     internal fun restoreProjectFile(uri: Uri, title: String, dxf: Boolean, verify: () -> Unit) = operation(StudioOperation.IMPORT) {
         val restored = service.restoreProjectFile(uri, title, dxf, verify)
         verify()
         attachAfterOperation(restored.id)
     }
 
-    internal fun exportProject(format: StudioProjectFormat, project: StudioProject) {
+    internal fun exportProject(format: StudioProjectFormat, project: StudioProject, includeHidden: Boolean = false,
+        includeSources: Boolean = false) {
         if (mutable.value.project?.id != project.id || mutable.value.project?.revision != project.revision) {
             reportError(StudioOperation.EXPORT, StudioFailureReason.CHANGED); return
         }
         operation(StudioOperation.EXPORT, expected = project) {
-            val output = service.exportProject(project.id, project.revision, format)
+            val output = service.exportProject(project.id, project.revision, format, includeHidden, includeSources)
             val sourceReceipt = project.id + ":" + project.revision
             savedState["studioExportedSource"] = sourceReceipt
             mutable.value = mutable.value.copy(output = output, exportedSource = sourceReceipt)
         }
     }
 
-    fun insertOutput(canvasId: String, output: WorkspaceFile, onInserted: (String) -> Unit) = operation(StudioOperation.INSERT) {
-        val nodeId = service.insertOutput(canvasId, output.objectId.value, requireNotNull(output.version))
-        onInserted(nodeId)
+    internal val placement = androidx.compose.runtime.mutableStateOf<StudioPlacement?>(null)
+    internal fun reviewPlacement(output: WorkspaceFile, target: String?) {
+        if (mutable.value.busy || placement.value != null) return
+        try {
+            placement.value = StudioPlacement(output, target)
+        } catch (_: Exception) { reportError(StudioOperation.INSERT, StudioFailureReason.ACCESS) }
+    }
+    internal fun placeArtwork(draft: StudioPlacement, canvasVersion: String?) = operation(StudioOperation.INSERT) {
+        val target = draft.target
+        check(draft.creating == (target == null))
+        val title = draft.title.trim().takeIf { target == null }
+        val request = draft.request.takeIf { target == null }
+        val version = requireNotNull(draft.file.version)
+        draft.receipt = service.placeOutput(draft.file.objectId.value, version, target, canvasVersion, title, request) {
+            check(placement.value === draft && draft.target == target && draft.receipt == null)
+            draft.verify()
+        }
     }
     fun dismissOutput() { mutable.value = mutable.value.copy(output = null) }
     internal fun startInk(expectedRevision: Long, layerId: String): StudioInkSession? {
         val project = visible(expectedRevision) ?: return null
+        val layer = project.session.current.layers.find { it.id == layerId } ?: return null
+        if (layer.editLocked || layer.kind != StudioLayerKind.INK ||
+            (layer.group?.cel != null && !layer.inPicture)) return null
         finishInk()
         return StudioInkSession(project, layerId, service.projects, viewModelScope, { updated ->
             val current = mutable.value.project
             if (current?.id == updated.id && current.revision <= updated.revision)
                 mutable.value = mutable.value.copy(project = updated)
-        }, { mutable.value = mutable.value.copy(failure = StudioFailure(StudioOperation.EDIT, StudioFailureReason.CHANGED)) }).also { inkSession = it; service.attachInkSelectionOwner(project.id, it.ownerToken) }
+        }, { mutable.value = mutable.value.copy(failure = StudioFailure(StudioOperation.EDIT, StudioFailureReason.CHANGED)) }).also { inkSession.value = it; service.attachInkSelectionOwner(project.id, it.ownerToken) }
     }
+    internal fun closeDrawing(session: StudioInkSession, discardFailed: Boolean) {
+        if (session !== inkSession.value || turningPage.value || mutable.value.busy) return
+        if (discardFailed && session.failed.value) {
+            finishInk()
+            return
+        }
+        turningPage.value = true
+        viewModelScope.launch {
+            try {
+                if (session.readyToLeave() && inkSession.value === session) finishInk()
+            } finally { turningPage.value = false }
+        }
+    }
+
     internal fun saveInkCopy(session: StudioInkSession, title: String) = operation(StudioOperation.COPY) {
-        attachAfterOperation(service.projects.create(title, session.draft(), session.initial.id, session.initial.revision).id)
+        check(session === inkSession.value && session.failed.value)
+        val rescue = service.projects.create(title, session.draft(), session.initial.id, session.persistedRevision)
+        if (session === inkSession.value) attachAfterOperation(rescue.id)
     }
-    internal fun finishInk() { inkSession?.let { it.finish(); service.detachInkSelectionOwner(it.ownerToken) }; inkSession = null }
+    internal fun turnFrame(session: StudioInkSession, change: StudioStackEdit) {
+        if (mutable.value.busy || session !== inkSession.value || turningPage.value) return
+        val destination = when (change) {
+            is StudioStackEdit.Frames -> change.cel ?: return
+            is StudioStackEdit.AddFrame -> change.resultId
+            else -> return
+        }
+        turningPage.value = true
+        operation(StudioOperation.EDIT) {
+            try {
+                if (!session.readyToLeave() || session !== inkSession.value) return@operation
+                val page = requireNotNull(visible(session.persistedRevision))
+                check(page.id == session.initial.id)
+                val updated = service.command(page, change)
+                check(inkSession.value === session)
+                val current = mutable.value.project
+                check(current?.id == updated.id && current.revision <= updated.revision)
+                mutable.update { it.copy(project = updated) }
+                checkNotNull(startInk(updated.revision, destination)).brush.style = session.brush.style
+            } finally { turningPage.value = false }
+        }
+    }
+
+    private fun finishInk() {
+        inkSession.value?.let { it.finish(); service.detachInkSelectionOwner(it.ownerToken) }
+        inkSession.value = null
+    }
+    override fun onCleared() {
+        finishInk()
+        super.onCleared()
+    }
     fun retry() { retryOperation?.invoke() ?: openedId?.let(::open) }
     private fun visible(expectedRevision: Long): StudioProject? {
         val project = mutable.value.project
@@ -298,7 +414,7 @@ class StudioViewModel(val service: StudioService, private val files: WorkspaceFi
         operation(StudioOperation.AI_REVIEW) { prepareAiReference(project, title, null, null) }
     }
     fun acceptUiRequest(request: StudioUiRequest, title: String) {
-        if (mutable.value.busy) { service.uiRequests.mark(request.id, StudioUiRequestPhase.FAILED); return }
+        if (mutable.value.busy || inkSession.value != null) { service.uiRequests.mark(request.id, StudioUiRequestPhase.FAILED); return }
         operation(StudioOperation.AI_REVIEW) {
             try {
                 val project = requireNotNull(service.projects.get(request.projectId))

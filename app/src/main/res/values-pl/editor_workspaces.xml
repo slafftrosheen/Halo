@@ -285,10 +285,10 @@
     <string name="editor_vector_need_pair">Wybierz dwa odblokowane podstawowe kształty.</string>
     <string name="editor_vector_need_one">Wybierz jeden odblokowany obiekt.</string>
     <string name="editor_print">Zestawy do druku</string>
-    <string name="editor_print_need">Najpierw dodaj ramkę. Powiązane projekty Studio wyeksportuj w Studio.</string>
+    <string name="editor_print_need">Najpierw dodaj ramkę lub połącz plakat ze Studio.</string>
     <string name="editor_print_pick">Wybierz do %1$d ramek w kolejności wydruku. Karty pozostaną na miejscu.</string>
     <string name="editor_print_info">Jedna strona na ramkę. Widoczne są karty ze środkiem w ramce. Tekst mieści się w karcie. Notatki pokazują tytuł. Komentarze i zakładki pisma nie są drukowane.</string>
-    <string name="editor_print_images">Dołącz lokalne zdjęcia i pierwsze strony PDF</string>
+    <string name="editor_print_images">Dołącz lokalne obrazy i strony PDF widoczne na kartach</string>
     <string name="editor_print_linked">Karty tylko z nazwą pliku — %1$d. Przypnij kopię lokalną, aby dodać podgląd.</string>
     <string name="editor_print_lines">Pokaż połączenia</string>
     <string name="editor_print_prepare">Podgląd PDF</string>

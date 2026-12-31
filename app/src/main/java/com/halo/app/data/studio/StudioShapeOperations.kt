@@ -9,13 +9,13 @@ import kotlin.math.floor
 
 enum class StudioShapeOperation { WELD, TRIM, INTERSECT }
 
-internal fun StudioLayer.canCombineShape(): Boolean = visible && !locked && opacity > 0 && color ushr 24 > 0 &&
+internal fun StudioLayer.canCombineShape(): Boolean = inPicture && !editLocked && group == null && clipTo == null && perspective == null && color ushr 24 > 0 &&
     kind in setOf(StudioLayerKind.RECTANGLE, StudioLayerKind.ELLIPSE) && mask == null && vector?.outlineOnly != true
 
 internal fun StudioDocument.combineShapes(command: StudioCommand.CombineShapes): StudioDocument {
     val first = requireNotNull(layers.find { it.id == command.targetId && it.canCombineShape() })
     val second = requireNotNull(layers.find { it.id == command.otherId && it.canCombineShape() })
-    require(first.id != second.id)
+    require(first.id != second.id && layers.none { it.clipTo == first.id || it.clipTo == second.id })
     require(!command.keepSources || layers.size < StudioDocument.MAX_LAYERS)
     val path = documentShape(first)
     val operation = when (command.operation) {

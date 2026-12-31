@@ -22,6 +22,12 @@ class WorkspaceMediaAiPolicy(private val database: AppDatabase, private val stor
     fun hasExplicitAccess(objectId: String): Boolean = storage.getString("workspace_media_ai:$objectId") != null
     fun setAccess(objectId: String, access: WorkspaceAiAccess) { storage.putString("workspace_media_ai:$objectId", access.name) }
 
+    /** A derived local copy never carries a source's cloud permission into a new identity. */
+    internal fun protectCopy(target: String, sources: Collection<String>) {
+        val excluded = sources.any { access(it) == WorkspaceAiAccess.EXCLUDE_FROM_AI }
+        setAccess(target, if (excluded) WorkspaceAiAccess.EXCLUDE_FROM_AI else WorkspaceAiAccess.LOCAL_ONLY)
+    }
+
     override suspend fun permits(ref: MediaAssetRef, isLocal: Boolean): Boolean {
         if (storage.savedPrivacyMode() == PrivacyMode.PRIVATE && !isLocal) return false
         if (storage.savedPrivacyMode() == PrivacyMode.CLOUD && ref.workspaceObjectId == null && savedTemporary[ref.id] == null) return true

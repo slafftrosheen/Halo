@@ -9,6 +9,13 @@ import com.halo.app.R
  */
 @DrawableRes
 internal fun instrumentArtwork(id: String): Int? = when (id) {
+    "studio.layer_group" -> R.drawable.ic_halo_studio_group
+    "studio.clipping_mask" -> R.drawable.ic_halo_studio_crop
+    "studio.perspective" -> R.drawable.ic_halo_studio_transform
+    "studio.frame_animation" -> R.drawable.halo_ic_timeline
+    "studio.export_copy" -> R.drawable.ic_halo_action_save
+    "canvas.copy_page" -> R.drawable.ic_halo_studio_group
+    "notes.organize_sections" -> R.drawable.halo_control_move
     "studio.select_sky" -> R.drawable.halo_ic_sky_day
     "studio.colour_range" -> R.drawable.halo_ic_colour_pick
     "studio.refine_edge" -> R.drawable.ic_halo_studio_select_area
@@ -34,7 +41,7 @@ internal fun instrumentArtwork(id: String): Int? = when (id) {
     "notes.footnotes", "memory.source_of_a_fact" -> R.drawable.halo_ic_source
     "notes.equations", "sheets.show_formula", "calc.scientific", "sheets.formula_bar" -> R.drawable.halo_control_formula
     "notes.table_of_contents" -> R.drawable.ic_halo_office_outline
-    "notes.columns", "sheets.pivot_table" -> R.drawable.ic_halo_office_table
+    "notes.columns", "sheets.pivot_table", "sheets.range_to_note" -> R.drawable.ic_halo_office_table
     "notes.focus_mode" -> R.drawable.halo_ic_focus_timer
     "notes.read_aloud_chapters", "study.listen_mode" -> R.drawable.halo_ic_speaker
     "sheets.data_checks", "measure.check_marks" -> R.drawable.halo_ic_check_try

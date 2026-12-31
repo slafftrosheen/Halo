@@ -82,6 +82,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import com.halo.app.data.notebook.CanvasConnectionTarget
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -196,7 +199,9 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = .31f)
-    val edgeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+    val edgeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.66f)
+    val linkPaper = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
+    val linkInk = MaterialTheme.colorScheme.onSurface.toArgb()
     val guideTone = com.halo.app.ui.theme.brandAccent(
         androidx.compose.foundation.isSystemInDarkTheme(), com.halo.app.ui.theme.HaloAccent.LILAC).ink
     var frameDialog by remember(viewModel.canvasId) { mutableStateOf(false) }
@@ -279,11 +284,10 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         BindHaloGestureAlternative(HaloGesture.CANVAS_LINK) { startConnect() }
     }
     var pairReview by remember { mutableStateOf(false) }
-    var pairLabel by rememberSaveable { mutableStateOf("") }
+    var revisingLine by remember(viewModel) { mutableStateOf<CanvasConnectionTarget?>(null) }
     LaunchedEffect(state.selectedNodeIds) {
         if (state.selectedNodeIds.size != 2) pairReview = false
     }
-    var connectionLabel by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(boardEditingEnabled, state.nodes.map { it.id }) {
         if (connecting && (!boardEditingEnabled || listOfNotNull(connectionFrom, connectionTo).any { id ->
                 state.nodes.none { it.id == id }
@@ -320,7 +324,10 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
     var pathRequest by remember(viewModel.canvasId) { mutableStateOf<CanvasVectorSource?>(null) }
     var shapeTarget by remember(viewModel.canvasId) { mutableStateOf<CanvasNode?>(null) }
     var frameOpen by remember(viewModel.canvasId) { mutableStateOf(false) }
-    var printOpen by remember(viewModel.canvasId) { mutableStateOf(false) }
+    val printDesk = viewModel.printDesk
+    val printOpen = printDesk.open
+    LaunchedEffect(kidsMode, printDesk) { if (kidsMode) printDesk.dismiss() }
+    var pageCopy by remember(viewModel.canvasId) { mutableStateOf<PageEdit?>(null) }
     var artboards by remember(viewModel.canvasId) { mutableStateOf(false) }
     var geometry by remember(viewModel.canvasId) { mutableStateOf<CanvasNode?>(null) }
     var presenting by remember(viewModel.canvasId) { mutableStateOf(false) }
@@ -363,7 +370,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         },
         helpDescription = stringResource(com.halo.app.R.string.zone5_help_canvas),
         guidanceBlocked = layerReview != null || connecting || appearanceDraft != null || navigationControls || minimapOpen || shapeOpen || printOpen || pathRequest != null ||
-            frameOpen || artboards || geometry != null || presenting || inspected != null || layoutRequest != null || arrangeTarget != null ||
+            frameOpen || artboards || pageCopy != null || geometry != null || presenting || inspected != null || layoutRequest != null || arrangeTarget != null ||
             groupSelection != null || reviewIndex || pinPlacing ||
             pinPosition != null || reviewPinId != null || !boardEditingEnabled || insertMenu || cardDraft != null || picker || showAi ||
             state.aiDraft != null || menu || toolsExpanded || searchOpen || inkSession.active != null || inkSession.review != null || showImageStudio,
@@ -373,7 +380,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
             !menu && !toolsExpanded && !searchOpen && inkSession.active == null && inkSession.review == null && !showImageStudio)
             com.halo.app.ui.presence.ShellNextStep("canvas-add.v1", "page.canvas.add", stringResource(com.halo.app.R.string.zone5_guide_canvas)) else null,
         canonicalToolIds = listOf("halo_canvas_current", "halo_canvas_get", "halo_canvas_add_text", "halo_canvas_vector", "halo_canvas_arrange",
-            "halo_canvas_edit_text", "halo_canvas_export_note"),
+            "halo_canvas_edit_text", "halo_canvas_show_page", "halo_canvas_export_note", "halo_canvas_pdf_preview", "halo_canvas_pdf_save"),
         defaultDisabledActionReason = stringResource(when {
             state.loading -> com.halo.app.R.string.action_loading
             state.missing -> com.halo.app.R.string.action_missing
@@ -392,7 +399,6 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
         })
     BindShellPageActions(pageOwner, if (connecting) listOf(
         ShellPageAction("page.canvas.done-connect", uiText("Done"), HaloGlyph.SUCCESS, connectionFrom != null && connectionTo != null) {
-            connectionLabel = ""
             chooseConnectionLabel = true
         },
         ShellPageAction("page.canvas.cancel-connect", uiText("Cancel"), HaloGlyph.STOP) { endConnect() },
@@ -699,9 +705,17 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 viewModel.addFrame(title, preset)
                 frameOpen = false
             }, onDismiss = { frameOpen = false })
-            if (!kidsMode && printOpen) CanvasPrintReview(viewModel, state) { printOpen = false }
-            if (!kidsMode && artboards) CanvasArtboards(state, close = { artboards = false },
-                print = { artboards = false; printOpen = true }, add = {
+            if (!kidsMode) pageCopy?.let { edit ->
+                CanvasPageEdit(viewModel, state, appearance.links, edit, { pageCopy = null }, {
+                    pageCopy = null
+                    handMode = false
+                    requestedList = false
+                })
+            }
+            if (!kidsMode && printOpen) CanvasPrintReview(viewModel, state, appearance.links, close = printDesk::dismiss)
+            if (!kidsMode && artboards) CanvasArtboards(viewModel, state, appearance.links, close = { artboards = false },
+                copied = { handMode = false; requestedList = false },
+                print = { artboards = false; printDesk.open = true }, add = {
                 artboards = false; frameOpen = true
             }) { id, play ->
                 artboards = false
@@ -716,12 +730,22 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     viewModel.applyGeometry(plan)
                 }
             }
-            if (!kidsMode && presenting) CanvasPresentDialog(state) { presenting = false }
+            if (!kidsMode && presenting) CanvasPresentDialog(state, viewModel.canvasId, appearance.links) { presenting = false }
             DisposableEffect(viewModel, lifecycleOwner) {
                 com.halo.app.di.ManualDependencyGraph.activeCanvasForCapture.value = viewModel.canvasId
-                val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) viewModel.persistPending() }
+                val desk = viewModel.printDesk
+                desk.visible(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> desk.visible(true)
+                        Lifecycle.Event.ON_PAUSE -> desk.visible(false)
+                        Lifecycle.Event.ON_STOP -> viewModel.persistPending()
+                        else -> Unit
+                    }
+                }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
+                    desk.visible(false)
                     lifecycleOwner.lifecycle.removeObserver(observer)
                     viewModel.persistPending()
                     if (com.halo.app.di.ManualDependencyGraph.activeCanvasForCapture.value == viewModel.canvasId)
@@ -888,30 +912,12 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                 }
             }
 
+            revisingLine?.let { target ->
+                CanvasLineReview(state, target.from, target.to, lockedIds, viewModel, target) { revisingLine = null }
+            }
             if (pairReview && state.selectedNodeIds.size == 2) {
-                val pair = state.nodes.filter { it.id in state.selectedNodeIds }.take(2)
-                if (pair.size == 2) AlertDialog(
-                    onDismissRequest = { pairReview = false },
-                    title = { Text(uiText("Connect selected cards?")) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(pair.joinToString(" → ") { it.readableText().take(45) })
-                            HaloTextField(pairLabel, { pairLabel = it.take(120) },
-                                label = { Text(uiText("Connection label (optional)")) },
-                                kind = VoiceFieldKind.SHORT, maxChars = 120)
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            viewModel.connectPair(pair[0].id, pair[1].id, pairLabel)
-                            pairReview = false
-                            pairLabel = ""
-                        }, enabled = boardEditingEnabled) { Text(uiText("Connect")) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pairReview = false }) { Text(uiText("Cancel")) }
-                    }
-                )
+                val pair = state.nodes.filter { it.id in state.selectedNodeIds }
+                if (pair.size == 2) CanvasLineReview(state, pair[0], pair[1], lockedIds, viewModel) { pairReview = false }
             }
             if (rename) AlertDialog(onDismissRequest = { rename = false }, title = { Text(uiText("Rename canvas")) },
                 text = { HaloTextField(title, { title = it.take(160) }, singleLine = true, label = { Text(uiText("Title")) }, kind = VoiceFieldKind.SHORT, maxChars = 160) },
@@ -951,32 +957,9 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     }
                 }, confirmButton = { TextButton(onClick = { picker = false }) { Text(uiText("Done")) } })
             if (chooseConnectionLabel && connectionFrom != null && connectionTo != null) {
-                fun commitConnection(label: String) {
-                    val from = connectionFrom
-                    val to = connectionTo
-                    if (from != null && to != null) viewModel.connectPair(from, to, label)
-                    endConnect()
-                }
-                com.halo.app.ui.zone6.Zone6ButtonSheet(stringResource(com.halo.app.R.string.z6_connect_label_title),
-                    { endConnect() }) {
-                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton({ commitConnection("") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(com.halo.app.R.string.z6_connect_label_none))
-                            }
-                            listOf("part of", "leads to", "inspired by", "needs").forEach { label ->
-                                val translated = uiText(label)
-                                TextButton({ commitConnection(translated) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(translated) }
-                            }
-                        }
-                        HaloTextField(connectionLabel, { connectionLabel = it.take(100) },
-                            label = { Text(stringResource(com.halo.app.R.string.z6_connect_label_own)) },
-                            singleLine = true, kind = VoiceFieldKind.SHORT, maxChars = 100)
-                        Button({ commitConnection(connectionLabel) }, enabled = connectionLabel.isNotBlank(),
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Done")) }
-                    }
-                }
+                val from = state.nodes.firstOrNull { it.id == connectionFrom }
+                val to = state.nodes.firstOrNull { it.id == connectionTo }
+                if (from != null && to != null) CanvasLineReview(state, from, to, lockedIds, viewModel) { endConnect() }
             }
         },
         menus = {
@@ -1090,7 +1073,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         val selectedFile = selected.refObjectId?.let { state.files[it] }
                         selected.refObjectId?.let { id -> com.halo.app.ui.workspace.WorkspaceContinueButton(id, selectedFile?.version,
                             enabled = !state.importing && !state.imageToolBusy) }
-                        if (selectedFile?.mimeType?.startsWith("image/") == true) {
+                        if (selectedFile?.isCanvasPhoto() == true) {
                             if (onOpenStudio == null) TextButton(onClick = {
                                 cardMenu = false
                                 viewModel.photoEdit.value = CanvasFileEdit(selected.id, selectedFile)
@@ -1100,7 +1083,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                                 viewModel.saveImagePalette(selected.id, selectedFile.version)
                             }, enabled = !state.importing && !state.imageToolBusy) { Text(uiText("Extract color palette")) }
                         }
-                        if (selectedFile?.mimeType?.startsWith("image/") != true && onOpenStudio != null) {
+                        if (selectedFile?.isCanvasVisualSource() != true && onOpenStudio != null) {
                             selected.refObjectId?.let { state.images[it] }?.takeIf { it.type == "IMAGE" }?.let { attachment ->
                                 TextButton(onClick = { cardMenu = false; onOpenStudio(attachment.noteId, attachment.id) }) {
                                     Text(stringResource(com.halo.app.R.string.studio_open_in))
@@ -1111,7 +1094,11 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                             TextButton(onClick = { cardMenu = false; viewModel.pdfEdit.value = CanvasFileEdit(selected.id, selectedFile) },
                                 enabled = !state.imageToolBusy) { Text(uiText("Extract PDF pages")) }
                         }
-                        if (selectedFile?.mimeType == "application/pdf" || selectedFile?.mimeType?.startsWith("image/") == true) {
+                        if (selectedFile?.isCanvasVisualSource() == true) {
+                            val cardPage = remember(selected.text, selectedFile.mimeType) {
+                                if (selectedFile.mimeType == "application/pdf") CanvasFileMarkupCodec.decode(selected.text).displayPage else 1
+                            }
+                            val ocrLabel = stringResource(R.string.desk_ocr_label, cardPage)
                             TextButton(onClick = { annotate(selected, selectedFile.version) }) { Text(uiText("Annotate")) }
                             TextButton(onClick = {
                                 val id = selected.id
@@ -1119,13 +1106,13 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                                 recognizing = true
                                 scope.launch {
                                     try {
-                                        val text = CanvasSketchOcr.recognizeSource(context, selectedFile)
-                                        viewModel.recognizedDraft(id, "OCR page 1", text, original, selectedFile.version)
+                                        val text = CanvasSketchOcr.recognizeSource(context, selectedFile, cardPage)
+                                        viewModel.recognizedDraft(id, ocrLabel, text, original, selectedFile.version)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                    catch (_: Exception) { viewModel.recognizedDraft(id, "OCR page 1", "") }
+                                    catch (_: Exception) { viewModel.recognizedDraft(id, ocrLabel, "") }
                                     finally { recognizing = false }
                                 }
-                            }, enabled = !recognizing) { Text(uiText("Recognize source text (page 1)")) }
+                            }, enabled = !recognizing) { Text(stringResource(R.string.desk_ocr_page, cardPage)) }
                             Text(uiText("Local OCR reads Latin script, including Latvian. Cyrillic and handwriting may be unreadable. Review against the source."), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                         if (selectedFile?.mimeType?.startsWith("audio/") == true) {
@@ -1160,7 +1147,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         val selection = state.nodes.filter { it.id in state.selectedNodeIds }
                         val mayContainImages = selection.any { node ->
                             node.refObjectId?.let { ref ->
-                                state.files[ref]?.mimeType?.startsWith("image/") == true ||
+                                state.files[ref]?.isCanvasPhoto() == true ||
                                     state.images[ref]?.type == "IMAGE" ||
                                     state.references.any { it.id.value == ref &&
                                         it.type == com.halo.app.data.notebook.WorkspaceObjectType.NOTE }
@@ -1283,9 +1270,14 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         unavailableReason = R.string.editor_vector_need_one.takeIf { canAct }),
                     "canvas.stacks" to HaloInstrumentAction({ layoutRequest = CanvasLayoutRequest(state.selectedNodeIds, stack = true) },
                         canAct && state.selectedNodeIds.size >= 2, unavailableReason = R.string.editor_canvas_need_pair.takeIf { canAct }),
-                    "canvas.print_sets" to HaloInstrumentAction({ printOpen = true }, canAct && !kidsMode &&
+                    "canvas.print_sets" to HaloInstrumentAction({ printDesk.open = true }, canAct && !kidsMode &&
                         state.saveState == CanvasSaveState.SAVED && canvasPrintFrames(state).isNotEmpty(), selected = printOpen,
                         unavailableReason = if (canvasPrintFrames(state).isEmpty()) R.string.editor_print_need else R.string.editor_saving),
+                    "canvas.copy_page" to HaloInstrumentAction({ selected?.let { pageCopy = PageEdit(it, true) } },
+                        canAct && !kidsMode && selected != null && selected.type == CanvasNodeType.FRAME &&
+                            selected.refObjectId == null && selected.id !in lockedIds && state.selectedNodeIds.size == 1 &&
+                            state.saveState == CanvasSaveState.SAVED,
+                        unavailableReason = R.string.desk_choose_page, selected = pageCopy != null),
                     "canvas.artboards" to HaloInstrumentAction({ artboards = true }, !connecting, selected = artboards),
                     "canvas.minimap" to HaloInstrumentAction({ minimapOpen = true }, state.nodes.isNotEmpty() && !connecting,
                         unavailableReason = R.string.editor_canvas_need_object.takeIf { state.nodes.isEmpty() }),
@@ -1429,7 +1421,6 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                     horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = ::endConnect, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Cancel")) }
                     Button(onClick = {
-                        connectionLabel = ""
                         chooseConnectionLabel = true
                     }, enabled = boardEditingEnabled && connectionFrom != null && connectionTo != null,
                         modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("Done")) }
@@ -1571,12 +1562,24 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                             if (start != null && end != null) drawLine(guideTone, start, end, 2.dp.toPx(),
                                 pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())))
                         }
+                        val factor = 1.dp.toPx() * state.viewportScale
+                        val wires = CanvasLinkPainter(drawContext.canvas.nativeCanvas, appearance.links,
+                            factor.coerceIn(.75.dp.toPx(), 1.35.dp.toPx()), edgeColor.toArgb(), linkPaper, linkInk,
+                            state.viewportScale >= .65f, fontScale)
+                        fun cardBox(node: CanvasNode): android.graphics.RectF {
+                            val c = anchor(node)
+                            val w = node.width * factor / 2
+                            val h = node.height * factor / 2
+                            return android.graphics.RectF(c.x - w, c.y - h, c.x + w, c.y + h)
+                        }
                         for (edge in state.edges) {
                             val from = nodes[edge.fromNodeId] ?: continue
                             val to = nodes[edge.toNodeId] ?: continue
-                            val start = anchor(from); val end = anchor(to)
-                            drawCanvasLink(start, end, edgeColor, appearance.links)
-                            drawCircle(edgeColor, 3.5.dp.toPx(), start); drawCircle(edgeColor, 3.5.dp.toPx(), end)
+                            val first = cardBox(from)
+                            val last = cardBox(to)
+                            if (minOf(first.left, last.left) > size.width || minOf(first.top, last.top) > size.height ||
+                                maxOf(first.right, last.right) < 0 || maxOf(first.bottom, last.bottom) < 0) continue
+                            wires.connect(edge, first, last, from.id in state.selectedNodeIds || to.id in state.selectedNodeIds)
                         }
                     }
                     when {
@@ -1658,7 +1661,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                                     else -> 1.dp
                                 },
                                 color = if (node.type == CanvasNodeType.SHAPE) androidx.compose.ui.graphics.Color.Transparent else canvasCardColor(appearance, node,
-                                    node.refObjectId?.let { it in state.images || state.files[it]?.mimeType?.startsWith("image/") == true } == true),
+                                    node.refObjectId?.let { it in state.images || state.files[it]?.isCanvasVisualSource() == true } == true),
                                 border = if (node.type == CanvasNodeType.SHAPE && !cardSelected) null else BorderStroke(
                                     if (cardSelected) 2.dp else 1.dp,
                                     if (cardSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
@@ -1785,13 +1788,17 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                                         attachment, file, node.text, previewEnabled = node.id in admittedPreviews,
                                         canOpenSource = reference != null,
                                         onSelect = { requestedPreviewId = node.id; viewModel.selectNode(node.id) },
-                                        onOpenSource = { viewModel.openReference(node.id) })
+                                        onOpenSource = { viewModel.openReference(node.id) },
+                                        onShowPage = file?.version?.takeIf {
+                                            file.mimeType == "application/pdf" && boardEditingEnabled && node.id !in lockedIds &&
+                                                state.drawingDraft?.nodeId != node.id
+                                        }?.let { version -> { page -> viewModel.showPdfPage(node, version, page); Unit } })
                                 }
                                 else Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     val reference = state.references.firstOrNull { it.id.value == node.refObjectId }
                                     val localFile = state.files[node.refObjectId]
                                     Text(uiText(when {
-                                        state.images[node.refObjectId] != null || localFile?.mimeType?.startsWith("image/") == true -> "Image"
+                                        state.images[node.refObjectId] != null || localFile?.isCanvasVisualSource() == true && localFile.mimeType != "application/pdf" -> "Image"
                                         localFile?.mimeType?.startsWith("audio/") == true -> "Audio file"
                                         localFile?.mimeType == "application/pdf" -> "PDF document"
                                         else -> reference?.let(::workspaceTypeLabel) ?: "Source unavailable"
@@ -1867,7 +1874,7 @@ fun CanvasEditorScreen(viewModel: CanvasEditorViewModel, focusNodeId: String? = 
                         } else viewModel.focusNode(id)
                     },
                     onOpen = { viewModel.openReference(it) },
-                    onRemove = { viewModel.removeConnection(it) })
+                    onRemove = { viewModel.removeConnection(it) }, onEdit = { revisingLine = it })
             }
             // Editing commands are not actionable while a file, model draft or export
             // is mutating the board. Selection/viewport are preserved on suspension.

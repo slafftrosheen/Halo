@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WorkspaceFileToolsRoute(objectId: String?, savedState: SavedStateHandle, onBack: () -> Unit,
-    onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (String?) -> Unit,
+    onOpenNote: (String) -> Unit, onOpenFile: (String) -> Unit, onOpenStudio: (WorkspaceFileVersion?) -> Unit,
     onStudy: (String) -> Unit, onOpenSheets: (String) -> Unit, onOpenCanvas: (String, String) -> Unit) {
     val model: WorkspaceFileToolsViewModel = viewModel(key = "file-tools", factory = WorkspaceFileToolsViewModel.Factory(Graph.workspaceFileTools, objectId, savedState))
     val state by model.state.collectAsStateWithLifecycle()

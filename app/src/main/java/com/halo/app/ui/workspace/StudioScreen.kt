@@ -148,6 +148,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     var swatches by rememberSaveable { mutableStateOf("") }
     var pendingPigment by remember(projectId) { mutableStateOf<Int?>(null) }
     var lightTarget by remember(projectId) { mutableStateOf<Pair<StudioProject, StudioLayer>?>(null) }
+    var stackTarget by remember(projectId) { mutableStateOf<StackTarget?>(null) }
     var layers by remember(projectId) { mutableStateOf(false) }
     var addingLayer by remember(projectId) { mutableStateOf(false) }
     var removingLayer by remember(projectId) { mutableStateOf<StudioLayerEdit?>(null) }
@@ -168,8 +169,9 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
     var restoring by remember(projectId) { mutableStateOf(false) }
     var importing by remember(projectId) { mutableStateOf(false) }
     var pendingInk by remember(projectId) { mutableStateOf<String?>(null) }
-    var activeInk by remember(projectId) { mutableStateOf<StudioInkSession?>(null) }
-    var inkMode by remember(projectId) { mutableStateOf(InkMode.DRAW) }
+    val activeInk by viewModel.drawing.collectAsStateWithLifecycle()
+    val turningFrame by viewModel.turningFrame.collectAsStateWithLifecycle()
+    var inkMode by rememberSaveable(projectId) { mutableStateOf(InkMode.DRAW) }
     var pickerProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerProjectRevision by rememberSaveable { mutableStateOf<Long?>(null) }
     var importBaseRevision by remember(projectId) { mutableStateOf<Long?>(null) }
@@ -197,16 +199,31 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 cloudApproved = provenance != null, language = null, remoteProvenance = provenance)
         }
     }
-    fun openInk(mode: InkMode, pencil: Boolean = false, preset: StudioPigment? = null, symmetry: StudioSymmetry? = null) {
+    fun openInk(mode: InkMode, pencil: Boolean = false, preset: StudioPigment? = null,
+        symmetry: StudioSymmetry? = null, newLayer: Boolean = false) {
         val current = viewModel.state.value.project ?: return
         if (busy) return
-        val selected = current.session.current.layers.find {
-            it.id == current.session.current.selectedLayerId && it.kind == StudioLayerKind.INK && !it.locked &&
-                (mode != InkMode.DRAW || it.pencil == pencil) && preset == null && (symmetry == null || symmetry == it.symmetry)
+        val page = current.session.current
+        val frame = page.layers.find { it.id == page.selectedLayerId && it.group?.cel != null }
+        if (!newLayer && frame != null && (!frame.inPicture || frame.editLocked || frame.kind != StudioLayerKind.INK)) {
+            if (frame.group?.locked == true) layers = true
+            else stackTarget = StackTarget(current, frame, StudioStackTool.FRAMES)
+            return
+        }
+        val selected = page.layers.find {
+            !newLayer && it.id == page.selectedLayerId && it.kind == StudioLayerKind.INK && !it.editLocked &&
+                (frame != null || (mode != InkMode.DRAW || it.pencil == pencil) && preset == null) &&
+                (symmetry == null || symmetry == it.symmetry)
         }
         if (selected != null) {
             inkMode = mode
-            activeInk = viewModel.startInk(current.revision, selected.id)
+            val session = viewModel.startInk(current.revision, selected.id) ?: return
+            if (frame != null && mode == InkMode.DRAW && (preset != null || pencil != selected.pencil)) {
+                val id = if (pencil) "sketch.hb-pencil" else "ink.brush-pen"
+                val brush = com.halo.app.data.workspace.InkBrushPresets.drawingBrushes().find { it.id == id }
+                val width = preset?.width ?: if (pencil) 1 else 5
+                session.brush.style = brush?.style(preset?.color ?: selected.color, (width * 1000).coerceIn(1200, 80000), 1000)
+            }
         } else if (mode == InkMode.DRAW && current.session.current.layers.size < StudioDocument.MAX_LAYERS) {
             inkMode = mode
             val ratio = current.session.current.width * 1000 / current.session.current.height
@@ -251,7 +268,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         }) },
         selectionIds = listOfNotNull(selectedLayerId),
         helpDescription = stringResource(R.string.zone5_help_studio),
-        guidanceBlocked = exportReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
+        guidanceBlocked = stackTarget != null || exportReview != null || lookDraft != null || discardTarget != null || busy || state.error || state.loading || naming != null || addingLayer || editing != null || importing ||
             background != null || transforms != null || choosingShape || combineRevision != null || projectColors || vectorEditing != null || moveTarget != null || eyedropper != null ||
             fillTarget != null || retouchTarget != null || toneTarget != null || pixelTarget != null || eraseTarget != null || wheelOpen || symmetryOpen || paletteOpen ||
             referenceOpen || lightTarget != null || layers || removingLayer != null || historyOpen || activeInk != null || state.aiReview || state.output != null,
@@ -292,7 +309,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         ) else listOf(
             ShellPageAction("page.studio.add-layer", stringResource(R.string.zone5_add_layer), HaloGlyph.NOTE, !busy) { addingLayer = true },
             ShellPageAction("page.studio.layers", stringResource(R.string.studio_layers), HaloGlyph.NOTE, !busy) { layers = true },
-            ShellPageAction("page.studio.export", stringResource(R.string.studio_export_png), HaloGlyph.FILE, !busy) { reviewExport(StudioOutput.PNG) },
+            ShellPageAction("page.studio.export", uiText("Export project"), HaloGlyph.FILE, !busy) { reviewExport(StudioOutput.PNG) },
             ShellPageAction("page.studio.versions", stringResource(R.string.studio_versions), HaloGlyph.ACTIVITY, !busy, showVersions),
             ShellPageAction("page.studio.rename", uiText("Rename"), HaloGlyph.NOTE, !busy) { nameProject("rename") },
             ShellPageAction("page.studio.save", stringResource(R.string.studio_save), HaloGlyph.NOTE, !busy && project.hasUnsavedChanges) { viewModel.save() },
@@ -322,13 +339,23 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         preferredIds.indexOf(action.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
     }
     BindShellPageActions(pageOwner, if (canvasLibrary) sortedActions else sortedActions + editPage)
+    stackTarget?.let { target ->
+        val fresh = projectId == target.project.id && projectRevision == target.project.revision &&
+            project?.session?.current?.layers?.contains(target.layer) == true
+        StudioStackReview(viewModel.service, target, fresh, busy, { stackTarget = null }) { command ->
+            if (fresh && !busy) {
+                stackTarget = null
+                viewModel.command(target.project.revision, command)
+            }
+        }
+    }
     exportReview?.let { request ->
         val target = request.source
         StudioExportReview(viewModel.service, request, projectId == target.id && projectRevision == target.revision,
-            busy, close = { exportReview = null }) { output ->
+            busy, close = { exportReview = null }) { output, includeHidden, includeSources, proof ->
             exportReview = null
-            if (output.image != null) viewModel.export(output.image, target)
-            else viewModel.exportProject(requireNotNull(output.project), target)
+            if (proof != null) viewModel.publishProof(target, proof)
+            else viewModel.exportProject(requireNotNull(output.project), target, includeHidden, includeSources)
         }
     }
     discardTarget?.let { target ->
@@ -353,6 +380,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             else viewModel.reportError(StudioOperation.IMPORT, StudioFailureReason.CHANGED)
         }
     }
+    val pickLayered = rememberStudioLayerPicker(viewModel, project == null && !canvasLibrary, busy || state.loading)
     var restoreLease by rememberSaveable { mutableStateOf<Long?>(null) }
     var restoreDxf by rememberSaveable { mutableStateOf(false) }
     val restoredTitle = uiText("Restored Studio project")
@@ -373,11 +401,11 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         referencePickOwner = null
         if (uri != null && owner != null) viewModel.importReference(uri, owner, ::pinReference)
     }
-    BackHandler(project != null && lookDraft == null) { if (focused) focused = false else if (!busy) viewModel.closeProject() }
+    BackHandler(project != null && lookDraft == null && activeInk == null) { if (focused) focused = false else if (!busy) viewModel.closeProject() }
     LaunchedEffect(projectRevision, pendingInk, state.error) {
         val id = pendingInk
         if (project != null && id != null && project.session.current.layers.any { it.id == id }) {
-            activeInk = viewModel.startInk(project.revision, id); pendingInk = null
+            viewModel.startInk(project.revision, id); pendingInk = null
         } else if (state.error) pendingInk = null
     }
     LaunchedEffect(restoring, state.busy, state.error) {
@@ -432,14 +460,15 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 StudioRecoveryNotice(state, viewModel::retry, viewModel::dismissError)
                 val document = project.session.current
-                val selectedLayer = document.layers.firstOrNull { it.id == document.selectedLayerId && !it.locked }
+                val selectedLayer = document.layers.firstOrNull { it.id == document.selectedLayerId && !it.editLocked }
                 val selectedInk = selectedLayer?.kind == StudioLayerKind.INK
+                val animatedInk = selectedInk && selectedLayer?.group?.cel != null
                 val selectedBrush = selectedInk && selectedLayer?.pencil == false
                 val canAdd = document.layers.size < StudioDocument.MAX_LAYERS
                 val ready = !busy && pendingInk == null
-                val imageLayer = document.layers.firstOrNull { it.id == document.selectedLayerId && it.kind == StudioLayerKind.IMAGE && it.visible }
-                val hasArtwork = document.background ushr 24 != 0 || document.layers.any { it.visible && it.opacity > 0 }
-                val editablePixels = selectedLayer != null && selectedLayer.visible && selectedLayer.opacity > 0
+                val imageLayer = document.layers.firstOrNull { it.id == document.selectedLayerId && it.kind == StudioLayerKind.IMAGE && it.inPicture && !it.editLocked }
+                val hasArtwork = document.background ushr 24 != 0 || document.layers.any { it.inPicture }
+                val editablePixels = selectedLayer != null && selectedLayer.inPicture
                 StudioDeskHeading(document, focused, { focused = !focused }, ready, pendingPigment,
                     colors = if (colorTools) ({ projectColors = true }) else null,
                     export = { reviewExport(StudioOutput.PNG) })
@@ -455,8 +484,9 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                 StudioWorkbench(viewModel.service, project, !ready, ::draw, { add(StudioLayerKind.TEXT, textName) },
                     { choosingShape = true }, ::pickPicture,
                     { layers = true }, ::openImageTransforms,
-                    { id -> viewModel.command(project.revision, StudioCommand.Select(id)) },
-                    { layer -> editing = StudioLayerEdit(project.revision, layer) }, Modifier.weight(1f),
+                    { id -> viewModel.command(project.revision, document.chooseLayer(id)) },
+                    { layer -> if (layer.group?.locked == true) layers = true else editing = StudioLayerEdit(project.revision, layer) },
+                    Modifier.weight(1f),
                     appearance = appearance, focused = focused, onUndo = { viewModel.edit(project.revision, "undo") },
                     onRedo = { viewModel.edit(project.revision, "redo") },
                     pixelSelection = pixelSelection?.mask, reference = {
@@ -476,10 +506,10 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                         ready && pixelSelection != null, unavailableReason = R.string.editor_studio_need_mask),
                     "studio.magic_wand" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.WAND, pixelSelection) }, ready && hasArtwork),
                     "studio.select_subject" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.SUBJECT, pixelSelection) }, ready && hasArtwork),
-                    "studio.brush" to HaloInstrumentAction(::draw, ready && (canAdd || selectedBrush && pendingPigment == null), working = pendingInk != null),
+                    "studio.brush" to HaloInstrumentAction(::draw, ready && (canAdd || animatedInk || selectedBrush && pendingPigment == null), working = pendingInk != null),
                     "studio.pencil" to HaloInstrumentAction({
                         openInk(InkMode.DRAW, pencil = true, preset = pendingPigment?.let { StudioPigment(it, 1) }); pendingPigment = null
-                    }, ready && (canAdd || selectedInk && selectedLayer?.pencil == true && pendingPigment == null)),
+                    }, ready && (canAdd || animatedInk || selectedInk && selectedLayer?.pencil == true && pendingPigment == null)),
                     "studio.eraser" to HaloInstrumentAction({ openInk(InkMode.ERASE) }, ready && selectedInk),
                     "studio.smudge_blend" to HaloInstrumentAction({ pixelTarget = Triple(project, StudioPixelTool.SMUDGE, pixelSelection) }, ready && editablePixels),
                     "studio.fill" to HaloInstrumentAction({ fillTarget = project }, ready && canAdd),
@@ -491,12 +521,13 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     "studio.transform" to HaloInstrumentAction({ selectedLayer?.let { editing = StudioLayerEdit(project.revision, it, geometryFirst = true) } }, ready && selectedLayer != null),
                     "studio.crop" to HaloInstrumentAction(::openCrop, ready && !document.fixedPoster),
                     "studio.layers_panel" to HaloInstrumentAction({ layers = true }, ready),
+                    "studio.export_copy" to HaloInstrumentAction({ reviewExport(StudioOutput.PNG) }, ready),
                     "studio.symmetry" to HaloInstrumentAction({ symmetryOpen = true }, ready && canAdd),
                     "studio.reference_image" to HaloInstrumentAction({ referenceOpen = true }, ready, selected = pinnedReference != null),
                     "studio.history" to HaloInstrumentAction(showVersions, ready),
                     "studio.quick_palette" to HaloInstrumentAction({ paletteOpen = true }, ready && canAdd),
                     "studio.fix_the_light_halo" to HaloInstrumentAction({ imageLayer?.let { lightTarget = project to it } }, ready && canAdd && imageLayer != null),
-                ) + StudioToneTool.entries.associate { mode ->
+                ) + studioLayerActions(project, ready) { stackTarget = it } + StudioToneTool.entries.associate { mode ->
                     mode.key to HaloInstrumentAction({
                         imageLayer?.let { toneTarget = ToneReview(project, it, mode) }
                     }, ready && imageLayer != null && editablePixels, unavailableReason = R.string.editor_studio_tone_layer)
@@ -548,6 +579,10 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
                     item {
                         if (!shellOwnsOrb) Text(stringResource(R.string.studio_local), style = MaterialTheme.typography.bodyMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = pickLayered, enabled = !busy,
+                                modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.desk_import_layered))
+                            }
                             listOf(false, true).forEach { dxf ->
                                 OutlinedButton(onClick = {
                                     val graph = com.halo.app.di.ManualDependencyGraph
@@ -648,7 +683,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         TextButton({ choosingShape = false; add(StudioLayerKind.RECTANGLE, rectangleName) }, enabled = canAdd) { Text(rectangleName) }
         TextButton({ choosingShape = false; add(StudioLayerKind.ELLIPSE, ellipseName) }, enabled = canAdd) { Text(ellipseName) }
         val selectedShape = project.session.current.layers.firstOrNull {
-            it.id == project.session.current.selectedLayerId && !it.locked &&
+            it.id == project.session.current.selectedLayerId && !it.editLocked &&
                 it.kind in setOf(StudioLayerKind.RECTANGLE, StudioLayerKind.ELLIPSE)
         }
         if (selectedShape != null) TextButton(onClick = {
@@ -678,7 +713,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         else LaunchedEffect(revision) { vectorEditing = null }
     }
     moveTarget?.let { (snapshot, layer) ->
-        StudioMoveDialog(snapshot.session.current, layer, projectId == snapshot.id && projectRevision == snapshot.revision && !busy && !layer.locked,
+        StudioMoveDialog(snapshot.session.current, layer, projectId == snapshot.id && projectRevision == snapshot.revision && !busy && !layer.editLocked,
             onApply = { viewModel.command(snapshot.revision, it); moveTarget = null }, onDismiss = { moveTarget = null })
     }
     eyedropper?.let { snapshot ->
@@ -729,7 +764,7 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
         swatches = studioRecentPigments(swatches, pigment.color)
         pendingPigment = null
         paletteOpen = false
-        openInk(InkMode.DRAW, preset = pigment)
+        openInk(InkMode.DRAW, preset = pigment, newLayer = true)
     }, { paletteOpen = false })
     lightTarget?.let { (snapshot, layer) ->
         StudioLightDialog(viewModel.service, snapshot.session.current, layer, projectRevision == snapshot.revision && !busy,
@@ -779,16 +814,19 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             onPosition = { layer -> layers = false; moveTarget = project to layer },
             onRemove = { layer -> layers = false; removingLayer = StudioLayerEdit(project.revision, layer) },
             undo = { viewModel.edit(project.revision, "undo") },
-            redo = { viewModel.edit(project.revision, "redo") }) {
+            redo = { viewModel.edit(project.revision, "redo") }, service = viewModel.service) {
             StudioDocumentPreview(viewModel.service, project.session.current, Modifier.fillMaxWidth().height(104.dp))
         }
     }
     removingLayer?.let { target ->
         val valid = !busy && projectRevision == target.revision &&
-            project.session.current.layers.any { it == target.layer && !it.locked }
+            project.session.current.layers.any { it == target.layer && !it.editLocked }
         StudioAlertDialog(onDismissRequest = { removingLayer = null },
             title = { Text(stringResource(R.string.studio_remove)) },
-            text = { Text(if (valid) target.layer.name else stringResource(R.string.zone5_document_changed)) },
+            text = { Column {
+                Text(if (valid) target.layer.name else stringResource(R.string.zone5_document_changed))
+                if (valid && target.layer.group != null) Text(stringResource(R.string.desk_frame_remove))
+            } },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.command(target.revision, StudioCommand.Remove(target.layer.id))
@@ -848,19 +886,29 @@ fun StudioScreen(viewModel: StudioViewModel, onBack: () -> Unit, onOpenOutput: (
             }, enabled = valid) { Text(stringResource(R.string.studio_restore)) } },
             dismissButton = { TextButton(onClick = { versionPreview = null }, enabled = !busy) { Text(stringResource(R.string.studio_cancel)) } })
     }
-    state.output?.let { output -> StudioAlertDialog(onDismissRequest = viewModel::dismissOutput,
+    state.output?.let { output ->
+        val layered = StudioProjectFormat.entries.firstOrNull { it.canReopen && it.mime == output.mimeType }
+        StudioAlertDialog(onDismissRequest = viewModel::dismissOutput,
         title = { Text(stringResource(R.string.studio_output_saved)) }, text = { Column { Text(output.displayName); WorkspaceExportButton(output); WorkspaceContinueButton(output.objectId.value, output.version) } },
-        confirmButton = { TextButton(onClick = { viewModel.dismissOutput(); onOpenOutput(output) }) { Text(stringResource(R.string.studio_open_output)) } },
-        dismissButton = { if (output.mimeType in setOf("image/png", "image/jpeg")) TextButton(onClick = {
+        confirmButton = {
+            if (layered != null) FilledTonalButton(onClick = { viewModel.openLayeredCopy(output, layered) }, enabled = !busy) {
+                Text(stringResource(R.string.desk_open_as_project))
+            } else TextButton(onClick = { viewModel.dismissOutput(); onOpenOutput(output) }) {
+                Text(stringResource(R.string.studio_open_output))
+            }
+        },
+        dismissButton = { if (layered != null || output.mimeType in setOf("image/png", "image/jpeg", "application/pdf")) TextButton(onClick = {
             viewModel.dismissOutput(); onInsertOutput(output)
         }) { Text(stringResource(R.string.studio_insert_canvas)) } }) }
-    activeInk?.let { session -> StudioInkDialog(viewModel.service, session, {
-        viewModel.saveInkCopy(session, defaultName); activeInk = null; viewModel.finishInk()
-    }, { activeInk = null; viewModel.finishInk() }, initialMode = inkMode, reference = {
+    activeInk?.let { session -> key(session) { StudioInkDialog(viewModel.service, session, {
+        viewModel.saveInkCopy(session, defaultName)
+    }, { discard -> viewModel.closeDrawing(session, discard) }, initialMode = inkMode, turning = turningFrame || busy,
+        actionFailed = state.failure?.operation in setOf(StudioOperation.COPY, StudioOperation.EDIT),
+        onFrame = { change -> inkMode = InkMode.DRAW; viewModel.turnFrame(session, change) }, reference = {
         if (referenceOnTop) pinnedReference?.let { file ->
             StudioReferenceOverlay(file, referenceOpacity, ::unpinReference, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
-    }) }
+    }) } }
 }
 
 @Composable

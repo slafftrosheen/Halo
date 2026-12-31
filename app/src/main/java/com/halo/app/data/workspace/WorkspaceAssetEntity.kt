@@ -156,6 +156,23 @@ interface WorkspaceAssetDao {
         """
     )
     fun observeAttachments(noteId: String): Flow<List<NoteAttachment>>
+
+    /** Match the first image in each card's attachment order, independent of how many cards
+     * reference that note. File payloads are not included. */
+    @Query("""SELECT a.id, a.noteId, a.assetId, a.position, a.caption,
+        s.type, s.mimeType, s.storageType, s.pathOrUri, s.permissionPersisted, s.displayName, s.bytes,
+        s.width, s.height, s.durationMs
+        FROM note_attachments a INNER JOIN workspace_assets s ON s.id = a.assetId
+        INNER JOIN workspace_objects w ON w.id = a.noteId AND w.lifecycle = 'ACTIVE'
+        WHERE a.noteId IN (SELECT n.refObjectId FROM canvas_nodes n
+            INNER JOIN workspace_objects b ON b.id = n.canvasId AND b.lifecycle = 'ACTIVE'
+            WHERE n.canvasId = :canvasId)
+        AND a.id = (SELECT firstImage.id FROM note_attachments firstImage
+            INNER JOIN workspace_assets src ON src.id = firstImage.assetId AND src.type = 'IMAGE'
+            WHERE firstImage.noteId = a.noteId
+            ORDER BY firstImage.position, firstImage.createdAtEpochMs, firstImage.id LIMIT 1)
+        ORDER BY a.noteId""")
+    fun observeCanvasImages(canvasId: String): Flow<List<NoteAttachment>>
     @Query("""SELECT a.id,a.noteId,a.assetId,a.position,a.caption,s.type,s.mimeType,s.storageType,s.pathOrUri,
         s.permissionPersisted,s.displayName,s.bytes,s.width,s.height,s.durationMs FROM note_attachments a
         INNER JOIN workspace_assets s ON s.id=a.assetId WHERE a.noteId=:noteId AND a.id=:attachmentId""")

@@ -43,6 +43,8 @@ internal class FileVideoSession(val file: WorkspaceFile, authority: () -> (() ->
     val first = mutableIntStateOf(0)
     val last = mutableIntStateOf(Int.MAX_VALUE)
     val mute = mutableStateOf(false)
+    var captions by mutableStateOf<CaptionDesk?>(null)
+    var showingCaptions by mutableStateOf(false)
     val saved = mutableStateOf<Pair<VideoCut, VideoCutResult>?>(null)
 }
 
@@ -117,13 +119,35 @@ internal fun VideoClipReview(session: FileVideoSession, state: WorkspaceFileTool
     var editing by remember { mutableStateOf(false) }
     val playback = remember(file) { LocalVideoPreview(file) }
     val enabled = !state.busy && !stale
-    EditorReview(title, onClose,
+    val desk = session.captions
+    if (desk != null && session.showingCaptions) {
+        VideoCaptionReview(session, desk, state, model, details, range, receipt, playback, enabled, guard, onOpen)
+        return
+    }
+    fun closeReview() {
+        playback.stop()
+        if (desk?.unsaved == true) {
+            desk.opening = null
+            desk.leaving = true
+        } else onClose()
+    }
+    if (desk?.leaving == true) {
+        EditorReview(stringResource(R.string.desk_leave_track), { desk.leaving = false },
+            stringResource(R.string.desk_discard_track), onApply = { desk.opening?.let(onOpen) ?: onClose() }) {
+            Text(stringResource(R.string.desk_leave_hint))
+        }
+        return
+    }
+    EditorReview(title, ::closeReview,
         confirm = if (receipt == null) stringResource(R.string.editor_video_save) else uiText("Open copy"),
         enabled = enabled && !editing && (range.durationMs < duration || mute), busy = state.busy, onApply = {
             playback.stop()
-            if (receipt != null) onOpen(receipt.file) else {
+            if (receipt != null && desk?.unsaved == true) {
+                desk.opening = receipt.file
+                desk.leaving = true
+            } else if (receipt != null) onOpen(receipt.file) else {
                 started = true
-                model.trimVideo(file, cut, guard) { saved = cut to it }
+                model.trimVideo(file, cut, guard) { saved = cut to it; desk?.saved = null }
             }
         }) {
         Text(file.displayName + " · ${details.width} × ${details.height} · ${clipClock(duration)}",
@@ -139,18 +163,27 @@ internal fun VideoClipReview(session: FileVideoSession, state: WorkspaceFileTool
         if (playback.failed) Text(stringResource(R.string.editor_clip_unavailable), color = MaterialTheme.colorScheme.error)
         VideoFrames(file, range, enabled && !editing, guard) { at -> playback.play(at, range.endMs) }
         MediaRangeControls(range, duration, enabled, playback.requested, playback.position,
-            onChange = { first = it.startMs; last = it.endMs; started = false },
+            onChange = { first = it.startMs; last = it.endMs; started = false; desk?.saved = null; desk?.boundary = false },
             onPlay = { playback.play(it, range.endMs) }, onStop = playback::stop,
             minimum = VIDEO_MINIMUM, canPlay = playback.ready, onEditing = { editing = it })
-        if (details.audio) FilterChip(mute, { mute = !mute; started = false }, enabled = enabled,
+        if (details.audio) FilterChip(mute, { mute = !mute; started = false; desk?.saved = null }, enabled = enabled,
             label = { Text(stringResource(R.string.editor_video_mute)) })
         else Text(stringResource(R.string.editor_video_silent))
+        OutlinedButton({
+            playback.stop()
+            if (desk == null) session.captions = CaptionDesk(details.durationMs)
+            session.showingCaptions = true
+            started = false
+        }, Modifier.fillMaxWidth(), enabled = enabled && !editing && range.durationMs >= VIDEO_MINIMUM) {
+            Text(stringResource(R.string.desk_captions))
+        }
+        if (desk?.unsaved == true) Text(stringResource(R.string.desk_track_draft), color = MaterialTheme.colorScheme.primary)
         Text(stringResource(R.string.editor_video_hint), style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Stable
-private class LocalVideoPreview(private val file: WorkspaceFile) {
+internal class LocalVideoPreview(private val file: WorkspaceFile) {
     var player by mutableStateOf<ExoPlayer?>(null)
     var requested by mutableStateOf(false)
     var failed by mutableStateOf(false)
@@ -173,17 +206,33 @@ private class LocalVideoPreview(private val file: WorkspaceFile) {
         } catch (_: Exception) { requested = false; failed = true }
     }
     fun stop() { player?.pause(); requested = false }
+    fun seek(at: Int) {
+        position = at
+        val engine = player ?: return
+        try {
+            stop()
+            engine.setMediaItem(MediaItem.fromUri(file.uri), at.toLong())
+            engine.prepare()
+        } catch (_: Exception) { requested = false; failed = true }
+    }
 }
 
 @Composable
-private fun LocalVideoPlayer(file: WorkspaceFile, details: VideoDetails, playback: LocalVideoPreview,
-    mute: Boolean, enabled: Boolean, guard: () -> Unit) {
+internal fun LocalVideoPlayer(file: WorkspaceFile, details: VideoDetails, playback: LocalVideoPreview,
+    mute: Boolean, enabled: Boolean, guard: () -> Unit, captionText: String? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val texture = remember(context) { TextureView(context) }
     val ratio = details.width.toFloat() / details.height
     Box(Modifier.fillMaxWidth().heightIn(max = 212.dp).background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(factory = { texture }, modifier = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true))
+        if (!captionText.isNullOrBlank()) {
+            Text(captionText, Modifier.align(Alignment.BottomCenter).padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.84f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+                color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
     DisposableEffect(file, owner, enabled, texture) {
         var local: ExoPlayer? = null
@@ -206,7 +255,7 @@ private fun LocalVideoPlayer(file: WorkspaceFile, details: VideoDetails, playbac
                     if (playback.player === player && playbackState == Player.STATE_ENDED) playback.requested = false
                 }
             })
-            player.setMediaItem(MediaItem.fromUri(file.uri))
+            player.setMediaItem(MediaItem.fromUri(file.uri), playback.position.toLong())
             player.prepare()
         } catch (_: Exception) { playback.failed = true }
         val observer = LifecycleEventObserver { _, event ->

@@ -45,6 +45,11 @@ data class StudioLayer(
     val symmetry: StudioSymmetry? = null,
     val vector: StudioVectorGeometry? = null,
     val tone: StudioTone? = null,
+    val group: StudioGroup? = null,
+    val clipTo: String? = null,
+    val perspective: StudioQuad? = null,
+    val archiveIndex: Int? = null,
+    val frameTicks: Int = 1,
 ) {
     fun requireValid() {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,100}")))
@@ -53,6 +58,8 @@ data class StudioLayer(
         require(opacity in 0..1000 && rotation in -360..360)
         require(fontSize in 1..1000 && strokeWidth in 1..100)
         require(text.length <= 2000 && brightness in -1000..1000 && contrast in 0..3000 && saturation in 0..3000)
+        require(frameTicks in 1..48)
+        require(archiveIndex == null || kind == StudioLayerKind.IMAGE && archiveIndex in 0 until StudioDocument.MAX_LAYERS)
         if (kind == StudioLayerKind.IMAGE) {
             requireNotNull(source).let { require(com.halo.app.data.workspace.WorkspaceActionIds.isValid(it.objectId) && it.version.length in 1..200) }
         } else require(source == null && tone == null)
@@ -80,6 +87,7 @@ data class StudioDocument(
         require(layers.size <= MAX_LAYERS && layers.map { it.id }.distinct().size == layers.size)
         require(selectedLayerId == null || layers.any { it.id == selectedLayerId })
         layers.forEach(StudioLayer::requireValid)
+        checkStack()
         if (fixedPoster) {
             require(width == POSTER_WIDTH && height == POSTER_HEIGHT)
             require(recipe.crop == null && !recipe.squareCrop && recipe.quarterTurns % 2 == 0 && recipe.maxEdge >= height)
@@ -145,38 +153,31 @@ sealed interface StudioCommand {
 
 fun StudioDocument.apply(command: StudioCommand): StudioDocument {
     requireValid()
-    fun editable(id: String): StudioLayer = requireNotNull(layers.find { it.id == id }).also { require(!it.locked) }
+    fun editable(id: String): StudioLayer = requireNotNull(layers.find { it.id == id }).also { require(!it.editLocked) }
     val result = when (command) {
+        is StudioStackEdit -> applyStack(command)
         is StudioCommand.Batch -> {
             require(command.commands.size in 1..64 && command.commands.none { it is StudioCommand.Batch })
             command.commands.fold(this) { document, item -> document.apply(item) }
         }
         is StudioCommand.Add -> {
-            require(layers.none { it.id == command.layer.id })
+            require(layers.none { it.id == command.layer.id } && command.layer.group == null && command.layer.clipTo == null)
             copy(layers = layers + command.layer, selectedLayerId = command.layer.id)
         }
         is StudioCommand.Replace -> {
             val existing = requireNotNull(layers.find { it.id == command.layer.id })
             // Unlocking is permitted; locked layers cannot otherwise be edited through another surface.
+            require(existing.group?.locked != true && command.layer.group == existing.group && command.layer.clipTo == existing.clipTo)
             require(!existing.locked || command.layer == existing.copy(locked = false))
             copy(layers = layers.map { if (it.id == command.layer.id) command.layer else it })
         }
-        is StudioCommand.Remove -> {
-            editable(command.layerId)
-            val remaining = layers.filterNot { it.id == command.layerId }
-            copy(layers = remaining, selectedLayerId = selectedLayerId.takeUnless { it == command.layerId })
-        }
-        is StudioCommand.Move -> {
-            val layer = editable(command.layerId)
-            require(command.index in layers.indices)
-            copy(layers = layers.toMutableList().apply { remove(layer); add(command.index, layer) })
-        }
+        is StudioCommand.Remove -> removeLayer(editable(command.layerId))
+        is StudioCommand.Move -> moveIndividual(editable(command.layerId), command.index)
         is StudioCommand.Duplicate -> {
             val source = editable(command.layerId)
             require(layers.size < StudioDocument.MAX_LAYERS && layers.none { it.id == command.resultId })
             val duplicate = source.copy(id = command.resultId, name = command.name ?: "Copy of ${source.name}".take(120))
-            copy(layers = layers.toMutableList().apply { add(layers.indexOf(source) + 1, duplicate) },
-                selectedLayerId = duplicate.id)
+            applyStack(StudioStackEdit.Insert(source.id, duplicate))
         }
         is StudioCommand.Position -> {
             val layer = editable(command.layerId)

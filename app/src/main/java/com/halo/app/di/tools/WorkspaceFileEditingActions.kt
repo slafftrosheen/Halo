@@ -20,6 +20,20 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
     private fun enumeration(values: List<String>) = mapOf("type" to "string", "enum" to values)
     private fun schema(properties: Map<String, Any>, required: List<String> = properties.keys.toList()) =
         mapOf("type" to "object", "properties" to properties, "required" to required, "additionalProperties" to false)
+    private val tableTransfer = mapOf("tableBlockId" to id, "copyRequest" to
+        mapOf("type" to "string", "pattern" to "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))
+    private val videoFields = mapOf("objectId" to id, "version" to version,
+        "startMs" to integer(0, VIDEO_DURATION_LIMIT - 1), "endMs" to integer(VIDEO_MINIMUM, VIDEO_DURATION_LIMIT),
+        "captionFormat" to enumeration(VideoCaptionFormat.entries.map { it.name }),
+        "captionText" to text(CAPTION_LIMIT), "captionId" to id, "captionVersion" to version,
+        "includeBoundary" to mapOf("type" to "boolean"), "shiftMs" to integer(-MAX_CAPTION_SHIFT, MAX_CAPTION_SHIFT),
+        "captionAction" to enumeration(listOf("KEEP", "ADD", "EDIT", "JOIN", "SPLIT")),
+        "cueIndex" to integer(0, 998), "cueStartMs" to integer(0, VIDEO_DURATION_LIMIT - 1),
+        "cueEndMs" to integer(1, VIDEO_DURATION_LIMIT), "cueText" to text(CAPTION_FIELD),
+        "splitMs" to integer(1, VIDEO_DURATION_LIMIT - 1), "splitOffset" to integer(1, CAPTION_FIELD - 1))
+    private val captionHint = " With captionFormat + startMs + endMs (exclusive), use captionText (SRT or WebVTT) OR a local captionId + captionVersion. " +
+        "Use ADD/EDIT with cueStartMs, cueEndMs and cueText. ADD can start empty. EDIT, JOIN next or SPLIT (splitMs + UTF-16 splitOffset) need zero-based cueIndex in time order. " +
+        "shiftMs applies after editing. Crossing lines are excluded unless includeBoundary is true. Times are rebased to the clip."
     private val source = schema(mapOf("objectId" to id, "version" to version))
     private fun sources(min: Int) = mapOf("type" to "array", "minItems" to min, "maxItems" to 6, "items" to source)
     private val format = enumeration(WorkspaceTextFormat.entries.map { it.name })
@@ -45,11 +59,14 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
     override fun definitions() = listOf(
         definition("halo_file_tool_capabilities", "Read actual deterministic file tool states and limits. PDF page images are raster output, never native PDF editing. Office roundtrips are unavailable.", emptyMap()),
         definition("halo_file_tools_open", "Request presentation of local File tools, optionally for an exact active Workspace file/note. Dispatch does not prove rendering or perform an edit.", mapOf("objectId" to id), emptyList()),
-        definition("halo_text_create", "Create a local literal UTF-8 TXT/Markdown/CSV document using the canonical Notebook owner. No provider. CSV values never execute formulas.",
-            mapOf("title" to text(120), "format" to format, "text" to text(200000)), listOf("title", "format")),
+        definition("halo_text_create", "Create a local literal UTF-8 TXT/Markdown/CSV document using the canonical Notebook owner. For a saved Notes table use format CSV, title, noteId, revision, tableBlockId and fresh lowercase UUID copyRequest instead of text. Copies literal cells into a new editable sheet. Do not retry an uncertain create.",
+            mapOf("title" to text(120), "format" to format, "text" to text(200000), "noteId" to id, "revision" to revision) + tableTransfer, listOf("title", "format")),
         definition("halo_text_import", "Create an editable copy from an exact imported UTF-8 TXT/Markdown/CSV version. Pin the source; preserve original bytes and permissions. Unsupported encodings are rejected.", mapOf("objectId" to id, "version" to version)),
         definition("halo_text_get", "Read a bounded chunk of a local literal file document, its exact revision/format and total length. Chunk offsets are UTF-16 code units; truncated output is not the whole document. For CSV set includeRanges=true to read saved address ranges.",
             mapOf("noteId" to id, "offset" to integer(0, 200000), "length" to integer(1, 4000), "includeRanges" to mapOf("type" to "boolean")), listOf("noteId")),
+        definition("halo_sheets_note_preview", "Preview a Sheets selection as an editable Notes table. Provide the exact sheet noteId, revision, title, zero-based ascending absolute rows and inclusive firstColumn/lastColumn. Only listed rows travel. header uses the first selected row as headings, false adds column letters. displayed chooses results instead of formula text. Max 20 columns, 50 body rows. Read offset=nextOffset while hasMore. Keep proof.",
+            SheetNoteOperations.preview, SheetNoteOperations.source.keys.toList()),
+        definition("halo_sheets_note_save", "Create one local note from the reviewed sheet range. Repeat the exact preview inputs with its proof, omitting offset. A matching existing table returns created false. Never retry an uncertain write automatically.", SheetNoteOperations.save),
         definition("halo_sheets_chart", "Preview local numeric chart points from one exact CSV note revision. Pass one zero-based column and 1–40 strictly increasing absolute zero-based row indices. For example B2 and B4 means column 1, rows [1,3]. Only selected cells with supported numeric display values produce points. Clarify unknown sheet, column or rows; never infer from chart prose. No save or export. Optional focusRow highlights one numeric row in this selection and returns its absolute zero-based index. Optional chartTitle and seriesName are display labels only.", SheetReportContract.source + SheetReportContract.focus + SheetReportContract.labels + SheetReportContract.turn + ("chartKind" to SheetReportContract.kind), SheetReportContract.source.keys.toList()),
         definition("halo_sheets_report_status", "Read the existing Notebook report ID/current revision for an original sheet selection and chart kind. Use after an uncertain save even if the sheet has changed. NO_RECEIPT is not permission to retry. Never creates a report.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
         definition("halo_sheets_save_report", "Save the exact chart selection as a paged Notebook chart and CSV table. Requires a verified committed chart review turn; never guess reviewTurnId. Read the sheet revision and preview the selected rows first; ask which rows/column if unclear. Supply BAR or LINE. The owner recomputes values locally. Returns the saved report ID and revision, not an exported chart image or file. Never repeat an uncertain write.", SheetReportContract.source + ("chartKind" to SheetReportContract.kind) + SheetReportContract.turn + SheetReportContract.labels, SheetReportContract.source.keys.toList() + listOf("chartKind", "reviewTurnId")),
@@ -63,15 +80,14 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
             mapOf("noteId" to id, "revision" to revision, "axis" to enumeration(listOf("ROW", "COLUMN")), "index" to integer(0, 999))),
         definition("halo_text_edit", "Edit the exact observed local document revision. replace_range also requires matching expectedText; CSV row/column/cell edits use zero-based indices. Undo/redo refer only to bounded live-session history and also require the exact revision. Stale writes never refresh or replay. CSV split_text appends new columns for exact rows, column, delimiter. name_range and remove_range use exact name, firstRow, lastRow, firstColumn, lastColumn inclusive and save local bookmarks, outside undo.",
             mapOf("noteId" to id, "revision" to revision, "operation" to enumeration(listOf("replace", "replace_range", "set_cell", "insert_row", "add_row", "sort_rows", "insert_column", "split_text", "name_range", "remove_range", "undo", "redo")), "fields" to editFields)),
-        definition("halo_text_export", "Export an exact saved revision to a new managed file. EPUB copies visible text and chapter links without pictures, comments, attachments or layout. Optional bookLanguage defaults to und. PDF uses the saved note page layout, optional page range and explicit includeComments. CSV from a report exports only its identified CSV table; no guessed prose conversion. No external share.",
+        definition("halo_text_export", "Export an exact saved revision to a new managed file. EPUB copies visible text and chapter links without pictures, comments, attachments or layout. Optional bookLanguage defaults to und. PDF uses the saved note page layout, optional page range and explicit includeComments. CSV from a report uses its identified table. To copy a single saved Notes table as literal CSV include tableBlockId and fresh lowercase UUID copyRequest. Never retry an uncertain save. No external share.",
             mapOf("noteId" to id, "revision" to revision, "format" to enumeration(WorkspaceTextFormat.entries.map { it.name } + listOf("PDF", "EPUB")),
                 "bookLanguage" to enumeration(com.halo.app.data.workspace.NoteEpub.languages),
-                "includeComments" to mapOf("type" to "boolean"), "firstPage" to integer(1,300), "lastPage" to integer(1,300)), listOf("noteId", "revision", "format")),
-        definition("halo_video_info", "Read duration, visible dimensions and audio presence of one exact local Halo video. For a linked source, ask the user to prepare a local copy in Files first. No playback.",
-            mapOf("objectId" to id, "version" to version)),
-        definition("halo_video_trim", "Save a separate MP4 of an exact local video after checking halo_video_info. Times in milliseconds, exclusive end, at least 500 ms. Mute removes audio. This is a new local copy only. Do not retry an uncertain save.",
-            mapOf("objectId" to id, "version" to version, "startMs" to integer(0, VIDEO_DURATION_LIMIT - 1),
-                "endMs" to integer(VIDEO_MINIMUM, VIDEO_DURATION_LIMIT), "mute" to mapOf("type" to "boolean"))),
+                "includeComments" to mapOf("type" to "boolean"), "firstPage" to integer(1,300), "lastPage" to integer(1,300)) + tableTransfer, listOf("noteId", "revision", "format")),
+        definition("halo_video_info", "Read exact local video duration, dimensions and audio. No playback. Use Files to prepare linked video. Optional caption preview." + captionHint,
+            videoFields, listOf("objectId", "version")),
+        definition("halo_video_trim", "After halo_video_info, save a new local MP4, min 500 ms. Mute removes audio. With captionFormat, set mute=false to save ONLY a separate subtitle file. Do not retry an uncertain save." + captionHint,
+            videoFields + ("mute" to mapOf("type" to "boolean")), listOf("objectId", "version", "startMs", "endMs", "mute")),
         definition("halo_image_transform", "Transform/convert an exact image into a new local PNG/JPEG. Original is retained. Crop coordinates use thousandths and cannot combine with squareCrop. Light, colour, warmth and contrast range from -100 to 100. Tilt in tenths of a degree straightens with automatic zoom.",
             mapOf("objectId" to id, "version" to version, "recipe" to recipe)),
         definition("halo_image_batch", "Serially transform 1–6 exact images. Creates a durable Notebook receipt before processing; each output and receipt item commit together. Partial/cancelled work is never automatically replayed.",
@@ -114,10 +130,19 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
         try {
             val local = kotlinx.coroutines.currentCoroutineContext()[RunToolScope]?.targetIsLocal != false &&
                 com.halo.sdk.provider.RemoteDispatchContext.provenance.get() == null
-            if (toolCall.functionName in setOf("halo_text_import", "halo_video_info", "halo_video_trim", "halo_pdf_page_copy") && !permitsSheet(id("objectId"), local))
+            if (toolCall.functionName in setOf("halo_text_import", "halo_video_info", "halo_video_trim", "halo_pdf_page_info", "halo_pdf_page_copy") && !permitsSheet(id("objectId"), local))
                 return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
             if (toolCall.functionName in setOf("halo_text_get", "halo_sheets_analyze", "halo_text_export") && !permitsSheet(id("noteId"), local))
                 return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
+            if ("captionFormat" in args && toolCall.functionName in setOf("halo_video_info", "halo_video_trim")) {
+                if ("captionId" in args && !permitsSheet(id("captionId"), local))
+                    return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName, "Caption access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
+                val save = toolCall.functionName == "halo_video_trim"
+                val result = VideoCaptionOperations(tools.media.video, permitsSheet, ::exactInteger)
+                    .apply(source(), args, save, local, ::file)
+                return if (!save) success(result) else ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                    result.toString(), com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
+            }
             return when (toolCall.functionName) {
                 "halo_file_tool_capabilities" -> { exact(emptySet()); success(JSONObject().put("capabilities", JSONArray().apply {
                     WorkspaceFileToolCatalog.capabilities.forEach { put(JSONObject().put("id", it.id).put("state", it.state.name).put("limits", it.limits)) }
@@ -127,7 +152,21 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                     ToolExecutionResult.Success(toolCall.id, toolCall.functionName, JSONObject().put("requestId", request.id).put("state", "DISPATCHED").toString(),
                         com.halo.runtime.cognition.agent.ActionTruth.DISPATCHED)
                 }
-                "halo_text_create" -> { exact(setOf("title", "format"), setOf("text")); success(document(tools.text.create(string("title"), WorkspaceTextFormat.valueOf(string("format")), if ("text" in args) string("text") else ""))) }
+                "halo_text_create" -> if ("tableBlockId" in args) {
+                    exact(setOf("title", "format", "noteId", "revision", "tableBlockId", "copyRequest"))
+                    require(string("format") == "CSV")
+                    val note = id("noteId")
+                    if (!permitsSheet(note, local)) return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                        "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
+                    val saved = tools.text.createTableSheet(note, number("revision").toLong(), id("tableBlockId"),
+                        string("title"), string("copyRequest")) { check(permitsSheet(note, local)) }
+                    ToolExecutionResult.Success(toolCall.id, toolCall.functionName,
+                        document(saved).toString(), com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
+                } else {
+                    exact(setOf("title", "format"), setOf("text"))
+                    success(document(tools.text.create(string("title"), WorkspaceTextFormat.valueOf(string("format")),
+                        if ("text" in args) string("text") else "")))
+                }
                 "halo_text_import" -> { exact(setOf("objectId", "version")); success(document(tools.text.import(id("objectId"), string("version")))) }
                 "halo_text_get" -> {
                     exact(setOf("noteId"), setOf("offset", "length", "includeRanges")); val current = requireNotNull(tools.text.get(id("noteId")))
@@ -139,6 +178,17 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                         result.put("ranges", JSONArray(tools.text.sheetBookmarks(current.id).map { it.json() }))
                     }
                     success(result.put("offset", offset).put("text", current.text.substring(offset, end)).put("totalChars", current.text.length).put("hasMore", end < current.text.length))
+                }
+                "halo_sheets_note_preview", "halo_sheets_note_save" -> {
+                    val write = toolCall.functionName == "halo_sheets_note_save"
+                    if (!permitsSheet(id("noteId"), local)) return ToolExecutionResult.Rejected(toolCall.id, toolCall.functionName,
+                        "Source access is unavailable.", ToolRejectionKind.PERMISSION_REQUIRED)
+                    val value = SheetNoteOperations.apply(tools.text, args, write, ::exactInteger) {
+                        check(permitsSheet(it, local))
+                    }
+                    if (write) ToolExecutionResult.Success(toolCall.id, toolCall.functionName, value.toString(),
+                        com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
+                    else success(value)
                 }
                 "halo_sheets_chart", "halo_sheets_save_report", "halo_sheets_report_status" -> {
                     val save = toolCall.functionName == "halo_sheets_save_report"
@@ -254,6 +304,12 @@ class WorkspaceFileEditingActions(private val tools: WorkspaceFileTools,
                         exact(required, setOf("bookLanguage"))
                         tools.text.exportReadingCopy(id("noteId"), number("revision").toLong(),
                             if ("bookLanguage" in args) string("bookLanguage") else "und")
+                    } else if ("tableBlockId" in args) {
+                        exact(required + setOf("tableBlockId", "copyRequest"))
+                        require(string("format") == "CSV")
+                        val note = id("noteId")
+                        tools.text.exportTable(note, number("revision").toLong(), id("tableBlockId"),
+                            string("copyRequest")) { check(permitsSheet(note, local)) }
                     } else { exact(required); tools.text.exportNote(id("noteId"), number("revision").toLong(), WorkspaceTextFormat.valueOf(string("format"))) }
                     ToolExecutionResult.Success(toolCall.id, toolCall.functionName, file(exported).toString(), com.halo.runtime.cognition.agent.ActionTruth.CONFIRMED)
                 }

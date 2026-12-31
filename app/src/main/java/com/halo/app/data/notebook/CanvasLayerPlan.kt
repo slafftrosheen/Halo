@@ -69,6 +69,38 @@ internal class CanvasLayerPlan private constructor(
     }
 
     companion object {
+        /** The slide list, board stack and PDF chooser share one persistent frame order. Assign only
+         * frame slots and never cross a locked frame or a locked group between two frames. */
+        fun frameOrder(nodes: List<CanvasNode>, edges: List<CanvasEdge>, ids: List<String>): CanvasLayerPlan? {
+            val band = nodes.filter { it.type.isCanvasContainer() }.sortedBy { it.zIndex }
+            val frames = band.filter { it.type == CanvasNodeType.FRAME }
+            if (ids.size != frames.size || ids.toSet() != frames.mapTo(hashSetOf()) { it.id }) return null
+            val lookup = frames.associateBy { it.id }
+            val fixed = canvasLockedIds(nodes, edges)
+            val runs = mutableMapOf<String, Int>()
+            var run = 0
+            for (item in band) {
+                if (item.id in fixed) run++
+                runs[item.id] = run
+                if (item.id in fixed) run++
+            }
+            val changed = linkedSetOf<String>()
+            var index = 0
+            val target = band.map { slot ->
+                if (slot.type != CanvasNodeType.FRAME) slot
+                else {
+                    val next = lookup.getValue(ids[index++])
+                    if (next != slot) {
+                        if (runs[slot.id] != runs[next.id]) return null
+                        changed += next.id
+                    }
+                    next
+                }
+            }
+            return CanvasLayerPlan(nodes.toList(), edges.toList(), changed, fixed, band, target)
+                .takeIf { it.targets() != null }
+        }
+
         fun start(nodes: List<CanvasNode>, edges: List<CanvasEdge>, ids: Set<String>): CanvasLayerPlan? {
             if (ids.isEmpty()) return null
             val chosen = nodes.filter { it.id in ids }

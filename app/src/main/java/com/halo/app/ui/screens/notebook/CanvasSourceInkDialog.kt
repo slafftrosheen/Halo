@@ -27,6 +27,9 @@ import com.halo.app.R
 import com.halo.app.data.notebook.CanvasDrawingDraft
 import com.halo.app.data.notebook.CanvasFileMarkupCodec
 import com.halo.app.data.workspace.WorkspaceFile
+import com.halo.app.data.studio.studioProjectType
+import com.halo.app.di.ManualDependencyGraph as Graph
+import com.halo.app.ui.workspace.verifyStudioImport
 import com.halo.app.language.uiText
 import com.halo.sdk.runtime.ink.InkCodec
 import com.halo.app.ui.workspace.withWorkspacePreviewDecode
@@ -42,6 +45,12 @@ internal suspend fun renderInkPage(context: Context, file: WorkspaceFile, index:
         val result = withWorkspacePreviewDecode {
             withContext(Dispatchers.IO) {
                 when {
+                    file.studioProjectType() != null -> {
+                        val lease = Graph.kidsPreferences.adultActionRevision()
+                        val plate = Graph.studioService.inspectArtwork(file, firstOnly = true, maxEdge = limit) { verifyStudioImport(lease) }
+                        owned = plate.image
+                        InkPage(plate.image, 1)
+                    }
                     file.mimeType == "application/pdf" -> context.contentResolver.openFileDescriptor(file.uri, "r")?.use { descriptor ->
                         PdfRenderer(descriptor).use { renderer ->
                             if (index !in 1..renderer.pageCount) return@withContext null
@@ -96,9 +105,10 @@ internal fun CanvasSourceInkDialog(
     val context = LocalContext.current
     val stale = problem == R.string.editor_mark_source_changed
     val sourceRecovery = recovery?.takeIf { it.matchesSource(it.nodeId, "annotation", markup, file.version) }
+    val brushes = remember(file.objectId, file.version) { InkBrushSelection() }
     val base = remember(markup) { CanvasFileMarkupCodec.decode(markup) }
     val readable = !markup.startsWith("halo-markup:") || base.title != markup
-    var page by remember(file.uri.toString()) { mutableIntStateOf(if (file.mimeType == "application/pdf") (sourceRecovery?.page ?: 1).coerceIn(1, 9999) else 1) }
+    var page by remember(file.uri.toString()) { mutableIntStateOf(if (file.mimeType == "application/pdf") (sourceRecovery?.page ?: base.displayPage).coerceIn(1, 9999) else 1) }
     val pending = remember(file.uri.toString(), markup) { mutableStateMapOf<Int, String>().apply { putAll(sourceRecovery?.pages.orEmpty()) } }
     val validRecovery = pending.size <= CanvasFileMarkupCodec.MAX_PAGES && pending.all { (index, value) ->
         index in 1..9999 && InkCodec.decode(value) != null
@@ -155,7 +165,8 @@ internal fun CanvasSourceInkDialog(
             if (error) Text(uiText("Preview unavailable"), color = MaterialTheme.colorScheme.error)
             if (currentPage == null && !error) CircularProgressIndicator()
             currentPage?.takeIf { readable && validRecovery }?.let { image ->
-                CanvasInkSurface(originalPage, background = image.bitmap.asImageBitmap(), readOnly = saving || stale, onChanged = { encoded ->
+                CanvasInkSurface(originalPage, background = image.bitmap.asImageBitmap(), readOnly = saving || stale,
+                    showBrushes = true, brushChoice = brushes, onChanged = { encoded ->
                     val doc = requireNotNull(InkCodec.decode(encoded))
                     val updates = pending.toMap() + (page to if (doc.strokes.isEmpty()) "" else encoded)
                     // Verify both aggregate envelopes before accepting this whole edit.
@@ -187,22 +198,24 @@ internal fun CanvasSourceInkDialog(
 /** Lightweight first-page thumbnail with the same source/page-coordinate ink overlay. */
 @Composable
 internal fun CanvasAnnotatedFilePreview(file: WorkspaceFile, encoded: String, modifier: Modifier = Modifier,
-    page: Int = 1, maxDimension: Int = 512, onPageCount: (Int) -> Unit = {}, onAspectRatio: (Float) -> Unit = {}) {
+    page: Int? = null, maxDimension: Int = 512, onPageCount: (Int) -> Unit = {}, onAspectRatio: (Float) -> Unit = {}) {
+    val markup = remember(encoded) { CanvasFileMarkupCodec.decode(encoded) }
+    val shown = page ?: if (file.mimeType == "application/pdf") markup.displayPage else 1
     val context = LocalContext.current
-    var loading by remember(file.uri.toString(), file.version, page, maxDimension) { mutableStateOf(true) }
-    var retry by remember(file.uri.toString(), file.version, page, maxDimension) { mutableIntStateOf(0) }
-    val rendered by key(file.uri.toString(), file.version, page, maxDimension, retry) { produceState<InkPage?>(null) {
+    var loading by remember(file.uri.toString(), file.version, shown, maxDimension) { mutableStateOf(true) }
+    var retry by remember(file.uri.toString(), file.version, shown, maxDimension) { mutableIntStateOf(0) }
+    val rendered by key(file.uri.toString(), file.version, shown, maxDimension, retry) { produceState<InkPage?>(null) {
         loading = true
         value = null
-        try { value = renderInkPage(context, file, page, maxDimension) }
+        try { value = renderInkPage(context, file, shown, maxDimension) }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { value = null }
+        catch (_: OutOfMemoryError) { value = null }
         finally { loading = false }
     } }
-    val previewBitmap = rendered?.bitmap
     // Published pixels are collected only after retained rendering references end.
     LaunchedEffect(rendered) { rendered?.let { onPageCount(it.count); onAspectRatio(it.bitmap.width.toFloat() / it.bitmap.height) } }
-    val strokes = remember(encoded, page) { CanvasFileMarkupCodec.decode(encoded).pages[page].orEmpty() }
+    val strokes = markup.pages[shown].orEmpty()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         rendered?.let { image ->
             val aspect = image.bitmap.width.toFloat() / image.bitmap.height

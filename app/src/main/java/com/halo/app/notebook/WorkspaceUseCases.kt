@@ -62,6 +62,7 @@ class WorkspaceUseCases(
         }
     }
 
+    internal fun observeCanvasFiles(canvasId: String): Flow<List<WorkspaceFile>> = files.observeCanvasFiles(canvasId)
     fun observeFile(id: String): Flow<WorkspaceFile?> = files.observeFile(WorkspaceObjectId(id))
     suspend fun getFile(id: String): WorkspaceFile? = files.getFile(WorkspaceObjectId(id))
     suspend fun keepLocalCopy(id: String): WorkspaceFile = files.keepLocalCopy(WorkspaceObjectId(id))

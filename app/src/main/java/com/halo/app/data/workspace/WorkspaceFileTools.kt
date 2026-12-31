@@ -1,5 +1,7 @@
 package com.halo.app.data.workspace
 
+import com.halo.app.data.studio.studioProjectType
+
 import androidx.room.withTransaction
 import com.halo.app.data.AppDatabase
 import com.halo.app.data.notebook.*
@@ -53,7 +55,7 @@ class WorkspaceFileTools(private val database: AppDatabase, val text: WorkspaceT
         if (selected.kind == WorkspaceFileToolsKind.FILE &&
             (selected.mimeType?.startsWith("image/") == true || selected.mimeType == "application/pdf")) {
             val file = requireNotNull(files.getFile(WorkspaceObjectId(id)))
-            if (file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL))
+            if (file.studioProjectType() == null && file.availability in setOf(WorkspaceFileAvailability.AVAILABLE, WorkspaceFileAvailability.OWNED_LOCAL))
                 versions.pin(WorkspaceFileVersion(id, selected.version))
         }
     }
@@ -66,6 +68,8 @@ class WorkspaceFileTools(private val database: AppDatabase, val text: WorkspaceT
         require(source.version == expectedVersion)
         val canvas = requireNotNull(canvases.observe(canvasId).first())
         val x = canvas.nodes.maxOfOrNull { it.x.toDouble() + it.width }?.plus(24.0)?.coerceIn(-100_000.0, 100_000.0)?.toFloat() ?: 0f
-        canvases.addReference(canvasId, sourceId, x, 0f, image = source.mimeType?.startsWith("image/") == true, expectedCanvasVersion = expectedCanvasVersion)
+        val isImage = source.mimeType?.startsWith("image/") == true &&
+            requireNotNull(files.getFile(WorkspaceObjectId(sourceId))).studioProjectType() == null
+        canvases.addReference(canvasId, sourceId, x, 0f, image = isImage, expectedCanvasVersion = expectedCanvasVersion)
     }
 }

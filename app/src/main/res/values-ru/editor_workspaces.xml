@@ -285,10 +285,10 @@
     <string name="editor_vector_need_pair">Выберите две незаблокированные простые фигуры.</string>
     <string name="editor_vector_need_one">Выберите один незаблокированный объект.</string>
     <string name="editor_print">Наборы для печати</string>
-    <string name="editor_print_need">Сначала добавьте рамку на холст. Связанные проекты экспортируются в Студии.</string>
+    <string name="editor_print_need">Добавьте рамку или свяжите плакат из Студии.</string>
     <string name="editor_print_pick">Выберите до %1$d рамок в порядке печати. Карточки останутся на месте.</string>
     <string name="editor_print_info">Одна страница на рамку. Входят карточки с центром внутри рамки. Текст ограничен карточкой. Для заметок виден заголовок. Комментарии и закладки не печатаются.</string>
-    <string name="editor_print_images">Добавить локальные изображения и первые страницы PDF</string>
+    <string name="editor_print_images">Добавить локальные изображения и страницы PDF с карточек</string>
     <string name="editor_print_linked">Файлы только с названием — %1$d. Закрепите локальную копию для просмотра.</string>
     <string name="editor_print_lines">Показать связи</string>
     <string name="editor_print_prepare">Просмотреть PDF</string>

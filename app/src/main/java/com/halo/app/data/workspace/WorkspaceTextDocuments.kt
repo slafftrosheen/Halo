@@ -28,8 +28,7 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
     private val files: WorkspaceFileRepository, private val workspace: WorkspaceRepository,
     private val sheetPolicy: WorkspaceMediaAiPolicy? = null) {
     private fun protectCopy(source: String, target: String) {
-        sheetPolicy?.setAccess(target, if (sheetPolicy.access(source) == WorkspaceAiAccess.EXCLUDE_FROM_AI)
-            WorkspaceAiAccess.EXCLUDE_FROM_AI else WorkspaceAiAccess.LOCAL_ONLY)
+        sheetPolicy?.protectCopy(target, listOf(source))
     }
     internal val sheetReports = WorkspaceSheetReports(database, this, notes, sheetPolicy)
     private val versions = WorkspaceFileVersions(files, workspace)
@@ -266,6 +265,91 @@ class WorkspaceTextDocuments(private val context: Context, private val database:
                 .put("projection", true).put("tableBlockId", table?.id).toString(), published = { protectCopy(id, it.objectId.value) }) {
             val current = requireNotNull(documents.load(id))
             require(current.lifecycle == WorkspaceLifecycle.ACTIVE && current.revision == expectedRevision)
+        }
+    }
+
+    internal suspend fun previewRangeNote(selection: SheetNoteSelection): SheetNoteTransfer {
+        val sheet = current(selection.noteId, selection.revision)
+        require(sheet.format == WorkspaceTextFormat.CSV && sheet.document.lifecycle == WorkspaceLifecycle.ACTIVE)
+        return withContext(Dispatchers.Default) { selection.project(WorkspaceCsv.parse(sheet.text)) }
+    }
+
+    /** One exact proof produces one new note. A lost receipt may be recovered without overwriting
+     * an edited note, disclosing a private output, or writing the table a second time. */
+    internal suspend fun saveRangeNote(selection: SheetNoteSelection, proof: String, access: suspend (String) -> Unit):
+        SheetNoteReceipt {
+        access(selection.noteId)
+        val transfer = previewRangeNote(selection)
+        require(transfer.proof == proof)
+        return database.withTransaction {
+            access(selection.noteId)
+            val source = current(selection.noteId, selection.revision)
+            require(source.format == WorkspaceTextFormat.CSV && source.document.lifecycle == WorkspaceLifecycle.ACTIVE)
+            val past = database.workspaceContextDao().handoffResults("%\"sheetRangeProof\":\"$proof\"%")
+            if (past.isNotEmpty()) {
+                val match = past.single()
+                check(match.sourceId == selection.noteId && match.revision == selection.revision.toString())
+                access(match.objectId)
+                val previous = requireNotNull(documents.load(match.objectId))
+                val blockId = JSONObject(match.metadata).getString("tableBlockId")
+                check(previous.lifecycle == WorkspaceLifecycle.ACTIVE &&
+                    previous.blocks.singleOrNull { it.id == blockId }?.editableTable() == transfer.table)
+                access(selection.noteId)
+                return@withTransaction SheetNoteReceipt(previous.noteId, previous.revision, blockId, false)
+            }
+            val note = notes.createNote(title = selection.title)
+            val block = NoteBlock(UUID.randomUUID().toString(), 0, NoteBlockType.PARAGRAPH, transfer.table.markdown)
+            check(documents.commit(note.id, 1, listOf(block), selection.title) is CommitOutcome.Committed)
+            val saved = requireNotNull(documents.load(note.id))
+            check(saved.lifecycle == WorkspaceLifecycle.ACTIVE && saved.blocks.single().id == block.id &&
+                saved.blocks.single().editableTable() == transfer.table)
+            protectCopy(selection.noteId, note.id)
+            database.workspaceContextDao().provenance(ObjectProvenance(note.id, selection.noteId,
+                selection.revision.toString(), transfer.metadata(block.id)))
+            access(selection.noteId)
+            SheetNoteReceipt(saved.noteId, saved.revision, block.id, true)
+        }
+    }
+
+    private suspend fun tableSource(id: String, revision: Long, blockId: String, request: String): Pair<NotebookDocument, NoteTableTransfer> {
+        require(UUID.fromString(request).toString() == request && WorkspaceActionIds.isValid(blockId))
+        val document = requireNotNull(documents.load(id))
+        require(document.lifecycle == WorkspaceLifecycle.ACTIVE && document.revision == revision && adapt(document) == null)
+        val table = requireNotNull(document.blocks.single { it.id == blockId }.editableTable())
+        val transfer = NoteTableTransfer.from(table)
+        require(transfer.rows.any { row -> row.any { it.isNotBlank() } })
+        return document to transfer
+    }
+
+    private suspend fun newTableRequest(request: String) {
+        check(database.workspaceContextDao().handoffResults("%\"noteTableRequest\":\"$request\"%").isEmpty())
+    }
+
+    internal suspend fun createTableSheet(id: String, revision: Long, blockId: String, title: String, request: String,
+        access: suspend () -> Unit): WorkspaceTextDocument = database.withTransaction {
+        access()
+        val (_, table) = tableSource(id, revision, blockId, request)
+        newTableRequest(request)
+        val sheet = create(title, WorkspaceTextFormat.CSV, table.csv)
+        check(sheet.text == table.csv)
+        protectCopy(id, sheet.id)
+        database.workspaceContextDao().provenance(ObjectProvenance(sheet.id, id, revision.toString(),
+            table.metadata(blockId, request, true)))
+        access()
+        sheet
+    }
+
+    internal suspend fun exportTable(id: String, revision: Long, blockId: String, request: String,
+        access: suspend () -> Unit): WorkspaceFile {
+        access()
+        val (document, table) = tableSource(id, revision, blockId, request)
+        val name = document.title.take(96).trimEnd().ifBlank { "Halo" } + ".csv"
+        return files.createManagedFile(name, WorkspaceTextFormat.CSV.mime, WorkspaceTextEncoding.encode(table.csv),
+            id, revision.toString(), table.metadata(blockId, request, false),
+            published = { protectCopy(id, it.objectId.value); access() }) {
+            access()
+            newTableRequest(request)
+            check(documents.load(id) == document)
         }
     }
 

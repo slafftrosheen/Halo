@@ -20,6 +20,8 @@ import com.halo.app.data.studio.StudioDocument
 import com.halo.app.data.studio.StudioLayer
 import com.halo.app.data.studio.StudioService
 import com.halo.app.data.studio.apply
+import com.halo.app.data.studio.isolated
+import com.halo.app.data.studio.StudioStackEdit
 import com.halo.app.language.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +38,7 @@ internal fun StudioLightDialog(service: StudioService, document: StudioDocument,
     val layerName = uiText("Light correction")
     val correction by produceState<Int?>(null, service, document, layer) {
         try {
-            val standalone = document.copy(background = 0, layers = listOf(layer), selectedLayerId = layer.id)
+            val standalone = document.isolated(layer)
             val bitmap = service.previewDocument(standalone)
             value = withContext(Dispatchers.Default) {
                 try {
@@ -68,7 +70,7 @@ internal fun StudioLightDialog(service: StudioService, document: StudioDocument,
             brightness = (layer.brightness + estimate * strength).roundToInt().coerceIn(-1000, 1000),
             contrast = (layer.contrast + 160 * strength).roundToInt().coerceIn(0, 3000),
             saturation = (layer.saturation + 80 * strength).roundToInt().coerceIn(0, 3000))
-        StudioCommand.Batch(listOf(StudioCommand.Add(copy), StudioCommand.Move(copy.id, document.layers.indexOf(layer) + 1)))
+        StudioStackEdit.Insert(layer.id, copy)
     }
     StudioAlertDialog(onDismissRequest = onDismiss, title = { Text(uiText("Fix the light")) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

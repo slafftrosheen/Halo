@@ -1493,7 +1493,8 @@ fun AppShell(
                         onBack = { navController.popBackStack() },
                         onOpenNote = { id -> navigateSafely("notebook/note/${android.net.Uri.encode(id)}") },
                         onOpenFile = { id -> navigateSafely("notebook/file/${android.net.Uri.encode(id)}") },
-                        onOpenStudio = { id -> navigateSafely(if (id == null) "studio" else "studio?sourceId=${android.net.Uri.encode(id)}") },
+                        onOpenStudio = { source -> navigateSafely(if (source == null) "studio" else
+                            "studio?sourceId=${android.net.Uri.encode(source.objectId)}&sourceVersion=${android.net.Uri.encode(source.version)}") },
                         onStudy = { id -> navigateSafely("study?captureSource=${android.net.Uri.encode(id)}") },
                         onOpenCanvas = { id, node -> navigateSafely("notebook/canvas/${android.net.Uri.encode(id)}?nodeId=${android.net.Uri.encode(node)}") })
                 }

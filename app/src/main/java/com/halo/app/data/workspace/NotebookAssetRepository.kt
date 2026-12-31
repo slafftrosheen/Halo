@@ -74,6 +74,9 @@ class NotebookAssetRepository(
     fun observe(noteId: String): Flow<List<NoteAttachment>> =
         database.workspaceAssetDao().observeAttachments(noteId)
 
+    internal fun observeCanvasImages(canvasId: String): Flow<List<NoteAttachment>> =
+        database.workspaceAssetDao().observeCanvasImages(canvasId)
+
     /** Lists image metadata for explicit local-search selection; it never opens the asset. */
     fun observeImageAttachments(): Flow<List<NoteAttachment>> =
         database.workspaceAssetDao().observeImageAttachments()

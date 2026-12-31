@@ -1,15 +1,10 @@
 package com.halo.app.ui.screens.notebook
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,56 +111,4 @@ private fun RowScope.Coordinate(value: String, label: String, change: (String) -
     OutlinedTextField(value, { if (it.length <= 14 && it.all { c -> c.isDigit() || c in "-., " }) change(it.trim()) },
         Modifier.weight(1f), label = { Text(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (label == "X" || label == "Y") KeyboardType.Text else KeyboardType.Decimal))
-}
-
-@Composable
-internal fun CanvasArtboards(state: CanvasEditorUiState, close: () -> Unit, add: () -> Unit, print: () -> Unit, open: (String, Boolean) -> Unit) {
-    val frames = remember(state.nodes) { state.nodes.filter { it.type == CanvasNodeType.FRAME }.sortedBy { it.zIndex } }
-    val colors = MaterialTheme.colorScheme
-    EditorReview(stringResource(R.string.editor_artboards), close) {
-        if (frames.isEmpty()) Text(stringResource(R.string.editor_no_frames))
-        EditorStrip {
-            FilledTonalButton(onClick = add, enabled = state.canEditBoard()) { Text(stringResource(R.string.editor_add_frame)) }
-            OutlinedButton(onClick = print, enabled = state.canEditBoard() && canvasPrintFrames(state).isNotEmpty()) {
-                Text(stringResource(R.string.editor_print))
-            }
-        }
-        for ((i, frame) in frames.withIndex()) key(frame.id) {
-            val cards = remember(state.nodes, frame) {
-                state.nodes.filter { !it.type.isCanvasContainer() && frame.containsCenter(it) }.sortedBy { it.zIndex }
-            }
-            Surface(shape = MaterialTheme.shapes.large,
-                color = if (state.selectedNodeId == frame.id) colors.secondaryContainer else colors.surfaceContainerHigh) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Canvas(Modifier.size(84.dp, 66.dp)) {
-                            val scale = minOf(size.width / frame.width, size.height / frame.height)
-                            val w = frame.width * scale
-                            val h = frame.height * scale
-                            val left = (size.width - w) / 2f
-                            val top = (size.height - h) / 2f
-                            drawRect(colors.surface, Offset(left, top), Size(w, h))
-                            clipRect(left, top, left + w, top + h) {
-                                cards.forEach { card ->
-                                    drawRect(if (card.type == CanvasNodeType.IMAGE) colors.tertiary else colors.primary,
-                                        Offset(left + (card.x - frame.x) * scale, top + (card.y - frame.y) * scale),
-                                        Size(card.width * scale, card.height * scale))
-                                }
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("${i + 1}  " + canvasNodeLabel(frame), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium)
-                            Text("${frame.width.boardNumber()} × ${frame.height.boardNumber()}  ·  " +
-                                stringResource(R.string.editor_cards, cards.size), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    EditorStrip {
-                        TextButton({ open(frame.id, false) }) { Text(stringResource(R.string.editor_focus_selection)) }
-                        TextButton({ open(frame.id, true) }) { Text(stringResource(R.string.editor_present_here)) }
-                    }
-                }
-            }
-        }
-    }
 }
