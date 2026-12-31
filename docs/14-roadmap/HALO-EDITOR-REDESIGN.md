@@ -1,6 +1,6 @@
 # Halo editor redesign
 
-This is the delivery plan. It covers the 299 unique instrument IDs in the 17 bundled catalogs, plus file, code and media handoffs. A catalog entry can be a future design. Only show entries with an action bound for this surface and allowed for this session.
+This is the delivery plan. It covers the 307 unique instrument IDs in the 17 bundled catalogs, plus file, code and media handoffs. A catalog entry can be a future design. Only show entries with an action bound for this surface and allowed for this session.
 
 ## Design direction
 
@@ -10,7 +10,7 @@ Esquisse's [floating bars](https://github.com/Pilmil-Studio/esquisse/blob/b96dda
 
 Mobitool's [tool registry](https://github.com/vasmarfas/Mobitool/blob/27ce5e64760017777dfbe217e9ea9bb0460cafc3/shared/src/commonMain/kotlin/com/vasmarfas/card/tools/ToolRegistry.kt) keeps old names searchable after consolidation. Its [photo sessions](https://github.com/vasmarfas/Mobitool/blob/27ce5e64760017777dfbe217e9ea9bb0460cafc3/shared/src/commonMain/kotlin/com/vasmarfas/card/tools/media/PhotoEditorTool.kt), [PDF editor](https://github.com/vasmarfas/Mobitool/blob/27ce5e64760017777dfbe217e9ea9bb0460cafc3/shared/src/commonMain/kotlin/com/vasmarfas/card/tools/documents/editor/PdfEditorTool.kt), [waveform controls](https://github.com/vasmarfas/Mobitool/blob/27ce5e64760017777dfbe217e9ea9bb0460cafc3/shared/src/commonMain/kotlin/com/vasmarfas/card/tools/media/AudioEditorTool.kt) and [clip inspector](https://github.com/vasmarfas/Mobitool/blob/27ce5e64760017777dfbe217e9ea9bb0460cafc3/shared/src/commonMain/kotlin/com/vasmarfas/card/tools/media/VideoEditorTool.kt) inform previews, selection, cancel and commit. Retain the Android file picker, private boundaries and review path.
 
-## Current friction and first release
+## Original design brief
 
 1. **Find a tool.** HaloInstrumentBar has a small paged strip, a long sheet mixing layout preferences, teaching and tools, and a separate search. Keep quick actions, put task groups first and move teaching and arrangement behind an explicit control. Use a single searchable list per editor with direct activation. Retain the existing shortcut, confirmation, hard stop and tutorial handlers.
 2. **Work on the page.** Studio currently splits its drawing session from preview, with brush controls inside a scrollable alert. Give ink a full-window workspace, immediate brush previews, one-tap close and visible recovery. Keep persistence and selection tokens alive during panel changes. On a phone use bottom controls and a compact contextual strip. On wide screens allow a left or right inspector and retain the desk center during expansion. Use a focused working view to hide chrome temporarily. Restore controls with an obvious button or Back.
@@ -33,9 +33,9 @@ Mobitool's [tool registry](https://github.com/vasmarfas/Mobitool/blob/27ce5e6476
 | 3 | Documents, photos, Sheets and Scan | Reorder and mark pages, inspect the flattened copy, confirm dimensions and open the output. A receipt can become editable rows. Preserve originals, formula protections and redaction review. |
 | 4 | Record, media and code | Start with range handles and local previews. Add independent trim, captions and export. Verify output duration and file identity. Editing an attachment does not silently run code. Keep project diff, build and Git steps explicit. |
 | 5 | Remaining workspaces, adaptive layouts and discoverability | Pins migrate by stable ID. Tool search reaches every allowed bound action. Test wide and narrow layouts, left-handed use, localized text, keyboard and accessibility. Confirm no privileged action leaks through search. |
-| Later | Layer groups, clipping, perspective, onion skinning, OpenRaster and PSD compatibility | Prototype file round trips, renderer fidelity and memory cost before advertising support. Keep the present 32-layer and 65,536-point limits until the engine is profiled. |
+| 6 | Layer groups, clipping, perspective, animation and bounded layered exchange | Read generated files back before publication. Compare the pixels and layer relationships after reopening on Android. Profile large assets and check third-party editors before claiming broad compatibility. |
 
-For export, PNG keeps alpha and JPEG flattens it. Halo packages cannot currently embed linked sources. The PDF owner rejects linked sources and transformed recipes. SVG and DXF are limited to supported vector content. Review must follow StudioProjectExport.allows and the renderer. Avoid automatically rasterizing an editable project. After writing, identify the resulting file and revision. Offer retry only when a repeat write is safe.
+[Studio file choices and handoffs](../10-features/EDITOR-CREATIVE-WORKFLOWS.md) follow the current renderer. PNG keeps alpha, JPEG flattens it. A portable Halo file requires separate approval to embed original image planes. Choose editable PDF for supported content or an explicitly image-only PDF. SVG and DXF are limited to supported vector content. Keep the exact project and output identities on the receipt. An uncertain write requires a fresh read before another attempt.
 
 Group compilation and packaging after a coherent change. Verify the signed package before installation. Use physical devices for editor tests. Record phone interactions, pen input, real speech recognition, connected hardware and permitted provider responses separately. If a device is absent, mark the corresponding checks as pending.
 
@@ -62,7 +62,7 @@ These are source milestones. The [verification record](../testing/HALO-EDITOR-WO
 - Follow a line to the connected card, or open the linked source. Review both endpoints before disconnecting. Confirm the same link, endpoint versions and inherited locks within the write transaction. Undo restores the link and its label.
 - A sketch, moved card or text edit can outlive a change to its source. Preserve the unsaved work in the review, show the current version and allow an independent copy where supported. Recheck the stored item before writing.
 - Use numeric geometry with frame resizing constraints, basic shape combinations, line styles, trace simplification, lettering on a path or a dimension. The result is a separate editable shape. Tracing starts with a sketch. It does not infer a vector drawing from a photo.
-- Print up to eight independent frames. Inspect the pages, captions and linked sources before saving. Text and ink, supported artwork and linked thumbnails use the print renderer. A linked Studio project must first be rendered to a supported asset. A print set is a flattened copy.
+- Print up to eight independent frames. Inspect the pages, captions and linked sources before saving. Text and ink, supported artwork and linked thumbnails use the print renderer. A linked poster uses the exact Studio project revision and its verified sources. A print set is a flattened copy.
 
 ### Notes
 
@@ -95,11 +95,20 @@ Check the credited model and compare the draft with the original. Regenerate or 
 | Maps, Measure and Calc | Save ordered stops, review distances and choose an external accessibility route explicitly. Mark angles, spacing or height, then place a measured plan in Canvas. Compare two plots, split money amounts, count dates or inspect integer representations. |
 | Tools | Search in English, Russian, Latvian and Polish, filter by task or readiness, and replace a selected pin. Ctrl+K focuses search. Ctrl+/ opens help. Human confirmation and local access policies still apply after discovery. |
 
-### Further work
+### Creative editor extension · implementation
+
+- **Studio** now has a layer group and clipping inspector, four-corner perspective, a frame timeline with held exposures, adjacent onion skins and direct drawing on successive frames. Crops, selections and perspective keep their own coordinates. Change the frame only after ink writes complete. Keep pending ink available if a write fails.
+- **File exchange** has one output review for ten choices, including editable Halo packages, PSD, OpenRaster, APNG and an explicitly flattened PDF. Hidden layers and embedded sources have separate acknowledgements. Reopen supported archives as a separate project from Studio or Files. Place saved artwork on an existing board at its observed version or create a board with the reference in one transaction. See the [format limits](../10-features/EDITOR-CREATIVE-WORKFLOWS.md#choose-a-studio-file).
+- **Canvas** has an ordered frame organizer, page copies with internal links, editable arrows and labels, keyboard and timed presentation, and a reviewed PDF set. Board, slide and print use the selected source page and its ink. Connections and their labels are separate print choices. A link to a Studio poster follows that project. A reference to an exported file retains the saved version.
+- **Notes and Sheets** share a bounded table model. Paste escaped Markdown, CSV or TSV. Review sorting, alignment, structural changes and the exact literal values before a handoff. Rearrange heading sections with their children and see the resulting outline. Tables remain editable on return from Sheets. PDF and EPUB use table-aware output.
+- **Video** has an independent caption track. Inspect source and cut timing, edit or shift cues and export a separate SRT or WebVTT file. No implied burn-in or embedded-track replacement.
+- **Assistant** discovery, existing edit actions and new page/print/range actions use the same domain owners. Receipts page through dense data using independent cursors and a pinned revision. Review gates on the foreground device still apply. The [acceptance matrix](../testing/HALO-EDITOR-WORKSPACES.md#creative-editor-acceptance) separates implementation from observed hardware behavior.
+
+### Remaining acceptance
 
 1. Exercise pen pressure, two-finger gestures, large text, screen reader navigation, device rotation and camera/codec behavior with real hardware. Record user-tested editing and restart scenarios separately from automated checks.
 2. Keep the compiler companion, provider permissions and family controls visible when a dependency is missing. Measure memory on long documents and image-heavy boards before raising limits.
-3. Prototype layer groups, clipping, perspective, onion skinning, OpenRaster and PSD compatibility separately. Require renderer and file round-trip checks before offering these as compatible formats.
+3. Compare exchange samples in independent readers, including Unicode groups, clipping, alpha edges and frame timing. Check malformed, unsupported and interrupted files. Keep the 32-layer and 65,536-point limits until memory profiling supports a change.
 
 ## Complete instrument placement
 
@@ -110,14 +119,15 @@ IDs below retain the original workspace prefix. The list merges halo_instruments
 - **Draw**  `brush`, `pencil`, `eraser`, `smudge_blend`, `fill`, `symmetry`
 - **Color**  `eyedropper`, `colour_wheel_triangle`, `quick_palette`, `fix_the_light_halo`, `levels_layer`, `hsl`, `gradient_map`, `lut_import`, `curves_layer`
 - **Select**  `move`, `rectangle_ellipse_select`, `lasso`, `magic_wand`, `select_subject`, `select_sky`, `colour_range`, `refine_edge`
-- **Compose**  `shapes`, `text`, `transform`, `crop`, `layers_panel`, `reference_image`, `history`
+- **Compose**  `shapes`, `text`, `transform`, `crop`, `layers_panel`, `reference_image`, `history`, `layer_group`, `clipping_mask`, `perspective`
+- **Animation and output**  `frame_animation`, `export_copy`
 - **Retouch**  `patch`, `liquify_gentle`, `frequency_soften`
 
 ### Notes
 
 - **Write**  `draw`, `paragraph_styles`, `font_size`, `bold_italic_underline`, `highlight`, `lists`, `align_spacing`, `dictate`, `styles_panel`, `focus_mode`
 - **Insert**  `insert_picture`, `table`, `link`, `footnotes`, `equations`
-- **Page**  `header_footer_page_numbers`, `page_setup`, `outline`, `templates`, `table_of_contents`, `columns`, `headers_footers`
+- **Page**  `header_footer_page_numbers`, `page_setup`, `outline`, `templates`, `table_of_contents`, `columns`, `headers_footers`, `organize_sections`
 - **Review**  `comments`, `track_changes`, `spelling_easier_words`, `find_replace`, `read_aloud`, `suggest_mode`, `version_compare`, `read_aloud_chapters`
 - **Export**  `export`, `epub_export`
 
@@ -127,13 +137,13 @@ IDs below retain the original workspace prefix. The list merges halo_instruments
 - **Calculate**  `formula_bar`, `ask_in_words`, `add_up_button`, `explain_this_sheet`, `ask_the_table`, `show_formula`, `who_owes_whom`
 - **Review**  `sort`, `filter`, `check_entries`, `data_checks`
 - **Charts**  `charts`, `pivot_table`, `sparklines`
-- **Export**  `import_export`
+- **Export**  `import_export`, `range_to_note`
 
 ### Canvas
 
 - **Navigate**  `select`, `hand_pan`, `minimap`
 - **Insert**  `sticky_note`, `shape`, `text`, `connector`, `pen_highlighter`, `picture_file`
-- **Arrange**  `frame`, `align_distribute`, `group_lock`, `properties_panel`, `layers_panel`, `artboards`, `stacks`, `constraints`
+- **Arrange**  `frame`, `align_distribute`, `group_lock`, `properties_panel`, `layers_panel`, `artboards`, `stacks`, `constraints`, `copy_page`
 - **Draw**  `shape_builder`, `brush_on_path`, `text_on_path`, `make_vector`, `dimension`, `typed_input`
 - **Present**  `present`, `comments`, `print_sets`
 

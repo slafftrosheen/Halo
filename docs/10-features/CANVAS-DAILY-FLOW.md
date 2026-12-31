@@ -30,9 +30,19 @@ On narrow screens, open **More** beside the Board and List tabs for any commands
 
 To change spacing, select two or more cards and choose **Arrange selected**. Preview the result before applying. To arrange a frame's contents, select the frame by itself. A source change can invalidate a pending edit. Review the current board before trying again.
 
+## Set a page, then rehearse
+
+Expand a PDF card. Use the arrows or tap the page number to jump. **Pin page** changes the cover on this card, including the marks on that page. Look for the bookmark button in a short window or with large text. The original PDF and any other cards referring to it stay unchanged. Finish a recovered drawing before changing the cover. The same page opens for annotation and local text recognition.
+
+Use **Page order** to rename and move ordinary frames. **Duplicate frame** shows a placement preview. Pick the free side, give the copy a title and review the included cards and connections. The copy keeps the original file links. Private comments, ink bookmarks and links to cards outside the frame stay behind. If the selection includes a locked item, review the lock before copying.
+
+For two ordinary cards, pick the endpoints and check the arrow direction and label together. Open an existing connector to rename or reverse it. Group membership and saved ink links have their own controls. Open **Present** and step through the frames by swiping, using the arrow keys or choosing timed playback. Change the source in Studio if the frame is a linked poster. To keep an independent snapshot, [insert a saved Studio file](EDITOR-CREATIVE-WORKFLOWS.md#take-artwork-to-canvas).
+
 ## Make a copy to share
 
-Open **Print sets**. Choose up to eight ordinary frames, one per page. Use **Move earlier** or **Move later** to change the reading order. A card appears when its center is inside the frame. Linked notes show their titles. Choose whether to include connections and local image or PDF previews. Tap **Preview PDF**, check each page and save a separate copy. If the frame points to a Studio project, export the artwork from Studio.
+Open **Print sets**. Choose up to eight frames, one per page. **Move earlier** and **Move later** change the order for this copy. An ordinary frame includes cards whose centers fall inside it. A linked poster fills its page from Studio. Linked notes show their titles. Choose whether to include local pictures and the PDF pages pinned to cards. Connection labels start off. Enable them only if they belong in the copy.
+
+Tap **Preview PDF**, open each page and zoom in to check the text, arrows and cropped edges. Save the reviewed pages as a separate, flattened PDF. A changed board, file or linked poster needs a new review. A saved copy in Halo stays local until you explicitly share it.
 
 ## Work with optional assistance
 
